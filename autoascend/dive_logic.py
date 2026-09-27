@@ -2379,7 +2379,12 @@ class DiveLogic:
         if self.in_valley():
             yield False
         monsters = agent.get_visible_monsters()
-        if not monsters:
+        # (ours) JF_BLIND_DIG: blind, attackers are invisible to get_visible_monsters(), so this escape never fired
+        # and fight2 swung at unseen ravens (Medusa's flocks blind us with their claws: 30/300 dig-dives died so,
+        # from full HP over ~60 moves). Being hit while blind counts as something to run from.
+        blind_hit = os.environ.get("JF_BLIND_DIG") == "1" and agent.character.prop.blind and \
+            re.search(r"\b(bites|hits|butts|stings|claws|touches)!", agent.message or "") is not None
+        if not monsters and not blind_hit:
             yield False   # nothing to run from: the dive plan digs as usual
         if DIG_ESCAPE and level.dungeon_number != GEHENNOM:
             action = self._escape_next()
