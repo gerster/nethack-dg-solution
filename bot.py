@@ -25,6 +25,19 @@ _FORENSICS = os.environ.get("AA_FORENSICS_DIR")   # (ours) death forensics: last
 _WATCHDOG_S = float(os.environ.get("AA_WATCHDOG_S", 60))
 
 
+# (ours) intrinsic gains/losses by message (eat.c givit/cpostfx, potion.c, sit.c attrcurse); Valkyrie role/race
+# intrinsics (role.c): cold resistance + stealth from XL1, speed from XL7
+_INTR_GAIN = {"You feel a momentary chill": "fire_res", "You feel full of hot air": "cold_res",
+              "You feel wide awake": "sleep_res", "You feel healthy": "poison_res", "You feel especially healthy": "poison_res",
+              "Your health currently feels amplified": "shock_res", "You feel very firm": "disint_res",
+              "You feel a strange mental acuity": "telepathy", "You feel very jumpy": "teleportitis",
+              "You feel in control of yourself": "teleport_control", "You feel perceptive": "see_invis",
+              "You feel quick": "speed", "You feel stealthy": "stealth", "You feel sensitive": "warning"}
+_INTR_LOSS = {"You feel warmer": "cold_res", "You feel cooler": "fire_res", "You feel tired": "sleep_res",
+              "You feel a little sick": "poison_res", "You feel less jumpy": "teleportitis",
+              "You feel slower": "speed", "You feel clumsy": "stealth", "You feel conductive": "shock_res"}
+
+
 class Bot:
     def __init__(self) -> None:
         self._driver = AutoAscendDriver()
@@ -40,6 +53,7 @@ class Bot:
             self._flush_forensics()
             self._ring, self._snap_t, self._lvl, self._lvl_since = collections.deque(maxlen=400), -1, None, 0
             self._nm_armed, self._nm_due, self._nm_k = True, None, 0     # near-miss windows (controls for deaths)
+            self._intr = {"cold_res", "stealth"}
         self._driver.reset(initial_observation)
 
     def _watchdog(self, obs) -> None:
@@ -94,10 +108,18 @@ class Bot:
             opened = sum(c in ".#<>{_" for c in box)          # walkable neighbours: 2 = corridor, 8 = open room
             walls = sum(c in "|- " for c in box)
             msg = bytes(obs["message"]).split(b"\0")[0].decode("latin-1").strip()
+            for k, v in _INTR_GAIN.items():
+                if k in msg:
+                    self._intr.add(v)
+            for k, v in _INTR_LOSS.items():
+                if k in msg:
+                    self._intr.discard(v)
+            if int(b[18]) >= 7:
+                self._intr.add("speed")
             self._ring.append({"t": t, "hp": int(b[10]), "hpmax": int(b[11]), "ac": int(b[16]), "xl": int(b[18]),
                                "depth": lvl[1], "dnum": lvl[0], "hunger": int(b[21]), "a": int(action),
                                "adj": [[m[1], m[2]] for m in mons if m[0] <= 1], "near": mons[:6],
-                               "open": opened, "walls": walls, "msg": msg[:120]})
+                               "open": opened, "walls": walls, "cond": int(b[25]), "msg": msg[:120]})
             # near miss: HP fell below 35%; dump the window 40 moves later (so it shows the outcome), re-arm above 80%
             frac = int(b[10]) / max(1, int(b[11]))
             if self._nm_armed and frac < 0.35 and self._nm_k < 12:
@@ -117,7 +139,8 @@ class Bot:
                         "gold": int(b[13]), "str": int(b[3]), "on_level": t - self._lvl_since,
                         "excal": any("Excalibur" in s for s in inv), "n_inv": sum(bool(s) for s in inv),
                         "n_mons": len(mons), "max_diff": max((m[2] for m in mons), default=0),
-                        "near_diff": max((m[2] for m in mons if m[0] <= 5), default=0), "steps": self._steps}
+                        "near_diff": max((m[2] for m in mons if m[0] <= 5), default=0), "steps": self._steps,
+                        "cond": int(b[25]), "intr": sorted(self._intr)}
                 with open(Path(_FORENSICS) / f"snap-{os.getpid()}-{self._game}.jsonl", "a") as f:
                     f.write(json.dumps(snap) + "\n")
         except Exception:  # noqa: BLE001
