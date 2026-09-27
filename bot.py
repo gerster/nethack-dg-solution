@@ -28,6 +28,7 @@ class Bot:
     def reset(self, initial_observation: Mapping[str, Any]) -> None:
         self._steps, self._game = 0, self._game + 1
         self._maxd, self._castle_turn, self._castle_depth, self._last_turn = 0, None, None, 0
+        self._excal_turn = self._excal_depth = self._excal_xl = None
         self._driver.reset(initial_observation)
 
     def _report(self, obs) -> None:
@@ -81,12 +82,21 @@ class Bot:
             except Exception:  # noqa: BLE001
                 jf_castle = False
             in_gehennom = int(b[23]) == 1     # NLE_BL_DNUM: Gehennom means we passed the castle
+            if getattr(self, "_excal_turn", None) is None:
+                try:     # Excalibur tracking: first turn it is in the inventory (named after the #dip blessing)
+                    inv = [bytes(r).split(b"\0")[0].decode("latin-1") for r in obs["inv_strs"]]
+                    if any("Excalibur" in t for t in inv):
+                        self._excal_turn, self._excal_depth, self._excal_xl = int(b[20]), int(b[12]), int(b[18])
+                except Exception:  # noqa: BLE001
+                    pass
             if getattr(self, "_castle_turn", None) is None and (jf_castle or in_gehennom or
                                                                 np.isin(obs["glyphs"], (2394, 2395, 2396, 2397)).any()):
                 self._castle_turn, self._castle_depth = int(b[20]), int(b[12])
             if _PROGRESS and (self._steps % 500 == 0 or getattr(self, "_castle_turn", None) == int(b[20])):
                 (Path(_PROGRESS) / f"summary-{os.getpid()}-{self._game}.json").write_text(json.dumps(
                     {"castle_turn": getattr(self, "_castle_turn", None), "castle_depth": getattr(self, "_castle_depth", None),
+                     "excal_turn": getattr(self, "_excal_turn", None), "excal_depth": getattr(self, "_excal_depth", None),
+                     "excal_xl": getattr(self, "_excal_xl", None), "xl": int(b[18]),
                      "max_depth": self._maxd, "last_turn": self._last_turn}))
         except Exception:  # noqa: BLE001
             pass
