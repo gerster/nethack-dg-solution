@@ -39,6 +39,7 @@ class Bot:
             import collections
             self._flush_forensics()
             self._ring, self._snap_t, self._lvl, self._lvl_since = collections.deque(maxlen=400), -1, None, 0
+            self._nm_armed, self._nm_due, self._nm_k = True, None, 0     # near-miss windows (controls for deaths)
         self._driver.reset(initial_observation)
 
     def _watchdog(self, obs) -> None:
@@ -97,6 +98,17 @@ class Bot:
                                "depth": lvl[1], "dnum": lvl[0], "hunger": int(b[21]), "a": int(action),
                                "adj": [[m[1], m[2]] for m in mons if m[0] <= 1], "near": mons[:6],
                                "open": opened, "walls": walls, "msg": msg[:120]})
+            # near miss: HP fell below 35%; dump the window 40 moves later (so it shows the outcome), re-arm above 80%
+            frac = int(b[10]) / max(1, int(b[11]))
+            if self._nm_armed and frac < 0.35 and self._nm_k < 12:
+                self._nm_armed, self._nm_due = False, self._steps + 40
+            elif frac > 0.8:
+                self._nm_armed = True
+            if self._nm_due is not None and self._steps >= self._nm_due:
+                self._nm_due, self._nm_k = None, self._nm_k + 1
+                with open(Path(_FORENSICS) / f"near-{os.getpid()}-{self._game}-{self._nm_k}.jsonl", "w") as f:
+                    for r in list(self._ring)[-200:]:
+                        f.write(json.dumps(r) + "\n")
             if t >= self._snap_t + 50:
                 self._snap_t = t
                 inv = [bytes(r).split(b"\0")[0].decode("latin-1") for r in obs["inv_strs"]]
