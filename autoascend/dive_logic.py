@@ -3112,6 +3112,8 @@ class DiveLogic:
             agent.search()   # let it wander off
 
     def should_hunt_dwarf(self):
+        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
+            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         return self._hunt_allowed() and bool(self._hunt_targets())
 
     def should_approach_dwarf(self):
@@ -3337,6 +3339,8 @@ class DiveLogic:
         return targets
 
     def should_search_dwarves(self):
+        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
+            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
         if not DWARF_HUNT or not self.diving or not self._may_kill_dwarf():
             return False
@@ -3403,6 +3407,8 @@ class DiveLogic:
         return False
 
     def should_search_home_digger(self):
+        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
+            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
         if not HOME_DIGGER_TURNS or not self.diving or self.rescue or self.digging_tool() is not None:
             return False
@@ -3516,6 +3522,8 @@ class DiveLogic:
         return True
 
     def should_camp(self):
+        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
+            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
         if not MINES_CAMP or self._camp_over or not self.diving or self.rescue or self._tool_blocked():
             return False
@@ -3600,6 +3608,8 @@ class DiveLogic:
             agent.search()
 
     def should_tool_quest(self):
+        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
+            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
         if not DWARF_HUNT or self._quest_over or not self.diving:
             return False
