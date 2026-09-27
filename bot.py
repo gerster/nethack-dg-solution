@@ -18,6 +18,10 @@ from arena_adapter import AutoAscendDriver  # noqa: E402
 
 _PROGRESS = os.environ.get("AA_PROGRESS_DIR")     # (ours) live per-game progress for the watcher
 _TRACE = os.environ.get("AA_TRACE_DIR")           # (ours) per-move trace for autopsies
+# (ours) hang watchdog: the driver's own hang guard can loop forever (45 s per move, then ESC) when the agent
+# thread swallows the injected AgentHang. If the game clock has not moved for this many wall seconds, dump the
+# agent thread's Python stack for diagnosis and end the episode (progress so far is kept).
+_WATCHDOG_S = float(os.environ.get("AA_WATCHDOG_S", 60))
 
 
 class Bot:
@@ -29,7 +33,35 @@ class Bot:
         self._steps, self._game = 0, self._game + 1
         self._maxd, self._castle_turn, self._castle_depth, self._last_turn = 0, None, None, 0
         self._excal_turn = self._excal_depth = self._excal_xl = None
+        self._wd_turn, self._wd_since, self._wd_fired = -1, 0.0, False
         self._driver.reset(initial_observation)
+
+    def _watchdog(self, obs) -> None:
+        import time
+        now, turn = time.monotonic(), int(obs["blstats"][20])
+        if turn != self._wd_turn:
+            self._wd_turn, self._wd_since = turn, now
+            return
+        if self._wd_fired or self._steps < 100 or now - self._wd_since < _WATCHDOG_S:
+            return          # (the first ~100 moves may wait on a cold numba compile)
+        self._wd_fired = True
+        try:
+            import json
+            import sys
+            import threading
+            import traceback
+            names = {t.ident: t.name for t in threading.enumerate()}
+            stacks = {names.get(i, str(i)): "".join(traceback.format_stack(f, limit=40))
+                      for i, f in sys._current_frames().items()}
+            screen = "\n".join(bytes(r).decode("latin-1") for r in obs["tty_chars"]) if "tty_chars" in obs else ""
+            if _PROGRESS:
+                (Path(_PROGRESS) / f"hang-{os.getpid()}-{self._game}.json").write_text(json.dumps(
+                    {"turn": turn, "depth": int(obs["blstats"][12]), "xl": int(obs["blstats"][18]),
+                     "steps": self._steps, "stalled_s": round(now - self._wd_since), "stacks": stacks,
+                     "screen": screen}, indent=1))
+        except Exception:  # noqa: BLE001
+            pass
+        self._driver._gave_up = True     # driver now answers ESC at once; NLE's no-progress cutoff ends the game
 
     def _report(self, obs) -> None:
         try:
@@ -114,6 +146,7 @@ class Bot:
         if _TRACE:
             self._trace(observation)
         self._steps += 1
+        self._watchdog(observation)
         if self._steps % 20 == 0 or int(observation["blstats"][12]) >= 20:
             self._castle_check(observation)
         if _PROGRESS and self._steps % 100 == 0:
