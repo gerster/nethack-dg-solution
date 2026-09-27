@@ -21,6 +21,7 @@ _TRACE = os.environ.get("AA_TRACE_DIR")           # (ours) per-move trace for au
 # (ours) hang watchdog: the driver's own hang guard can loop forever (45 s per move, then ESC) when the agent
 # thread swallows the injected AgentHang. If the game clock has not moved for this many wall seconds, dump the
 # agent thread's Python stack for diagnosis and end the episode (progress so far is kept).
+_FORENSICS = os.environ.get("AA_FORENSICS_DIR")   # (ours) death forensics: last 400 moves + state snapshots
 _WATCHDOG_S = float(os.environ.get("AA_WATCHDOG_S", 60))
 
 
@@ -34,6 +35,10 @@ class Bot:
         self._maxd, self._castle_turn, self._castle_depth, self._last_turn = 0, None, None, 0
         self._excal_turn = self._excal_depth = self._excal_xl = None
         self._wd_turn, self._wd_since, self._wd_fired = -1, 0.0, False
+        if _FORENSICS:
+            import collections
+            self._flush_forensics()
+            self._ring, self._snap_t, self._lvl, self._lvl_since = collections.deque(maxlen=400), -1, None, 0
         self._driver.reset(initial_observation)
 
     def _watchdog(self, obs) -> None:
@@ -62,6 +67,61 @@ class Bot:
         except Exception:  # noqa: BLE001
             pass
         self._driver._gave_up = True     # driver now answers ESC at once; NLE's no-progress cutoff ends the game
+
+    def _forensic(self, obs, action) -> None:
+        """One compact record per move (ring buffer), one state snapshot per 50 game turns."""
+        try:
+            import json
+            import numpy as np
+            import nle.nethack as nh
+            b = obs["blstats"]
+            y, x, t = int(b[1]), int(b[0]), int(b[20])
+            lvl = (int(b[23]), int(b[12]))
+            if lvl != self._lvl:
+                self._lvl, self._lvl_since = lvl, t
+            g = obs["glyphs"]
+            mask = (g >= nh.GLYPH_MON_OFF) & (g < nh.GLYPH_PET_OFF)
+            mask[y, x] = False
+            mons = []
+            for yy, xx in zip(*mask.nonzero()):
+                pm = nh.permonst(nh.glyph_to_mon(int(g[yy, xx])))
+                mons.append((max(abs(int(yy) - y), abs(int(xx) - x)), pm.mname, int(pm.difficulty)))
+            mons.sort()
+            ch = obs["chars"]
+            box = [chr(int(ch[yy][xx])) for yy in range(y - 1, y + 2) for xx in range(x - 1, x + 2)
+                   if (yy, xx) != (y, x) and 0 <= yy < ch.shape[0] and 0 <= xx < ch.shape[1]]
+            opened = sum(c in ".#<>{_" for c in box)          # walkable neighbours: 2 = corridor, 8 = open room
+            walls = sum(c in "|- " for c in box)
+            msg = bytes(obs["message"]).split(b"\0")[0].decode("latin-1").strip()
+            self._ring.append({"t": t, "hp": int(b[10]), "hpmax": int(b[11]), "ac": int(b[16]), "xl": int(b[18]),
+                               "depth": lvl[1], "dnum": lvl[0], "hunger": int(b[21]), "a": int(action),
+                               "adj": [[m[1], m[2]] for m in mons if m[0] <= 1], "near": mons[:6],
+                               "open": opened, "walls": walls, "msg": msg[:120]})
+            if t >= self._snap_t + 50:
+                self._snap_t = t
+                inv = [bytes(r).split(b"\0")[0].decode("latin-1") for r in obs["inv_strs"]]
+                snap = {"t": t, "hp": int(b[10]), "hpmax": int(b[11]), "ac": int(b[16]), "xl": int(b[18]),
+                        "exp": int(b[19]), "depth": lvl[1], "dnum": lvl[0], "maxd": self._maxd, "hunger": int(b[21]),
+                        "gold": int(b[13]), "str": int(b[3]), "on_level": t - self._lvl_since,
+                        "excal": any("Excalibur" in s for s in inv), "n_inv": sum(bool(s) for s in inv),
+                        "n_mons": len(mons), "max_diff": max((m[2] for m in mons), default=0),
+                        "near_diff": max((m[2] for m in mons if m[0] <= 5), default=0), "steps": self._steps}
+                with open(Path(_FORENSICS) / f"snap-{os.getpid()}-{self._game}.jsonl", "a") as f:
+                    f.write(json.dumps(snap) + "\n")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _flush_forensics(self) -> None:
+        ring = getattr(self, "_ring", None)
+        if not ring:
+            return
+        try:
+            import json
+            with open(Path(_FORENSICS) / f"tail-{os.getpid()}-{self._game}.jsonl", "w") as f:
+                for r in ring:
+                    f.write(json.dumps(r) + "\n")
+        except Exception:  # noqa: BLE001
+            pass
 
     def _report(self, obs) -> None:
         try:
@@ -151,9 +211,16 @@ class Bot:
             self._castle_check(observation)
         if _PROGRESS and self._steps % 100 == 0:
             self._report(observation)
-        return self._driver.act(observation)
+        action = self._driver.act(observation)
+        if _FORENSICS:
+            self._forensic(observation, action)
+            if self._steps % 1000 == 0:
+                self._flush_forensics()      # in case close() never comes (crash, kill)
+        return action
 
     def close(self) -> None:
+        if _FORENSICS:
+            self._flush_forensics()
         self._driver.close()
 
 
