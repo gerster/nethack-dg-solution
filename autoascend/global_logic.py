@@ -1,5 +1,6 @@
 from enum import IntEnum, auto
 
+import os
 import nle.nethack as nh
 import numpy as np
 from nle.nethack import actions as A
@@ -454,6 +455,14 @@ class GlobalLogic:
         candidate = excalibur_candidate()
         if candidate is None:
             return
+        if os.environ.get("JF_DIP_UNWIELDED") == "1" and candidate.equipped and \
+                self.dive.digging_tool() is not None:
+            # (ours) fountain.c dipfountain needs no wielded sword; a silent curse (case 16) on an unwielded sword
+            # welds nothing, so the pick-axe stays usable: hold the pick while dipping
+            self.agent.inventory.wield(self.dive.digging_tool())
+            candidate = excalibur_candidate()
+            if candidate is None or candidate.equipped:
+                return
 
         # TODO: refactor
         with self.agent.atom_operation():
@@ -588,7 +597,8 @@ class GlobalLogic:
         # welded weapon can't be swapped for the pick-axe: eg-glh-public seed 6 carried its pick from T6556, dipped
         # 8 times at XL 7, and dove at XL 8 with 'a cursed thoroughly rusty +1 long sword (weapon in hand)' --
         # digging_tool() None, a tool-less dive (0.206; base 0.466). A digger doesn't need Excalibur.
-        if jf_config.NO_DIP_WITH_TOOL and self.dive.digging_tool() is not None:
+        if jf_config.NO_DIP_WITH_TOOL and self.dive.digging_tool() is not None and \
+                os.environ.get("JF_DIP_UNWIELDED") != "1":
             return False
         # DEMON_NO_REDIP: not while a released water demon is about -- when it fled out of the vigil's reach the
         # bot walked back to the fountain and dipped twice more next to it, then fought it (DEMON_FIX replay of
