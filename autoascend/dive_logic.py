@@ -3759,7 +3759,24 @@ class DiveLogic:
             return False
         # a hole next to water or lava fills with it (dig.c fillholetyp: n moat squares around fill it
         # with probability n/(n+1)); only islands with no dry square (Medusa variants) accept the risk
-        return self._wet_neighbours(py, px) <= max_wet
+        wet = self._wet_neighbours(py, px)
+        if wet > max_wet:
+            return False
+        if wet and os.environ.get("JF_DRY_EXIT") == "1":
+            # (ours) trap.c drown(): out of a flooded hole we only crawl onto an adjacent dry square with no
+            # monster on it -- 11/300 dig-dives drowned on Medusa's islands ('As you dig, the hole fills with
+            # water!'), often with a raven on the one dry neighbour. Keep two free dry exits.
+            exits = 0
+            for y in range(py - 1, py + 2):
+                for x in range(px - 1, px + 2):
+                    if (y, x) == (py, px) or not (0 <= y < level.walkable.shape[0] and 0 <= x < level.walkable.shape[1]):
+                        continue
+                    g = int(agent.glyphs[y, x])
+                    if level.walkable[y, x] and not utils.isin(np.array([g]), WET)[0] and \
+                            not utils.isin(np.array([level.objects[y, x]]), WET)[0] and not nh.glyph_is_monster(g):
+                        exits += 1
+            return exits >= 2
+        return True
 
     def dig_gate_open(self):
         """(ours) 'earn the dive': digging down to descend is allowed only once the character is strong --
