@@ -2122,6 +2122,19 @@ class Agent:
             if self.character.prop.polymorph:
                 actions = list(filter(lambda x: x[1][0] != 'ranged', actions))
 
+            dive = self.global_logic.dive
+            if os.environ.get("JF_PIT_DIG") == "1" and dive.diving and self.in_pit() and \
+                    self.blstats.hitpoints >= 0.3 * self.blstats.max_hitpoints and \
+                    self.current_level().key() not in dive.undiggable and not dive.in_valley() and \
+                    dive.dig_gate_open() and dive.digging_tool() is not None and \
+                    not any(dive._melee_ignores_elbereth(m[3]) and m[3].mname != 'unknown' for m in monsters):
+                # (ours) dig.c: a dwarf digs ~32 effort/turn, pit > 50, hole > 250 -- from our own dig pit the hole
+                # is ~6 turns away, while fighting from it (blind, vs Medusa-3's raven flock) lost 30/300 dives
+                if getattr(self, '_pit_dig_logged', None) != self.blstats.time // 50:
+                    self._pit_dig_logged = self.blstats.time // 50
+                    self.log('PIT dig: finishing the hole instead of fighting from the pit')
+                dive.dig_with_tool(dive.digging_tool())
+                return
             if jf_config.PIT_AWARE_FIGHT and self.global_logic.dive.diving and self.in_pit() and \
                     any(utils.adjacent((self.blstats.y, self.blstats.x), (m[1], m[2])) for m in monsters):
                 # B001: climbing out of a pit takes several tries ('You are still in a pit'), each a turn the
