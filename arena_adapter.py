@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import os
 import queue
 import threading
 import time
@@ -107,7 +108,7 @@ class AutoAscendDriver:
     # `nethackers eval` kills the whole batch after 3600 s per wave: one runaway episode would void
     # every score. Past this budget the driver only sends ESC, so NLE's no-progress cutoff ends the
     # game within seconds and the progress reached so far is kept.
-    WALL_BUDGET_SECONDS = 50 * 60
+    WALL_BUDGET_SECONDS = int(os.environ.get("JF_WALL_BUDGET", 20 * 60))   # (ours) was 50 min; normal games take 3-5 min
 
     # Timing: the arena kills a bot (and zeroes the episode) when one act() takes over 120 s.
     # Only the episode's first action may need a cold numba JIT compile (up to FIRST_ACTION_TIMEOUT);
