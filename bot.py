@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+import os
+import tempfile
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from nethackers.contracts.bot import ArenaBot
+
+_cache_root = Path(tempfile.gettempdir()) / "nethack_arena_submission_cache"
+_cache_root.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("XDG_CACHE_HOME", str(_cache_root / "xdg"))
+os.environ.setdefault("NUMBA_CACHE_DIR", str(_cache_root / "numba"))
+
+from arena_adapter import AutoAscendDriver  # noqa: E402
+
+
+_PROGRESS = os.environ.get("AA_PROGRESS_DIR")     # (ours) live per-game progress for the watcher
+_TRACE = os.environ.get("AA_TRACE_DIR")           # (ours) per-move trace for autopsies
+
+
+class Bot:
+    def __init__(self) -> None:
+        self._driver = AutoAscendDriver()
+        self._steps, self._game = 0, 0
+
+    def reset(self, initial_observation: Mapping[str, Any]) -> None:
+        self._steps, self._game = 0, self._game + 1
+        self._maxd, self._castle_turn, self._castle_depth, self._last_turn = 0, None, None, 0
+        self._driver.reset(initial_observation)
+
+    def _report(self, obs) -> None:
+        try:
+            import json
+            b = obs["blstats"]   # NLE blstats: 10 HP, 12 depth, 18 XL, 20 time
+            d = Path(_PROGRESS) / f"g{os.getpid() % 100000 * 10 + self._game % 10}"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "actions.jsonl").write_text(json.dumps({"turn": int(b[20]), "hp": int(b[10]), "depth": int(b[12]),
+                                                         "xl": int(b[18])}) + "\n")
+        except Exception:  # noqa: BLE001 - progress display must never break a game
+            pass
+
+    def _trace(self, obs) -> None:
+        try:
+            import json
+            b = obs["blstats"]
+            msg = bytes(obs["message"]).split(b"\0")[0].decode("latin-1").strip()
+            rec = {"t": int(b[20]), "hp": int(b[10]), "hpmax": int(b[11]), "hunger": int(b[21]),
+                   "depth": int(b[12]), "xl": int(b[18]), "msg": msg, "y": int(b[1]), "x": int(b[0])}
+            if int(b[12]) >= 18:          # deep: which monsters are in view, and how far
+                import nle.nethack as nh
+                g = obs["glyphs"]
+                mons = []
+                for yy, xx in zip(*((g >= 0) & (g < nh.GLYPH_MON_OFF + nh.NUMMONS * 6)).nonzero()):
+                    gl = int(g[yy, xx])
+                    if nh.glyph_is_monster(gl) and not nh.glyph_is_pet(gl) and (yy, xx) != (int(b[1]), int(b[0])):
+                        mons.append([nh.permonst(nh.glyph_to_mon(gl)).mname, max(abs(int(yy) - int(b[1])), abs(int(xx) - int(b[0])))])
+                rec["mons"] = mons
+                # what's under / around us (water autopsy): screen chars in the 3x3 box
+                rows = obs["chars"]
+                rec["around"] = "".join(chr(int(rows[yy][xx])) for yy in range(int(b[1]) - 1, int(b[1]) + 2)
+                                        for xx in range(int(b[0]) - 1, int(b[0]) + 2)
+                                        if 0 <= yy < rows.shape[0] and 0 <= xx < rows.shape[1])
+            with open(Path(_TRACE) / f"trace-{os.getpid()}-{self._game}.jsonl", "a") as f:
+                f.write(json.dumps(rec) + "\n")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _castle_check(self, obs) -> None:
+        """(ours) Castle detector: the drawbridge (cmap S_vodbridge..S_hcdbridge = glyphs 2394-2397,
+        rm.h:152-155) exists only on the Castle level. Writes a summary per game for eval.py."""
+        try:
+            import json
+            import numpy as np
+            b = obs["blstats"]
+            self._maxd = max(getattr(self, "_maxd", 0), int(b[12]))
+            self._last_turn = int(b[20]) or getattr(self, "_last_turn", 0)
+            try:        # jawfish's own detection: on the main line only the castle refuses a hole
+                jf_castle = self._driver._agent.global_logic.dive.castle.castle_key is not None
+            except Exception:  # noqa: BLE001
+                jf_castle = False
+            in_gehennom = int(b[23]) == 1     # NLE_BL_DNUM: Gehennom means we passed the castle
+            if getattr(self, "_castle_turn", None) is None and (jf_castle or in_gehennom or
+                                                                np.isin(obs["glyphs"], (2394, 2395, 2396, 2397)).any()):
+                self._castle_turn, self._castle_depth = int(b[20]), int(b[12])
+            if _PROGRESS and (self._steps % 500 == 0 or getattr(self, "_castle_turn", None) == int(b[20])):
+                (Path(_PROGRESS) / f"summary-{os.getpid()}-{self._game}.json").write_text(json.dumps(
+                    {"castle_turn": getattr(self, "_castle_turn", None), "castle_depth": getattr(self, "_castle_depth", None),
+                     "max_depth": self._maxd, "last_turn": self._last_turn}))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def act(self, observation: Mapping[str, Any]) -> int:
+        if _TRACE:
+            self._trace(observation)
+        self._steps += 1
+        if self._steps % 20 == 0 or int(observation["blstats"][12]) >= 20:
+            self._castle_check(observation)
+        if _PROGRESS and self._steps % 100 == 0:
+            self._report(observation)
+        return self._driver.act(observation)
+
+    def close(self) -> None:
+        self._driver.close()
+
+
+def make_agent() -> ArenaBot:
+    return Bot()
