@@ -2369,7 +2369,7 @@ class DiveLogic:
     def dig_first(self):
         """Preempts fight2 while diving with a digging tool: finish the hole rather than walk to a fight."""
         agent = self.agent
-        if not DIG_FIRST or not self.diving:
+        if not DIG_FIRST or not self.diving or not self.dig_gate_open():
             yield False
         level = agent.current_level()
         if level.key() in self.undiggable or level.dungeon_number not in MAIN_LINE or \
@@ -3761,11 +3761,33 @@ class DiveLogic:
         # with probability n/(n+1)); only islands with no dry square (Medusa variants) accept the risk
         return self._wet_neighbours(py, px) <= max_wet
 
+    def dig_gate_open(self):
+        """(ours) 'earn the dive': digging down to descend is allowed only once the character is strong --
+        AC <= JF_DIG_GATE_AC and (Excalibur in the pack or XL >= JF_DIG_GATE_XL). Until then the dive takes the
+        stairs; escape digging is not gated. Latches once open. Off (always open) when JF_DIG_GATE_AC is unset."""
+        if getattr(self, "_gate_open", False):
+            return True
+        ac_max = os.environ.get("JF_DIG_GATE_AC")
+        if ac_max is None:
+            return True
+        agent = self.agent
+        xl_min = int(os.environ.get("JF_DIG_GATE_XL", 99))
+        excal = any("Excalibur" in (it.text or "") for it in flatten_items(agent.inventory.items))
+        if agent.blstats.armor_class <= int(ac_max) and (excal or agent.blstats.experience_level >= xl_min):
+            self._gate_open = True
+            agent.log(f"DIG GATE open at turn {agent.blstats.time}: AC {agent.blstats.armor_class} "
+                      f"XL {agent.blstats.experience_level} excalibur={excal} depth {agent.blstats.depth}")
+            jf_log.log(f"DIG GATE open t={agent.blstats.time} ac={agent.blstats.armor_class} "
+                       f"xl={agent.blstats.experience_level} excal={excal} depth={agent.blstats.depth}")
+        return getattr(self, "_gate_open", False)
+
     def try_dig_down(self):
         """Dig down with a pick-axe (or zap a wand of digging down): one level per hole, and on
         Medusa's level it skips the water. Dig from plain floor with no water around (a hole beside
         water floods) and outside shops (the shopkeeper grabs the pack of a customer falling through)."""
         agent = self.agent
+        if not self.dig_gate_open():
+            return False
         level = agent.current_level()
         key = level.key()
         if key in self.undiggable or level.dungeon_number not in MAIN_LINE:
