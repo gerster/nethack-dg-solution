@@ -68,6 +68,14 @@ class Bot:
         except Exception:  # noqa: BLE001
             pass
 
+    def _phase(self):
+        """(ours) 'dive' once jawfish's dive has started, else the AutoAscend milestone (e.g. grinding on Dlvl 1)."""
+        try:
+            gl = self._driver._agent.global_logic
+            return "dive" if gl.dive.diving else f"milestone:{getattr(gl.milestone, 'name', gl.milestone)}"
+        except Exception:  # noqa: BLE001
+            return None
+
     def _castle_check(self, obs) -> None:
         """(ours) Castle detector: the drawbridge (cmap S_vodbridge..S_hcdbridge = glyphs 2394-2397,
         rm.h:152-155) exists only on the Castle level. Writes a summary per game for eval.py."""
@@ -97,6 +105,7 @@ class Bot:
                     {"castle_turn": getattr(self, "_castle_turn", None), "castle_depth": getattr(self, "_castle_depth", None),
                      "excal_turn": getattr(self, "_excal_turn", None), "excal_depth": getattr(self, "_excal_depth", None),
                      "excal_xl": getattr(self, "_excal_xl", None), "xl": int(b[18]),
+                     "dnum": int(b[23]), "phase": self._phase(),
                      "max_depth": self._maxd, "last_turn": self._last_turn}))
         except Exception:  # noqa: BLE001
             pass
