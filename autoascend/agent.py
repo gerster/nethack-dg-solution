@@ -1,4 +1,5 @@
 import contextlib
+import os
 import re
 import sys
 from collections import namedtuple, Counter, defaultdict
@@ -1641,6 +1642,11 @@ class Agent:
         if self.character.prop.polymorph:
             return False  # TODO: only for handless monsters (which cannot write)
         if self.hands_welded():
+            return False
+        if self.character.prop.blind and os.environ.get("JF_BLIND_NO_ELBERETH") == "1":
+            # (ours) engrave.c: blind, each letter garbles 1 in 11 (plus dust's 1 in 25), so only ~1/3 of
+            # Elbereths come out right; it also wipes the old engraving, and we can't read it back -- the
+            # dig-dive's ravens (claws blind) killed 29/300 games while it re-engraved at low HP
             return False
         return (self.blstats.y, self.blstats.x) != self._forbidden_engrave_position
 
