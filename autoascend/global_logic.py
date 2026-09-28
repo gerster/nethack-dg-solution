@@ -868,7 +868,11 @@ class GlobalLogic:
                     restart = lambda lv=grind_level: self._grind_level() != lv
 
             elif self.milestone == Milestone.FIND_SOKOBAN:
-                condition = lambda: self.agent.current_level().dungeon_number == Level.SOKOBAN
+                since_s = self._milestone_since.setdefault(self.milestone, self.agent.blstats.time)
+                # (ours) JF_SOKO_FIND: give up after SOKO_SEARCH_TURNS (like MINES_SEARCH_TURNS) and go on to Mines' End
+                cap = int(os.environ.get("JF_SOKO_SEARCH_TURNS", 6000)) if os.environ.get("JF_SOKO_FIND") == "1" else 0
+                condition = lambda: self.agent.current_level().dungeon_number == Level.SOKOBAN or \
+                    (cap and self.agent.blstats.time - since_s > cap)
                 level = (Level.SOKOBAN, 4)
 
             elif self.milestone == Milestone.FIND_GNOMISH_MINES:
@@ -929,6 +933,11 @@ class GlobalLogic:
                         self.mines_not_found = True
                     self.milestone = skip
                     self._stall_anchor = None
+                    continue
+                if self.milestone == Milestone.FIND_SOKOBAN and \
+                        self.agent.current_level().dungeon_number != Level.SOKOBAN:
+                    self.agent.log('TOUR no Sokoban entrance within the search budget: on to Mines\' End')
+                    self.milestone = Milestone.FIND_MINES_END
                     continue
                 if self.milestone == Milestone.FIND_GNOMISH_MINES and \
                         self.agent.current_level().dungeon_number != Level.GNOMISH_MINES:

@@ -1,4 +1,5 @@
 import difflib
+import os
 import re
 
 import cv2
@@ -117,7 +118,16 @@ class ExplorationLogic:
                               if (Level.DUNGEONS_OF_DOOM, i) in achievable_levels})
 
         if dungeon_number == Level.SOKOBAN:
-            # TODO: one level below oracle
+            # (ours) JF_SOKO_FIND: dungeon.def 'CHAINBRANCH "Sokoban" "oracle" + (1, 0) up' -- once the Oracle's
+            # level is known, only the level right below it holds the Sokoban stairs (the old search spread over
+            # Dlvl 6-10 and one game explored Dlvl 6 for 35,000 turns)
+            gl = getattr(self.agent, 'global_logic', None)
+            oracle = getattr(gl, 'oracle_level', None) if gl is not None else None
+            if os.environ.get("JF_SOKO_FIND") == "1" and oracle is not None and oracle[0] == Level.DUNGEONS_OF_DOOM:
+                entry = (Level.DUNGEONS_OF_DOOM, oracle[1] + 1)
+                if entry in achievable_levels:
+                    return {entry}
+                return self.levels_to_explore_to_get_to(*entry, achievable_levels)
             return set.union(*[self.levels_to_explore_to_get_to(Level.DUNGEONS_OF_DOOM, i, achievable_levels)
                                for i in range(6, 11)],
                              {(Level.DUNGEONS_OF_DOOM, i) for i in range(6, 11)
