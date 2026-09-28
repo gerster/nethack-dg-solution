@@ -1453,6 +1453,21 @@ class DiveLogic:
 
     @Strategy.wrap
     @_hold_loop
+    def _ttd_low(self, below=5.0):
+        """(ours) JF_TRIP_ESCAPE: turns-to-death from the adjacent monsters (mhitu.c to-hit, monst.c attacks) below
+        `below`. Trip deaths Minetown -> Sokoban went from half HP to dead in a median 12 turns (owlbear, ogre,
+        soldier ants, killer bees), too fast for the 40% HP Elbereth rule."""
+        if os.environ.get("JF_TRIP_ESCAPE") != "1":
+            return False
+        try:
+            import escalation
+        except Exception:  # noqa: BLE001
+            return False
+        bl = self.agent.blstats
+        adj = [m for m in self.agent.get_visible_monsters() if utils.adjacent((bl.y, bl.x), (m[1], m[2]))]
+        dpt = sum(escalation.their_dpt(getattr(m[3], 'mname', ''), bl.armor_class) for m in adj)
+        return dpt > 0 and bl.hitpoints / dpt < below
+
     def elbereth_rest(self):
         agent = self.agent
         bl = agent.blstats
@@ -1463,7 +1478,7 @@ class DiveLogic:
         threshold = ELBERETH_REST_UNTIL if resting else ELBERETH_REST_BELOW
         # a fast hitter (a leocrotta took a dive from 100 to 14 HP in 6 turns) can't be outrun: hide
         # behind Elbereth as soon as HP falls fast, not only below 40%
-        falling = not resting and self._fast_hp_loss()
+        falling = not resting and (self._fast_hp_loss() or self._ttd_low())
         if (bl.hitpoints >= threshold * bl.max_hitpoints and not falling) or \
                 agent.current_level().dungeon_number == GEHENNOM:
             self._elbereth_resting = False
@@ -2020,7 +2035,7 @@ class DiveLogic:
                 agent.current_level().key() == self.castle.castle_key:
             yield False   # (also after the castle mode gave up: pwc-dp3 jf27-s0 retreated onto Medusa's level)
         crowd = self._crowded_arrival()
-        in_trouble = bl.hitpoints < RETREAT_BELOW * bl.max_hitpoints or self._fast_hp_loss()
+        in_trouble = bl.hitpoints < RETREAT_BELOW * bl.max_hitpoints or self._fast_hp_loss() or self._ttd_low(4.0)
         if crowd is None and (RETREAT_BELOW <= 0 or not in_trouble or not self._near_hostiles(radius=3)):
             yield False
         if DIG_ESCAPE and crowd is None and self._dig_escape_action() is not None:
