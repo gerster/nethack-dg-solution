@@ -1451,8 +1451,7 @@ class DiveLogic:
         return jf_config.RANGED_ON_ELB and \
             self.agent.blstats.time - self._ranged_hit_turn <= jf_config.RANGED_BREAK_TURNS
 
-    @Strategy.wrap
-    @_hold_loop
+
     def _ttd_low(self, below=5.0):
         """(ours) JF_TRIP_ESCAPE: turns-to-death from the adjacent monsters (mhitu.c to-hit, monst.c attacks) below
         `below`. Trip deaths Minetown -> Sokoban went from half HP to dead in a median 12 turns (owlbear, ogre,
@@ -1468,6 +1467,8 @@ class DiveLogic:
         dpt = sum(escalation.their_dpt(getattr(m[3], 'mname', ''), bl.armor_class) for m in adj)
         return dpt > 0 and bl.hitpoints / dpt < below
 
+    @Strategy.wrap
+    @_hold_loop
     def elbereth_rest(self):
         agent = self.agent
         bl = agent.blstats
