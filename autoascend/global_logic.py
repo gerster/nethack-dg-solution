@@ -259,7 +259,14 @@ class GlobalLogic:
         yield True
 
         def push_bolder(ty, tx, dy, dx):
+            tries = self.__dict__.setdefault('_soko_push_tries', {})
+            pkey = (self.agent.current_level().key(), ty, tx, dy, dx)
             while 1:
+                if os.environ.get("JF_SOKO_WAIT") == "1":
+                    # (ours) whatever the game answers: at most 20 attempts at one push (35,515 'E' in 500 turns seen)
+                    tries[pkey] = tries.get(pkey, 0) + 1
+                    if tries[pkey] > 20:
+                        return False
                 if self.agent.bfs()[ty, tx] == -1:
                     return False
                 self.agent.go_to(ty, tx, debug_tiles_args=dict(color=(255, 255, 255), is_path=True))
@@ -991,8 +998,12 @@ class GlobalLogic:
 
             elif self.milestone == Milestone.SOLVE_SOKOBAN:
                 # TODO: fix the condition, monster can destroy doors
-                condition = lambda: self.agent.current_level().key() == (Level.SOKOBAN, 1) and \
-                                    not utils.isin(self.agent.current_level().objects, G.DOOR_CLOSED).any()
+                since_v = self._milestone_since.setdefault(self.milestone, self.agent.blstats.time)
+                vcap = int(os.environ.get("JF_SOKO_SOLVE_TURNS", 8000)) if os.environ.get("JF_SOKO_WAIT") == "1" else 0
+                # (ours) a total Sokoban budget (one game spent 19,000 turns on level 3 without a stall-skip)
+                condition = lambda: (self.agent.current_level().key() == (Level.SOKOBAN, 1) and
+                                     not utils.isin(self.agent.current_level().objects, G.DOOR_CLOSED).any()) or \
+                    (vcap and self.agent.blstats.time - since_v > vcap)
                 level = (Level.SOKOBAN, 1)
 
             elif self.milestone == Milestone.FIND_MINES_END:
