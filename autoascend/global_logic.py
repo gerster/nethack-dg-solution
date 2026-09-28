@@ -1143,6 +1143,11 @@ class GlobalLogic:
                 .condition(lambda: self.milestone == Milestone.SOLVE_SOKOBAN and
                                    self.agent.current_level().dungeon_number == Level.SOKOBAN)
             ])
+            # (ours) route hooks at the top of the chain: checked whatever the tour is doing (travel included)
+            .preempt(self.agent, [
+                self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
+                self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
+            ])
             .preempt(self.agent, [
                 self.offer_corpses().preempt(self.agent, [
                     self.agent.eat_corpses_from_ground().condition(lambda: self.agent.blstats.hunger_state >= Hunger.NOT_HUNGRY),
