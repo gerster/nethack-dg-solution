@@ -1,4 +1,5 @@
 import contextlib
+import os
 import re
 from functools import partial
 from itertools import chain
@@ -917,11 +918,16 @@ class Inventory:
             is_dragonscale_armor = item.object.metal == O.DRAGON_HIDE
 
             allowed_statuses = [Item.UNCURSED, Item.BLESSED] + ([Item.UNKNOWN] if allow_unknown_status else [])
-            if item.status not in allowed_statuses and not is_dragonscale_armor:
+            # (ours) JF_ARMOR_RISK: plain (non-magic) armor of unknown curse status is worth wearing when it beats
+            # the slot by >= 2 AC: mkobj.c curses ~10% of armor with -rne(3), stuck on but still ahead. Magic
+            # appearances (levitation/fumbling boots, dunce cap, opposite alignment) stay excluded.
+            risky = os.environ.get("JF_ARMOR_RISK") == "1" and item.status == Item.UNKNOWN and \
+                not allow_unknown_status and getattr(item.object, 'mgc', 1) == 0
+            if item.status not in allowed_statuses and not is_dragonscale_armor and not risky:
                 continue
 
             slot = item.object.sub
-            ac = item.get_ac()
+            ac = item.get_ac() + (2 if risky else 0)
 
             if self.agent.character.role == Character.MONK and slot == O.ARM_SUIT:
                 continue
