@@ -2800,7 +2800,9 @@ class Agent:
         # when Weak if it is safe) should make those failures rarer and raise progression for every character
         # the dive eats what it carries as soon as it is Hungry: its prayers are for HP emergencies
         # (a dive fainted at Dlvl 6 and died fighting); the tour keeps DT6A's hoard-and-pray policy
-        diving = self.global_logic.dive.diving
+        # (ours) JF_EAT_WHEN_HUNGRY: the long Sokoban route fainted mid-fight carrying food rations (up to 9) under the
+        # tour's hoard-and-pray policy: eat what we carry as soon as Hungry, like the dive
+        diving = self.global_logic.dive.diving or os.environ.get("JF_EAT_WHEN_HUNGRY") == "1"
         if not diving and not self.prayer_failed and self.blstats.hunger_state < Hunger.FAINTING and \
                 (self.blstats.hunger_state == Hunger.HUNGRY or self.is_safe_to_pray(self.SAFE_HUNGER_PRAYER_GAP)) \
                 and not (self.blstats.hunger_state >= Hunger.WEAK and self._eat_before_praying()):
