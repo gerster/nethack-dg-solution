@@ -38,6 +38,23 @@ _INTR_LOSS = {"You feel warmer": "cold_res", "You feel cooler": "fire_res", "You
               "You feel slower": "speed", "You feel clumsy": "stealth", "You feel conductive": "shock_res"}
 
 
+# (ours) analysis only: items whose presence we want to measure (true identity from the glyph -- NLE leaks it;
+# the bot itself never sees these fields)
+_WANTED = {"magic lamp", "slow digestion", "levitation", "free action", "conflict", "regeneration", "teleport control",
+           "amulet of life saving", "amulet of reflection", "speed boots", "levitation boots", "gauntlets of power",
+           "magic marker", "enchant armor", "enchant weapon", "remove curse", "wishing", "bag of holding",
+           "unicorn horn", "blindfold", "towel", "gain level", "full healing", "magic resistance", "cloak of magic resistance",
+           "gray dragon scale mail", "silver dragon scale mail", "digging", "sleep", "cold", "fire", "lightning", "death",
+           "teleportation", "genocide", "charging", "oil lamp", "tinning kit", "lizard corpse"}
+
+
+def _true_name(glyph):
+    import nle.nethack as nh
+    if not nh.glyph_is_object(glyph):
+        return None
+    return nh.OBJ_NAME(nh.objclass(nh.glyph_to_obj(glyph)))
+
+
 class Bot:
     def __init__(self) -> None:
         self._driver = AutoAscendDriver()
@@ -141,6 +158,15 @@ class Bot:
                         "n_mons": len(mons), "max_diff": max((m[2] for m in mons), default=0),
                         "near_diff": max((m[2] for m in mons if m[0] <= 5), default=0), "steps": self._steps,
                         "cond": int(b[25]), "intr": sorted(self._intr)}
+                if t >= getattr(self, "_inv_t", -1) + 250:      # inventory with true identities, every 250 turns
+                    self._inv_t = t
+                    snap["inv"] = [[s, _true_name(int(gl))] for s, gl in zip(inv, obs["inv_glyphs"]) if s]
+                    seen = {}
+                    for gl in np.unique(g):
+                        name = _true_name(int(gl))
+                        if name in _WANTED:
+                            seen[name] = int((g == gl).sum())
+                    snap["seen"] = seen
                 with open(Path(_FORENSICS) / f"snap-{os.getpid()}-{self._game}.jsonl", "a") as f:
                     f.write(json.dumps(snap) + "\n")
         except Exception:  # noqa: BLE001
