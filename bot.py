@@ -64,6 +64,7 @@ class Bot:
         self._steps, self._game = 0, self._game + 1
         self._maxd, self._castle_turn, self._castle_depth, self._last_turn = 0, None, None, 0
         self._excal_turn = self._excal_depth = self._excal_xl = None
+        self._soko = None
         self._wd_turn, self._wd_since, self._wd_fired = -1, 0.0, False
         if _FORENSICS:
             import collections
@@ -280,12 +281,25 @@ class Bot:
             if getattr(self, "_castle_turn", None) is None and (jf_castle or in_gehennom or
                                                                 np.isin(obs["glyphs"], (2394, 2395, 2396, 2397)).any()):
                 self._castle_turn, self._castle_depth = int(b[20]), int(b[12])
+            # (ours) Sokoban route tracking: first turn in Sokoban, highest Sokoban level (1 = top), max milestone
+            sk = getattr(self, "_soko", None) or {"entered": None, "top": None, "milestone": None}
+            if int(b[23]) == 4:
+                sk["entered"] = sk["entered"] or int(b[20])
+                lvl = int(b[24])
+                sk["top"] = lvl if sk["top"] is None else min(sk["top"], lvl)
+            ph = self._phase() or ""
+            order = ["BE_ON_FIRST_LEVEL", "FIND_GNOMISH_MINES", "FIND_MINETOWN", "FIND_SOKOBAN", "SOLVE_SOKOBAN",
+                     "FIND_MINES_END", "GO_DOWN"]
+            m = ph.split(":")[-1]
+            if m in order and (sk["milestone"] is None or order.index(m) > order.index(sk["milestone"])):
+                sk["milestone"] = m
+            self._soko = sk
             if _PROGRESS and (self._steps % 500 == 0 or getattr(self, "_castle_turn", None) == int(b[20])):
                 (Path(_PROGRESS) / f"summary-{os.getpid()}-{self._game}.json").write_text(json.dumps(
                     {"castle_turn": getattr(self, "_castle_turn", None), "castle_depth": getattr(self, "_castle_depth", None),
                      "excal_turn": getattr(self, "_excal_turn", None), "excal_depth": getattr(self, "_excal_depth", None),
                      "excal_xl": getattr(self, "_excal_xl", None), "xl": int(b[18]),
-                     "dnum": int(b[23]), "phase": self._phase(),
+                     "dnum": int(b[23]), "phase": self._phase(), "soko": getattr(self, "_soko", None),
                      "max_depth": self._maxd, "last_turn": self._last_turn}))
         except Exception:  # noqa: BLE001
             pass

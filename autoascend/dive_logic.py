@@ -1075,6 +1075,9 @@ class DiveLogic:
             agent.blstats.hunger_state >= Hunger.WEAK and not agent.edible_carried_food()
         rescue = rescue or (EARLY_DIVE and gl.milestone == Milestone.BE_ON_FIRST_LEVEL and
                             agent.blstats.time >= EARLY_DIVE_TURN)
+        if os.environ.get("JF_SOKO_ROUTE") == "1" and gl.milestone < Milestone.FIND_MINES_END and \
+                not (rescue or late_rescue):
+            return False   # (ours) the route: Mines -> Minetown -> Sokoban (solved) -> Mines' End before any dive
         # planned early dive: leave the grind at EARLY_DIVE_XL, take a dwarf's pick-axe in the Mines and dig
         # the main dungeon under Elbereth. Random monsters are capped at difficulty (depth + XL) / 2, so a
         # low-XL digger meets weaker ones (our XL-10 dives died at Dlvl 10-12 to air elementals, Elvenkings
