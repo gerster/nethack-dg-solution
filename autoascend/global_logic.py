@@ -423,6 +423,48 @@ class GlobalLogic:
 
         self.agent.inventory.drop(items_to_drop)
 
+    _GOOD_RINGS = ('slow digestion', 'free action', 'poison resistance', 'protection', 'increase damage')
+
+    @utils.debug_log('wear_good_rings')
+    @Strategy.wrap
+    def wear_good_rings(self):
+        """(ours) JF_RINGS: put on identified good rings, best first, at most two. Each ring costs hunger (eat.c
+        gethungry: +1 per 20 turns), and food is what this bot runs out of, so the list is short: slow digestion
+        (cancels it), free action, poison resistance; protection / increase damage only with a known plus."""
+        agent = self.agent
+        if agent.character.prop.polymorph or agent.get_visible_monsters():
+            yield False
+        rings = [i for i in agent.inventory.items if i.category == nh.RING_CLASS]
+        worn = [i for i in rings if i.equipped]
+        if len(worn) >= 2:
+            yield False
+        worn_names = {i.object.name for i in worn if i.is_unambiguous()}
+        cands = []
+        for i in rings:
+            if i.equipped or not i.is_unambiguous() or i.object.name not in self._GOOD_RINGS or \
+                    i.object.name in worn_names:
+                continue
+            if i.object.name in ('protection', 'increase damage') and not (i.modifier is not None and i.modifier > 0):
+                continue
+            cands.append((self._GOOD_RINGS.index(i.object.name), i))
+        if not cands:
+            yield False
+        yield True
+        ring = min(cands, key=lambda c: c[0])[1]
+        letter = agent.inventory.items.get_letter(ring)
+
+        def gen():
+            if 'What do you want to put on?' not in agent.single_message:
+                return
+            yield letter
+            if 'Which ring-finger' in agent.single_message:
+                yield 'r'
+
+        with agent.atom_operation():
+            agent.step(A.Command.PUTON, gen())
+        agent.log(f'RING put on {ring.text!r}: {(agent.message or "")[:80]!r}')
+        agent.inventory.items.update(force=True)
+
     @utils.debug_log('read_unknown_scrolls')
     @Strategy.wrap
     def read_unknown_scrolls(self):
@@ -720,6 +762,7 @@ class GlobalLogic:
                 # at (near) full HP with a prayer in hand, as astra did (full HP, retreat ready)
                 self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
                 self.read_unknown_scrolls().condition(lambda: os.environ.get("JF_READ_SCROLLS") == "1").every(50),
+                self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
             ])
         )
 
