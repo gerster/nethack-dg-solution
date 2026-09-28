@@ -227,11 +227,21 @@ class GlobalLogic:
         self.dive.update()
 
         if not self.agent.character.prop.hallu:
+            # (ours) JF_SOKO_FIND: the Oracle's level also announces itself by sound (sounds.c dosounds, oracle
+            # branch) or by its centre's fountains, long before the Oracle herself is in view
+            lv = self.agent.current_level()
+            if os.environ.get("JF_SOKO_FIND") == "1" and self.oracle_level is None and \
+                    lv.dungeon_number == Level.DUNGEONS_OF_DOOM and 5 <= lv.level_number <= 9 and \
+                    (any(t in (self.agent.message or '') for t in ('a strange wind', 'convulsive ravings',
+                                                                  'snoring snakes', 'No more woodchucks', 'a loud ZOT'))
+                     or int(utils.isin(lv.objects, G.FOUNTAIN).sum()) >= 4):
+                self.oracle_level = lv.key()
+                self.agent.log(f'SOKO Oracle level identified: {lv.key()}')
             if utils.isin(self.agent.glyphs, G.ORACLE).any():
                 if self.oracle_level is None:
                     self.oracle_level = self.agent.current_level().key()
-                else:
-                    assert self.oracle_level == self.agent.current_level().key()
+                elif self.oracle_level != self.agent.current_level().key():
+                    self.oracle_level = self.agent.current_level().key()   # (ours) a real sighting overrides a guess
 
             if self.agent.current_level().dungeon_number == Level.GNOMISH_MINES and \
                     utils.isin(self.agent.glyphs, G.SHOPKEEPER).any():
@@ -271,6 +281,10 @@ class GlobalLogic:
                         waits[key] = waits.get(key, 0) + 1
                         self.agent.search(3)
                         continue
+                    if os.environ.get("JF_SOKO_WAIT") == "1" and 'in vain' in message:
+                        waits[('vain',) + key] = waits.get(('vain',) + key, 0) + 1
+                        if waits[('vain',) + key] > 5:
+                            return False    # (ours) blocked behind: 12,000 'in vain' pushes seen on the top level
                     if self.agent.bfs()[ty + dy, tx + dx] != -1:
                         self.agent.go_to(ty + dy, tx + dx, debug_tiles_args=dict(color=(255, 255, 255), is_path=True))
                         continue
@@ -487,8 +501,7 @@ class GlobalLogic:
         by level back to the main dungeon (the tour's level search bounced between Mines 1-3 for thousands of turns)."""
         agent = self.agent
         level = agent.current_level()
-        if self.milestone != Milestone.FIND_SOKOBAN or level.dungeon_number != Level.GNOMISH_MINES or \
-                agent.get_visible_monsters():
+        if self.milestone != Milestone.FIND_SOKOBAN or level.dungeon_number != Level.GNOMISH_MINES:
             yield False
         ups = list(zip(*utils.isin(level.objects, G.STAIR_UP).nonzero()))
         dis = agent.bfs()
