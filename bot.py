@@ -198,7 +198,9 @@ class Bot:
             d = Path(_PROGRESS) / f"g{os.getpid() % 100000 * 10 + self._game % 10}"
             d.mkdir(parents=True, exist_ok=True)
             msg = bytes(obs["message"]).split(b"\0")[0].decode("latin-1").strip()
-            if msg:
+            noise = ("#", "Showing known terrain", "What do you want", "In what direction", "Call a", "Never mind",
+                     "Unknown command", "You see no objects", "There is ", "You see here", "Things that are here")
+            if msg and not msg.startswith(noise):
                 self._last_msg = msg
             adj = []
             try:
