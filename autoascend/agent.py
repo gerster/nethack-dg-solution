@@ -3057,10 +3057,20 @@ class Agent:
             inactivity_counter = 0
             forced_turns = 0
             turn_after_forced = None
+            clock_cycles, clock_seen = 0, None
             while 1:
                 inactivity_counter += 1
                 if self.step_count != last_step:
                     inactivity_counter = 0
+                # (ours) a panic loop that does take steps (ESC, ESC, retry) but never lets game time pass: the
+                # inactivity rule above never fires. Sokoban games sat in 'no such food is lying here' / 'items below
+                # me changed' loops until the hang watchdog ended them at full HP. 8 cycles on one turn -> pass a turn.
+                t_now = getattr(getattr(self, 'blstats', None), 'time', None)
+                clock_cycles = clock_cycles + 1 if t_now == clock_seen else 0
+                clock_seen = t_now
+                if clock_cycles >= 8:
+                    self._pass_turn_after_error = True
+                    clock_cycles = 0
 
                 if self._random_walk_steps > 0:
                     self._random_walk_steps -= 1
