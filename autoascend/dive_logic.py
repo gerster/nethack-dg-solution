@@ -1804,10 +1804,18 @@ class DiveLogic:
         with agent.atom_operation():
             agent.step(A.Command.PUTON, put_on())
             seen = []
-            if agent.character.prop.blind:
+            blind_now = bool(agent.last_observation['blstats'][nh.NLE_BL_CONDITION] & nh.BL_MASK_BLIND)
+            put_msg = (agent.message or '')[:80]
+            if blind_now:
+                # raw map glyphs: get_visible_monsters() keeps only monsters we can path to, and a level we just
+                # arrived on is almost unmapped, so every telepathically sensed monster was filtered out
                 bl = agent.blstats
-                seen = [(max(abs(m[1] - bl.y), abs(m[2] - bl.x)), getattr(m[3], 'mname', '?'), m[3])
-                        for m in agent.get_visible_monsters()]
+                g = agent.last_observation['glyphs']
+                for yy, xx in zip(*((g >= nh.GLYPH_MON_OFF) & (g < nh.GLYPH_PET_OFF)).nonzero()):
+                    if (int(yy), int(xx)) == (bl.y, bl.x):
+                        continue
+                    mon = MON.permonst(int(g[yy, xx]))
+                    seen.append((max(abs(int(yy) - bl.y), abs(int(xx) - bl.x)), mon.mname, mon))
             agent.inventory.items.update(force=True)
             worn = next((i for i in agent.inventory.items if i.objs[0].name in ('blindfold', 'towel') and i.equipped),
                         None)
@@ -1829,7 +1837,8 @@ class DiveLogic:
         if ravens >= 3:
             danger.append((0, f'{ravens} ravens'))
         self._scout_danger = (key, danger) if danger else None
-        agent.log(f'SCOUT {key}: {len(seen)} minds; danger within {SCOUT_RADIUS}: {sorted(danger)[:6]}')
+        agent.log(f'SCOUT {key}: blind={blind_now} ({put_msg!r}) {len(seen)} minds; danger within {SCOUT_RADIUS}: '
+                  f'{sorted(danger)[:6]}')
         jf_log.log(f'SCOUT depth={agent.blstats.depth} minds={len(seen)} danger={sorted(danger)[:6]}')
 
     def _crowded_arrival(self):
