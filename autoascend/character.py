@@ -289,6 +289,16 @@ class Character:
         self.teleportitis = False
         self.teleport_control = False
 
+    def _track_telepathy(self, msg):
+        # (ours) eat.c givit: 'You feel a strange mental acuity.' (a floating eye always conveys it);
+        # sit.c attrcurse: 'Your senses fail!'
+        if 'strange mental acuity' in msg:
+            if not getattr(self, 'telepathic', False):
+                self.agent.log('INTRINSIC telepathy')
+            self.telepathic = True
+        if 'Your senses fail' in msg:
+            self.telepathic = False
+
     def _track_teleport(self, msg):
         # eat.c cpostfx: 'You feel very jumpy.' (hallucinating: 'diffuse.') gives teleportitis, 'You feel in control
         # of yourself.' ('centered in your personal space.') teleport control; sit.c attrcurse: 'You feel less jumpy.'
@@ -312,6 +322,7 @@ class Character:
             if 'You feel purified.' in self.agent.message:
                 self.is_lycanthrope = False
             self._track_teleport(self.agent.message)
+            self._track_telepathy(self.agent.message)
             return
         # every message since the last update: infections and changes happen inside atomic operations
         # (fights, searches), and the old check of the last message alone missed some of them
@@ -322,6 +333,7 @@ class Character:
         self._history_seen = len(history)
         msg = ' '.join(history[start:] + [self.agent.message])
         self._track_teleport(msg)
+        self._track_telepathy(msg)
         # infected while fainted or asleep the message is 'You dream that you feel feverish.' (75 of 591
         # infections in the dev runs): the old exact match never saw it, so no cure prayer came and the
         # bot went on eating jackal corpses (jf25 s10: 'You cannibal!', Luck -2..-5, next prayer failed)

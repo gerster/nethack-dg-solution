@@ -93,6 +93,7 @@ RETREAT_WINDOW = 3
 # onto Dlvl 12 among a leocrotta, ogre king, soldier ants, killer bee, Woodland-elf, ...)
 CROWD_SIZE = 3
 CROWD_RADIUS = 6
+SCOUT_RADIUS = 12   # (ours) JF_SCOUT
 BOSS_MONSTERS = ('minotaur', 'ettin', 'titan', 'lich', 'demilich', 'master lich', 'arch-lich',
                  'purple worm', 'green slime', 'cockatrice', 'Olog-hai', 'ogre king', 'soldier',
                  'sergeant', 'lieutenant', 'captain', 'mind flayer', 'master mind flayer',
@@ -854,6 +855,8 @@ class DiveLogic:
             elif turn - pturn > 3:
                 self._arrival_pending = None
         if key != self._last_key:
+            if os.environ.get("JF_SCOUT") == "1" and self.diving and agent.blstats.depth >= 10:
+                self._scout_due = key          # (ours) scout_arrival: blindfold + telepathy look at this level
             agent.log(f'DIVE level {key} depth {agent.blstats.depth}')
             self._last_key = key
             # diagnostics (power.py): what the character would bring to the Castle
@@ -1773,6 +1776,62 @@ class DiveLogic:
         recent = [hp for t, hp in self._hp_history if t >= bl.time - RETREAT_WINDOW]
         return bool(recent) and max(recent) - bl.hitpoints >= RETREAT_FAST_LOSS * bl.max_hitpoints
 
+    @Strategy.wrap
+    def scout_arrival(self):
+        """(ours) JF_SCOUT: on arriving at Dlvl 10+ while diving, a telepathic hero with a blindfold/towel puts it
+        on for a turn: blind + telepathy shows every monster with a mind on the level (display.c: sensemon).
+        An Elbereth-ignorer, a boss or a raven flock within SCOUT_RADIUS makes the arrival 'crowded' (retreat up
+        the stairs we came down, when we did) and is logged either way."""
+        agent = self.agent
+        key = agent.current_level().key()
+        if getattr(self, '_scout_due', None) != key:
+            yield False
+        self._scout_due = None
+        if not getattr(agent.character, 'telepathic', False) or agent.character.prop.blind or \
+                getattr(agent, '_feye_blindfold_stuck', False) or agent.character.prop.polymorph:
+            yield False
+        tool = next((i for i in agent.inventory.items if i.objs[0].name in ('blindfold', 'towel') and
+                     not i.equipped and i.status != i.CURSED), None)
+        if tool is None:
+            yield False
+        yield True
+        letter = agent.inventory.items.get_letter(tool)
+
+        def put_on():
+            if 'What do you want to put on?' in agent.single_message:
+                yield letter
+
+        with agent.atom_operation():
+            agent.step(A.Command.PUTON, put_on())
+            seen = []
+            if agent.character.prop.blind:
+                bl = agent.blstats
+                seen = [(max(abs(m[1] - bl.y), abs(m[2] - bl.x)), getattr(m[3], 'mname', '?'), m[3])
+                        for m in agent.get_visible_monsters()]
+            agent.inventory.items.update(force=True)
+            worn = next((i for i in agent.inventory.items if i.objs[0].name in ('blindfold', 'towel') and i.equipped),
+                        None)
+            if worn is not None:
+                wletter = agent.inventory.items.get_letter(worn)
+
+                def remove():
+                    if 'What do you want to remove?' in agent.single_message:
+                        yield wletter
+
+                agent.step(A.Command.REMOVE, remove())
+            if agent.character.prop.blind:
+                agent.log('SCOUT blindfold stuck')
+                agent._feye_blindfold_stuck = True
+            agent.inventory.items.update(force=True)
+        ravens = sum(1 for dist, name, _ in seen if name == 'raven' and dist <= SCOUT_RADIUS)
+        danger = [(dist, name) for dist, name, mon in seen if dist <= SCOUT_RADIUS and
+                  (self._ignores_elbereth(mon) or name in BOSS_MONSTERS)]
+        if ravens >= 3:
+            danger.append((0, f'{ravens} ravens'))
+        self._scout_danger = (key, danger) if danger else None
+        agent.log(f'SCOUT {key}: {len(seen)} minds; danger within {SCOUT_RADIUS}: {sorted(danger)[:6]}')
+        jf_log.log(f'SCOUT depth={agent.blstats.depth} minds={len(seen)} danger={sorted(danger)[:6]}')
+
     def _crowded_arrival(self):
         """Just walked down into a crowd or next to a boss: (level key, stairs above) to retreat to."""
         agent = self.agent
@@ -1792,6 +1851,9 @@ class DiveLogic:
                     getattr(m[3], 'mname', '') in BOSS_MONSTERS]
         if len(near) >= CROWD_SIZE or any(getattr(m[3], 'mname', '') in BOSS_MONSTERS for m in near):
             return above
+        sd = getattr(self, '_scout_danger', None)
+        if sd is not None and sd[0] == key:
+            return above               # (ours) JF_SCOUT: the blindfold look found something we don't fight here
         return None
 
     @Strategy.wrap
