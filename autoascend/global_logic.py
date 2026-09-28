@@ -423,6 +423,62 @@ class GlobalLogic:
 
         self.agent.inventory.drop(items_to_drop)
 
+    @utils.debug_log('read_unknown_scrolls')
+    @Strategy.wrap
+    def read_unknown_scrolls(self):
+        """(ours) JF_READ_SCROLLS: read-test an unidentified scroll when it is safe. objects.c odds: identify 18%,
+        enchant weapon 8%, enchant armor 7% (AC), remove curse 6.5%, teleport 5.5%, mapping 4.5% vs destroy armor
+        3.2%, amnesia 3.5%, fire 3%, create monster 4.5%, punishment 1.5%. Genocide asks for a species: ravens
+        (Medusa-3's flock, the top pre-Castle killer); other menus/prompts get ESC."""
+        agent = self.agent
+        bl = agent.blstats
+        cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
+        level = agent.current_level()
+        if agent.character.prop.polymorph or agent.character.prop.blind or \
+                cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_BLIND) or \
+                bl.hitpoints < 0.9 * bl.max_hitpoints or agent.get_visible_monsters() or \
+                level.dungeon_number == Level.SOKOBAN or level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]:
+            yield False
+        done = self.__dict__.setdefault('_read_labels', set())
+        scroll = next((i for i in flatten_items(agent.inventory.items)
+                       if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')
+                       and 'unlabeled' not in (i.text or '') and i.status != Item.CURSED and
+                       i.text.split(' labeled ')[-1].split(' (')[0] not in done), None)
+        if scroll is None:
+            yield False
+        yield True
+        label = scroll.text.split(' labeled ')[-1].split(' (')[0]
+        done.add(label)
+        scroll = agent.inventory.move_to_inventory(scroll)
+        letter = agent.inventory.items.get_letter(scroll)
+        agent.log(f'READ testing {scroll.text!r}')
+
+        def screen():
+            obs = agent.last_observation
+            return '\n'.join(bytes(r).decode('latin-1') for r in obs['tty_chars']) if obs is not None else ''
+
+        with agent.atom_operation():
+            agent.step(A.Command.READ)
+            if 'What do you want to read?' not in (agent.single_message or agent.message):
+                agent.step(A.Command.ESC)
+                return
+            agent.type_text(letter)
+            for _ in range(4):
+                msg = agent.message or ''
+                scr = screen()
+                if 'genocide' in msg and ('What monster' in msg or 'What class' in msg):
+                    agent.type_text('raven' if 'What monster' in msg else 'B')
+                    agent.step(A.MiscAction.MORE)
+                    agent.log('READ genocide: ravens')
+                    continue
+                if 'What would you like to identify' in scr or 'What do you want to charge' in msg or \
+                        'Where do you want to center' in msg or 'Pick an object' in msg:
+                    agent.step(A.Command.ESC)
+                    continue
+                break
+        agent.log(f'READ result: {(agent.message or "")[:100]!r}')
+        agent.inventory.items.update(force=True)
+
     @utils.debug_log('dip_for_excalibur')
     @Strategy.wrap
     def dip_for_excalibur(self):
@@ -627,6 +683,7 @@ class GlobalLogic:
                 # hypothesis: fountain dips summon water demons (killed an XL9 elite game); dip only
                 # at (near) full HP with a prayer in hand, as astra did (full HP, retreat ready)
                 self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
+                self.read_unknown_scrolls().condition(lambda: os.environ.get("JF_READ_SCROLLS") == "1").every(50),
             ])
         )
 
@@ -951,6 +1008,9 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.dive.scout_arrival(),
+            ])
+            .preempt(self.agent, [
+                self.dive.gemini_danger().condition(lambda: os.environ.get("JF_GEMINI_DANGER") == "1"),
             ])
             # a digger with room to dig finishes the hole instead of walking to a fight
             .preempt(self.agent, [

@@ -1777,6 +1777,93 @@ class DiveLogic:
         return bool(recent) and max(recent) - bl.hitpoints >= RETREAT_FAST_LOSS * bl.max_hitpoints
 
     @Strategy.wrap
+    def gemini_danger(self):
+        """(ours) JF_GEMINI_DANGER: when turns-to-death < 3 (HP / expected damage per turn of adjacent monsters,
+        escalation.their_dpt), ask Gemini to choose from actions this code can execute with what we carry.
+        At most once per 20 turns, 12 s timeout, 'code' (the normal strategies) on any failure."""
+        agent = self.agent
+        bl = agent.blstats
+        if bl.time - getattr(self, '_gem_last', -99) < 20 or agent.character.prop.polymorph:
+            yield False
+        try:
+            import escalation
+        except Exception:  # noqa: BLE001
+            yield False
+        adj = [m for m in agent.get_visible_monsters() if utils.adjacent((bl.y, bl.x), (m[1], m[2]))]
+        dpt = sum(escalation.their_dpt(getattr(m[3], 'mname', ''), bl.armor_class) for m in adj)
+        if dpt <= 0 or bl.hitpoints / dpt >= 3:
+            yield False
+        self._gem_last = bl.time
+        items = list(flatten_items(agent.inventory.items))
+        opts = {'code': None}
+        opts['pray'] = ('pray', None)
+        if agent.can_engrave() and not any(self._melee_ignores_elbereth(m[3]) for m in adj):
+            opts['elbereth'] = ('elbereth', None)
+        here = agent.current_level().objects[bl.y, bl.x]
+        if here in G.STAIR_UP:
+            opts['upstairs'] = ('up', None)
+        for i in items:
+            if i.is_unambiguous() or i.category not in (nh.WAND_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS):
+                continue   # unknown wands/potions/scrolls first; identified wands/potions below
+            verb = {nh.WAND_CLASS: 'zap', nh.POTION_CLASS: 'quaff', nh.SCROLL_CLASS: 'read'}[i.category]
+            opts.setdefault(f'{verb} {i.text[:40]}', (verb, i))
+            if len(opts) > 12:
+                break
+        for i in items:
+            if i.category in (nh.WAND_CLASS, nh.POTION_CLASS) and i.is_unambiguous() and len(opts) <= 14:
+                verb = 'zap' if i.category == nh.WAND_CLASS else 'quaff'
+                opts.setdefault(f'{verb} {i.text[:40]}', (verb, i))
+        names = [getattr(m[3], 'mname', '?') for m in adj]
+        prompt = (f"NetHack 3.6, lawful dwarven Valkyrie bot about to die: HP {bl.hitpoints}/{bl.max_hitpoints}, "
+                  f"AC {bl.armor_class}, XL {bl.experience_level}, Dlvl {bl.depth}, turn {bl.time}. Adjacent: {names}. "
+                  f"Expected damage/turn {dpt:.1f} (~{bl.hitpoints / dpt:.1f} turns to live). Prayer: the bot last "
+                  f"prayed at turn {getattr(agent, 'last_prayer_turn', None)}. Message: {(agent.message or '')[:120]!r}. "
+                  f"Pick the single best action. 'code' = let the normal fighting logic continue. Options: {list(opts)}")
+        choice = 'code'
+        try:
+            import json as _json
+            import urllib.request
+            key = open(os.path.expanduser("~/.config/gemini/key")).read().strip()
+            body = {"contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 512},
+                                         "responseSchema": {"type": "OBJECT", "properties": {
+                                             "action": {"type": "STRING", "enum": list(opts)}, "reason": {"type": "STRING"}},
+                                             "required": ["action", "reason"]}}}
+            model = os.environ.get("JF_ADVISOR_MODEL", "gemini-flash-latest")
+            req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                                         data=_json.dumps(body).encode(),
+                                         headers={"Content-Type": "application/json", "x-goog-api-key": key})
+            d = _json.load(urllib.request.urlopen(req, timeout=12))
+            ans = _json.loads("".join(q.get("text", "") for q in d["candidates"][0]["content"]["parts"] if not q.get("thought")))
+            if ans.get("action") in opts:
+                choice = ans["action"]
+            agent.log(f"GEMINI danger {names} ttd={bl.hitpoints / dpt:.1f}: {choice!r} ({ans.get('reason', '')[:100]})")
+            jf_log.log(f"GEMINI danger depth={bl.depth} adj={names} choice={choice}")
+        except Exception as e:  # noqa: BLE001
+            agent.log(f"GEMINI danger failed ({type(e).__name__})")
+        if choice == 'code':
+            yield False
+        yield True
+        verb, item = opts[choice]
+        target = min(adj, key=lambda m: m[0]) if adj else None
+        if verb == 'pray':
+            agent.pray()
+        elif verb == 'elbereth':
+            agent.engrave('Elbereth')
+        elif verb == 'up':
+            agent.move('<')
+        elif verb == 'zap' and target is not None:
+            agent.zap(item, agent.calc_direction(bl.y, bl.x, target[1], target[2]))
+        elif verb == 'quaff':
+            agent.inventory.quaff(item)
+        elif verb == 'read':
+            with agent.atom_operation():
+                agent.step(A.Command.READ)
+                agent.type_text(agent.inventory.items.get_letter(item))
+        else:
+            agent.search()
+
+    @Strategy.wrap
     def scout_arrival(self):
         """(ours) JF_SCOUT: on arriving at Dlvl 10+ while diving, a telepathic hero with a blindfold/towel puts it
         on for a turn: blind + telepathy shows every monster with a mind on the level (display.c: sensemon).
