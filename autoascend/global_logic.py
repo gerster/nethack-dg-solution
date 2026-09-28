@@ -557,6 +557,9 @@ class GlobalLogic:
         if self.milestone != Milestone.FIND_SOKOBAN or level.dungeon_number == Level.SOKOBAN or \
                 agent.character.prop.polymorph:
             yield False
+        if agent.blstats.experience_level < int(os.environ.get("JF_SOKO_MIN_XL", 0)) and \
+                level.dungeon_number != Level.GNOMISH_MINES:
+            yield False   # (ours) earn it first: explore normally (XP, loot) until XL JF_SOKO_MIN_XL, then go direct
         dis = agent.bfs()
         def reachable(glyphs):
             return [p for p in zip(*utils.isin(level.objects, glyphs).nonzero()) if dis[p] != -1]
@@ -1155,7 +1158,8 @@ class GlobalLogic:
                 the Dlvl 1 grind). GRIND_LEVELS: moving up to the next grind level (eg-gl-a public seed 11
                 spent 4,000 turns at XL 7 on Dlvl 3 before climbing to Dlvl 2), or out of the Mines a
                 random unexplored '>' took us into (seed 3 died on Mines 1)."""
-                if os.environ.get("JF_SOKO_FIND") == "1" and self.milestone == Milestone.FIND_SOKOBAN:
+                if os.environ.get("JF_SOKO_FIND") == "1" and self.milestone == Milestone.FIND_SOKOBAN and \
+                        self.agent.blstats.experience_level >= int(os.environ.get("JF_SOKO_MIN_XL", 0)):
                     # (ours) in transit to Sokoban: don't explore every level passed to exhaustion; explore only the
                     # entrance level (the Oracle's + 1) or, while the Oracle is unknown, the Oracle's range Dlvl 5-9
                     cur = self.agent.current_level()
