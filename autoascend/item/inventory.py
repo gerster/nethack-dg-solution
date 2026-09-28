@@ -790,14 +790,16 @@ class Inventory:
                                f'{nm} here; eat one? [ynq]' in self.agent.message for nm in names):
                             self.agent.type_text('y')
                             if os.environ.get("JF_EAT_FIX") == "1":
-                                self.items_below_me = None   # eaten (or partly): look again, no re-eat attempts
+                                # eaten (or partly): look again. Clear all three like _drop_state_after_error --
+                                # only items_below_me = None failed update()'s assert (4679 panics in big72A)
+                                self.items_below_me = self.letters_below_me = self.engraving_below_me = None
                             return True
                         self.agent.type_text('n')
                     # if "What do you want to eat?" in self.agent.message or \
                     #         "You don't have anything to eat." in self.agent.message:
                     said = (self.agent.message or '')[:80]
                     if os.environ.get("JF_EAT_FIX") == "1":
-                        self.items_below_me = None   # our view of the square was stale: look again
+                        self.items_below_me = self.letters_below_me = self.engraving_below_me = None  # stale: look again
                     if os.environ.get("JF_FOOD_DEBUG") == "1":
                         self.agent.step(A.Command.ESC)
                         self.agent.step(A.Command.LOOK)
