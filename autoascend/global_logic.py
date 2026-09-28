@@ -540,6 +540,18 @@ class GlobalLogic:
         agent.log(f'SOKO wearing the prize amulet: {(agent.message or "")[:80]!r}')
         agent.inventory.items.update(force=True)
 
+    def _soko_over_budget(self):
+        """(ours) JF_SOKO_WAIT: the Sokoban time budget, checked where the solver starts (a global preempt that the
+        tour's own milestone check never sees: one game sat 17,500 turns on the top level)."""
+        if os.environ.get("JF_SOKO_WAIT") != "1":
+            return False
+        since = self._milestone_since.setdefault(Milestone.SOLVE_SOKOBAN, self.agent.blstats.time)
+        if self.agent.blstats.time - since <= int(os.environ.get("JF_SOKO_SOLVE_TURNS", 8000)):
+            return False
+        self.agent.log(f'SOKO budget spent ({self.agent.blstats.time - since} turns): on to Mines\' End')
+        self.milestone = Milestone.FIND_MINES_END
+        return True
+
     @utils.debug_log('go_to_sokoban')
     @Strategy.wrap
     def go_to_sokoban(self):
@@ -1209,7 +1221,8 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.solve_sokoban_strategy()
                 .condition(lambda: self.milestone == Milestone.SOLVE_SOKOBAN and
-                                   self.agent.current_level().dungeon_number == Level.SOKOBAN)
+                                   self.agent.current_level().dungeon_number == Level.SOKOBAN and
+                                   not self._soko_over_budget())
             ])
             # (ours) route hooks at the top of the chain: checked whatever the tour is doing (travel included)
             .preempt(self.agent, [
