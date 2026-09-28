@@ -68,6 +68,13 @@ class Bot:
         if _FORENSICS:
             import collections
             self._flush_forensics()
+            try:
+                if getattr(self, "_esc", None) is not None:
+                    self._esc.close()
+                import escalation
+                self._esc = escalation.Detector(_FORENSICS, os.getpid(), self._game, self._driver)
+            except Exception:  # noqa: BLE001
+                self._esc = None
             self._ring, self._snap_t, self._lvl, self._lvl_since = collections.deque(maxlen=400), -1, None, 0
             self._nm_armed, self._nm_due, self._nm_k = True, None, 0     # near-miss windows (controls for deaths)
             self._intr = {"cold_res", "stealth"}
@@ -275,6 +282,11 @@ class Bot:
         action = self._driver.act(observation)
         if _FORENSICS:
             self._forensic(observation, action)
+            if getattr(self, "_esc", None) is not None:
+                try:
+                    self._esc.step(observation, int(action))
+                except Exception:  # noqa: BLE001 - logging must never break a game
+                    pass
             if self._steps % 1000 == 0:
                 self._flush_forensics()      # in case close() never comes (crash, kill)
         return action
@@ -282,6 +294,8 @@ class Bot:
     def close(self) -> None:
         if _FORENSICS:
             self._flush_forensics()
+            if getattr(self, "_esc", None) is not None:
+                self._esc.close()
         self._driver.close()
 
 
