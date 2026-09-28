@@ -1776,6 +1776,47 @@ class DiveLogic:
         recent = [hp for t, hp in self._hp_history if t >= bl.time - RETREAT_WINDOW]
         return bool(recent) and max(recent) - bl.hitpoints >= RETREAT_FAST_LOSS * bl.max_hitpoints
 
+    _DANGER_WANDS = ('teleportation', 'sleep', 'death', 'cold', 'fire', 'lightning', 'striking', 'magic missile',
+                     'slow monster')
+
+    @Strategy.wrap
+    def wand_danger(self):
+        """(ours) JF_WAND_DANGER: when turns-to-death < 4, zap the best identified wand at the most dangerous
+        adjacent monster: teleportation first for an Elbereth-ignorer or boss (a minotaur lands elsewhere on the
+        level), then sleep, the attack rays, striking (not a ray, so fight_heur's zap never used it), magic
+        missile, slow monster. Known-empty wands are skipped. At most once per 3 turns."""
+        agent = self.agent
+        bl = agent.blstats
+        if bl.time - getattr(self, '_wand_last', -99) < 3 or agent.character.prop.polymorph:
+            yield False
+        try:
+            import escalation
+        except Exception:  # noqa: BLE001
+            yield False
+        adj = [m for m in agent.get_visible_monsters() if utils.adjacent((bl.y, bl.x), (m[1], m[2]))]
+        if not adj:
+            yield False
+        dpts = [(escalation.their_dpt(getattr(m[3], 'mname', ''), bl.armor_class), m) for m in adj]
+        total = sum(d for d, _ in dpts)
+        if total <= 0 or bl.hitpoints / total >= 4:
+            yield False
+        dpt, target = max(dpts, key=lambda x: x[0])
+        tname = getattr(target[3], 'mname', '')
+        boss = self._ignores_elbereth(target[3]) or tname in BOSS_MONSTERS
+        wands = {}
+        for i in agent.inventory.items:
+            if i.category == nh.WAND_CLASS and i.is_unambiguous() and not agent.inventory.is_known_empty(i):
+                wands.setdefault(i.object.name, i)
+        order = [w for w in self._DANGER_WANDS if w in wands and (w != 'teleportation' or boss)]
+        if not order:
+            yield False
+        yield True
+        self._wand_last = bl.time
+        wand = wands[order[0]]
+        agent.log(f'WAND danger: zapping {wand.text!r} at {tname} (ttd {bl.hitpoints / total:.1f})')
+        jf_log.log(f'WAND danger depth={bl.depth} wand={order[0]} target={tname}')
+        agent.zap(wand, agent.calc_direction(bl.y, bl.x, target[1], target[2]))
+
     @Strategy.wrap
     def gemini_danger(self):
         """(ours) JF_GEMINI_DANGER: when turns-to-death < 3 (HP / expected damage per turn of adjacent monsters,

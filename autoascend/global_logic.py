@@ -763,6 +763,7 @@ class GlobalLogic:
                 self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
                 self.read_unknown_scrolls().condition(lambda: os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
+                self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
         )
 
@@ -1090,6 +1091,9 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.dive.gemini_danger().condition(lambda: os.environ.get("JF_GEMINI_DANGER") == "1"),
+            ])
+            .preempt(self.agent, [
+                self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
             # a digger with room to dig finishes the hole instead of walking to a fight
             .preempt(self.agent, [
