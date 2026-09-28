@@ -282,11 +282,21 @@ class Bot:
                                                                 np.isin(obs["glyphs"], (2394, 2395, 2396, 2397)).any()):
                 self._castle_turn, self._castle_depth = int(b[20]), int(b[12])
             # (ours) Sokoban route tracking: first turn in Sokoban, highest Sokoban level (1 = top), max milestone
-            sk = getattr(self, "_soko", None) or {"entered": None, "top": None, "milestone": None}
+            sk = getattr(self, "_soko", None) or {"entered": None, "top": None, "milestone": None, "prize": None}
             if int(b[23]) == 4:
                 sk["entered"] = sk["entered"] or int(b[20])
                 lvl = int(b[24])
                 sk["top"] = lvl if sk["top"] is None else min(sk["top"], lvl)
+                if lvl == 1 and not sk.get("prize"):
+                    # the prize (amulet of reflection or bag of holding, both unidentified): a new amulet or bag
+                    # appearing in the pack while on Sokoban's top level
+                    inv = [bytes(r).split(b"\0")[0].decode("latin-1") for r in obs["inv_strs"]]
+                    held = [t for t in inv if " amulet" in t or t.endswith(" bag") or " bag " in t or "bag of" in t]
+                    if "top_items" not in sk:
+                        sk["top_items"] = held
+                    new = [t for t in held if t not in sk["top_items"]]
+                    if new:
+                        sk["prize"] = {"turn": int(b[20]), "item": new[0][:60], "xl": int(b[18])}
             ph = self._phase() or ""
             order = ["BE_ON_FIRST_LEVEL", "FIND_GNOMISH_MINES", "FIND_MINETOWN", "FIND_SOKOBAN", "SOLVE_SOKOBAN",
                      "FIND_MINES_END", "GO_DOWN"]
