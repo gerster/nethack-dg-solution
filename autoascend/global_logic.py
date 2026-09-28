@@ -1224,6 +1224,16 @@ class GlobalLogic:
         if tag == 'soko-4a' and boulder(30, 15):
             n += 100   # BotHack: the one layout whose paths cross
         sol = DATA['solutions'][tag].get(str(n), DATA['solutions'][tag].get(n))
+        if sol is None and suspects:
+            # the count fell out of BotHack's table: a 'mimic' is really a boulder whose push we did not track
+            # (soko32: 'soko-4b: no solution for 2 boulders' x3) -- count the suspects as boulders
+            for q in list(suspects):
+                landed.add(q)
+                real_b.add(q)
+            suspects = set()
+            n = len(real_b) + (100 if tag == 'soko-4a' and boulder(30, 15) else 0)
+            sol = DATA['solutions'][tag].get(str(n), DATA['solutions'][tag].get(n))
+            agent.log(f'SOKO BOTHACK {tag}: count off the table, suspects taken as boulders -> n={n}')
         if sol is None:
             self._soko_drop(f'BotHack {tag}: no solution for {n} boulders')
 
