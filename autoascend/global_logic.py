@@ -282,9 +282,10 @@ class GlobalLogic:
                                 pickaxe = item
                                 break
                         if pickaxe is not None and os.environ.get("JF_SOKO_WAIT") == "1":
-                            if waits.get(('pick',) + key, 0) >= 2:
-                                return False    # (ours) no endless pick-axe loop on one boulder (332 applies seen)
-                            waits[('pick',) + key] = waits.get(('pick',) + key, 0) + 1
+                            # (ours) never break a Sokoban boulder: dig.c -> fracture_rock -> sokoban_guilt() is -1 Luck,
+                            # and Luck < 0 makes every prayer fail (pray.c: p_type = 1) until it recovers (+1 per 600
+                            # turns, timeout.c). Give up this push instead; the tour's stall rule moves on.
+                            return False
                         if pickaxe is not None:
                             with self.agent.atom_operation():
                                 pickaxe = self.agent.inventory.move_to_inventory(pickaxe)
