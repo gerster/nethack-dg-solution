@@ -437,9 +437,32 @@ class Agent:
 
         self.update(observation, additional_action_iterator)
 
+    _EV_KILL = re.compile(r'You (?:kill|destroy) (?:the |an? |poor )?([^!.]+)[!.]')
+    _EV_MEAL = re.compile(r"(This [^.!]*? tastes [^.!]*[.!]|You finish eating [^.!]*[.!]|You're finally finished\.|"
+                          r"Blecch!  Rotten food!|Ulch - that [^.!]* tainted[^.!]*[.!]|You consume [^.!]*[.!]|"
+                          r"That [^.!]* was delicious!|You (?:stop|resume) eating[^.!]*[.!]|"
+                          r"This [^.!]* is (?:delicious|bland|yummy)[^.!]*[.!])")
+
+    def _log_events(self):
+        """(ours) JF_LOG_EVENTS: one line per kill and per meal message (the death analysis needs facts about
+        the grind's food: corpses produced vs eaten)."""
+        msg = self.message or ''
+        if not msg or not hasattr(self, 'blstats'):
+            return
+        key = (self.blstats.time, msg)
+        if getattr(self, '_ev_last', None) == key:
+            return
+        self._ev_last = key
+        for m in self._EV_KILL.finditer(msg):
+            self.log(f'EV KILL {m.group(1).strip()}')
+        for m in self._EV_MEAL.finditer(msg):
+            self.log(f'EV MEAL {m.group(1).strip()[:70]} (hunger {self.blstats.hunger_state})')
+
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
         done = self.update_message_and_popup(observation)
+        if os.environ.get("JF_LOG_EVENTS") == "1":
+            self._log_events()
 
         self._is_reading_message_or_popup = True
         if additional_action_iterator is not None:
@@ -1360,8 +1383,17 @@ class Agent:
                 self.search()
                 return True
         history_len = len(self._message_history)
+        hp0, hpmax0 = self.blstats.hitpoints, self.blstats.max_hitpoints
+        threats0 = {m[3].mname for m in self.get_visible_monsters() if m[0] <= 5}
         self.step(A.Command.PRAY)
         self.last_prayer_turn = self.blstats.time
+        if os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and hp0 < hpmax0 / 3 and threats0:
+            # (ours) 8 of 19 fight deaths came 5-340 turns after a low-HP prayer: healed to full HP, the retreat
+            # (HP-based) never fires and the bot walks back into the fight that nearly killed it, now without a
+            # prayer for ~1000 turns. Escape from those monsters for that long (dive_logic.retreat_upstairs)
+            self._escape_until = self.blstats.time + 1000
+            self._escape_threats = threats0
+            self.log(f'ESCAPE window after low-HP prayer: avoid {sorted(threats0)} until t{self._escape_until}')
         messages = ' '.join(self._message_history[history_len:] + [self.message])
         if any(msg in messages for msg in self.PRAYER_FAILURE_MESSAGES):
             self.prayer_failed = True
@@ -1389,9 +1421,10 @@ class Agent:
         if jf_config.FEYE_BLIND and not self.character.prop.blind and self._is_floating_eye_at(y, x) and \
                 self._feye_safe_attack(y, x):
             return True
-        if os.environ.get("JF_FEYE_RANGED") == "1" and not self.character.prop.blind and \
-                self._is_floating_eye_at(y, x) and not getattr(self, '_feye_force_melee', False) and \
-                self._last_turn - self._allow_attack_all_turn >= 3:
+        feye_safe = os.environ.get("JF_FEYE_SAFE") == "1"
+        if (os.environ.get("JF_FEYE_RANGED") == "1" or feye_safe) and self._is_floating_eye_at(y, x) and \
+                not self._gaze_protected() and not getattr(self, '_feye_force_melee', False) and \
+                (feye_safe or self._last_turn - self._allow_attack_all_turn >= 3):
             # no safe way this turn (pet in the line, ...): don't meet its gaze; after 20 such turns stop
             # targeting eyes for 200 turns (no search loop inside fight2, see JF_FEYE_UNSTICK)
             self._feye_waits = getattr(self, '_feye_waits', 0) + 1
@@ -1439,6 +1472,17 @@ class Agent:
                 self.log(f'FEYE throwing junk {junk.text!r} at the floating eye')
                 return self.fire(junk, self.calc_direction(self.blstats.y, self.blstats.x, y, x))
         return False
+
+    _GAZE_PROTECT = ('amulet of reflection', 'shield of reflection', 'silver dragon scale mail',
+                     'silver dragon scales', 'free action')
+
+    def _gaze_protected(self):
+        """(ours) uhitm.c passive() AD_PLYS: meleeing a floating eye freezes us only if we can see it, it can see,
+        and we have neither reflection nor free action. True if a melee is safe (blind, reflecting, free action)."""
+        if self.character.prop.blind:
+            return True
+        return any(i.equipped and i.objs and len(i.objs) == 1 and i.objs[0].name in self._GAZE_PROTECT
+                   for i in self.inventory.items)
 
     def _feye_junk(self):
         """(ours) JF_FEYE_RANGED: something expendable to throw at a floating eye (a spare weapon, a rock)."""
@@ -2219,7 +2263,8 @@ class Agent:
                 # turns (d(lvl+1, 70), cap 127): only with nothing else hostile in view, near-full HP and fed
                 bl = self.blstats
                 others = [m for m in monsters if not self._is_floating_eye_at(m[1], m[2])]
-                feye_ok = allow_attack_all and not others and bl.hitpoints >= 0.9 * bl.max_hitpoints and \
+                feye_ok = self._gaze_protected() if os.environ.get("JF_FEYE_SAFE") == "1" else \
+                    allow_attack_all and not others and bl.hitpoints >= 0.9 * bl.max_hitpoints and \
                     bl.hunger_state < Hunger.WEAK
                 if not feye_ok and os.environ.get("JF_FEYE_RANGED") == "1" and self._feye_can_safe_attack():
                     feye_ok = True   # (ours) kill it for its corpse (telepathy) without meeting its gaze
@@ -2257,7 +2302,9 @@ class Agent:
                 y0, x0 = bl.y, bl.x
                 others = [(y, x) for y, x in zip(*mask.nonzero()) if max(abs(y - y0), abs(x - x0)) <= 12 and
                           (y, x) != (y0, x0) and not self._is_floating_eye_at(y, x)]
-                if bl.hitpoints >= 0.9 * bl.max_hitpoints and bl.hunger_state < Hunger.WEAK and not others:
+                safe_melee = self._gaze_protected() if os.environ.get("JF_FEYE_SAFE") == "1" else \
+                    (bl.hitpoints >= 0.9 * bl.max_hitpoints and bl.hunger_state < Hunger.WEAK and not others)
+                if safe_melee:
                     self.log('FEYE_UNSTICK boxed in by floating eyes: meleeing one')
                     self._feye_force_melee = True
                     try:

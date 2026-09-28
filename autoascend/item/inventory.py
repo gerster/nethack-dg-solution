@@ -779,14 +779,33 @@ class Inventory:
                     self.agent.step(A.Command.EAT)
                     while '; eat it? [ynq]' in self.agent.message or \
                             '; eat one? [ynq]' in self.agent.message:
-                        if f'{item.text} here; eat it? [ynq]' in self.agent.message or \
-                                f'{item.text} here; eat one? [ynq]' in self.agent.message:
+                        # (ours) JF_EAT_FIX: an interrupted meal leaves 'a partly eaten X corpse', which the old
+                        # exact text match never offered to finish ('no such food' panics with food on the square)
+                        names = [item.text]
+                        if os.environ.get("JF_EAT_FIX") == "1" and ' partly eaten ' not in item.text:
+                            parts = item.text.split(' ', 1)
+                            if len(parts) == 2 and parts[0] in ('a', 'an'):
+                                names.append('a partly eaten ' + parts[1])
+                        if any(f'{nm} here; eat it? [ynq]' in self.agent.message or
+                               f'{nm} here; eat one? [ynq]' in self.agent.message for nm in names):
                             self.agent.type_text('y')
+                            if os.environ.get("JF_EAT_FIX") == "1":
+                                self.items_below_me = None   # eaten (or partly): look again, no re-eat attempts
                             return True
                         self.agent.type_text('n')
                     # if "What do you want to eat?" in self.agent.message or \
                     #         "You don't have anything to eat." in self.agent.message:
-                    raise AgentPanic('no such food is lying here')
+                    said = (self.agent.message or '')[:80]
+                    if os.environ.get("JF_EAT_FIX") == "1":
+                        self.items_below_me = None   # our view of the square was stale: look again
+                    if os.environ.get("JF_FOOD_DEBUG") == "1":
+                        self.agent.step(A.Command.ESC)
+                        self.agent.step(A.Command.LOOK)
+                        here = (self.agent.message or '') + ' | ' + ' / '.join(self.agent.popup or [])[:200]
+                        self.agent.log(f'FOODDBG at {(self.agent.blstats.y, self.agent.blstats.x)} wanted {item.text!r} '
+                                       f'below_me={[i.text for i in self.items_below_me]} game_eat={said!r} '
+                                       f'look={here[:260]!r}')
+                    raise AgentPanic(f'no such food is lying here: wanted {item.text!r}, game said {said!r}')
                     assert 0, self.agent.message
 
             # TODO: eat directly from ground if possible

@@ -1765,6 +1765,11 @@ class GlobalLogic:
     @Strategy.wrap
     def tour_strategy(self):
         yield True
+        if os.environ.get("JF_NOOP") == "1" and not getattr(self, '_noop_done', False):
+            # (ours) A/A' calibration arm: one extra search at the start reshuffles every later random roll, the way
+            # any code change does, without changing any behaviour -- its differences from A are pure noise
+            self._noop_done = True
+            self.agent.search()
         while 1:
             explore_stairs_condition = lambda: False
             restart = lambda: False   # ends the current strategy without finishing the milestone
@@ -1801,6 +1806,16 @@ class GlobalLogic:
                 condition = lambda: self.agent.current_level().dungeon_number == Level.SOKOBAN or \
                     (cap and self.agent.blstats.time - since_s > cap)
                 level = (Level.SOKOBAN, 4)
+                # (ours) JF_EARN_MAX_DL: with no Dlvl 1 grind (JF_GRIND_END_XL=1, eatD: fainting deaths 10 -> 3)
+                # bots explored down to Dlvl 5-12 at XL 4-8 and died there (pyrolisk, mumak, ogre, leocrotta).
+                # Below JF_SOKO_MIN_XL stay on Dlvl 1..EARN_MAX_DL (explore: floor food, items, kills); the
+                # Sokoban search budget starts only at that XL
+                earn = int(os.environ.get("JF_EARN_MAX_DL", 0))
+                min_xl = int(os.environ.get("JF_SOKO_MIN_XL", 0))
+                if earn and self.agent.blstats.experience_level < min_xl:
+                    level = (Level.DUNGEONS_OF_DOOM, earn)
+                    self._milestone_since.pop(self.milestone, None)
+                    restart = lambda: self.agent.blstats.experience_level >= min_xl
 
             elif self.milestone == Milestone.FIND_GNOMISH_MINES:
                 since = self._milestone_since.setdefault(self.milestone, self.agent.blstats.time)

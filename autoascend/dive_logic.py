@@ -2056,6 +2056,9 @@ class DiveLogic:
             yield False   # (also after the castle mode gave up: pwc-dp3 jf27-s0 retreated onto Medusa's level)
         crowd = self._crowded_arrival()
         in_trouble = bl.hitpoints < RETREAT_BELOW * bl.max_hitpoints or self._fast_hp_loss() or self._ttd_low(4.0)
+        escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and bl.time < getattr(agent, '_escape_until', 0) and \
+            any(m[3].mname in getattr(agent, '_escape_threats', ()) for m in self._near_hostiles(radius=3))
+        in_trouble = in_trouble or escape
         if crowd is None and (RETREAT_BELOW <= 0 or not in_trouble or not self._near_hostiles(radius=3)):
             yield False
         if DIG_ESCAPE and crowd is None and self._dig_escape_action() is not None:
@@ -2073,7 +2076,8 @@ class DiveLogic:
         dis = agent.bfs()
         # fleeing across the level from a faster monster only hands it free hits: on fast HP loss
         # (without low HP) take the stairs only if they are a step or two away
-        reach = RETREAT_MAX_DISTANCE if (crowd is not None or bl.hitpoints < RETREAT_BELOW * bl.max_hitpoints) else 2
+        reach = RETREAT_MAX_DISTANCE if (crowd is not None or escape or
+                                         bl.hitpoints < RETREAT_BELOW * bl.max_hitpoints) else 2
         if ARRIVAL_FIX and crowd is not None and bl.hitpoints >= RETREAT_BELOW * bl.max_hitpoints:
             # a crowd retreat only from (or next to) the '<' we came down: walking back to it through the
             # crowd is what kills (dive-safety, Medusa-3 harness: walking among the ravens)
@@ -2089,7 +2093,7 @@ class DiveLogic:
             yield False
         yield True
         y, x = min(ups, key=lambda p: dis[p])
-        agent.log(f'RETREAT upstairs at hp {bl.hitpoints}/{bl.max_hitpoints}')
+        agent.log(f'RETREAT upstairs at hp {bl.hitpoints}/{bl.max_hitpoints}' + (' (post-prayer escape)' if escape else ''))
         # don't come straight back down the same staircase into the same fight
         if self._arrived is not None and self._arrived[0] == level.key():
             self._avoid_stairs_until[self._arrived[2]] = bl.time + ARRIVAL_RETREAT_REST
