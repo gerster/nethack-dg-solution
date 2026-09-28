@@ -1805,8 +1805,13 @@ class DiveLogic:
         boss = self._ignores_elbereth(target[3]) or tname in BOSS_MONSTERS
         wands = {}
         for i in agent.inventory.items:
-            if i.category == nh.WAND_CLASS and i.is_unambiguous() and not agent.inventory.is_known_empty(i):
+            if i.category != nh.WAND_CLASS or agent.inventory.is_known_empty(i):
+                continue
+            if i.is_unambiguous():
                 wands.setdefault(i.object.name, i)
+            elif {o.name for o in i.objs} <= {'death', 'sleep'}:
+                # engrave-ID's 'The bugs on the floor stop moving!' group: either one stops the attacker
+                wands.setdefault('sleep', i)
         order = [w for w in self._DANGER_WANDS if w in wands and (w != 'teleportation' or boss)]
         if not order:
             yield False
