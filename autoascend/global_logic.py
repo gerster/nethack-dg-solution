@@ -494,6 +494,45 @@ class GlobalLogic:
         agent.log(f'RING put on {ring.text!r}: {(agent.message or "")[:80]!r}')
         agent.inventory.items.update(force=True)
 
+    @utils.debug_log('wear_soko_prize')
+    @Strategy.wrap
+    def wear_soko_prize(self):
+        """(ours) The Sokoban prize is an amulet of reflection or a bag of holding (soko1-1/soko1-2), so an amulet
+        picked up on Sokoban's top level is reflection: teach the item manager (like power.learn_wished) and put it
+        on -- reflection stops the rays, breath and Medusa's gaze that kill this bot."""
+        agent = self.agent
+        level = agent.current_level()
+        im = agent.inventory.item_manager
+        refl = O.from_name('amulet of reflection')
+        worn = any(i.category == nh.AMULET_CLASS and i.equipped for i in agent.inventory.items)
+        if level.key() == (Level.SOKOBAN, 1):
+            seen = self.__dict__.setdefault('_soko_top_amulets', None)
+            glyphs = {i.glyphs[0] for i in agent.inventory.items if i.category == nh.AMULET_CLASS}
+            if seen is None:
+                self._soko_top_amulets = glyphs       # what we carried on arrival is not the prize
+            else:
+                for gl in glyphs - seen:
+                    if gl not in im.glyph_to_object and refl not in im.object_to_glyph:
+                        im.glyph_to_object[gl] = refl
+                        im.object_to_glyph[refl] = gl
+                        agent.inventory.items._previous_inv_strs = None
+                        agent.log(f'SOKO prize amulet (glyph {gl}) learned as reflection')
+        prize = refl in im.object_to_glyph and next(
+            (i for i in agent.inventory.items if i.category == nh.AMULET_CLASS and i.glyphs[0] == im.object_to_glyph[refl]
+             and not i.equipped), None)
+        if not prize or worn or agent.character.prop.polymorph:
+            yield False
+        yield True
+        letter = agent.inventory.items.get_letter(prize)
+
+        def gen():
+            if 'What do you want to put on?' in agent.single_message:
+                yield letter
+
+        agent.step(A.Command.PUTON, gen())
+        agent.log(f'SOKO wearing the prize amulet: {(agent.message or "")[:80]!r}')
+        agent.inventory.items.update(force=True)
+
     @utils.debug_log('climb_out_of_mines')
     @Strategy.wrap
     def climb_out_of_mines(self):
@@ -815,6 +854,7 @@ class GlobalLogic:
                 self.read_unknown_scrolls().condition(lambda: os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
                 self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
+                self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
         )
