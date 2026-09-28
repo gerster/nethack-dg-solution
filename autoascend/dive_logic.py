@@ -68,7 +68,7 @@ MINES_MIN_LEVELS = 8           # dungeon.def: the Mines have 8-9 levels, Mines' 
 MINES_REQUIRED_XL = {}
 # astra: retreat onto Elbereth at 45-65% HP, rest there with searches, never attack from it
 # hand-over from AutoAscend's levelling tour to the dive
-DIVE_XL = 8
+DIVE_XL = int(os.environ.get("JF_DIVE_XL", 8))   # (ours) env switch
 DIVE_TURN = int(os.environ.get("JF_DIVE_TURN", 10 ** 9))   # (ours) env switch: dive at this turn whatever the XL
 ELBERETH_REST_BELOW = 0.4
 ELBERETH_REST_UNTIL = 0.85
