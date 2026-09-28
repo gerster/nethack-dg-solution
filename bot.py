@@ -199,7 +199,8 @@ class Bot:
             d.mkdir(parents=True, exist_ok=True)
             msg = bytes(obs["message"]).split(b"\0")[0].decode("latin-1").strip()
             noise = ("#", "Showing known terrain", "What do you want", "In what direction", "Call a", "Never mind",
-                     "Unknown command", "You see no objects", "There is ", "You see here", "Things that are here")
+                     "Unknown command", "You see no objects", "There is ", "You see here", "Things that are here",
+                     "Where do you want", "Pick an object", "(For instructions")
             if msg and not msg.startswith(noise):
                 self._last_msg = msg
             adj = []
