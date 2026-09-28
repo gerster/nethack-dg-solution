@@ -471,7 +471,21 @@ class GlobalLogic:
                     agent.step(A.MiscAction.MORE)
                     agent.log('READ genocide: ravens')
                     continue
-                if 'What would you like to identify' in scr or 'What do you want to charge' in msg or \
+                if 'identify' in msg and 'Choose an item' in msg or 'What would you like to identify' in scr:
+                    # pick the most valuable unknown: ring > wand > amulet > potion > scroll
+                    rank = {nh.RING_CLASS: 0, nh.WAND_CLASS: 1, nh.AMULET_CLASS: 2, nh.POTION_CLASS: 3,
+                            nh.SCROLL_CLASS: 4}
+                    cands = sorted((i for i in agent.inventory.items if i.category in rank and not i.is_unambiguous()),
+                                   key=lambda i: rank[i.category])
+                    if cands:
+                        pick = cands[0]
+                        agent.type_text(agent.inventory.items.get_letter(pick))
+                        agent.step(A.MiscAction.MORE)
+                        agent.log(f'READ identify: picked {pick.text!r}')
+                    else:
+                        agent.step(A.Command.ESC)
+                    continue
+                if 'What do you want to charge' in msg or \
                         'Where do you want to center' in msg or 'Pick an object' in msg:
                     agent.step(A.Command.ESC)
                     continue
