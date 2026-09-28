@@ -25,6 +25,9 @@ _MELEE = {"claw", "bite", "kick", "butt", "tuch", "stng", "hugs", "weap", "tent"
 _DEADLY = {1: "stoned", 2: "slimed", 4: "strangled", 8: "food poisoning", 16: "terminally ill"}
 _USE_KEYS = {ord("r"): "read", ord("q"): "quaff", ord("z"): "zap", ord("P"): "put on", ord("W"): "wear",
              ord("a"): "apply", ord("w"): "wield"}
+# peaceful by role (map glyphs don't say): shopkeepers, guards, priests, the watch, the Oracle
+_PEACEFUL = {"shopkeeper", "guard", "aligned priest", "high priest", "watchman", "watch captain", "Oracle",
+             "prisoner", "soldier ant larva"}
 _PROMPT_HINTS = ("What do you want", "For what do you wish", "genocide", "In what direction", "Call a", "[yn",
                  "What monster", "Where do you want", "--More--")
 
@@ -127,6 +130,8 @@ class Detector:
                     gl = int(g[yy, xx])
                     if (yy, xx) != (y, x) and nh.GLYPH_MON_OFF <= gl < nh.GLYPH_PET_OFF:
                         name = nh.permonst(nh.glyph_to_mon(gl)).mname
+                        if name in _PEACEFUL:
+                            continue
                         adj.append(name)
                         dpt += their_dpt(name, int(b[16]))
             if dpt > 0 and int(b[10]) / dpt < 3:
