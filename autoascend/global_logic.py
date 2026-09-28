@@ -540,6 +540,53 @@ class GlobalLogic:
         agent.log(f'SOKO wearing the prize amulet: {(agent.message or "")[:80]!r}')
         agent.inventory.items.update(force=True)
 
+    @utils.debug_log('go_to_sokoban')
+    @Strategy.wrap
+    def go_to_sokoban(self):
+        """(ours) JF_SOKO_NAV: a direct route to Sokoban for the FIND_SOKOBAN milestone, replacing the tour's level
+        search. dungeon.def: 'CHAINBRANCH "Sokoban" "oracle" + (1, 0) up' -- the entrance is a second up staircase
+        on the level right below the Oracle (Dlvl 5-9).
+          1. In the Mines: take the known up stairs, level by level, back to the main dungeon.
+          2. Main dungeon above the entrance level: take the nearest known down stairs (no exhaustive exploration).
+          3. On the entrance level: take an up staircase that does not lead back to the Oracle's level; while only
+             the ordinary one is known, let exploration find the second one.
+          4. Below it (overshot): go back up.
+        Anything unknown (no stairs seen yet, Oracle not identified past Dlvl 10) falls back to normal exploration."""
+        agent = self.agent
+        level = agent.current_level()
+        if self.milestone != Milestone.FIND_SOKOBAN or level.dungeon_number == Level.SOKOBAN or \
+                agent.character.prop.polymorph:
+            yield False
+        dis = agent.bfs()
+        def reachable(glyphs):
+            return [p for p in zip(*utils.isin(level.objects, glyphs).nonzero()) if dis[p] != -1]
+        target, direction = None, None
+        entry = (Level.DUNGEONS_OF_DOOM, self.oracle_level[1] + 1) if self.oracle_level is not None else None
+        if level.dungeon_number == Level.GNOMISH_MINES:
+            ups = reachable(G.STAIR_UP)
+            target, direction, why = (ups, '<', 'leaving the Mines') if ups else (None, None, '')
+        elif level.dungeon_number == Level.DUNGEONS_OF_DOOM:
+            depth = level.level_number
+            if entry is not None and level.key() == entry:
+                ups = [p for p in reachable(G.STAIR_UP)
+                       if (level.stair_destination.get(p) or (None,))[0] != self.oracle_level]
+                target, direction, why = (ups, '<', 'taking the Sokoban stairs') if ups else (None, None, '')
+            elif entry is not None and depth > entry[1]:
+                ups = reachable(G.STAIR_UP)
+                target, direction, why = (ups, '<', 'overshot, going back up') if ups else (None, None, '')
+            elif depth < (entry[1] if entry is not None else 10):
+                downs = reachable(G.STAIR_DOWN)
+                target, direction, why = (downs, '>', 'heading down to the Oracle') if downs else (None, None, '')
+        if not target:
+            yield False           # nothing known to walk to: normal exploration finds it
+        yield True
+        y, x = min(target, key=lambda p: dis[p])
+        if (agent.blstats.y, agent.blstats.x) != (y, x):
+            agent.go_to(y, x)
+            return
+        agent.log(f'SOKO nav: {why} from {level.key()}')
+        agent.move(direction)
+
     @utils.debug_log('climb_out_of_mines')
     @Strategy.wrap
     def climb_out_of_mines(self):
@@ -1149,6 +1196,7 @@ class GlobalLogic:
             ])
             # (ours) route hooks at the top of the chain: checked whatever the tour is doing (travel included)
             .preempt(self.agent, [
+                self.go_to_sokoban().condition(lambda: os.environ.get("JF_SOKO_NAV") == "1"),
                 self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
             ])
