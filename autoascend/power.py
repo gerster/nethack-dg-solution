@@ -56,7 +56,7 @@ WISH_LEV_RING = 'blessed ring of levitation'
 WISH_LS = 'blessed amulet of life saving'
 WISH_SPEED = 'blessed greased +2 speed boots'
 # wishes whose object has a random appearance (gray dragon scale mail is known on sight)
-WISH_OBJECTS = {WISH_LEV_RING: LEV_RING, WISH_LS: LS_AMULET, WISH_SPEED: SPEED_BOOTS}
+WISH_OBJECTS = {WISH_LEV_RING: LEV_RING, WISH_LS: LS_AMULET, WISH_SPEED: SPEED_BOOTS}   # (ours) others need no learning: armor is identified when worn
 
 
 def _prob(obj):
@@ -288,7 +288,60 @@ def learn_wished(agent):
     agent.log(f'POWER wished {obj.name}: {letter} - {m.group(2)}')
 
 
-def wish_text(agent, purpose=None):
+WISH_SDSM = 'blessed greased +2 silver dragon scale mail'
+WISH_GOP = 'blessed +2 gauntlets of power'
+# (ours) the wishing spoiler's standard wishes that this bot can actually use
+WISH_MENU = [WISH_GDSM, WISH_SDSM, WISH_LS, WISH_LEV_RING, WISH_SPEED, WISH_GOP]
+
+
+def _gemini_wish(agent, purpose, default):
+    """(ours) JF_GEMINI_WISH=1: let Gemini pick the wish from WISH_MENU given our state; `default` on any failure.
+    12 s timeout: the driver's hang guard fires at 20 s."""
+    import json as _json
+    import os as _os
+    import urllib.request
+    try:
+        key = open(_os.path.expanduser("~/.config/gemini/key")).read().strip()
+        bl = agent.blstats
+        inv = [i.text for i in flatten_items(agent.inventory.items)][:40]
+        prompt = (
+            "You are choosing a NetHack 3.6 wish for a lawful dwarven Valkyrie bot. Pick exactly one option.\n"
+            f"Purpose: {purpose or 'general'} (passage = we are at the Castle moat and must cross/leave via trap doors).\n"
+            f"State: XL {bl.experience_level}, HP {bl.hitpoints}/{bl.max_hitpoints}, AC {bl.armor_class}, "
+            f"Dlvl {bl.depth}, turn {bl.time}.\nInventory: {inv}\n"
+            "Standard wishing advice: magic resistance (gray dragon scale mail) first unless already covered; "
+            "reflection (silver DSM) if MR is covered; amulet of life saving is a spare life; a ring of levitation "
+            "crosses the Castle moat and Medusa's water; speed boots and gauntlets of power are strong but later.\n"
+            f"Options: {WISH_MENU}")
+        body = {"contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 512},
+                                     "responseSchema": {"type": "OBJECT", "properties": {
+                                         "wish": {"type": "STRING", "enum": WISH_MENU}, "reason": {"type": "STRING"}},
+                                         "required": ["wish", "reason"]}}}
+        model = _os.environ.get("JF_ADVISOR_MODEL", "gemini-flash-latest")
+        req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                                     data=_json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json", "x-goog-api-key": key})
+        d = _json.load(urllib.request.urlopen(req, timeout=12))
+        ans = _json.loads("".join(q.get("text", "") for q in d["candidates"][0]["content"]["parts"] if not q.get("thought")))
+        if ans.get("wish") in WISH_MENU:
+            agent.log(f"GEMINI wish: {ans['wish']!r} ({ans.get('reason', '')[:120]}); code default {default!r}")
+            return ans["wish"]
+    except Exception as e:  # noqa: BLE001
+        agent.log(f"GEMINI wish failed ({type(e).__name__}): code default {default!r}")
+    return default
+
+
+def wish_text(agent, purpose=None, ask=False):
+    """ask=True only at the real wish prompt (agent.py); planning calls get the code's choice."""
+    default = _wish_text_code(agent, purpose)
+    import os as _os
+    if ask and _os.environ.get("JF_GEMINI_WISH") == "1":
+        return _gemini_wish(agent, purpose, default)
+    return default
+
+
+def _wish_text_code(agent, purpose=None):
     """The next wish. GDSM first (magic resistance and AC for reaching the Castle), then life saving (worn at
     once: the dive's next death is survived; only ~19% of games reach the Castle, where a passage wish pays
     +0.045), then the Castle passage (a ring of levitation can be taken off to drop through the trap door),

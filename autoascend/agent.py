@@ -476,7 +476,7 @@ class Agent:
                 # castle_logic may set agent.wish_text (an explicit wish) and/or agent.wish_purpose
                 purpose = getattr(self, 'wish_purpose', None)
                 text = getattr(self, 'wish_text', None) or \
-                    (power.wish_text(self, purpose) if (jf_config.SPARE_WISHES or purpose) else power.WISH_GDSM)
+                    (power.wish_text(self, purpose, ask=True) if (jf_config.SPARE_WISHES or purpose) else power.WISH_GDSM)
                 self.log(f'POWER wishing for {text!r}')
                 power.note_wish(self, text)
                 self.step(text[0], iter(text[1:] + '\r'))
