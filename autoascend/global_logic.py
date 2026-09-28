@@ -1298,6 +1298,25 @@ class GlobalLogic:
                                 thrown[tk] = 99   # peaceful: never throw at it
                         except Exception:
                             pass
+                    # (ours) or a ray wand: zap.c dobuzz() is stopped only by terrain, so a ray passes the boulder
+                    # and leaves it alone. Rays bounce back down the corridor: cold is safe for a Valkyrie (born
+                    # cold resistant); fire/lightning/magic missile only at 60%+ HP; never death or sleep, and
+                    # never striking/polymorph/teleportation/make invisible (they break/change/move the boulder)
+                    zapped = self.__dict__.setdefault('_bh_zapped', {})
+                    bl = agent.blstats
+                    ok_names = ['cold'] + (['fire', 'lightning', 'magic missile']
+                                           if bl.hitpoints >= 0.6 * bl.max_hitpoints else [])
+                    wand = next((i for i in agent.inventory.items if i.is_wand() and len(i.objs) == 1 and
+                                 i.objs[0].name in ok_names and i.is_offensive_usable_wand()), None)
+                    if wand is not None and zapped.get(tk, 0) < 4 and thrown.get(tk, 0) < 99:
+                        zapped[tk] = zapped.get(tk, 0) + 1
+                        agent.log(f'SOKO BOTHACK {tag}: monster behind the boulder at {(bx + ux, by + uy)}: zapping '
+                                  f'{wand.text!r} over it ({zapped[tk]})')
+                        try:
+                            agent.zap(wand, agent.calc_direction(ay - 1, ax, by - 1, bx))
+                        except AgentPanic:
+                            pass
+                        return False
                     if ammo is not None and thrown.get(tk, 0) < 15:
                         thrown[tk] = thrown.get(tk, 0) + 1
                         agent.log(f'SOKO BOTHACK {tag}: monster behind the boulder at {(bx + ux, by + uy)}: throwing '
