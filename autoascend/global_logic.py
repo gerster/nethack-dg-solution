@@ -261,6 +261,16 @@ class GlobalLogic:
                 if (self.agent.blstats.y, self.agent.blstats.x) == (ty, tx):
                     assert 'You hear a monster behind the boulder.' in message or \
                            'You try to move the boulder, but in vain.' in message, message
+                    waits = self.__dict__.setdefault('_soko_waits', {})
+                    key = (self.agent.current_level().key(), ty, tx, dy, dx)
+                    if os.environ.get("JF_SOKO_WAIT") == "1" and 'monster behind the boulder' in message and \
+                            waits.get(key, 0) < 15:
+                        # (ours) a monster we can't see stands behind it (hack.c moverock: 'You hear a monster behind
+                        # the boulder. Perhaps that's why you cannot move it.'). Pushing again, or breaking the boulder
+                        # (Sokoban luck penalty), looped ~2000 turns in one game: wait for it to move instead
+                        waits[key] = waits.get(key, 0) + 1
+                        self.agent.search(3)
+                        continue
                     if self.agent.bfs()[ty + dy, tx + dx] != -1:
                         self.agent.go_to(ty + dy, tx + dx, debug_tiles_args=dict(color=(255, 255, 255), is_path=True))
                         continue
@@ -271,6 +281,10 @@ class GlobalLogic:
                                     item.object in [O.from_name('pick-axe'), O.from_name('dwarvish mattock')]:
                                 pickaxe = item
                                 break
+                        if pickaxe is not None and os.environ.get("JF_SOKO_WAIT") == "1":
+                            if waits.get(('pick',) + key, 0) >= 2:
+                                return False    # (ours) no endless pick-axe loop on one boulder (332 applies seen)
+                            waits[('pick',) + key] = waits.get(('pick',) + key, 0) + 1
                         if pickaxe is not None:
                             with self.agent.atom_operation():
                                 pickaxe = self.agent.inventory.move_to_inventory(pickaxe)
