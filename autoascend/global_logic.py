@@ -1,6 +1,7 @@
 from enum import IntEnum, auto
 
 import os
+import re
 import nle.nethack as nh
 import numpy as np
 from nle.nethack import actions as A
@@ -223,8 +224,43 @@ class GlobalLogic:
 
         self.dive = DiveLogic(agent)
 
+    def _soko_budget_out(self):
+        if not getattr(self, '_soko_budget_hit', False):
+            self._soko_budget_hit = True
+            self.agent.log(f'SOKO DROP {self.agent.current_level().key()} reason=solve budget')
+        return True
+
+    def _soko_return_check(self):
+        """(ours) JF_SOKO_RETURN: Sokoban left unfinished (a dropped level, the solve budget) -> once, at XL
+        JF_SOKO_RETURN_XL and no deeper than JF_SOKO_RETURN_MAXDL, stop the dive and go back to finish it
+        (the top level's prize: an amulet of reflection or a bag of holding)."""
+        if os.environ.get("JF_SOKO_RETURN") != "1" or getattr(self, '_soko_returned', False):
+            return
+        if self.milestone < Milestone.FIND_MINES_END or \
+                not (getattr(self, '_soko_dropped', None) or getattr(self, '_soko_budget_hit', False)):
+            return
+        bl = self.agent.blstats
+        lv = self.agent.current_level()
+        if bl.experience_level < int(os.environ.get("JF_SOKO_RETURN_XL", 12)) or \
+                bl.depth > int(os.environ.get("JF_SOKO_RETURN_MAXDL", 16)) or \
+                lv.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) or self.dive.rescue:
+            return
+        self._soko_returned = True
+        self.agent.log(f'SOKO RETURN at XL {bl.experience_level} Dlvl {bl.depth}: going back to finish Sokoban '
+                       f'(dropped {sorted(getattr(self, "_soko_dropped", set()))})')
+        self.milestone = Milestone.FIND_SOKOBAN
+        self.dive.diving = False
+        self._stall_anchor = None
+        self._soko_stall_retries = 0
+        self._soko_budget_hit = False
+        for k in (Milestone.FIND_SOKOBAN, Milestone.SOLVE_SOKOBAN):
+            self._milestone_since.pop(k, None)
+        for attr in ('_soko_push_tries', '_soko_waits', '_soko_lr_fails'):
+            self.__dict__.pop(attr, None)
+
     def update(self):
         self.dive.update()
+        self._soko_return_check()
 
         if not self.agent.character.prop.hallu:
             # (ours) JF_SOKO_FIND: the Oracle's level also announces itself by sound (sounds.c dosounds, oracle
@@ -286,7 +322,10 @@ class GlobalLogic:
                         # the boulder. Perhaps that's why you cannot move it.'). Pushing again, or breaking the boulder
                         # (Sokoban luck penalty), looped ~2000 turns in one game: wait for it to move instead
                         waits[key] = waits.get(key, 0) + 1
-                        self.agent.search(3)
+                        if os.environ.get("JF_SOKO_MB") == "1":
+                            self._soko_monster_behind(ty, tx, dy, dx, waits[key])
+                        else:
+                            self.agent.search(3)
                         continue
                     if os.environ.get("JF_SOKO_WAIT") == "1" and 'in vain' in message:
                         waits[('vain',) + key] = waits.get(('vain',) + key, 0) + 1
@@ -321,6 +360,17 @@ class GlobalLogic:
                 self.agent.exploration.explore1(None).run()
 
         while 1:
+            if os.environ.get("JF_SOKO_BOTHACK") == "1":
+                r = self._soko_bothack_step()
+                if r is True:
+                    return
+                if r is False:
+                    continue
+                # None: level not recognised -> the old solver below
+            if os.environ.get("JF_SOKO_STRICT") == "1":
+                if self._soko_strict_step(push_bolder):
+                    return
+                continue
             wall_map = utils.isin(self.agent.current_level().objects, G.WALL)
             for smap, answer in soko_solver.maps.items():
                 sokomap = soko_solver.convert_map(smap)
@@ -405,9 +455,24 @@ class GlobalLogic:
             with self.agent.env.debug_log('last_resort'):
                 if last_resort_move is not None:
                     ty, tx, dy, dx = last_resort_move
-                    push_bolder(ty, tx, dy, dx)
+                    if not push_bolder(ty, tx, dy, dx) and os.environ.get("JF_SOKO_WAIT") == "1":
+                        # (ours) a failed push takes no game time ('You hear a monster behind the boulder'), so
+                        # retrying it here looped at one turn until the hang guard (soko22/23 s10023, T22839: a
+                        # monster wedged between two boulders). Wait, retry fresh; after 10 rounds drop the level
+                        fails = self.__dict__.setdefault('_soko_lr_fails', {})
+                        fkey = (self.agent.current_level().key(), ty, tx, dy, dx)
+                        fails[fkey] = fails.get(fkey, 0) + 1
+                        self.__dict__.setdefault('_soko_push_tries', {}).pop(fkey, None)
+                        self.__dict__.setdefault('_soko_waits', {}).pop(fkey, None)
+                        if fails[fkey] > 10:
+                            self.agent.log(f'SOKO push {fkey[1:]} blocked 10 rounds: dropping this level')
+                            self._soko_drop(f'push {fkey[1:]} blocked 10 rounds', ty + dy)
+                        self.agent.log(f'SOKO last-resort push {fkey[1:]} failed (round {fails[fkey]}): waiting')
+                        self.agent.search(5)
                     continue
 
+            if os.environ.get("JF_SOKO_WAIT") == "1":
+                self._soko_drop('sokomap unsolvable')
             self.agent.stats_logger.log_event('sokoban_dropped')
             self.milestone = Milestone(int(self.milestone) + 1)
             raise AgentPanic('sokomap unsolvable')
@@ -569,9 +634,12 @@ class GlobalLogic:
         if self.milestone != Milestone.FIND_SOKOBAN or level.dungeon_number == Level.SOKOBAN or \
                 agent.character.prop.polymorph:
             yield False
+        overshot = os.environ.get("JF_SOKO_OVERSHOOT") == "1" and self.oracle_level is not None and \
+            level.dungeon_number == Level.DUNGEONS_OF_DOOM and level.level_number > self.oracle_level[1] + 1
         if agent.blstats.experience_level < int(os.environ.get("JF_SOKO_MIN_XL", 0)) and \
-                level.dungeon_number != Level.GNOMISH_MINES:
+                level.dungeon_number != Level.GNOMISH_MINES and not overshot:
             yield False   # (ours) earn it first: explore normally (XP, loot) until XL JF_SOKO_MIN_XL, then go direct
+            # (JF_SOKO_OVERSHOOT: except below the entrance level -- a stall dig to entry+1 at XL 9 wandered on down)
         dis = agent.bfs()
         def reachable(glyphs):
             return [p for p in zip(*utils.isin(level.objects, glyphs).nonzero()) if dis[p] != -1]
@@ -982,9 +1050,614 @@ class GlobalLogic:
         keys = [k for k in table if k <= xl]
         return table[max(keys)] if keys else 1
 
+    _MB_TOOLS = ('blindfold', 'towel')
+
+    def soko_boulders(self):
+        """(ours) JF_SOKO_GUARD: boulder squares on this Sokoban level, remembered under monsters (a monster drawn
+        on a boulder's square hides it: fight2 killed a sewer rat standing there, stepped in and pushed the
+        boulder into a hole, s10013). A square showing a monster or 'I' keeps what we knew; else what we see."""
+        agent = self.agent
+        key = agent.current_level().key()
+        b = utils.isin(agent.glyphs, G.BOULDER)
+        hidden = agent.monster_tracker.monster_mask | utils.isin(agent.glyphs, G.INVISIBLE_MON)
+        hidden[agent.blstats.y, agent.blstats.x] = True
+        memo = self.__dict__.setdefault('_soko_known_b', {})
+        known = memo.get(key)
+        known = b.copy() if known is None else np.where(hidden, known, b)
+        known[agent.blstats.y, agent.blstats.x] = False   # we stand here, so no boulder
+        memo[key] = known
+        return known
+
+    # ---- BotHack's Sokoban solver (krajj7/BotHack src/bothack/sokoban.clj soko-move, GPL-2), ported ----
+    _BH_PLUG = re.compile(r'The boulder triggers and plugs|You no longer feel the boulder|The boulder fills a pit|'
+                          r'The boulder falls into and plugs a hole|You hear the boulder fall')
+
+    def _bh_tag(self):
+        lv = self.agent.current_level()
+        tags = self.__dict__.setdefault('_bh_tags', {})
+        if lv.key() not in tags:
+            from .bothack_soko_data import DATA
+            lines = [bytes(r).decode(errors='replace').replace('\0', ' ').replace('`', '8')
+                     for r in self.agent.last_observation['tty_chars']]
+            tag = next((t for y, line, t in DATA['recog'] if lines[y].startswith(line)), None)
+            tags[lv.key()] = tag
+            self.agent.log(f'SOKO BOTHACK level {lv.key()} recognised as {tag}')
+        return tags[lv.key()]
+
+    def _soko_bothack_step(self):
+        """(ours) JF_SOKO_BOTHACK: one action of BotHack's Sokoban solver. Its solutions are keyed by the number of
+        boulders left: a list of straight player walks (src -> dest) that each push one boulder ahead. A walk is
+        done when a boulder stands just past its dest, or when both its ends were pushed through, in order, after
+        the last hole was plugged. A monster ('I' or seen) just past the boulder: search. True: solved; False:
+        acted; None: level not recognised."""
+        from .bothack_soko_data import DATA
+        agent = self.agent
+        lv = agent.current_level()
+        if not utils.isin(lv.objects, G.TRAPS).any():
+            # BotHack do-soko: on the top level walk onto each of the prize squares (the item is on one of them)
+            prize = {'soko-4a': [(42, 15), (42, 17), (42, 19)], 'soko-4b': [(42, 14), (42, 16), (42, 18)]}.get(
+                self.__dict__.get('_bh_tags', {}).get(lv.key()))
+            if lv.key() == (Level.SOKOBAN, 1) and not prize:
+                self._soko_bh_done = True
+            if prize:
+                walked = self.__dict__.setdefault('_bh_prize_walked', set())
+                here = (agent.blstats.x, agent.blstats.y + 1)
+                if here in prize:
+                    walked.add(here)
+                left = [q for q in prize if q not in walked]
+                if left:
+                    tries = self.__dict__.setdefault('_bh_prize_tries', {})
+                    tries[left[0]] = tries.get(left[0], 0) + 1
+                    if tries[left[0]] > 400:
+                        walked.add(left[0])   # give up on that square
+                        return False
+                    px, py = left[0]
+                    if agent.bfs()[py - 1, px] != -1:
+                        agent.log(f'SOKO BOTHACK prize square {left[0]}') if tries[left[0]] == 1 else None
+                        try:
+                            agent.go_to(py - 1, px)
+                        except (AgentPanic, AssertionError):
+                            agent.search()
+                    else:
+                        agent.exploration.explore1(None).run()   # the zoo's doors: exploring opens them
+                    return False
+                self._soko_bh_done = True
+                agent.log('SOKO BOTHACK top level solved and prize squares walked')
+            return True
+        tag = self._bh_tag()
+        if tag is None:
+            return None
+        key = lv.key()
+        t = agent.blstats.time
+        if self._BH_PLUG.search(agent.message or ''):
+            self.__dict__.setdefault('_bh_last_fill', {})[key] = t + 0.5   # BotHack: (inc turn*), after the plugging push
+        lf = self.__dict__.setdefault('_bh_last_fill', {}).get(key, 0)
+        pushed = self.__dict__.setdefault('_bh_pushed', {}).setdefault(key, {})
+        # confirm last call's push from where we stand now (right after the move the observation can still be
+        # mid-message; unrecorded pushes left walks looking undone once their boulder moved on: s10013 soko-2b)
+        pend = self.__dict__.pop('_bh_pending', None)
+        bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else utils.isin(agent.glyphs, G.BOULDER)
+        raw = lambda x, y: 0 <= y - 1 < bmap.shape[0] and 0 <= x < bmap.shape[1] and bool(bmap[y - 1, x])
+        holes_now = int(bmap.sum())   # glyph boulder count (the name is historical): drops when a hole is plugged
+        landed = self.__dict__.setdefault('_bh_landed', {}).setdefault(key, set())
+        moved = self.__dict__.setdefault('_bh_moved', {}).setdefault(key, set())
+        # confirm last call's push from the boulders (the move can raise after the game already pushed -- 'items
+        # below me changed' -- and other strategies may have moved us since): B is empty now and a boulder stands
+        # past it, or a hole was just plugged
+        if pend is not None and pend[0] == key:
+            (pax, pay), (pbx, pby), pt, ph = pend[1], pend[2], pend[3], pend[4]
+            ddx, ddy = pbx - pax, pby - pay
+            if not raw(pbx, pby) and (raw(pbx + ddx, pby + ddy) or holes_now < ph):
+                pushed[(pax, pay)] = pt
+                pushed[(pbx, pby)] = pt
+                moved.add((pbx, pby))
+                landed.discard((pbx, pby))
+                if raw(pbx + ddx, pby + ddy):
+                    landed.add((pbx + ddx, pby + ddy))
+        # a hole was plugged when the hole count drops (monotonic; the plug message is often shown during another
+        # action and missed, and the boulder count also drops when a mimic posing as one is killed)
+        # BotHack soko-mimic?: on the two top levels a boulder glyph that is neither a starting boulder (not pushed
+        # away) nor one we landed is a mimic -- not counted, and killed first
+        glyph_b = {(int(x), int(y) + 1) for y, x in zip(*bmap.nonzero())}
+        init = DATA.get('initial_boulders', {}).get(tag)
+        if init:
+            real_b = set(glyph_b & (({tuple(p) for p in init} - moved) | landed))
+        else:
+            real_b = set(glyph_b)
+        suspects = glyph_b - real_b
+        hits = self.__dict__.setdefault('_bh_mimic_hits', {}).setdefault(key, {})
+        for q in [q for q in suspects if hits.get(q, 0) >= 3]:
+            landed.add(q)          # attacked 3 times and still a boulder: it is one (a push we did not track)
+            real_b.add(q)
+            suspects.discard(q)
+        boulder = lambda x, y: (x, y) in real_b
+        n = len(real_b)
+        cur_b = frozenset(real_b)
+        prev_b = self.__dict__.setdefault('_bh_prev_b', {}).get(key)
+        if os.environ.get("JF_BH_DEBUG") == "1" and prev_b is not None and cur_b != prev_b and \
+                not getattr(self, '_bh_just_pushed', False):
+            agent.log(f'BHOFFPLAN boulders changed outside the solver: gone {sorted(prev_b - cur_b)} '
+                      f'new {sorted(cur_b - prev_b)} me=(y{agent.blstats.y},x{agent.blstats.x}) '
+                      f'msg={(agent.message or "")[:60]!r}')
+        self._bh_prev_b[key] = cur_b
+        self._bh_just_pushed = False
+        # ... and when the count of real boulders drops (mimics are not counted, so killing one changes nothing)
+        prev_n = self.__dict__.setdefault('_bh_prev_n', {}).get(key)
+        if prev_n is not None and n < prev_n:
+            self._bh_last_fill[key] = t + 0.5
+            lf = t + 0.5
+        self._bh_prev_n[key] = n
+        if suspects:
+            dis = agent.bfs()
+            for mx, my in sorted(suspects):
+                spots = [(ny, nx) for ny, nx in agent.neighbors(my - 1, mx, shuffle=False) if dis[ny, nx] != -1]
+                if not spots:
+                    continue
+                sy, sx = min(spots, key=lambda q: dis[q])
+                hits[(mx, my)] = hits.get((mx, my), 0) + 1
+                agent.log(f'SOKO BOTHACK {tag}: boulder at {(mx, my)} is not a real one (mimic): attacking')
+                try:
+                    if (agent.blstats.y, agent.blstats.x) != (sy, sx):
+                        agent.go_to(sy, sx)
+                    with agent.atom_operation():
+                        agent.step(A.Command.FIGHT)
+                        agent.direction(agent.calc_direction(sy, sx, my - 1, mx))
+                except (AgentPanic, AssertionError):
+                    agent.search()
+                return False
+        if tag == 'soko-4a' and boulder(30, 15):
+            n += 100   # BotHack: the one layout whose paths cross
+        sol = DATA['solutions'][tag].get(str(n), DATA['solutions'][tag].get(n))
+        if sol is None:
+            self._soko_drop(f'BotHack {tag}: no solution for {n} boulders')
+
+        def in_order(a, b):   # (fnil <= 0 -1 -2) last-fill a.pushed b.pushed
+            return lf <= pushed.get(a, -1) <= pushed.get(b, -2)
+
+        sgn = lambda v: (v > 0) - (v < 0)
+        for (sx, sy), (dx_, dy_) in zip(sol[0::2], sol[1::2]):
+            ux, uy = sgn(dx_ - sx), sgn(dy_ - sy)
+            if boulder(dx_ + ux, dy_ + uy) or in_order((sx, sy), (dx_, dy_)):
+                continue   # this walk is done
+            walk = [(sx + ux * k, sy + uy * k) for k in range(max(abs(dx_ - sx), abs(dy_ - sy)) + 1)]
+            pair = next(((a, b) for a, b in zip(walk, walk[1:]) if boulder(*b) or not in_order(a, b)), None)
+            if pair is None:
+                continue
+            (ax, ay), (bx, by) = pair
+            me = (agent.blstats.x, agent.blstats.y + 1)
+            rep = self.__dict__.setdefault('_bh_rep', {})
+            rep[(key, n, pair)] = rep.get((key, n, pair), 0) + 1
+            if os.environ.get("JF_BH_DEBUG") == "1" and rep[(key, n, pair)] == 6:
+                rows = [bytes(r).decode(errors='replace').replace('\0', ' ') for r in agent.last_observation['tty_chars']]
+                agent.log('BHDUMP\n' + '\n'.join(f'{y:2d} {rows[y][24:56]}' for y in range(3, 21)))
+            if os.environ.get("JF_BH_DEBUG") == "1":
+                agent.log(f'BHDBG n={n} walk {(sx, sy)}->{(dx_, dy_)} pair {(ax, ay)}->{(bx, by)} me={me} '
+                          f'reach={agent.bfs()[ay - 1, ax] != -1} boulder_b={boulder(bx, by)} lf={lf} '
+                          f'pa={pushed.get((ax, ay))} pb={pushed.get((bx, by))} ps={pushed.get((sx, sy))} '
+                          f'pd={pushed.get((dx_, dy_))} past={boulder(dx_ + ux, dy_ + uy)}')
+            if me != (ax, ay):
+                try:
+                    agent.go_to(ay - 1, ax)
+                except (AgentPanic, AssertionError):
+                    agent.search()
+                self._bh_fail = 0
+                return False
+            gy, gx = by + uy - 1, bx + ux   # just past the boulder
+            g = agent.glyphs[gy, gx] if 0 <= gy < agent.glyphs.shape[0] and 0 <= gx < agent.glyphs.shape[1] else None
+            if g is not None and (g in G.INVISIBLE_MON or MON.is_monster(g)) and getattr(self, '_bh_last_move', False):
+                self._bh_last_move = False
+                agent.search()   # BotHack: 'soko blocked by monster'
+                return False
+            had = boulder(bx, by)
+            self._bh_last_move = True
+            self._bh_just_pushed = True
+            if had:
+                self._bh_pending = (key, (ax, ay), (bx, by), t, holes_now)   # before the move: it may raise
+            with agent.atom_operation():
+                agent.direction(agent.calc_direction(ay - 1, ax, by - 1, bx))
+            if (agent.blstats.x, agent.blstats.y + 1) == (bx, by):
+                if self._BH_PLUG.search(agent.message or ''):
+                    self._bh_last_fill[key] = agent.blstats.time + 0.5
+                self._bh_fail = 0
+            else:
+                self._bh_fail = getattr(self, '_bh_fail', 0) + 1
+                if self._bh_fail > 40:
+                    self._soko_drop(f'BotHack {tag} n={n}: move {(ax, ay)}->{(bx, by)} failed 40 times')
+            self._soko_last_push_t = agent.blstats.time
+            return False
+        agent.log(f'SOKO BOTHACK {tag}: no more moves for {n} boulders')
+        self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
+
+    def _soko_identify(self):
+        """(ours) JF_SOKO_STRICT: which stored map this level is, anchored on its down staircase (every map's '>'
+        is where we arrive). The old match aligned on the top-left-most wall seen so far, which shifts while part
+        of the level is unseen. Accept only a single map that contradicts no seen wall/floor. None: look more."""
+        lv = self.agent.current_level()
+        cache = self.__dict__.setdefault('_soko_ident', {})
+        if lv.key() in cache:
+            return cache[lv.key()]
+        downs = list(zip(*utils.isin(lv.objects, G.STAIR_DOWN).nonzero()))
+        if len(downs) != 1:
+            # we arrive standing on the '>' (so it is not on our map yet): anchor on our square before any step --
+            # exploring first took bots past boulders they could not get back past. The wall check rejects a
+            # wrong anchor (Sokoban is premapped)
+            downs = [(self.agent.blstats.y, self.agent.blstats.x)]
+        sy, sx = int(downs[0][0]), int(downs[0][1])
+        walls = utils.isin(lv.objects, G.WALL)
+        floor = utils.isin(lv.objects, G.FLOOR) | utils.isin(lv.objects, G.DOORS) | utils.isin(lv.objects, G.TRAPS)
+        H, W = walls.shape
+        ok = []
+        for i, (smap, answer) in enumerate(soko_solver.maps.items()):
+            sm = soko_solver.convert_map(smap)
+            oy, ox = sy - sm.pos[0], sx - sm.pos[1]
+            h, w = sm.sokomap.shape
+            if oy < 0 or ox < 0 or oy + h > H or ox + w > W:
+                continue
+            mw = np.zeros_like(walls)
+            mw[oy:oy + h, ox:ox + w] = sm.sokomap == soko_solver.WALL
+            bad = int((walls & ~mw).sum() + (floor & mw).sum())
+            if bad == 0:
+                ok.append((int((walls & mw).sum()), i, smap, answer, (oy, ox)))
+        if len(ok) != 1:
+            if getattr(self, '_soko_ident_logged', None) != (lv.key(), len(ok)):
+                self._soko_ident_logged = (lv.key(), len(ok))
+                self.agent.log(f'SOKO STRICT map not identified yet on {lv.key()}: {len(ok)} candidates')
+            return None
+        _, i, smap, answer, off = ok[0]
+        sm = soko_solver.convert_map(smap)
+        h, w = sm.sokomap.shape
+        oy, ox = off
+        # (ours) the stored plans push every boulder to one TARGET square past the holes; in the game a boulder
+        # drops into the first open hole, and with more boulders than holes the spare one blocks the corridor to
+        # the '<' (s10013 map #1). Validate/repair the plan against the real holes (Sokoban is premapped)
+        holes = [(int(y) - oy, int(x) - ox) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero())
+                 if oy <= y < oy + h and ox <= x < ox + w]
+        ups = [(int(y) - oy, int(x) - ox) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero())
+               if oy <= y < oy + h and ox <= x < ox + w]
+        plan, info = soko_solver.real_plan(smap, answer, holes, ups[0] if ups else None)
+        self.agent.log(f'SOKO STRICT plan check on {lv.key()}: {info}')
+        if plan is None:
+            cache[lv.key()] = None
+            self._soko_drop(f'no valid plan ({info})')
+        B = set((int(a), int(b)) for a, b in zip(*(sm.sokomap == soko_solver.BOULDER).nonzero()))
+        H = set(holes)
+        states = []
+        for (y, x), (dy, dx) in plan:
+            states.append(frozenset(B))
+            B.remove((y, x))
+            t = (y + dy, x + dx)
+            if t in H:
+                H.discard(t)
+            else:
+                B.add(t)
+        states.append(frozenset(B))
+        real_push = [True] * len(plan)
+        answer = plan
+        cache[lv.key()] = (i, answer, off, states, (h, w), real_push)
+        self.agent.log(f'SOKO STRICT {lv.key()} = stored map #{i} at offset {off} ({len(plan)} pushes, '
+                       f'{len(holes)} holes)')
+        self._soko_dump(off, (h, w), 'at identification')
+        return cache[lv.key()]
+
+    def _soko_clear_upstairs(self, ident, push_bolder):
+        """(ours) JF_SOKO_STRICT: all holes filled, but a leftover boulder (the maps have more boulders than holes)
+        can still cut us off from the '<' -- the stored plans push every boulder to one TARGET square next to it.
+        Exact search: BFS over pushes (orthogonal walking, never onto the '<'), shortest sequence that opens a path
+        to the '<'; execute its first push. True if it pushed."""
+        agent = self.agent
+        i, answer, (oy, ox), states, (h, w), real_push = ident
+        ups = list(zip(*utils.isin(agent.current_level().objects, G.STAIR_UP).nonzero()))
+        if not ups:
+            return False
+        uy, ux = int(ups[0][0]) - oy, int(ups[0][1]) - ox
+        if agent.bfs()[uy + oy, ux + ox] != -1:
+            return False
+        sm = soko_solver.convert_map(list(soko_solver.maps)[i]).sokomap
+        floor = np.isin(sm, [soko_solver.EMPTY, soko_solver.BOULDER, soko_solver.TARGET])
+        B0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(agent.glyphs, G.BOULDER)[oy:oy + h, ox:ox + w].nonzero()))
+        P0 = (agent.blstats.y - oy, agent.blstats.x - ox)
+        D = ((-1, 0), (1, 0), (0, -1), (0, 1))
+
+        def reach(p, B):
+            seen, todo = {p}, [p]
+            while todo:
+                y, x = todo.pop()
+                for dy, dx in D:
+                    n = (y + dy, x + dx)
+                    if 0 <= n[0] < h and 0 <= n[1] < w and floor[n] and n not in B and n not in seen:
+                        seen.add(n)
+                        todo.append(n)
+            return seen
+
+        from collections import deque
+        start = (B0, min(reach(P0, B0)))
+        prev = {start: None}
+        q = deque([(B0, P0, 0)])
+        goal = None
+        while q and len(prev) < 20000:
+            B, P, depth = q.popleft()
+            R = reach(P, B)
+            if (uy, ux) in R:
+                goal = (B, min(R))
+                break
+            if depth >= 15:
+                continue
+            for (by, bx) in B:
+                for dy, dx in D:
+                    pp, t = (by - dy, bx - dx), (by + dy, bx + dx)
+                    if pp in R and 0 <= t[0] < h and 0 <= t[1] < w and floor[t] and t not in B and t != (uy, ux):
+                        B2 = (B - {(by, bx)}) | {t}
+                        key = (B2, min(reach((by, bx), B2)))
+                        if key not in prev:
+                            prev[key] = ((B, min(R)), (pp, (dy, dx)))
+                            q.append((B2, (by, bx), depth + 1))
+        if goal is None:
+            self._soko_drop('leftover boulder blocks the up stairs (no push sequence found)')
+        seq = []
+        k = goal
+        while prev[k] is not None:
+            k, push = prev[k]
+            seq.append(push)
+        seq.reverse()
+        if not seq:
+            return False
+        (py, px), (dy, dx) = seq[0]
+        agent.log(f'SOKO STRICT up stairs cut off by a leftover boulder: {len(seq)} pushes, next from {(py, px)} '
+                  f'dir {(dy, dx)}')
+        if not push_bolder(py + oy, px + ox, dy, dx):
+            agent.search(3)
+        return True
+
+    def _soko_strict_step(self, push_bolder):
+        """(ours) JF_SOKO_STRICT: one step of the stored solution, never a guess (David: 'Sokoban puzzles are
+        deterministic, there's never any reason for a bad move'). The step is the one whose boulder set equals the
+        board exactly; extra boulders are mimics (searched out); anything else is logged and the level dropped.
+        True when solved."""
+        agent = self.agent
+        lv = agent.current_level()
+        if not utils.isin(lv.objects, G.TRAPS).any():
+            ident = self.__dict__.get('_soko_ident', {}).get(lv.key())
+            if ident and self._soko_clear_upstairs(ident, push_bolder):
+                return False   # pushed a leftover boulder out of the way; look again
+            if ident and not self.__dict__.setdefault('_soko_solved_logged', set()) >= {lv.key()}:
+                self._soko_solved_logged.add(lv.key())
+                agent.log(f'SOKO STRICT {lv.key()} solved (no holes left) after step '
+                          f'{self.__dict__.get("_soko_done_k", {}).get(lv.key())}')
+                self._soko_dump(ident[2], ident[4], 'when solved')
+            return True
+        ident = self._soko_identify()
+        if ident is None:
+            agent.exploration.explore1(None).run()
+            n = self.__dict__.setdefault('_soko_ident_tries', {})
+            n[lv.key()] = n.get(lv.key(), 0) + 1
+            if n[lv.key()] > 20:
+                self._soko_drop('map not identified')
+            return False
+        i, answer, (oy, ox), states, (h, w), real_push = ident
+        bmap = utils.isin(agent.glyphs, G.BOULDER)
+        real = frozenset((int(y), int(x)) for y, x in zip(*bmap[oy:oy + h, ox:ox + w].nonzero()))
+        # the stored plans revisit boards (s10013 map #1: push a boulder east, walk round, push it back west), so
+        # the board alone is ambiguous: take the first exact match at or after the step we last pushed
+        done = self.__dict__.setdefault('_soko_done_k', {}).get(lv.key(), -1)
+        diffs = [(len(real ^ st), k) for k, st in enumerate(states)]
+        later = [(dd, k) for dd, k in diffs if k > done]
+        best, k = min(later) if later else min(diffs)
+        while k < len(answer) and not real_push[k]:
+            k += 1   # phantom steps (a boulder already in its hole) change nothing
+        tries = self.__dict__.setdefault('_soko_strict_tries', {})
+        if best:
+            extra = sorted(real - states[k])
+            missing = sorted(states[k] - real)
+            key = (lv.key(), k, tuple(extra), tuple(missing))
+            tries[key] = tries.get(key, 0) + 1
+            if tries[key] == 1:
+                agent.log(f'SOKO STRICT board != stored step {k}: extra {extra} missing {missing}')
+            if extra and not missing and tries[key] <= 3:
+                # an extra 'boulder' is a mimic (Sokoban mimics pose as boulders): touch it
+                dis = agent.bfs()
+                for ey, ex in extra:
+                    y, x = ey + oy, ex + ox
+                    if (dis[max(0, y - 1):y + 2, max(0, x - 1):x + 2] != -1).any():
+                        agent.go_to(y, x, stop_one_before=True)
+                        agent.search(3)
+                return False
+            if tries[key] <= 3:
+                agent.search(3)   # a monster over a square, a view not refreshed: look again
+                return False
+            self._soko_drop(f'board off the stored solution at step {k}: extra {extra} missing {missing}')
+        if k >= len(answer):
+            return True
+        (y, x), (dy, dx) = answer[k]
+        ty, tx = oy + y - dy, ox + x - dx
+        key = (lv.key(), k, 'push')
+        if agent.bfs()[ty, tx] == -1:
+            tries[key] = tries.get(key, 0) + 1
+            if tries[key] > 20:
+                self._soko_drop(f'push position {(ty, tx)} of step {k} unreachable')
+            agent.search(3)
+            return False
+        if push_bolder(ty, tx, dy, dx):
+            self._soko_done_k[lv.key()] = k
+            self._soko_last_push_t = agent.blstats.time
+            n_done = sum(real_push[:k + 1])
+            if n_done % 20 == 0 or k == len(answer) - 1:
+                agent.log(f'SOKO STRICT {lv.key()} progress: step {k + 1}/{len(answer)} ({n_done}/{sum(real_push)} pushes)')
+        else:
+            tries[key] = tries.get(key, 0) + 1
+            if tries[key] > 10:
+                self._soko_drop(f'push of step {k} at {(ty, tx)} dir {(dy, dx)} failed 10 times', ty + dy)
+            agent.search(3)
+        return False
+
+    def _soko_screen_row(self, y):
+        try:
+            row = bytes(self.agent.last_observation['tty_chars'][y + 1]).decode(errors='replace')
+            return row.replace('\0', ' ').strip()
+        except Exception:
+            return '?'
+
+    def _soko_dump(self, off, shape, when):
+        """(ours) diagnostic: the Sokoban map window as the game shows it, and our square in map coordinates."""
+        (oy, ox), (h, w) = off, shape
+        bl = self.agent.blstats
+        rows = [self._soko_screen_row_raw(y)[ox:ox + w] for y in range(oy, oy + h)]
+        self.agent.log(f'SOKO MAP {when}: us at map {(bl.y - oy, bl.x - ox)}\n' + '\n'.join(rows))
+
+    def _soko_screen_row_raw(self, y):
+        try:
+            return bytes(self.agent.last_observation['tty_chars'][y + 1]).decode(errors='replace').replace('\0', ' ')
+        except Exception:
+            return '?' * 80
+
+    def _soko_drop(self, reason, y=None):
+        ident = self.__dict__.get('_soko_ident', {}).get(self.agent.current_level().key())
+        if ident:
+            self._soko_dump(ident[2], ident[4], f'at drop ({reason})')
+        """(ours) drop the current Sokoban level: log why (JF_SOKO_MB drop diagnosis), remember it for the return
+        trip (JF_SOKO_RETURN), move the tour on."""
+        lv = self.agent.current_level().key()
+        row = self._soko_screen_row(y if y is not None else self.agent.blstats.y)
+        self.agent.log(f'SOKO DROP {lv} reason={reason} msg={(self.agent.message or "")[:90]!r} row={row!r}')
+        self.__dict__.setdefault('_soko_dropped', set()).add(lv)
+        self.agent.stats_logger.log_event('sokoban_dropped')
+        self.milestone = Milestone(int(self.milestone) + 1)
+        raise AgentPanic(f'sokoban level dropped: {reason}')
+
+    def _soko_peek(self, my, mx):
+        """(ours) JF_SOKO_MB: with telepathy, a blindfold/towel on for a moment shows what stands at (my, mx)."""
+        agent = self.agent
+        if not getattr(agent.character, 'telepathic', False) or agent.character.prop.blind:
+            return None
+        tool = next((i for i in agent.inventory.items if i.objs and i.objs[0].name in self._MB_TOOLS and
+                     not i.equipped and i.status != Item.CURSED), None)
+        if tool is None or getattr(agent, '_feye_blindfold_stuck', False):
+            return None
+        letter = agent.inventory.items.get_letter(tool)
+        seen = None
+        with agent.atom_operation():
+            def put_on():
+                if 'What do you want to put on?' in agent.single_message:
+                    yield letter
+            agent.step(A.Command.PUTON, put_on())
+            if agent.character.prop.blind:
+                g = agent.glyphs[my, mx]
+                seen = MON.permonst(g).mname if MON.is_monster(g) else 'nothing'
+                agent.inventory.items.update(force=True)
+                worn = next((i for i in agent.inventory.items if i.objs and i.objs[0].name in self._MB_TOOLS and
+                             i.equipped), None)
+                wletter = agent.inventory.items.get_letter(worn) if worn is not None else letter
+                def remove():
+                    if 'What do you want to remove?' in agent.single_message:
+                        yield wletter
+                agent.step(A.Command.REMOVE, remove())
+                if agent.character.prop.blind:
+                    agent._feye_blindfold_stuck = True
+        agent.log(f'SOKO telepathy peek behind the boulder at {(my, mx)}: {seen}')
+        return seen
+
+    def _soko_monster_behind(self, ty, tx, dy, dx, round_):
+        """(ours) JF_SOKO_MB: 'You hear a monster behind the boulder' when pushing from (ty, tx) along (dy, dx).
+        The monster at (ty+2dy, tx+2dx) is usually a hostile trying to reach us, so it stays pressed against the
+        boulder. 1) telepathy peek (what and where); 2) reach one of its other neighbours and attack it there;
+        3) else walk ~10 squares off and wait so it comes round to us (fight2 takes it), then come back."""
+        agent = self.agent
+        my, mx = ty + 2 * dy, tx + 2 * dx
+        by, bx = ty + dy, tx + dx
+        if round_ == 1:
+            seen = self._soko_peek(my, mx)
+            self._soko_mb_seen = seen
+        seen = getattr(self, '_soko_mb_seen', None)
+        # only a weak one is worth a fight: an XL 8-9 lured an ogre (killed us) and random spawns got 5 more games
+        # while we waited (soko26: 6 deaths in Sokoban vs 2). Unknown or strong: drop now, come back at XL 12
+        weak = False
+        if seen not in (None, 'nothing'):
+            try:
+                weak = MON.permonst(MON.from_name(seen)).difficulty <= agent.blstats.experience_level - 3
+            except Exception:
+                weak = False
+        if seen in (None, 'nothing'):
+            # unseen (no telepathy/blindfold) or 'nothing' (mindless, or it moved): wait as before; the push's own
+            # caps (15 waits, 20 tries) and the last-resort rounds drop the level if it stays
+            agent.search(3)
+            return
+        if not weak:
+            self._soko_drop(f'monster behind boulder ({seen})', my)
+        dis = agent.bfs()
+        spots = [(ny, nx) for ny, nx in agent.neighbors(my, mx, shuffle=False)
+                 if (ny, nx) != (by, bx) and dis[ny, nx] != -1]
+        if spots:
+            sy, sx = min(spots, key=lambda p: dis[p])
+            agent.log(f'SOKO monster behind the boulder at {(my, mx)}: going round to {(sy, sx)}')
+            try:
+                agent.go_to(sy, sx)
+                for _ in range(6):
+                    g = agent.glyphs[my, mx]
+                    if not (MON.is_monster(g) or g in G.INVISIBLE_MON):
+                        break
+                    with agent.atom_operation():
+                        agent.step(A.Command.FIGHT)
+                        agent.direction(my, mx)
+                        if 'Really attack' in agent.single_message:
+                            agent.type_text('n')   # a peaceful: leave it
+                            break
+            except AgentPanic:
+                pass
+            return
+        far = [(int(y), int(x)) for y, x in zip(*((dis >= 8) & (dis <= 14)).nonzero())]
+        if far:
+            fy, fx = far[agent.rng.randint(len(far))]
+            agent.log(f'SOKO monster behind the boulder at {(my, mx)}: luring it, waiting at {(fy, fx)}')
+            try:
+                agent.go_to(fy, fx)
+                agent.search(10)
+            except AgentPanic:
+                pass
+            return
+        agent.search(3)
+
+    def _soko_stall_dig(self):
+        """(ours) JF_SOKO_STALL_DIG (David's idea): a FIND_SOKOBAN stall above or on the entrance level (the
+        Oracle's + 1) digs down one level -- even under JF_NO_DIG, this is strategic digging. On the entrance level
+        the route then says 'overshot, going back up' and the '<' brings us back onto its '>', away from whatever
+        held us (a '>' behind a secret door on Dlvl 2, a floating eye in a Dlvl 7 corridor). True if we dug through."""
+        if os.environ.get("JF_SOKO_STALL_DIG") != "1":
+            return False
+        lv = self.agent.current_level()
+        if lv.dungeon_number != Level.DUNGEONS_OF_DOOM:
+            return False
+        entry = self.oracle_level[1] + 1 if self.oracle_level is not None else 10
+        if lv.level_number > entry:
+            return False   # below the entrance: digging only takes us further away
+        inv = self.agent.inventory.items
+        tool = self.dive.best_digging_tool(inv)
+        main = inv.main_hand
+        if tool is None or (main is not None and main is not tool and main.status == Item.CURSED):
+            return False
+        key = lv.key()
+        self.agent.log(f'TOUR stalled in FIND_SOKOBAN on {key} (entrance Dlvl {entry}): digging down '
+                       f'with {tool.text!r}')
+        for _ in range(15):
+            try:
+                self.dive.dig_with_tool(tool)
+            except AgentPanic:
+                pass
+            if self.agent.current_level().key() != key:
+                self.agent.log(f'TOUR dug through to {self.agent.current_level().key()}')
+                return True
+            tool = self.dive.best_digging_tool(self.agent.inventory.items)
+            if tool is None:
+                break
+        return False
+
     def _tour_stalled(self):
         """The tour has kept within 8 squares of one spot on one level, same milestone, TOUR_STALL_TURNS turns."""
         bl = self.agent.blstats
+        if self.milestone == Milestone.SOLVE_SOKOBAN and \
+                bl.time - getattr(self, '_soko_last_push_t', -10 ** 9) < 300:
+            # (ours) JF_SOKO_STRICT progress: a Sokoban level is ~13 squares wide and its solution 150-500 pushes,
+            # so solving it stays within 8 squares for 1500+ turns -- the guard dropped a level being solved (s10013)
+            self._stall_anchor = None
+            return False
         key = self.agent.current_level().key()
         a = self._stall_anchor
         if a is None or a[0] != key or a[3] != self.milestone or \
@@ -1074,8 +1747,12 @@ class GlobalLogic:
                 vcap = int(os.environ.get("JF_SOKO_SOLVE_TURNS", 8000)) if os.environ.get("JF_SOKO_WAIT") == "1" else 0
                 # (ours) a total Sokoban budget (one game spent 19,000 turns on level 3 without a stall-skip)
                 condition = lambda: (self.agent.current_level().key() == (Level.SOKOBAN, 1) and
-                                     not utils.isin(self.agent.current_level().objects, G.DOOR_CLOSED).any()) or \
-                    (vcap and self.agent.blstats.time - since_v > vcap)
+                                     not utils.isin(self.agent.current_level().objects, G.DOOR_CLOSED).any() and
+                                     os.environ.get("JF_SOKO_BOTHACK") != "1") or \
+                    getattr(self, '_soko_bh_done', False) or \
+                    (vcap and self.agent.blstats.time - since_v > vcap and self._soko_budget_out())
+                # (ours) JF_SOKO_BOTHACK: 'no closed door on the top level' fired mid-solve when the zoo's
+                # monsters opened the doors; done = the solver's own verdict (holes filled, prize squares walked)
                 level = (Level.SOKOBAN, 1)
 
             elif self.milestone == Milestone.FIND_MINES_END:
@@ -1095,6 +1772,24 @@ class GlobalLogic:
                 condition = lambda: goal() or self._tour_stalled()
 
             if condition():
+                if watch_stall and not self._stall_goal_met(goal) and self._tour_stalled() and \
+                        self.milestone == Milestone.FIND_SOKOBAN and \
+                        getattr(self, '_soko_stall_retries', 0) < int(os.environ.get("JF_SOKO_STALL_RETRY", 0)):
+                    # (ours) JF_SOKO_STALL_RETRY: 4 of 24 soko21 games stalled 1500 turns looking for Sokoban (a
+                    # floating eye in a corridor, a monster parked on the next square) and dropped Sokoban for the
+                    # dive -- two of them later reached Dlvl 22-26. Walk off at random and look again first
+                    self._soko_stall_retries = getattr(self, '_soko_stall_retries', 0) + 1
+                    self.agent.log(f'TOUR stalled in FIND_SOKOBAN at {self._stall_anchor[:2]}: '
+                                   f'random walk and retry {self._soko_stall_retries}')
+                    self._stall_anchor = None
+                    if self._soko_stall_dig():
+                        continue
+                    for _ in range(40):
+                        try:
+                            self.agent._random_walk()
+                        except AgentPanic:
+                            break
+                    continue
                 if watch_stall and not self._stall_goal_met(goal) and self._tour_stalled():
                     # held in one spot for TOUR_STALL_TURNS (a pocket we are too heavy to squeeze out of, a
                     # passage a jelly blocks, a shop door...): the next milestone takes us somewhere else, the

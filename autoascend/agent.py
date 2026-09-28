@@ -1389,6 +1389,18 @@ class Agent:
         if jf_config.FEYE_BLIND and not self.character.prop.blind and self._is_floating_eye_at(y, x) and \
                 self._feye_safe_attack(y, x):
             return True
+        if os.environ.get("JF_FEYE_RANGED") == "1" and not self.character.prop.blind and \
+                self._is_floating_eye_at(y, x) and not getattr(self, '_feye_force_melee', False) and \
+                self._last_turn - self._allow_attack_all_turn >= 3:
+            # no safe way this turn (pet in the line, ...): don't meet its gaze; after 20 such turns stop
+            # targeting eyes for 200 turns (no search loop inside fight2, see JF_FEYE_UNSTICK)
+            self._feye_waits = getattr(self, '_feye_waits', 0) + 1
+            if self._feye_waits >= 20:
+                self._feye_waits = 0
+                self._feye_pause_until = self.blstats.time + 200
+                self.log('FEYE no safe attack for 20 turns: leaving eyes alone for 200 turns')
+            self.search()
+            return True
         with self.panic_if_position_changes():
             assert self.glyphs[y, x] in G.MONS or self.glyphs[y, x] in G.INVISIBLE_MON or \
                    self.glyphs[y, x] in G.SWALLOW
@@ -1420,7 +1432,33 @@ class Agent:
                 _, ammo = self.inventory.get_best_ranged_set()
                 self.log(f'FEYE throwing {ammo.text!r} at the floating eye instead of hitting it')
                 return self.fire(ammo, self.calc_direction(self.blstats.y, self.blstats.x, y, x))
+        if os.environ.get("JF_FEYE_RANGED") == "1" and not self.character.prop.polymorph:
+            junk = self._feye_junk()
+            if junk is not None and combat.fight_heur.ranged_priority(
+                    self, dy, dx, self.get_visible_monsters()) is not None:
+                self.log(f'FEYE throwing junk {junk.text!r} at the floating eye')
+                return self.fire(junk, self.calc_direction(self.blstats.y, self.blstats.x, y, x))
         return False
+
+    def _feye_junk(self):
+        """(ours) JF_FEYE_RANGED: something expendable to throw at a floating eye (a spare weapon, a rock)."""
+        for i in self.inventory.items:
+            if i.equipped or i.shop_status == Item.UNPAID or not i.objs:
+                continue
+            name = i.objs[0].name
+            if i.category == nh.WEAPON_CLASS and name not in ('pick-axe', 'dwarvish mattock') or \
+                    name in ('rock', 'flint stone'):
+                return i
+        return None
+
+    def _feye_can_safe_attack(self):
+        """(ours) JF_FEYE_RANGED: a floating eye can be killed without meeting its gaze."""
+        if self.character.prop.polymorph or self.blstats.time < getattr(self, '_feye_pause_until', 0):
+            return False
+        tool = next((i for i in self.inventory.items if i.objs and i.objs[0].name in self._FEYE_TOOLS and
+                     not i.equipped and i.status != Item.CURSED), None)
+        return (tool is not None and not getattr(self, '_feye_blindfold_stuck', False)) or \
+            self.inventory.get_best_ranged_set()[1] is not None or self._feye_junk() is not None
 
     def _feye_blind_melee(self, tool, y, x):
         # one atomic operation: no strategy may take over (and nothing re-reads the map) while we can't see
@@ -1589,6 +1627,15 @@ class Agent:
             # TODO: consider handling it in different way, since this situation is sometimes expected
             raise AgentPanic(f'Monster on a next tile when moving: ({expected_y},{expected_x})')
 
+        # (ours) JF_SOKO_GUARD: in Sokoban only the solver pushes boulders (it steps with direction(), not move()).
+        # Other strategies' moves pushed boulders off the plan: eat_corpses_from_ground walked into one, fight2
+        # stepped into one and plugged a hole (s10013, BHOFFPLAN) -- and a Sokoban push can't be undone
+        if os.environ.get("JF_SOKO_GUARD") == "1" and self.current_level().dungeon_number == Level.SOKOBAN and \
+                (expected_y != self.blstats.y or expected_x != self.blstats.x) and \
+                self.global_logic.soko_boulders()[expected_y, expected_x]:
+            self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 1
+            raise AgentPanic(f'SOKO GUARD: no boulder pushes outside the solver ({expected_y},{expected_x})')
+
         # TODO: portals
         if dir in ['<', '>']:
             level = self.current_level()
@@ -1714,7 +1761,10 @@ class Agent:
 
         level = self.current_level()
 
-        walkable = level.walkable & ~utils.isin(self.glyphs, G.BOULDER) & \
+        boulders = utils.isin(self.glyphs, G.BOULDER)
+        if os.environ.get("JF_SOKO_GUARD") == "1" and level.dungeon_number == Level.SOKOBAN:
+            boulders = boulders | self.global_logic.soko_boulders()   # remembered under monsters
+        walkable = level.walkable & ~boulders & \
                    ~self.monster_tracker.peaceful_monster_mask & \
                    ~level.forbidden
         if jf_config.TEMP_FORBID:
@@ -2077,6 +2127,7 @@ class Agent:
         wait_counter = 0
         while 1:
             monsters = self.fight_monsters()
+            feye_melee = []   # JF_FEYE_UNSTICK
             # hallucinating, every monster looks hostile: in the Mines (peaceful to a dwarf; Minetown's Watch)
             # the bot attacked peacefuls and was arrested (~half of 13 angry-Watch games after a yellow light).
             # Only fight back when something is actually hurting us; otherwise wait it out.
@@ -2090,6 +2141,11 @@ class Agent:
                 # dive_logic.leave_minetown_hallucinating takes the stairs out instead
                 monsters = []
             allow_attack_all = self._last_turn - self._allow_attack_all_turn < 3
+            # (ours) JF_FEYE_IGNORE: a floating eye never attacks, so it is no fight: with FEYE_FIX filtering its
+            # melee, fight2 held control with nothing to do (search loop, eat preempt starved: s10027). Leave it
+            # to the stall breaker (allow_attack_all keeps it, with FEYE_FIX's safe-melee rule)
+            if os.environ.get("JF_FEYE_IGNORE") == "1" and not allow_attack_all and not self.character.prop.blind:
+                monsters = [m for m in monsters if not self._is_floating_eye_at(m[1], m[2])]
             # a gelatinous cube close by keeps the fight on, to step out of its paralysing reach
             only_ranged_slow_monsters = all([monster[3].mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS
                                              and not combat.monster_utils.consider_melee_only_ranged_if_hp_full(self,
@@ -2160,9 +2216,12 @@ class Agent:
                 others = [m for m in monsters if not self._is_floating_eye_at(m[1], m[2])]
                 feye_ok = allow_attack_all and not others and bl.hitpoints >= 0.9 * bl.max_hitpoints and \
                     bl.hunger_state < Hunger.WEAK
+                if not feye_ok and os.environ.get("JF_FEYE_RANGED") == "1" and self._feye_can_safe_attack():
+                    feye_ok = True   # (ours) kill it for its corpse (telepathy) without meeting its gaze
                 if not feye_ok:
-                    actions = [a for a in actions if not (a[1][0] == 'melee' and self._is_floating_eye_at(
-                        self.blstats.y + a[1][1], self.blstats.x + a[1][2]))]
+                    feye_melee = [a for a in actions if a[1][0] == 'melee' and self._is_floating_eye_at(
+                        self.blstats.y + a[1][1], self.blstats.x + a[1][2])]
+                    actions = [a for a in actions if a not in feye_melee]
             if jf_config.SPORE_SAFE:
                 # a gas spore whose blast would reach a pet, a peaceful or any @ is never hit: its -200 melee
                 # priority was still picked when the stall breaker below kept only attacks (see B006)
@@ -2174,6 +2233,34 @@ class Agent:
                 if attack_actions:
                     actions = attack_actions
 
+            if not actions and os.environ.get("JF_FEYE_UNSTICK") == "1" and feye_melee and \
+                    all(self._is_floating_eye_at(m[1], m[2]) for m in monsters):
+                # (ours) JF_FEYE_UNSTICK: boxed in by floating eyes (FEYE_FIX filtered every melee) the search
+                # below looped inside fight2 for ~4000 turns, so the eat preempt never ran: s10027 starved on
+                # Dlvl 3 with a food ration in the pack between eyes at (6,44) and (6,46). Eat what we carry
+                # when Hungry; else take the freeze (~100 turns, nothing else in view) rather than wait forever
+                bl = self.blstats
+                food = self.edible_carried_food()
+                if food and bl.hunger_state >= Hunger.HUNGRY:
+                    self.log(f'FEYE_UNSTICK eating {food[0].text!r} between floating eyes')
+                    self.inventory.eat(food[0])
+                    continue
+                # the freeze is only safe with nothing else about: the BFS-based monster list is empty when boxed
+                # in, so look at every hostile glyph within 12 (s10022: frozen at 56/69 HP, hill orcs around, kobold)
+                mt = self.monster_tracker
+                mask = mt.monster_mask & ~mt.peaceful_monster_mask
+                y0, x0 = bl.y, bl.x
+                others = [(y, x) for y, x in zip(*mask.nonzero()) if max(abs(y - y0), abs(x - x0)) <= 12 and
+                          (y, x) != (y0, x0) and not self._is_floating_eye_at(y, x)]
+                if bl.hitpoints >= 0.9 * bl.max_hitpoints and bl.hunger_state < Hunger.WEAK and not others:
+                    self.log('FEYE_UNSTICK boxed in by floating eyes: meleeing one')
+                    self._feye_force_melee = True
+                    try:
+                        wait_counter = self._fight2_perform_action(max(feye_melee, key=lambda x: x[0])[1],
+                                                                   wait_counter)
+                    finally:
+                        self._feye_force_melee = False
+                    continue
             if not actions:
                 # nothing possible (cornered, inventory unknown): let a turn pass instead of a panic loop
                 # that freezes the game clock until the no-progress timeout (an s6 dive, T38441)
@@ -2803,6 +2890,9 @@ class Agent:
         # (ours) JF_EAT_WHEN_HUNGRY: the long Sokoban route fainted mid-fight carrying food rations (up to 9) under the
         # tour's hoard-and-pray policy: eat what we carry as soon as Hungry, like the dive
         diving = self.global_logic.dive.diving or os.environ.get("JF_EAT_WHEN_HUNGRY") == "1"
+        if os.environ.get("JF_EAT_DEBUG") == "1" and self.blstats.hunger_state >= Hunger.WEAK:
+            self.log(f'EATDBG hunger={self.blstats.hunger_state} diving={diving} '
+                     f'food={[str(i) for i in self.edible_carried_food()]}')
         if not diving and not self.prayer_failed and self.blstats.hunger_state < Hunger.FAINTING and \
                 (self.blstats.hunger_state == Hunger.HUNGRY or self.is_safe_to_pray(self.SAFE_HUNGER_PRAYER_GAP)) \
                 and not (self.blstats.hunger_state >= Hunger.WEAK and self._eat_before_praying()):
