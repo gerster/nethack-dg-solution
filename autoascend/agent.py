@@ -2177,6 +2177,11 @@ class Agent:
 
             if self.character.prop.polymorph:
                 actions = list(filter(lambda x: x[1][0] != 'ranged', actions))
+            # (ours) JF_SOKO_SAVE_AMMO: in Sokoban a missile thrown in an ordinary fight often ends in a hole or
+            # behind a boulder; keep them for monsters trapped behind boulders (bots had 0-1 missiles there)
+            if os.environ.get("JF_SOKO_SAVE_AMMO") == "1" and self.current_level().dungeon_number == Level.SOKOBAN \
+                    and self.blstats.hitpoints >= 0.5 * self.blstats.max_hitpoints:
+                actions = list(filter(lambda x: x[1][0] != 'ranged', actions))
 
             dive = self.global_logic.dive
             if os.environ.get("JF_PIT_DIG") == "1" and dive.diving and self.in_pit() and \

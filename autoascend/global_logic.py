@@ -138,6 +138,12 @@ class ItemPriority(ItemPriorityBase):
         for item in sorted(filter(lambda i: i.is_thrown_projectile(), items),
                            key=lambda i: -utils.calc_dps(*self.agent.character.get_ranged_bonus(None, i))):
             add_item(item)
+        # (ours) JF_SOKO_ROCKS: up to 8 plain rocks as Sokoban ammo (NetHack wiki: 'get stones from the main dungeon
+        # if you have nothing else'); only identified 'rock' -- a gray stone may be a loadstone. OFF by default:
+        # carried rocks became fight2's ranged weapon everywhere (soko33: 8 entered vs 14, early deaths to orcs)
+        if os.environ.get("JF_SOKO_ROCKS") == "1" and self.agent.global_logic.milestone <= Milestone.SOLVE_SOKOBAN:
+            for item in filter(lambda i: i.is_unambiguous() and i.objs[0].name == 'rock', items):
+                add_item(item, count=min(item.count, 8))
 
         for item in sorted(filter(lambda i: i.is_food() and not i.is_corpse(), items),
                            key=lambda x: -x.nutrition_per_weight() - 1000 * (x.objs[0].name == 'sprig of wolfsbane')):
@@ -1298,8 +1304,10 @@ class GlobalLogic:
                     # flies over the boulder into the monster -- never striking/force bolt (breaks the boulder)
                     ammo = agent.inventory.get_best_ranged_set()[1] if not agent.character.prop.polymorph else None
                     if ammo is None:
-                        ammo = agent._feye_junk()
+                        ammo = agent._feye_junk()   # spare weapons, rocks
                     peaceful = self._soko_peek(by - 1 + uy, bx + ux) if thrown.get(tk, 0) == 0 else None
+                    if peaceful == 'white unicorn':
+                        thrown[tk] = 99   # NetHack wiki: killing a coaligned unicorn is a big Luck penalty
                     if peaceful not in (None, 'nothing'):
                         try:
                             pm = MON.permonst(MON.from_name(peaceful))
