@@ -551,7 +551,11 @@ class GlobalLogic:
             yield False
         ups = list(zip(*utils.isin(level.objects, G.STAIR_UP).nonzero()))
         dis = agent.bfs()
-        ups = [p for p in ups if dis[p] != -1]
+        reach = [p for p in ups if dis[p] != -1]
+        if getattr(self, '_climb_dbg', -1) != agent.blstats.time // 200:
+            self._climb_dbg = agent.blstats.time // 200
+            agent.log(f'SOKO climb check on {level.key()}: up stairs known {len(ups)}, reachable {len(reach)}')
+        ups = reach
         if not ups:
             yield False           # not seen yet: normal exploration finds it
         yield True
