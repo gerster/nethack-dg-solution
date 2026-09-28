@@ -1055,6 +1055,12 @@ class GlobalLogic:
                             lambda: self.agent.current_level().objects[self.agent.blstats.y,
                                                                        self.agent.blstats.x] in G.ALTAR),
                         self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
+                        # (ours) the tour has its own exploration step: our hooks must be here too
+                        self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
+                        self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
+                        self.read_unknown_scrolls().condition(lambda: os.environ.get("JF_READ_SCROLLS") == "1").every(50),
+                        self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
+                        self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
                     ])
                 )
 
@@ -1081,6 +1087,15 @@ class GlobalLogic:
                 the Dlvl 1 grind). GRIND_LEVELS: moving up to the next grind level (eg-gl-a public seed 11
                 spent 4,000 turns at XL 7 on Dlvl 3 before climbing to Dlvl 2), or out of the Mines a
                 random unexplored '>' took us into (seed 3 died on Mines 1)."""
+                if os.environ.get("JF_SOKO_FIND") == "1" and self.milestone == Milestone.FIND_SOKOBAN:
+                    # (ours) in transit to Sokoban: don't explore every level passed to exhaustion; explore only the
+                    # entrance level (the Oracle's + 1) or, while the Oracle is unknown, the Oracle's range Dlvl 5-9
+                    cur = self.agent.current_level()
+                    if cur.dungeon_number == Level.GNOMISH_MINES:
+                        return True
+                    if self.oracle_level is not None:
+                        return cur.key() != (Level.DUNGEONS_OF_DOOM, self.oracle_level[1] + 1)
+                    return not (5 <= cur.level_number <= 10)
                 if self.milestone != Milestone.BE_ON_FIRST_LEVEL or self.agent.current_level().key() == lv:
                     return False
                 if jf_config.UPWARD_RETURN and self._pick_trip_done:
