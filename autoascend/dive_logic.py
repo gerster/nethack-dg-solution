@@ -223,7 +223,7 @@ WAND_FIRST = True
 # monsters are capped at difficulty (level_difficulty() + u.ulevel) / 2 (makemon.c mkclass/rndmonst), so a
 # low-XL digger meets weaker ones; a sheltered hole costs a few turns per level. None: DIG_DIVE_XL.
 ARC_DIG_DIVE_XL = 3
-DIG_REST_BELOW = 0.6
+DIG_REST_BELOW = float(os.environ.get("JF_DIG_REST", 0.6))   # (ours) env switch
 DIG_MAX_TRIES = 20             # applies on one level without falling through: floor can't be holed
 # A cursed pick-axe digs like any other (dig.c: the curse only matters on the Plane of Earth); applied, it
 # welds to the hand, which a dig-dive can live with. Without this, the first apply of an unidentified cursed
