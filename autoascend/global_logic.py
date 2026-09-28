@@ -1109,7 +1109,14 @@ class GlobalLogic:
                     self.mines_not_found = True
                     self.milestone = Milestone.FIND_SOKOBAN
                     continue
+                was = self.milestone
                 self.milestone = Milestone(int(self.milestone) + 1)
+                if os.environ.get("JF_SOKO_FIRST") == "1" and was == Milestone.BE_ON_FIRST_LEVEL:
+                    # (ours) Sokoban first: its entrance is on the way down the main dungeon; the Mines -> Minetown ->
+                    # back out -> Oracle trip killed or stalled ~half the games at XL8-10. Mines' End (via Minetown)
+                    # comes after Sokoban, with its loot and reflection.
+                    self.milestone = Milestone.FIND_SOKOBAN
+                    self.agent.log('TOUR Sokoban first')
                 if jf_config.SKIP_SOKOBAN and self.milestone in (Milestone.FIND_SOKOBAN, Milestone.SOLVE_SOKOBAN) \
                         and self.agent.character.race in (Character.DWARF, Character.GNOME):
                     self.milestone = Milestone.FIND_MINES_END
