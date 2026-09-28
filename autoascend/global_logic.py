@@ -578,7 +578,7 @@ class GlobalLogic:
             since = self.__dict__.setdefault('_soko_lvl_since', {}).setdefault(level.key(), agent.blstats.time)
             if (entry is not None and level.key() == entry) or (len(all_ups) >= 2 and soko_ups):
                 target, direction, why = (soko_ups, '<', 'taking the Sokoban stairs') if soko_ups else (None, None, '')
-            elif entry is not None and depth > entry[1]:
+            elif (entry is not None and depth > entry[1]) or (entry is None and depth > 10):
                 target, direction, why = (all_ups, '<', 'overshot, going back up') if all_ups else (None, None, '')
             elif depth < (entry[1] if entry is not None else 10):
                 if entry is None and 5 <= depth and agent.blstats.time - since < 1500:
