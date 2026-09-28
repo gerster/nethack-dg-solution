@@ -567,15 +567,21 @@ class GlobalLogic:
             target, direction, why = (ups, '<', 'leaving the Mines') if ups else (None, None, '')
         elif level.dungeon_number == Level.DUNGEONS_OF_DOOM:
             depth = level.level_number
-            if entry is not None and level.key() == entry:
-                ups = [p for p in reachable(G.STAIR_UP)
-                       if (level.stair_destination.get(p) or (None,))[0] != self.oracle_level]
-                target, direction, why = (ups, '<', 'taking the Sokoban stairs') if ups else (None, None, '')
+            above = (Level.DUNGEONS_OF_DOOM, depth - 1)
+            dest = lambda p: (level.stair_destination.get(p) or (None,))[0]
+            all_ups = reachable(G.STAIR_UP)
+            # an up staircase that does not lead to the level above is Sokoban's (the entrance level has two)
+            soko_ups = [p for p in all_ups if dest(p) != above and (dest(p) is None or dest(p)[0] == Level.SOKOBAN)]
+            since = self.__dict__.setdefault('_soko_lvl_since', {}).setdefault(level.key(), agent.blstats.time)
+            if (entry is not None and level.key() == entry) or (len(all_ups) >= 2 and soko_ups):
+                target, direction, why = (soko_ups, '<', 'taking the Sokoban stairs') if soko_ups else (None, None, '')
             elif entry is not None and depth > entry[1]:
-                ups = reachable(G.STAIR_UP)
-                target, direction, why = (ups, '<', 'overshot, going back up') if ups else (None, None, '')
+                target, direction, why = (all_ups, '<', 'overshot, going back up') if all_ups else (None, None, '')
             elif depth < (entry[1] if entry is not None else 10):
-                downs = reachable(G.STAIR_DOWN)
+                if entry is None and 5 <= depth and agent.blstats.time - since < 1500:
+                    yield False   # Oracle not identified yet: explore this candidate level a while (her room, fountains)
+                # never the Mines branch staircase (the Dlvl 2-4 branch level has two '>': ping-pong seen)
+                downs = [p for p in reachable(G.STAIR_DOWN) if (dest(p) or (None,))[0] != Level.GNOMISH_MINES]
                 target, direction, why = (downs, '>', 'heading down to the Oracle') if downs else (None, None, '')
         if not target:
             yield False           # nothing known to walk to: normal exploration finds it
