@@ -480,6 +480,29 @@ class GlobalLogic:
         agent.log(f'RING put on {ring.text!r}: {(agent.message or "")[:80]!r}')
         agent.inventory.items.update(force=True)
 
+    @utils.debug_log('climb_out_of_mines')
+    @Strategy.wrap
+    def climb_out_of_mines(self):
+        """(ours) JF_SOKO_FIND: looking for Sokoban while still in the Gnomish Mines, take the known up staircase level
+        by level back to the main dungeon (the tour's level search bounced between Mines 1-3 for thousands of turns)."""
+        agent = self.agent
+        level = agent.current_level()
+        if self.milestone != Milestone.FIND_SOKOBAN or level.dungeon_number != Level.GNOMISH_MINES or \
+                agent.get_visible_monsters():
+            yield False
+        ups = list(zip(*utils.isin(level.objects, G.STAIR_UP).nonzero()))
+        dis = agent.bfs()
+        ups = [p for p in ups if dis[p] != -1]
+        if not ups:
+            yield False           # not seen yet: normal exploration finds it
+        yield True
+        y, x = min(ups, key=lambda p: dis[p])
+        if (agent.blstats.y, agent.blstats.x) != (y, x):
+            agent.go_to(y, x)
+            return
+        agent.log(f'SOKO leaving the Mines by the up stairs on {level.key()}')
+        agent.move('<')
+
     @utils.debug_log('read_unknown_scrolls')
     @Strategy.wrap
     def read_unknown_scrolls(self):
@@ -778,6 +801,7 @@ class GlobalLogic:
                 self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
                 self.read_unknown_scrolls().condition(lambda: os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
+                self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
         )
