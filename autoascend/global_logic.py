@@ -673,6 +673,22 @@ class GlobalLogic:
         if (agent.blstats.y, agent.blstats.x) != (y, x):
             agent.go_to(y, x)
             return
+        if os.environ.get("JF_SOKO_NOPET") == "1" and why == 'taking the Sokoban stairs':
+            # (ours) no pet in Sokoban: dog.c keepdogs() takes along a pet adjacent when we change levels; in the
+            # Sokoban corridors it stood behind the boulders we pushed ('You hear a monster behind the boulder', 9
+            # of 11 soko29 level drops). Climb only when it is not next to us (after 60 turns: anyway)
+            pets = [(int(py), int(px)) for py, px in zip(*utils.isin(agent.glyphs, G.PETS).nonzero())]
+            near = [q for q in pets if max(abs(q[0] - agent.blstats.y), abs(q[1] - agent.blstats.x)) <= 1]
+            waited = self.__dict__.setdefault('_soko_pet_wait', 0)
+            if near and waited < 60:
+                self._soko_pet_wait = waited + 1
+                if waited == 0:
+                    agent.log(f'SOKO no pet: waiting for the pet at {near[0]} to move off before climbing')
+                agent.search()
+                return
+            if waited:
+                agent.log(f'SOKO no pet: climbing after {waited} turns ({"pet adjacent" if near else "pet not adjacent"})')
+            self._soko_pet_wait = 0
         agent.log(f'SOKO nav: {why} from {level.key()}')
         agent.move(direction)
 
@@ -1260,9 +1276,39 @@ class GlobalLogic:
                     self._bh_last_fill[key] = agent.blstats.time + 0.5
                 self._bh_fail = 0
             else:
-                self._bh_fail = getattr(self, '_bh_fail', 0) + 1
-                if self._bh_fail > 40:
-                    self._soko_drop(f'BotHack {tag} n={n}: move {(ax, ay)}->{(bx, by)} failed 40 times')
+                # blocked (usually 'You hear a monster behind the boulder'): BotHack just waits for it to move;
+                # 40 tries (~20 turns) dropped 9 levels in soko29 -- wait up to 300 turns on the same push
+                blk = self.__dict__.setdefault('_bh_block', {})
+                since = blk.setdefault((key, n, (ax, ay), (bx, by)), t)
+                thrown = self.__dict__.setdefault('_bh_thrown', {})
+                tk = (key, (bx, by))
+                if os.environ.get("JF_SOKO_THROW") == "1" and t - since > 20 and thrown.get(tk, 0) < 15:
+                    # a monster trapped between the boulder and the holes never leaves (soko30: 300-turn waits did
+                    # not help). zap.c bhit(): a thrown object is stopped only by terrain and closed doors, so it
+                    # flies over the boulder into the monster -- never striking/force bolt (breaks the boulder)
+                    ammo = agent.inventory.get_best_ranged_set()[1] if not agent.character.prop.polymorph else None
+                    if ammo is None:
+                        ammo = agent._feye_junk()
+                    peaceful = self._soko_peek(by - 1 + uy, bx + ux) if thrown.get(tk, 0) == 0 else None
+                    if peaceful not in (None, 'nothing'):
+                        try:
+                            pm = MON.permonst(MON.from_name(peaceful))
+                            gy2, gx2 = by - 1 + uy, bx + ux
+                            if agent.monster_tracker.peaceful_monster_mask[gy2, gx2]:
+                                thrown[tk] = 99   # peaceful: never throw at it
+                        except Exception:
+                            pass
+                    if ammo is not None and thrown.get(tk, 0) < 15:
+                        thrown[tk] = thrown.get(tk, 0) + 1
+                        agent.log(f'SOKO BOTHACK {tag}: monster behind the boulder at {(bx + ux, by + uy)}: throwing '
+                                  f'{ammo.text!r} over it ({thrown[tk]})')
+                        try:
+                            agent.fire(ammo, agent.calc_direction(ay - 1, ax, by - 1, bx))
+                        except AgentPanic:
+                            pass
+                        return False
+                if t - since > 300:
+                    self._soko_drop(f'BotHack {tag} n={n}: move {(ax, ay)}->{(bx, by)} blocked for 300 turns')
             self._soko_last_push_t = agent.blstats.time
             return False
         agent.log(f'SOKO BOTHACK {tag}: no more moves for {n} boulders')
