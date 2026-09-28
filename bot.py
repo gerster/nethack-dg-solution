@@ -197,8 +197,9 @@ class Bot:
             b = obs["blstats"]   # NLE blstats: 10 HP, 12 depth, 18 XL, 20 time
             d = Path(_PROGRESS) / f"g{os.getpid() % 100000 * 10 + self._game % 10}"
             d.mkdir(parents=True, exist_ok=True)
-            (d / "actions.jsonl").write_text(json.dumps({"turn": int(b[20]), "hp": int(b[10]), "depth": int(b[12]),
-                                                         "xl": int(b[18])}) + "\n")
+            (d / "actions.jsonl").write_text(json.dumps({"turn": int(b[20]), "hp": int(b[10]), "hpmax": int(b[11]),
+                                                         "depth": int(b[12]), "maxd": getattr(self, "_maxd", 0),
+                                                         "xl": int(b[18]), "dnum": int(b[23])}) + "\n")
         except Exception:  # noqa: BLE001 - progress display must never break a game
             pass
 
