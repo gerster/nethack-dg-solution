@@ -1832,11 +1832,22 @@ class DiveLogic:
                 # engrave-ID's 'The bugs on the floor stop moving!' group: either one stops the attacker
                 wands.setdefault('sleep', i)
         order = [w for w in self._DANGER_WANDS if w in wands and (w != 'teleportation' or boss)]
+        level = agent.current_level()
+        # (ours) a wand of digging zapped down is the one escape that works even when held (owlbear): a hole to the
+        # next level, instantly. Not in Sokoban (its floors can't be dug) or a shop (the shopkeeper grabs the pack).
+        dig_ok = 'digging' in wands and level.dungeon_number != Level.SOKOBAN and \
+            not (level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]) and not self.in_valley()
+        if dig_ok and not (boss and 'teleportation' in wands):
+            order = ['digging'] + order
         if not order:
             yield False
         yield True
         self._wand_last = bl.time
         wand = wands[order[0]]
+        if order[0] == 'digging':
+            agent.log(f'WAND danger: zapping {wand.text!r} down to escape {tname} (ttd {bl.hitpoints / total:.1f})')
+            agent.zap(wand, '>')
+            return
         agent.log(f'WAND danger: zapping {wand.text!r} at {tname} (ttd {bl.hitpoints / total:.1f})')
         jf_log.log(f'WAND danger depth={bl.depth} wand={order[0]} target={tname}')
         agent.zap(wand, agent.calc_direction(bl.y, bl.x, target[1], target[2]))
