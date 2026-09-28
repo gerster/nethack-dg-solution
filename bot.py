@@ -197,9 +197,25 @@ class Bot:
             b = obs["blstats"]   # NLE blstats: 10 HP, 12 depth, 18 XL, 20 time
             d = Path(_PROGRESS) / f"g{os.getpid() % 100000 * 10 + self._game % 10}"
             d.mkdir(parents=True, exist_ok=True)
+            msg = bytes(obs["message"]).split(b"\0")[0].decode("latin-1").strip()
+            if msg:
+                self._last_msg = msg
+            adj = []
+            try:
+                import nle.nethack as nh
+                g, y, x = obs["glyphs"], int(b[1]), int(b[0])
+                for yy in range(max(0, y - 1), min(g.shape[0], y + 2)):
+                    for xx in range(max(0, x - 1), min(g.shape[1], x + 2)):
+                        gl = int(g[yy, xx])
+                        if (yy, xx) != (y, x) and nh.GLYPH_MON_OFF <= gl < nh.GLYPH_PET_OFF:
+                            adj.append(nh.permonst(nh.glyph_to_mon(gl)).mname)
+            except Exception:  # noqa: BLE001
+                pass
             (d / "actions.jsonl").write_text(json.dumps({"turn": int(b[20]), "hp": int(b[10]), "hpmax": int(b[11]),
                                                          "depth": int(b[12]), "maxd": getattr(self, "_maxd", 0),
-                                                         "xl": int(b[18]), "dnum": int(b[23])}) + "\n")
+                                                         "xl": int(b[18]), "dnum": int(b[23]), "phase": self._phase(),
+                                                         "excal": getattr(self, "_excal_turn", None) is not None,
+                                                         "adj": adj[:4], "msg": getattr(self, "_last_msg", "")[:90]}) + "\n")
         except Exception:  # noqa: BLE001 - progress display must never break a game
             pass
 
