@@ -440,6 +440,28 @@ class GlobalLogic:
                 level.dungeon_number == Level.SOKOBAN or level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]:
             yield False
         done = self.__dict__.setdefault('_read_labels', set())
+        # (ours) armor strategy: a known enchant armor goes on whenever no worn piece is past the safe limit
+        # (read.c: a piece above +3, or +5 for elven armor, can evaporate); the scroll picks a random worn piece
+        worn = [i for i in agent.inventory.items if i.is_armor() and i.equipped]
+        def _limit(i):
+            return 5 if 'elven' in (i.text or '') else 3
+        safe_to_enchant = worn and all(i.modifier is None or i.modifier <= _limit(i) for i in worn)
+        known_ea = next((i for i in flatten_items(agent.inventory.items)
+                         if i.category == nh.SCROLL_CLASS and i.is_unambiguous() and
+                         i.object.name == 'enchant armor' and i.status != Item.CURSED), None) if safe_to_enchant else None
+        if known_ea is not None:
+            yield True
+            known_ea = agent.inventory.move_to_inventory(known_ea)
+            agent.log(f'ARMOR enchanting with {known_ea.text!r}; worn: {[i.text for i in worn]}')
+            with agent.atom_operation():
+                agent.step(A.Command.READ)
+                if 'What do you want to read?' in (agent.single_message or agent.message):
+                    agent.type_text(agent.inventory.items.get_letter(known_ea))
+                else:
+                    agent.step(A.Command.ESC)
+            agent.log(f'ARMOR result: {(agent.message or "")[:100]!r}')
+            agent.inventory.items.update(force=True)
+            return
         scroll = next((i for i in flatten_items(agent.inventory.items)
                        if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')
                        and 'unlabeled' not in (i.text or '') and i.status != Item.CURSED and
