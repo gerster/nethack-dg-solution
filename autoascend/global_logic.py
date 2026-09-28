@@ -2025,7 +2025,7 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.offer_corpses().preempt(self.agent, [
-                    self.agent.eat_corpses_from_ground().condition(lambda: self.agent.blstats.hunger_state >= Hunger.NOT_HUNGRY),
+                    self.agent.eat_corpses_from_ground().condition(lambda: self.agent.corpse_appetite()),
                 ]),
             ])
             .preempt(self.agent, [
@@ -2035,16 +2035,16 @@ class GlobalLogic:
                 self.agent.cure_disease().every(5),
             ])
             .preempt(self.agent, [
-                self.agent.eat_corpses_from_ground(only_below_me=True).condition(lambda: self.agent.blstats.hunger_state >= Hunger.NOT_HUNGRY),
+                self.agent.eat_corpses_from_ground(only_below_me=True).condition(lambda: self.agent.corpse_appetite()),
                 # CLAIM_CORPSES: a fresh kill a few steps away is ours before the pet gets it (the pet ate as many
                 # jackal corpses as we did in the base grinds; 63% of its meals of our kills came 2+ turns after
                 # the kill, while we walked elsewhere)
                 self.agent.eat_corpses_from_ground(only_below_me=False, max_dist=jf_config.CLAIM_DIST,
                                                    max_age=jf_config.CLAIM_MAX_AGE)
                 .condition(lambda: jf_config.CLAIM_CORPSES and not self.dive.diving and
-                           self.agent.blstats.hunger_state >= Hunger.NOT_HUNGRY),
+                           self.agent.corpse_appetite()),
                 self.agent.eat_corpses_from_ground(only_below_me=not jf_config.EAT_NEARBY_CORPSES).every(5)
-                .condition(lambda: self.agent.blstats.hunger_state >= Hunger.NOT_HUNGRY),
+                .condition(lambda: self.agent.corpse_appetite()),
                 # after a failed prayer corpses are the only food left: walk to the ones nearby
                 self.agent.eat_corpses_from_ground(only_below_me=False).every(3)
                 .condition(lambda: self.agent.prayer_failed and self.agent.blstats.hunger_state >= Hunger.HUNGRY),

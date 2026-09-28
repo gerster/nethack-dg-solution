@@ -11,6 +11,7 @@ import numpy as np
 from nle.nethack import actions as A
 
 from . import combat
+from . import objects as O
 from . import jf_config, jf_log, jf_scenario
 from . import power
 from . import utils
@@ -453,16 +454,62 @@ class Agent:
         if getattr(self, '_ev_last', None) == key:
             return
         self._ev_last = key
+        self._corpse_fates()
         for m in self._EV_KILL.finditer(msg):
             self.log(f'EV KILL {m.group(1).strip()}')
         for m in self._EV_MEAL.finditer(msg):
             self.log(f'EV MEAL {m.group(1).strip()[:70]} (hunger {self.blstats.hunger_state})')
+
+    def _corpse_fates(self):
+        """(ours) JF_LOG_EVENTS: one EV CORPSE line per corpse the bot knew about -- gone before the age limit
+        (eaten by us or someone, or picked up) or expired at jf_config.CORPSE_MAX_AGE, with what could explain
+        an expiry: Satiated during its window (H2), unreachable/far, hostiles adjacent, eating rules."""
+        level = self.current_level()
+        watch = self.__dict__.setdefault('_cwatch', {})
+        lk = level.key()
+        now = self.blstats.time
+        present = set()
+        for (y, x), mapping in list(level.corpses_to_eat.items()):
+            for mid, age in mapping.items():
+                k = (lk, int(y), int(x), int(mid), int(age))
+                present.add(k)
+                w = watch.get(k)
+                if w is None:
+                    w = watch[k] = {'sat': False, 'done': False}
+                if w['done']:
+                    continue
+                if self.blstats.hunger_state == Hunger.SATIATED:
+                    w['sat'] = True
+                if now - age >= jf_config.CORPSE_MAX_AGE:
+                    w['done'] = True
+                    try:
+                        dist = int(self.bfs()[y, x])
+                    except Exception:
+                        dist = -2
+                    adj = len([m for m in self.get_visible_monsters() if m[0] <= 1])
+                    try:
+                        ok = self._is_corpse_editable(mid, now)   # rules only (age checked separately)
+                    except Exception:
+                        ok = None
+                    g = self.glyphs[y, x]
+                    seen = 'yes' if g in G.BODIES else ('unknown' if (y, x) == (self.blstats.y, self.blstats.x) or
+                                                       MON.is_monster(g) else 'no')
+                    self.log(f'EV CORPSE expired {MON.permonst(mid + nh.GLYPH_MON_OFF).mname} age={now - age} corpse_seen={seen} '
+                             f'dist={dist} satiated_in_window={w["sat"]} adj_hostiles={adj} rules_ok={ok} '
+                             f'hunger={self.blstats.hunger_state}')
+        for k, w in list(watch.items()):
+            if k[0] == lk and k not in present and not w['done']:
+                w['done'] = True
+                self.log(f'EV CORPSE gone {MON.permonst(k[3] + nh.GLYPH_MON_OFF).mname} age={now - k[4]} '
+                         f'satiated_in_window={w["sat"]}')
 
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
         done = self.update_message_and_popup(observation)
         if os.environ.get("JF_LOG_EVENTS") == "1":
             self._log_events()
+        if os.environ.get("JF_NUTRITION") == "1":
+            self._nutrition_update()
 
         self._is_reading_message_or_popup = True
         if additional_action_iterator is not None:
@@ -528,6 +575,12 @@ class Agent:
                 return
             # Dlvl 1's up stairs leave the dungeon and end the game (a jf11 agent that took over mid-game
             # hadn't recorded them, explored them as unknown stairs and said 'y': score 0.018 at T875)
+            # (ours) JF_EAT_SATIATED: eat.c lesshungry(): a meal begun Satiated chokes at 2000 nutrition; at 1500 the game
+            # asks this -- stopping is always safe (the corpse stays, partly eaten)
+            if os.environ.get("JF_EAT_SATIATED") == "1" and 'Continue eating?' in self.single_message:
+                self.log('EAT stopping at "Continue eating?" (nearly full)')
+                self.type_text('n')
+                return
             if 'Still climb?' in self.single_message:
                 self.type_text('n')
                 if hasattr(self, 'blstats'):
@@ -2494,6 +2547,107 @@ class Agent:
             if not mask.any():
                 break
             assert self.melee_attack(*list(zip(*mask.nonzero()))[0])
+
+    _NUT_FINISH = re.compile(r"You finish eating (?:the |a |an )?(.+?)[.!]")
+
+    def _nutrition_rate(self):
+        """eat.c gethungry(): nutrition used per turn with what we wear (averaged over odd/even turns and moves%20)."""
+        worn = {i.objs[0].name for i in self.inventory.items if i.equipped and i.objs and len(i.objs) == 1}
+        rings = sum(1 for i in self.inventory.items if i.equipped and i.category == nh.RING_CLASS)
+        amulet = any(i.equipped and i.category == nh.AMULET_CLASS for i in self.inventory.items)
+        rate = 0.0 if 'slow digestion' in worn else 1.0
+        if 'regeneration' in worn:
+            rate += 0.5
+        if self.blstats.carrying_capacity >= 2:      # Stressed or worse (near_capacity() > SLT_ENCUMBER)
+            rate += 0.5
+        if 'hunger' in worn:
+            rate += 0.5
+        if 'conflict' in worn:
+            rate += 0.5
+        return rate + rings / 20.0 + (1.0 / 20.0 if amulet else 0.0)
+
+    def _food_nutrition(self, what):
+        what = what.strip()
+        partly = what.startswith('partly eaten ')
+        what = what.replace('partly eaten ', '')
+        val = None
+        if what.endswith(' corpse'):
+            mname = what[:-len(' corpse')]
+            try:
+                val = MON.permonst(MON.from_name(mname)).cnutrit
+            except Exception:
+                val = None
+        else:
+            try:
+                val = O.from_name(what, nh.FOOD_CLASS).nutrition
+            except Exception:
+                val = None
+        if val is None:
+            return None
+        return val / 2 if partly else val
+
+    def _nutrition_update(self):
+        """(ours) JF_NUTRITION: estimate u.uhunger from the source's rules (eat.c): start 900, gethungry() per turn,
+        meals add their nutrition, a hunger prayer resets to 900 (pray.c fix_worst_trouble), and every hunger
+        status change re-anchors to newuhs()'s exact threshold (Satiated >1000, Not hungry >150, Hungry >50,
+        Weak >0). NUT lines log each anchor's error so the estimate is checked in every game."""
+        if not hasattr(self, 'blstats'):
+            return
+        t = int(self.blstats.time)
+        hs = min(int(self.blstats.hunger_state), 4)    # 5 fainted / 6 starved count as Fainting
+        st = self.__dict__.get('_nut')
+        if st is None:
+            st = self._nut = {'est': 900.0, 't': t, 'hs': hs, 'eating_since': None}
+        if t > st['t']:
+            st['est'] -= (t - st['t']) * self._nutrition_rate()
+            st['t'] = t
+        msg = self.message or ''
+        if 'tastes' in msg or 'You resume your meal' in msg or 'This food really hits the spot' in msg:
+            if st['eating_since'] is None:
+                st['eating_since'] = t
+        for m in self._NUT_FINISH.finditer(msg):
+            v = self._food_nutrition(m.group(1))
+            if v is not None:
+                st['est'] += v
+            st['eating_since'] = None
+        if 'You stop eating' in msg:
+            st['eating_since'] = None      # partial meal: the next status change re-anchors
+        if 'stomach feels content' in msg:
+            st['est'] = 900.0
+            self.log('NUT prayer fixed hunger: est = 900')
+        # eat.c newuhs(): Satiated >1000, Not hungry 151..1000, Hungry 51..150, Weak 1..50, Fainting <= 0. The shown
+        # status is a range; a drop from burning (not eating) is exact at the boundary. While eating (and until the
+        # status line catches up after a meal or a prayer) the shown status lags, so only raise the estimate then.
+        lo = {0: 1001, 1: 151, 2: 51, 3: 1, 4: -10 ** 6}[hs]
+        hi = {0: 10 ** 6, 1: 1000, 2: 150, 3: 50, 4: 0}[hs]
+        if 'You finish eating' in msg or 'stomach feels content' in msg:
+            st['grace_until'] = t + 15
+        in_grace = st['eating_since'] is not None or t <= st.get('grace_until', -1)
+        if hs != st['hs']:
+            old = st['hs']
+            if hs > old and not in_grace:   # hungrier by burning: exactly at the new state's top
+                self.log(f'NUT anchor {old}->{hs}: est {st["est"]:.0f} vs {hi} (err {st["est"] - hi:+.0f})')
+                st['est'] = float(hi)
+            st['hs'] = hs
+        if st['est'] < lo:
+            st['est'] = float(lo)
+        elif st['est'] > hi and not in_grace:
+            st['est'] = float(hi)
+
+    def nutrition(self):
+        """(ours) the JF_NUTRITION estimate of u.uhunger (None when the tracker is off)."""
+        st = self.__dict__.get('_nut')
+        return None if st is None else st['est']
+
+    def corpse_appetite(self):
+        """(ours) JF_EAT_SATIATED: eat floor corpses Satiated too (eat.c: no choking unless the meal starts Satiated
+        and nutrition reaches 2000; the 'Continue eating?' at 1500 is answered no). A corpse bite is <= ~40
+        nutrition, so the stop always comes in time. Otherwise the old rule: not while Satiated."""
+        if os.environ.get("JF_EAT_SATIATED") == "1":
+            est = self.nutrition()
+            # with the tracker: never start a corpse at >= 1450 (the game's own stop comes at 1500, choking at 2000)
+            return est is None or est < 1450 or self.blstats.hunger_state >= Hunger.NOT_HUNGRY
+        return self.blstats.hunger_state >= Hunger.NOT_HUNGRY
 
     def _is_corpse_editable(self, monster_id, age_turn):
         permonst = MON.permonst(monster_id)
