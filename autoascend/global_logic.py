@@ -1202,58 +1202,92 @@ class GlobalLogic:
                         todo.append(q)
             return seen
 
+        # (2026-09-29) stationary monsters (a floating eye parked in soko-2b's gap: disc8 s10104) are walls for the plan
+        for (sy, sx) in getattr(lv, 'sessile', {}):
+            if (sy, sx) not in B0 and (sy, sx) not in holes0 and 0 <= sy < H and 0 <= sx < W:
+                floor[sy, sx] = False
         P0 = (int(agent.blstats.y), int(agent.blstats.x))
         R0 = reach(P0, B0, holes0)
-        prev = {(B0, holes0, min(R0)): None}
-        # (bug fix 2026-09-29) best-first instead of breadth-first, with corner-deadlock pruning and a bigger budget: the
-        # 30000-state BFS gave up on solvable positions ('no push sequence fills a hole (7 boulders, 5 holes, 30000 states)')
         import heapq, time as _time
+
+        # (2026-09-29) SOKO_FULL_SOLVE: plan for ALL holes (not a greedy 'fill one', which could leave the rest unsolvable),
+        # A* weighted toward the holes, with dead squares (no path to any hole, found by pulling boulders back from the
+        # holes) and 2x2 freeze deadlocks pruned -- a boulder may only die while enough others remain for the holes
+        live = set(holes0)
+        todo = list(holes0)
+        while todo:
+            by, bx = todo.pop()
+            for dy, dx in D:
+                pb, pl = (by - dy, bx - dx), (by - 2 * dy, bx - 2 * dx)   # boulder came from pb, pushed from pl
+                if pb in live or not all(0 <= c[0] < H and 0 <= c[1] < W and floor[c] for c in (pb, pl)):
+                    continue
+                live.add(pb)
+                todo.append(pb)
+        wallish = lambda c, B: not (0 <= c[0] < H and 0 <= c[1] < W) or not floor[c] or c in B
+
+        def frozen(t, B):
+            y, x = t
+            for oy in (-1, 0):
+                for ox in (-1, 0):
+                    blk = [(y + oy, x + ox), (y + oy + 1, x + ox), (y + oy, x + ox + 1), (y + oy + 1, x + ox + 1)]
+                    if all(wallish(c, B) for c in blk):
+                        return True
+            return False
+
+        def deadcount(B):
+            return sum(1 for b in B if b not in live)
+
         def h(B, Hs):
             if not Hs:
                 return 0
-            return min(abs(by - hy) + abs(bx - hx) for (by, bx) in B for (hy, hx) in Hs)
-        def corner(t, Hs):
-            if t in Hs:
-                return False
-            y, x = t
-            wall = lambda yy, xx: not (0 <= yy < H and 0 <= xx < W) or not floor[yy, xx]
-            return (wall(y - 1, x) or wall(y + 1, x)) and (wall(y, x - 1) or wall(y, x + 1))
-        cap = jf_config.SOKO_SEARCH_STATES
-        t_end = _time.time() + jf_config.SOKO_SEARCH_SECONDS
-        ctr = 0
-        q = [(h(B0, holes0), ctr, B0, holes0, P0, 0)]
-        goal = None
-        while q and len(prev) < cap and _time.time() < t_end:
-            _, _, B, Hs, P, depth = heapq.heappop(q)
-            if exit_to is not None:
-                Rg = reach(P, B, Hs)
-                if Rg & exit_to:
-                    goal = (B, Hs, min(Rg))
-                    break
-            elif len(Hs) < len(holes0):
-                goal = (B, Hs, min(reach(P, B, Hs)))
-                break
-            if depth >= 25:
-                continue
-            R = reach(P, B, Hs)
-            for (by, bx) in B:
-                for dy, dx in D:
-                    pp, t = (by - dy, bx - dx), (by + dy, bx + dx)
-                    if pp not in R or not (0 <= t[0] < H and 0 <= t[1] < W) or not floor[t] or t in B or t in stairs:
-                        continue
-                    if exit_to is None and corner(t, Hs):
-                        continue           # a boulder in a non-hole corner never moves again
-                    B2 = B - {(by, bx)}
-                    H2 = Hs
-                    if t in Hs:
-                        H2 = Hs - {t}      # the boulder plugs the hole and is gone
-                    else:
-                        B2 = B2 | {t}
-                    key = (B2, H2, min(reach((by, bx), B2, H2)))
-                    if key not in prev:
-                        prev[key] = ((B, Hs, min(R)), (pp, (dy, dx)))
-                        ctr += 1
-                        heapq.heappush(q, (depth + 1 + h(B2, H2), ctr, B2, H2, (by, bx), depth + 1))
+            return sum(min(abs(by - hy) + abs(bx - hx) for (by, bx) in B) for (hy, hx) in Hs) if B else 999
+
+        def search(full, cap, seconds):
+            prev = {(B0, holes0, min(R0)): None}
+            t_end = _time.time() + seconds
+            ctr = 0
+            q = [(h(B0, holes0), ctr, B0, holes0, P0, 0)]
+            while q and len(prev) < cap and _time.time() < t_end:
+                _, _, B, Hs, P, depth = heapq.heappop(q)
+                if exit_to is not None:
+                    Rg = reach(P, B, Hs)
+                    if Rg & exit_to:
+                        return (B, Hs, min(Rg)), prev
+                elif (not Hs) if full else (len(Hs) < len(holes0)):
+                    return (B, Hs, min(reach(P, B, Hs))), prev
+                if depth >= (200 if full else 25):
+                    continue
+                R = reach(P, B, Hs)
+                for (by, bx) in B:
+                    for dy, dx in D:
+                        pp, t = (by - dy, bx - dx), (by + dy, bx + dx)
+                        if pp not in R or not (0 <= t[0] < H and 0 <= t[1] < W) or not floor[t] or t in B or t in stairs:
+                            continue
+                        B2 = B - {(by, bx)}
+                        H2 = Hs
+                        if t in Hs:
+                            H2 = Hs - {t}      # the boulder plugs the hole and is gone
+                        else:
+                            B2 = B2 | {t}
+                            if exit_to is None and (t not in live or frozen(t, B2)):
+                                # a boulder that can never reach a hole again: only while others remain for the holes
+                                if len(B2) - deadcount(B2) - (1 if t in live else 0) < len(H2):
+                                    continue
+                        key = (B2, H2, min(reach((by, bx), B2, H2)))
+                        if key not in prev:
+                            prev[key] = ((B, Hs, min(R)), (pp, (dy, dx)))
+                            ctr += 1
+                            heapq.heappush(q, (depth + 1 + 2 * h(B2, H2), ctr, B2, H2, (by, bx), depth + 1))
+            return None, prev
+
+        goal, prev = None, {}
+        if exit_to is None and jf_config.SOKO_FULL_SOLVE and len(B0) - deadcount(B0) >= len(holes0):
+            goal, prev = search(True, jf_config.SOKO_SEARCH_STATES, jf_config.SOKO_SEARCH_SECONDS)
+            if goal is not None and getattr(self, '_full_plan_logged', None) != (lv.key(), len(B0)):
+                self._full_plan_logged = (lv.key(), len(B0))
+                agent.log(f'SOKO SOLVER full plan found: {len(B0)} boulders, {len(holes0)} holes, {len(prev)} states')
+        if goal is None:
+            goal, prev = search(False, jf_config.SOKO_SEARCH_STATES // 3, jf_config.SOKO_SEARCH_SECONDS / 3)
         if goal is None and exit_to is not None:
             self._exit_fail.add(fail_key)
             if getattr(self, '_exit_logged', None) != (lv.key(), len(B0)):

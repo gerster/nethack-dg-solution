@@ -489,6 +489,9 @@ STRATEGIC_DIG_TURNS = 1500
 # ESCAPE_BEFORE_RISKY_PRAYER (ON, bug fix 2026-09-29): critical HP + known escape + prayer gap < 1000 -> escape first
 ESCAPE_BEFORE_RISKY_PRAYER = True
 
+# SOKO_FULL_SOLVE (ON 2026-09-29): the Sokoban exact search plans for all holes (dead squares + freeze pruning)
+SOKO_FULL_SOLVE = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
