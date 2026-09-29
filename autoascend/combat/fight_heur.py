@@ -167,6 +167,11 @@ def ranged_priority(agent, dy, dx, monsters):
                 if agent.glyphs[by, bx] in G.PETS or \
                         (agent.glyphs[by, bx] in G.MONS and not any(m[1] == by and m[2] == bx for m in monsters)):
                     return None
+                # (bug fix 2026-09-29) nor into a known shop: its shopkeeper may stand there unseen (dark shop, behind
+                # the door) -- rep1 s90255 and rep2 s90876 angered and then killed their Dlvl-2 shopkeepers
+                # (MURDER: Luck -2) right after ranged fights
+                if agent.current_level().shop[by, bx]:
+                    return None
             return ret, y, x, monster[0]
 
 

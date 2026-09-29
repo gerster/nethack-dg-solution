@@ -1033,6 +1033,11 @@ class DiveLogic:
         minetown = self.agent.global_logic.minetown_level
         if key == minetown:
             return False
+        # (bug fix 2026-09-29) a watchman in view anywhere (they follow us up the stairs): rep1 s91757 killed a peaceful
+        # dwarf king on Mines 2 next to a watch captain, then the angry captain (MURDER: Luck -2)
+        from .combat.fight_heur import WATCH_GLYPHS
+        if utils.any_in(self.agent.glyphs, WATCH_GLYPHS):
+            return False
         if not MINETOWN_GUARD or level.dungeon_number != Level.GNOMISH_MINES:
             return True
         if key in self._town_levels:
