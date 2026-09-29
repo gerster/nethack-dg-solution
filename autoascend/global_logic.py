@@ -903,8 +903,21 @@ class GlobalLogic:
                     else:
                         agent.step(A.Command.ESC)
                     continue
-                if 'What do you want to charge' in msg or \
-                        'Where do you want to center' in msg or 'Pick an object' in msg:
+                if 'What do you want to charge' in msg:
+                    # (2026-09-29) charge the most useful wand instead of wasting the scroll: wishing > digging (our escape)
+                    # > teleportation > striking > any known wand
+                    order = ['wishing', 'digging', 'teleportation', 'striking', 'sleep', 'cold', 'fire', 'lightning']
+                    wands = [i for i in agent.inventory.items if i.category == nh.WAND_CLASS]
+                    known = [i for i in wands if i.is_unambiguous()]
+                    known.sort(key=lambda i: order.index(i.object.name) if i.object.name in order else len(order))
+                    pick = (known or wands or [None])[0]
+                    if pick is not None:
+                        agent.type_text(agent.inventory.items.get_letter(pick))
+                        agent.log(f'READ charging: picked {pick.text!r}')
+                    else:
+                        agent.step(A.Command.ESC)
+                    continue
+                if 'Where do you want to center' in msg or 'Pick an object' in msg:
                     agent.step(A.Command.ESC)
                     continue
                 break
