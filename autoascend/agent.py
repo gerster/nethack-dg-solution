@@ -1913,7 +1913,10 @@ class Agent:
             n[0] += 1
             if n[0] <= 40:
                 heavy = sorted(zip(ws, (i.text for i in items)), reverse=True)
-                heavy = [(w, t[:40]) for w, t in heavy if w > 0]
+                zero = [t[:30] for w, t in heavy if w <= 0]
+                heavy = [(w, t[:40]) for w, t in heavy if w > 0] + [('zero', zero)]
+                n_game = int((self.last_observation['inv_letters'] != 0).sum())
+                heavy.append(('n_items', len(items), 'n_game', n_game))
                 poly = self.character.prop.polymorph
                 self.log(f'WEIGHT audit: model says level {est} (carried {total}, cap {wc}) but the game says {real}; '
                          f'poly={poly} legs={self.blstats.time < getattr(self, "_wounded_legs_until", -1)} items {heavy}')
