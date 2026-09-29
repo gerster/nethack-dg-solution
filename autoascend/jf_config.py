@@ -451,8 +451,9 @@ REST_STALEMATE = True
 # BLOCKED_TILE_FORBID (ON, bug fix 2026-09-29): a tile a monster blocked 20 times in 200 turns is avoided for 100
 BLOCKED_TILE_FORBID = True
 
-# SOKO_BREAKTHROUGH (ON, bug fix 2026-09-29): break through to the Sokoban prize instead of dropping the top level
-SOKO_BREAKTHROUGH = True
+# SOKO_BREAKTHROUGH (OFF 2026-09-29): smokesk showed the prize is cut off by unfilled holes (no crossing them), not by
+# boulders -- breaking boulders cannot reach it; kept for reference
+SOKO_BREAKTHROUGH = False
 
 # SACRIFICE_TIMEOUT_SIGNAL (ON, port 2026-09-29): sacrifice messages that mean 'prayer timeout 0' make prayer safe
 SACRIFICE_TIMEOUT_SIGNAL = True
