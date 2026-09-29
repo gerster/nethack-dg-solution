@@ -589,6 +589,16 @@ class Agent:
         # (port 2026-09-29) pray.c dosacrifice(): 'You have a feeling of reconciliation' = the prayer timeout just hit 0
         # (and Luck < 0 was reset); a four-leaf clover / 'something brushed your foot' = it already was 0. Either way a
         # prayer is safe now (the angry-god branch prints other messages).
+        # (logging 2026-09-29) a per-game fingerprint of the starting position (the arena hides seeds from the bot): the
+        # dev scripts map it to the trajectory id after a batch, so a live stuck game can be traced to its seed
+        if not getattr(self, '_fp_logged', False) and getattr(self, 'blstats', None) is not None:
+            try:
+                import hashlib
+                self._fp_logged = True
+                fp = hashlib.sha1(bytes(observation['tty_chars'][1:22].tobytes())).hexdigest()[:12]
+                self.log(f'GAME fingerprint {fp} at T{self.blstats.time}')
+            except Exception:  # noqa: BLE001
+                pass
         if getattr(self, 'blstats', None) is not None and getattr(self, 'inventory', None) is not None:
             try:
                 self._soko_progress_log()
@@ -1932,6 +1942,13 @@ class Agent:
         # TODO: portals
         if dir in ['<', '>']:
             level = self.current_level()
+            # (logging 2026-09-29) who takes the stairs: a Dlvl 7<->8 ping-pong in sok3 couldn't be traced to its strategy
+            try:
+                names = [f.f_code.co_name for f in [sys._getframe(i) for i in range(1, 7)]]
+                names = [n for n in names if n not in ('f', 'f2', 'wrapper', 'move', 'strategy', '<lambda>')][:4]
+                self.log(f'STAIRS {dir} from {level.key()} by {"/".join(names)}')
+            except Exception:  # noqa: BLE001
+                pass
             with self.atom_operation():
                 self.direction(dir)
                 assert self.current_level().key() != level.key(), self.message
