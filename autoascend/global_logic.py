@@ -1429,6 +1429,21 @@ class GlobalLogic:
                     ammo = agent.inventory.get_best_ranged_set()[1] if not agent.character.prop.polymorph else None
                     if ammo is None:
                         ammo = agent._feye_junk()   # spare weapons, rocks
+                    if ammo is None and os.environ.get("JF_SOKO_JUNK") == "1":
+                        # (ours) JF_SOKO_JUNK (pf 216: 47 of 98 Sokoban games lost a level to a monster pinned behind
+                        # a boulder -- makemon.c: made in Sokoban, it knows the holes and never leaves; most had
+                        # nothing left to throw): dothrow.c -- any object can be thrown, a non-weapon hits for
+                        # rnd(2). Spare armour and mundane tools only; never food, wands, scrolls, potions, rings,
+                        # amulets, containers, unknown or magic tools.
+                        junk_tools = ('skeleton key', 'lock pick', 'credit card', 'tin opener', 'leash', 'wax candle',
+                                      'tallow candle', 'expensive camera', 'tinning kit', 'can of grease')
+                        ammo = next((i for i in agent.inventory.items if not i.equipped and i.objs and
+                                     i.shop_status != Item.UNPAID and i.is_unambiguous() and
+                                     ((i.category == nh.ARMOR_CLASS and i.status != Item.CURSED) or
+                                      (i.category == nh.TOOL_CLASS and i.object.name in junk_tools)) and
+                                     # dothrow.c: range = Str/2 - weight/40 (min 1): heavy armour lands on the
+                                     # boulder's square, so only what flies 3+ squares
+                                     i.unit_weight() <= 120), None)
                     peaceful = self._soko_peek(by - 1 + uy, bx + ux) if thrown.get(tk, 0) == 0 else None
                     if peaceful == 'white unicorn':
                         thrown[tk] = 99   # NetHack wiki: killing a coaligned unicorn is a big Luck penalty
