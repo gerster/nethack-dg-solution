@@ -4034,7 +4034,9 @@ class Agent:
             # (B9, disc16 s10259/s10265) the dive exception and the carried-food-only test let cure prayers through
             # that left <1000 turns of food: Weak with no prayer, fainted, dead. Pray only when the nutrition
             # estimate plus carried food lasts until the next prayer is safe (Weak below 50: eat.c newuhs).
-            if jf_config.LYCAN_CURE_WAIT and self.blstats.hunger_state < Hunger.WEAK:
+            # (dev2 smoke: waiting while Not Hungry kept 2 games lycanthropic for 600+ turns -- rat form at 10 HP, pack
+            # dropped, an HP prayer, dead as a rat. Wait only while Hungry: Weak is ~100 turns off (eat.c: 150 -> 50))
+            if jf_config.LYCAN_CURE_WAIT and self.blstats.hunger_state == Hunger.HUNGRY:
                 est = self.nutrition()
                 if est is None:
                     est = 150 if self.blstats.hunger_state >= Hunger.HUNGRY else 500
