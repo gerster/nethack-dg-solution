@@ -3520,18 +3520,6 @@ class Agent:
                 self.pray()
                 return
 
-        # (2026-09-29) punished (a read-tested scroll of punishment): the ball drags us to a halt once Stressed
-        # (ball.c drag_ball) -- seed 10205 looped 280 times on 'You cannot carry all that and also drag the heavy
-        # iron ball'. pray.c fixes TROUBLE_PUNISHED as a minor trouble (prayer timeout < 100), so pray only long
-        # after the last prayer
-        if getattr(self, '_punished', False) and not self.get_visible_monsters() and \
-                self.current_level().dungeon_number != 1 and self.is_safe_to_pray(1000):
-            yield True
-            self.log('PUNISHED: praying the ball and chain off')
-            self._pray_reason = 'punished'
-            self.pray()
-            return
-
         # a were form's HP is only a buffer: at 0 we rehumanize with the HP we had before (polyself.c), so
         # low form HP is no reason to spend healing, a prayer or the last resort (jf16 s11 and jf25 s9 prayed
         # at 1/11 and 2/13 in rat form: the prayer fixed only the rat's HP, reset the prayer timeout without

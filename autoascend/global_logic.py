@@ -558,6 +558,36 @@ class GlobalLogic:
         self.agent.log(f'ALTAR BUC-testing {len(items_to_drop)} items: {[i.text for i in items_to_drop][:6]}')
         self.agent.inventory.drop(items_to_drop)
 
+    @utils.debug_log('unpunish')
+    @Strategy.wrap
+    def unpunish(self):
+        """Punished (a read-tested scroll of punishment): read.c SCR_REMOVE_CURSE ends it for any BUC unless confused.
+        Prayer doesn't help -- off an altar at Luck 0 pleased() fixes only major troubles and punishment is minor."""
+        agent = self.agent
+        cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
+        if not getattr(agent, '_punished', False) or cond & (nh.BL_MASK_CONF | nh.BL_MASK_BLIND) or \
+                agent.get_visible_monsters():
+            yield False
+        scroll = next((i for i in flatten_items(agent.inventory.items) if i.category == nh.SCROLL_CLASS and
+                       i.is_unambiguous() and i.object.name == 'remove curse'), None)
+        if scroll is None:
+            yield False
+        yield True
+        scroll = agent.inventory.move_to_inventory(scroll)
+        letter = agent.inventory.items.get_letter(scroll)
+
+        def gen():
+            if 'What do you want to read?' in (agent.single_message or agent.message):
+                yield letter
+
+        with agent.atom_operation():
+            agent.step(A.Command.READ, gen())
+        agent.log(f'PUNISHED: read remove curse -> {(agent.message or "")[:80]!r}')
+        if 'chain disappears' in (agent.message or '') or 'feel like someone is helping' in (agent.message or '') or \
+                'feel like you need some help' not in (agent.message or ''):
+            agent._punished = False
+        agent.inventory.items.update(force=True)
+
     @utils.debug_log('wear_unknown_amulet')
     @Strategy.wrap
     def wear_unknown_amulet(self):
@@ -1184,6 +1214,7 @@ class GlobalLogic:
                 self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
                 self.wear_good_rings().condition(lambda: jf_config.WEAR_GOOD_RINGS or os.environ.get("JF_RINGS") == "1").every(100),
                 self.wear_unknown_amulet().condition(lambda: jf_config.WEAR_UNKNOWN_AMULETS).every(50),
+                self.unpunish().every(20),
                 self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
@@ -2644,6 +2675,7 @@ class GlobalLogic:
                 self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
                         self.wear_good_rings().condition(lambda: jf_config.WEAR_GOOD_RINGS or os.environ.get("JF_RINGS") == "1").every(100),
                 self.wear_unknown_amulet().condition(lambda: jf_config.WEAR_UNKNOWN_AMULETS).every(50),
+                self.unpunish().every(20),
                         self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
                     ])
                 )
