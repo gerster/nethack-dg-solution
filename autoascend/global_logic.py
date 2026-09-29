@@ -555,7 +555,52 @@ class GlobalLogic:
         # TODO: move chunking to inventory.drop
         items_to_drop = items_to_drop[:self.agent.inventory.items.free_slots()]
 
+        self.agent.log(f'ALTAR BUC-testing {len(items_to_drop)} items: {[i.text for i in items_to_drop][:6]}')
         self.agent.inventory.drop(items_to_drop)
+
+    @utils.debug_log('wear_unknown_amulet')
+    @Strategy.wrap
+    def wear_unknown_amulet(self):
+        """(ours) WEAR_UNKNOWN_AMULETS: put on an unidentified amulet. objects.c probabilities: ESP 17.5%, life
+        saving 7.5%, reflection 7.5%, versus poison 16.5%, magical breathing 6.5%, unchanging 4.5% (all good or
+        harmless) against strangulation 13.5%, restful sleep 13.5% and change 13% (used up, harmless). mkobj.c curses
+        strangulation / sleep / change 90% of the time, so an amulet of unknown BUC goes on only while a prayer is
+        safe: pray.c fixes TROUBLE_STRANGLED (and the EMERGENCY prayer in agent.py fires on the Strngl status).
+        A non-cursed strangulation comes straight off again (6 turns to live)."""
+        agent = self.agent
+        bl = agent.blstats
+        tested = self.__dict__.setdefault('_amulet_bad', set())
+        items = list(agent.inventory.items)
+        if agent.character.prop.polymorph or any(i.category == nh.AMULET_CLASS and i.equipped for i in items) or \
+                agent.get_visible_monsters() or bl.hitpoints < 0.8 * bl.max_hitpoints:
+            yield False
+        cand = next((i for i in items if i.category == nh.AMULET_CLASS and not i.is_unambiguous() and
+                     i.status != Item.CURSED and i.glyphs[0] not in tested and
+                     (i.status in (Item.UNCURSED, Item.BLESSED) or agent.is_safe_to_pray())), None)
+        if cand is None:
+            yield False
+        yield True
+        letter = agent.inventory.items.get_letter(cand)
+
+        def gen():
+            if 'What do you want to put on?' in agent.single_message:
+                yield letter
+
+        with agent.atom_operation():
+            agent.step(A.Command.PUTON, gen())
+        msg = agent.message or ''
+        agent.log(f'AMULET test {cand.text!r}: {msg[:90]!r}')
+        if 'constricts your throat' in msg:
+            tested.add(cand.glyphs[0])
+
+            def gen2():
+                if 'What do you want to remove?' in agent.single_message:
+                    yield letter
+
+            with agent.atom_operation():
+                agent.step(A.Command.REMOVE, gen2())
+            agent.log(f'AMULET strangulation: removing -> {(agent.message or "")[:80]!r}')
+        agent.inventory.items.update(force=True)
 
     _GOOD_RINGS = ('slow digestion', 'free action', 'poison resistance', 'protection', 'increase damage')
 
@@ -1138,6 +1183,7 @@ class GlobalLogic:
                 self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
                 self.wear_good_rings().condition(lambda: jf_config.WEAR_GOOD_RINGS or os.environ.get("JF_RINGS") == "1").every(100),
+                self.wear_unknown_amulet().condition(lambda: jf_config.WEAR_UNKNOWN_AMULETS).every(50),
                 self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
@@ -2597,6 +2643,7 @@ class GlobalLogic:
                         self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
                         self.wear_good_rings().condition(lambda: jf_config.WEAR_GOOD_RINGS or os.environ.get("JF_RINGS") == "1").every(100),
+                self.wear_unknown_amulet().condition(lambda: jf_config.WEAR_UNKNOWN_AMULETS).every(50),
                         self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
                     ])
                 )

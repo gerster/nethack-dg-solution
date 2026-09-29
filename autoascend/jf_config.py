@@ -506,6 +506,8 @@ QUAFF_TEST = True
 
 # WEAR_GOOD_RINGS (ON 2026-09-29): put on identified slow digestion / free action / poison res / protection / +dmg rings
 WEAR_GOOD_RINGS = True
+# (2026-09-29) put on unidentified amulets (life saving / reflection / ESP) when non-cursed or a prayer is safe
+WEAR_UNKNOWN_AMULETS = True
 
 # SOKO_TOP_EXTRA (2026-09-29): extra Sokoban turns on the top level while pushes still happen
 SOKO_TOP_EXTRA = 4000
