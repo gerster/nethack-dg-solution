@@ -4195,6 +4195,16 @@ class DiveLogic:
             return True
         tool = self.digging_tool() if agent.blstats.time >= self._dig_blocked_until else None
         wand = self.digging_wand() if tool is None else None
+        if tool is not None and (self.on_medusa_level() or any(
+                max(abs(my - agent.blstats.y), abs(mx - agent.blstats.x)) <= 3
+                for _, my, mx, mon, _ in agent.get_visible_monsters()
+                if not agent.monster_tracker.peaceful_monster_mask[my, mx])):
+            # (2026-09-29) a pick-axe takes 5+ uninterrupted turns; with hostiles close (or on Medusa's island, where
+            # eels and bees interrupt every try) a wand of digging makes the hole now. disc14 s10233 died on Medusa's
+            # level after 6 interrupted pick-axe tries with a wand of digging in the pack
+            w = self.digging_wand()
+            if w is not None:
+                tool, wand = None, w
         if WAND_WAITS and wand is not None and self.use_mines() and \
                 level.dungeon_number == Level.DUNGEONS_OF_DOOM and agent.blstats.depth <= MINES_BRANCH_MAX_DEPTH:
             wand = None   # the Mines route (a pick-axe) first; the wand's 4-8 holes are the fallback
