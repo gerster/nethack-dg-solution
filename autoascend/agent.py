@@ -609,6 +609,22 @@ class Agent:
                 self._soko_progress_log()
             except Exception:  # noqa: BLE001 -- logging must never break the game
                 pass
+        if self.message and ('plug a hole' in self.message or 'plugs a hole' in self.message) and \
+                getattr(self, 'blstats', None) is not None:
+            # hack.c moverock(): 'The boulder falls into and plugs a hole in the floor!' -- the plugged hole is next to
+            # us in the push direction. Forget remembered holes near us that no longer show as a trap: with items
+            # on the square SOKO_HOLE_MEMORY kept a plugged hole forever (seed 10192 sat 33k turns in Sokoban,
+            # its down stairs 'unreachable')
+            try:
+                lv = self.current_level()
+                holes = lv.__dict__.get('soko_holes', set())
+                for hy, hx in list(holes):
+                    if max(abs(hy - self.blstats.y), abs(hx - self.blstats.x)) <= 2 and \
+                            self.glyphs[hy, hx] not in G.TRAPS:
+                        holes.discard((hy, hx))
+                        self.log(f'SOKO hole at {(hy, hx)} plugged: forgotten')
+            except Exception:  # noqa: BLE001
+                pass
         if jf_config.LUCK_LEDGER and self.message and getattr(self, 'blstats', None) is not None:
             for m, n in self._BAD_LUCK_MSGS:
                 if m in self.message and getattr(self, '_bad_luck_seen', None) != (self.blstats.time, m):

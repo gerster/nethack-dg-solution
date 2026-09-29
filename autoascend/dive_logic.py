@@ -5191,6 +5191,15 @@ class DiveLogic:
                 r = agent.global_logic._soko_endgame_push(exit_to={(int(y), int(x)) for y, x in exits})
                 if r is False:
                     return
+        if exits and level.dungeon_number == Level.SOKOBAN and getattr(level, 'soko_holes', None):
+            dis = agent.bfs()
+            hidden = {h for h in level.soko_holes if agent.glyphs[h] not in G.TRAPS}
+            if hidden and all(dis[int(y), int(x)] == -1 for y, x in exits):
+                # remembered holes now covered by items may be plugged ones; being sealed off costs far more than a
+                # fall to the level below (seed 10192: 33k turns)
+                agent.log(f'SOKO exit unreachable: forgetting {len(hidden)} hidden remembered holes {sorted(hidden)}')
+                level.soko_holes -= hidden
+                agent.last_bfs_step = -1
         if exits and self._take_stairs(exits, direction):
             return
         self.exploration(None).until(agent, self._budgeted(lambda: any(
