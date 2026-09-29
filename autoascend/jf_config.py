@@ -476,6 +476,9 @@ FEYE_BLOCKER = True
 # GAS_ESCAPE (ON, bug fix 2026-09-29): walk out of a stinking cloud
 GAS_ESCAPE = True
 
+# MEDUSA_DIG (ON 2026-09-29): under JF_NO_DIG, still dig down on Medusa's level after 800 turns there
+MEDUSA_DIG = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():

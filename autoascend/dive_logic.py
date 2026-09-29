@@ -2675,8 +2675,16 @@ class DiveLogic:
                 return
         agent.search(20)
 
+    def _medusa_dig_ok(self):
+        """(bug fix 2026-09-29) MEDUSA_DIG: strategic digging (David: fine) past Medusa's water when no crossing is found:
+        medusa.des levels are noteleport but not hardfloor (dig.c Can_dig_down); games searched them for up to 15000 turns."""
+        try:
+            return jf_config.MEDUSA_DIG and self.on_medusa_level() and self.turns_on_level() > 800
+        except Exception:  # noqa: BLE001
+            return False
+
     def digging_wand(self):
-        if os.environ.get("JF_NO_DIG") == "1":   # (ours) normal play: never dig
+        if os.environ.get("JF_NO_DIG") == "1" and not self._medusa_dig_ok():   # (ours) normal play: never dig
             return None
         for item in flatten_items(self.agent.inventory.items):
             if item.is_wand() and item.is_unambiguous() and \
@@ -3104,7 +3112,7 @@ class DiveLogic:
         return tool is not None and tool.object == O.from_name('dwarvish mattock')
 
     def digging_tool(self):
-        if os.environ.get("JF_NO_DIG") == "1":   # (ours) normal play: never dig
+        if os.environ.get("JF_NO_DIG") == "1" and not self._medusa_dig_ok():   # (ours) normal play: never dig
             return None
         inv = self.agent.inventory.items
         tool = self.best_digging_tool(inv)
