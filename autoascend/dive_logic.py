@@ -1075,6 +1075,11 @@ class DiveLogic:
             agent.blstats.hunger_state >= Hunger.WEAK and not agent.edible_carried_food()
         rescue = rescue or (EARLY_DIVE and gl.milestone == Milestone.BE_ON_FIRST_LEVEL and
                             agent.blstats.time >= EARLY_DIVE_TURN)
+        if os.environ.get("JF_NO_RESCUE_DIVE") == "1" and agent.prayer_failed:
+            # (ours) after a failed hunger prayer (pray.c p_type 0: timeout +rnz(250), Luck -3, god upset -- no more
+            # prayers) the rescue dive took a starving, fainting bot down to harder levels: 12 of 14 clean72
+            # failures never ate again, 9 died within 23-314 turns. Stay on this level and eat what is there
+            rescue = late_rescue = False
         if os.environ.get("JF_SOKO_ROUTE") == "1" and gl.milestone < Milestone.FIND_MINES_END and \
                 not (rescue or late_rescue):
             return False   # (ours) the route: Mines -> Minetown -> Sokoban (solved) -> Mines' End before any dive

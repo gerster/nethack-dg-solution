@@ -494,7 +494,9 @@ class Agent:
                     g = self.glyphs[y, x]
                     seen = 'yes' if g in G.BODIES else ('unknown' if (y, x) == (self.blstats.y, self.blstats.x) or
                                                        MON.is_monster(g) else 'no')
+                    calls = [c for c in self.__dict__.get('_eat_calls', []) if age <= c[0] <= now and not c[1]]
                     self.log(f'EV CORPSE expired {MON.permonst(mid + nh.GLYPH_MON_OFF).mname} age={now - age} corpse_seen={seen} '
+                             f'nearby_eat_calls={len(calls)} '
                              f'dist={dist} satiated_in_window={w["sat"]} adj_hostiles={adj} rules_ok={ok} '
                              f'hunger={self.blstats.hunger_state}')
         for k, w in list(watch.items()):
@@ -2766,6 +2768,26 @@ class Agent:
         yielded = False
         level = self.current_level()
         to_eat = []  # (y, x, monster_id)
+        trace = os.environ.get("JF_EAT_TRACE") == "1"
+        if trace:
+            self.__dict__.setdefault('_eat_calls', []).append((self.blstats.time, only_below_me))
+            near = []
+            for (cy, cx), mp in level.corpses_to_eat.items():
+                if max(abs(cy - self.blstats.y), abs(cx - self.blstats.x)) <= 3:
+                    for mid, age in mp.items():
+                        why = []
+                        if level.shop[cy, cx]: why.append('shop')
+                        if self.reserve_corpse(mid): why.append('reserve')
+                        if not self._is_corpse_editable(mid, age): why.append('rules/age')
+                        if only_below_me and (cy, cx) != (self.blstats.y, self.blstats.x): why.append('not below')
+                        if max_dist is not None and max(abs(cy - self.blstats.y), abs(cx - self.blstats.x)) > max_dist:
+                            why.append('max_dist')
+                        if max_age is not None and self.blstats.time - age > max_age: why.append('max_age')
+                        near.append(f'{MON.permonst(mid + nh.GLYPH_MON_OFF).mname}@{int(cy)},{int(cx)} age{self.blstats.time - age}'
+                                    f'{"[" + ",".join(why) + "]" if why else "[ok]"}')
+            if near:
+                self.log(f'EATTRACE call below={only_below_me} max_dist={max_dist} max_age={max_age} '
+                         f'hunger={self.blstats.hunger_state} me=({self.blstats.y},{self.blstats.x}) near={near}')
 
         if only_below_me:
             y, x = self.blstats.y, self.blstats.x

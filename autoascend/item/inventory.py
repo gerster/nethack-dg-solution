@@ -1527,7 +1527,20 @@ class Inventory:
         answered 'y'), and drop whatever is still unpaid (not enough gold)."""
         if not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
             return
-        self.agent.step(A.Command.PAY)
+
+        def answers():
+            # (ours) shk.c dopay(): with more than one bill entry (e.g. something used up) it first asks
+            # 'Itemized billing? [ynq]' -- unanswered, the pay failed and the bot dropped the item again (425 times
+            # in one clean72 game with 121 gold for a 60 zm ration). 'n' pays the whole bill at once.
+            for _ in range(8):
+                msg = self.agent.single_message or ''
+                if 'Itemized billing?' in msg:
+                    yield 'n'
+                elif 'Pay?' in msg or 'pay?' in msg:
+                    yield 'y'
+                else:
+                    return
+        self.agent.step(A.Command.PAY, answers())
         unpaid = [i for i in flatten_items(self.items) if i.shop_status == Item.UNPAID]
         if unpaid:
             self.agent.log(f'SHOP could not pay for {[i.text for i in unpaid]}: dropping')
