@@ -476,6 +476,12 @@ class ItemManager:
             to_hit_bonus = 3  # 1d5
 
         objs, ret_glyphs = ItemManager.parse_name(name)
+        if category is not None and category != O.get_category(objs[0]):
+            # (bug fix 2026-09-29) 'a set of yellow dragon scales' parsed to a non-armor object first (54 panics in
+            # one b22_1 game): keep the candidates of the category the inventory shows, if there are any
+            keep = [i for i, o in enumerate(objs) if O.get_category(o) == category]
+            if keep:
+                objs = [objs[i] for i in keep]
         assert category is None or category == O.get_category(objs[0]), (text, category, O.get_category(objs[0]))
 
         if glyph is not None:
@@ -545,6 +551,8 @@ class ItemManager:
             ('', nh.GEM_CLASS),
             ('', nh.ARMOR_CLASS),
             ('pair of ', nh.ARMOR_CLASS),
+            ('set of ', nh.ARMOR_CLASS),   # (bug fix 2026-09-29) objnam.c: 'a set of yellow dragon scales'
+            ('sets of ', nh.ARMOR_CLASS),
             ('', nh.WEAPON_CLASS),
             ('', nh.TOOL_CLASS),
             ('', nh.FOOD_CLASS),

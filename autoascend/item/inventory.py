@@ -800,9 +800,12 @@ class Inventory:
                             parts = item.text.split(' ', 1)
                             if len(parts) == 2 and parts[0] in ('a', 'an'):
                                 names.append('a partly eaten ' + parts[1])
-                        # (bug fix 2026-09-29) a named corpse ('a kobold corpse named #old here; eat it?') never matched:
+                        # (bug fix 2026-09-29) a named corpse ('a kobold corpse named #old here; eat it?' -- global_logic calls old corpses 'old') never matched:
                         # rep2 s10053 answered 'n' forever until the turn-inactivity guard ended the game at T845
                         msg = re.sub(r' named [^;]*? here;', ' here;', self.agent.message)
+                        # ... and on our side too: b22_1 had 2136 'no such food' panics wanting 'a partly eaten lizard
+                        # corpse named #...' after only the prompt was stripped
+                        names = [re.sub(r' named .*$', '', nm) for nm in names]
                         if any(f'{nm} here; eat it? [ynq]' in msg or
                                f'{nm} here; eat one? [ynq]' in msg for nm in names):
                             self.agent.type_text('y')

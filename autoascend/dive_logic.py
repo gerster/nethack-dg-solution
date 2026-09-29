@@ -1493,7 +1493,8 @@ class DiveLogic:
         threshold = ELBERETH_REST_UNTIL if resting else ELBERETH_REST_BELOW
         # a fast hitter (a leocrotta took a dive from 100 to 14 HP in 6 turns) can't be outrun: hide
         # behind Elbereth as soon as HP falls fast, not only below 40%
-        falling = not resting and (self._fast_hp_loss() or self._ttd_low())
+        falling = not resting and (self._fast_hp_loss() or self._ttd_low()) and \
+            bl.time >= getattr(self, '_rest_off_until', -1)
         if (bl.hitpoints >= threshold * bl.max_hitpoints and not falling) or \
                 agent.current_level().dungeon_number == GEHENNOM:
             self._elbereth_resting = False
@@ -1525,6 +1526,26 @@ class DiveLogic:
         if engraving != 'elbereth' and not agent.can_engrave():
             self._elbereth_resting = False
             yield False
+        # (bug fix 2026-09-29) Elbereth stalemate: a crowd that respects it waits around us while we're at full HP, and
+        # the fast-loss / ttd trigger restarts the rest every step (b22_1 s57657: 7618 restarts over ~6000 turns, then
+        # Fainting; rep 10/216 games). After 100 turns of resting at >= 90% HP on one square, that trigger is off for
+        # 150 turns: fight from here or walk away (a real HP drop still rests).
+        if jf_config.REST_STALEMATE:
+            here = (agent.current_level().key(), bl.y, bl.x)
+            st = getattr(self, '_full_rest', None)
+            if bl.hitpoints >= 0.9 * bl.max_hitpoints:
+                if st is None or st[0] != here or bl.time - st[2] > 20:
+                    st = self._full_rest = [here, bl.time, bl.time]
+                st[2] = bl.time
+                if bl.time - st[1] >= 100:
+                    self._full_rest = None
+                    self._rest_off_until = bl.time + 150
+                    self._elbereth_resting = False
+                    agent.log(f'ELBERETH stalemate: {bl.time - st[1]} turns resting at full HP among '
+                              f'{[m[3].mname for m in near][:6]}: no rest trigger for 150 turns')
+                    yield False
+            else:
+                self._full_rest = None
         yield True
         if os.environ.get("JF_REST_TRACE") == "1":
             cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
