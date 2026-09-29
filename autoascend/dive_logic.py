@@ -4421,6 +4421,17 @@ class DiveLogic:
         agent.log(f'DIVE stepping onto {what} at {(y, x)}')
         with agent.atom_operation():
             agent.direction(agent.calc_direction(y0, x0, y, x))
+        if y != y0 and x != x0 and ('carrying too much to get through' in agent.message or
+                                    'You are not able to squeeze' in agent.message or
+                                    'squeeze' in agent.message and 'through' in agent.message):
+            # (bug fix 2026-09-29) a diagonal squeeze with > 600 carried (hack.c cant_squeeze_thru): rep1 s10069 retried
+            # the same step 139571 times. Step to an orthogonal neighbour of the trap instead, else give it up.
+            for my, mx in ((y0, x), (y, x0)):
+                if level.walkable[my, mx] and level.objects[my, mx] not in FALL_TRAPS:
+                    agent.move(my, mx)
+                    return
+            self._dead_traps.add((key, (y, x)))
+            raise AgentPanic(f'{what}: diagonal squeeze with too much carried')
         if 'diagonally out of an intact doorway' in agent.message:
             # the portal sweep looped on this 51 times without the clock moving
             level.intact_doors[y0, x0] = True
