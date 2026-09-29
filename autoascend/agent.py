@@ -1135,6 +1135,10 @@ class Agent:
             return False
         if getattr(self, '_sim_no_prayers', False):   # dev only: SIM_RESCUE_PRAYER
             return False
+        # (ours) JF_SOKO_DIGBREAK: a broken Sokoban boulder costs Luck -1 (trap.c sokoban_guilt); praying at Luck < 0
+        # angers the god (pray.c can_pray p_type 1 -> angrygods). Luck times out toward 0 at moves % 600 == 0.
+        if self.blstats.time < getattr(self, '_luck_penalty_until', -1):
+            return False
         # certain_death (stoning, sliming, ...): a prayer that may fail beats dying, so the holds below
         # don't apply (an s10 dive was petrified during its dwarf-hunt hold; half the time the kill
         # hadn't cost any Luck and the prayer would have worked)

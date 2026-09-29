@@ -1531,12 +1531,67 @@ class GlobalLogic:
                         self._bh_trace('throw', ax, ay, bx, by, ux, uy)
                         return False
                 self._bh_trace('wait', ax, ay, bx, by, ux, uy)
+                if os.environ.get("JF_SOKO_DIGBREAK") == "1" and t - since > 60 and \
+                        (thrown.get(tk, 0) >= tcap or not (agent.inventory.get_best_ranged_set()[1] or
+                                                            agent._feye_junk())):
+                    r = self._soko_dig_break(ax, ay, bx, by, tag)
+                    if r is not None:
+                        return r
                 if t - since > 300:
                     self._soko_drop(f'BotHack {tag} n={n}: move {(ax, ay)}->{(bx, by)} blocked for 300 turns')
             self._soko_last_push_t = agent.blstats.time
             return False
         agent.log(f'SOKO BOTHACK {tag}: no more moves for {n} boulders')
         self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
+
+    def _soko_dig_break(self, ax, ay, bx, by, tag):
+        """(ours) JF_SOKO_DIGBREAK: a monster pinned behind the boulder (pf+junk 432: 24 of 52 top-level prize losses;
+        72 of 91 blocked games carried a pick): dig.c -- a pick applied at a boulder fractures it ('The boulder
+        falls apart', rocks left behind; floors and boulders are diggable in Sokoban, only walls aren't); then the
+        monster is in reach. Costs Luck -1 (zap.c fracture_rock -> sokoban_guilt), so: only a one-handed pick-axe
+        (a mattock is two-handed and we wear a shield), only well fed (no prayer may come until Luck times out at the
+        next moves % 600 == 0), and only with a spare boulder left (boulders - 1 >= holes). False: acted."""
+        agent = self.agent
+        lv = agent.current_level()
+        if agent.blstats.time < getattr(agent, '_luck_penalty_until', -1):
+            return None      # one penalty at a time
+        pick = next((i for i in agent.inventory.items if i.is_unambiguous() and i.object.name == 'pick-axe' and
+                     i.status != Item.CURSED), None)
+        est = agent.nutrition() if hasattr(agent, 'nutrition') else None
+        holes = int(utils.isin(lv.objects, G.TRAPS).sum())
+        boulders = int(self.soko_boulders().sum()) if os.environ.get("JF_SOKO_GUARD") == "1" else \
+            int(utils.isin(agent.glyphs, G.BOULDER).sum())
+        if pick is None or est is None or est < 800 or agent.blstats.hunger_state >= Hunger.HUNGRY or \
+                agent.hands_welded() or \
+                boulders - 1 < holes or agent.character.prop.polymorph:
+            return None
+        if (agent.blstats.x, agent.blstats.y + 1) != (ax, ay):
+            return None      # stand where the push starts: the boulder is next to us
+        d = agent.calc_direction(ay - 1, ax, by - 1, bx)
+        letter = agent.inventory.items.get_letter(pick)
+        agent.log(f'SOKO BOTHACK {tag}: monster pinned behind the boulder at {(bx, by)}: breaking it with the '
+                  f'pick-axe ({boulders} boulders, {holes} holes, nutrition ~{est:.0f}); Luck -1, no prayer until the '
+                  f'next turn % 600')
+        t0 = agent.blstats.time
+        agent._luck_penalty_until = (t0 // 600 + 1) * 600 + 2
+        try:
+            with agent.atom_operation():
+                agent.step(A.Command.APPLY)
+                agent.type_text(letter)
+                for _ in range(4):
+                    m = agent.single_message or ''
+                    if 'In what direction do you want to dig' in m:
+                        agent.direction(d)
+                        break
+                    if 'You are now wielding' in m or '--More--' in m or agent._observation['misc'][2]:
+                        agent.type_text(' ')
+                    else:
+                        break
+        except (AgentPanic, AssertionError) as e:
+            agent.log(f'SOKO dig-break failed: {e}')
+        agent.log(f'SOKO dig-break result: {(agent.message or "")[:100]!r}')
+        agent.inventory.items.update(force=True)
+        return False
 
     def _bh_trace(self, what, ax, ay, bx, by, ux, uy):
         """(ours) JF_SOKO_BLOCK_TRACE: what the game says while a push is blocked (deduplicated)."""
