@@ -20,7 +20,11 @@ import json
 import os
 from pathlib import Path
 
-_KB = Path(__file__).resolve().parent.parent / "kb" / "monsters.json"
+# (fix 2026-09-29) bundled with the solution (kb/ next to this file); the old path was the solution's PARENT, so a copy of
+# the solution on its own (the arena's submission, run_batch snapshots) had no table: their_dpt() == 0 for every monster
+_HERE = Path(__file__).resolve().parent
+_KB = next((p for p in (_HERE / "kb" / "monsters.json", _HERE.parent / "kb" / "monsters.json") if p.exists()),
+           _HERE / "kb" / "monsters.json")
 _MELEE = {"claw", "bite", "kick", "butt", "tuch", "stng", "hugs", "weap", "tent", "engl"}
 _DEADLY = {1: "stoned", 2: "slimed", 4: "strangled", 8: "food poisoning", 16: "terminally ill"}
 _USE_KEYS = {ord("r"): "read", ord("q"): "quaff", ord("z"): "zap", ord("P"): "put on", ord("W"): "wear",

@@ -1,0 +1,14383 @@
+[
+{
+"id": 0,
+"name": "giant ant",
+"symbol": "\u0001",
+"level": 2,
+"speed": 18,
+"ac": 3,
+"mr": 0,
+"difficulty": 4,
+"frequency": 3,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 10,
+"corpse_nutrition": 10,
+"size": 0,
+"flags1": 541335552,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 1,
+"name": "killer bee",
+"symbol": "\u0001",
+"level": 1,
+"speed": 18,
+"ac": -1,
+"mr": 0,
+"difficulty": 5,
+"frequency": 2,
+"gen": [
+"lgroup",
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 1,
+"corpse_nutrition": 5,
+"size": 0,
+"flags1": 268705793,
+"flags2": 1179648,
+"flags3": 0,
+"attacks": [
+{
+"type": "stng",
+"damage": "drst",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 2,
+"name": "soldier ant",
+"symbol": "\u0001",
+"level": 3,
+"speed": 18,
+"ac": 3,
+"mr": 0,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 20,
+"corpse_nutrition": 5,
+"size": 0,
+"flags1": 809771008,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "stng",
+"damage": "drst",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 3,
+"name": "fire ant",
+"symbol": "\u0001",
+"level": 3,
+"speed": 18,
+"ac": 3,
+"mr": 10,
+"difficulty": 6,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"fire"
+],
+"conveys": [
+"fire"
+],
+"corpse_weight": 30,
+"corpse_nutrition": 10,
+"size": 0,
+"flags1": 541335552,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "fire",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 4,
+"name": "giant beetle",
+"symbol": "\u0001",
+"level": 5,
+"speed": 6,
+"ac": 4,
+"mr": 0,
+"difficulty": 6,
+"frequency": 3,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 10,
+"corpse_nutrition": 10,
+"size": 3,
+"flags1": 805576704,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 5,
+"name": "queen bee",
+"symbol": "\u0001",
+"level": 9,
+"speed": 24,
+"ac": -4,
+"mr": 0,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 1,
+"corpse_nutrition": 5,
+"size": 0,
+"flags1": 272900097,
+"flags2": 1181696,
+"flags3": 0,
+"attacks": [
+{
+"type": "stng",
+"damage": "drst",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 6,
+"name": "acid blob",
+"symbol": "\u0002",
+"level": 1,
+"speed": 3,
+"ac": 8,
+"mr": 0,
+"difficulty": 2,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [
+"stone"
+],
+"corpse_weight": 30,
+"corpse_nutrition": 10,
+"size": 0,
+"flags1": 134345732,
+"flags2": 8650752,
+"flags3": 0,
+"attacks": [
+{
+"type": "none",
+"damage": "acid",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 7,
+"name": "quivering blob",
+"symbol": "\u0002",
+"level": 5,
+"speed": 1,
+"ac": 8,
+"mr": 0,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 200,
+"corpse_nutrition": 100,
+"size": 1,
+"flags1": 126976,
+"flags2": 9699328,
+"flags3": 0,
+"attacks": [
+{
+"type": "tuch",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 8,
+"name": "gelatinous cube",
+"symbol": "\u0002",
+"level": 6,
+"speed": 6,
+"ac": 8,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"shock",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [
+"fire",
+"cold",
+"sleep",
+"shock"
+],
+"corpse_weight": 600,
+"corpse_nutrition": 150,
+"size": 3,
+"flags1": 1744957440,
+"flags2": 9699328,
+"flags3": 0,
+"attacks": [
+{
+"type": "tuch",
+"damage": "plys",
+"n": 2,
+"d": 4
+},
+{
+"type": "none",
+"damage": "plys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 9,
+"name": "chickatrice",
+"symbol": "\u0003",
+"level": 4,
+"speed": 4,
+"ac": 8,
+"mr": 30,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"poison",
+"stone"
+],
+"conveys": [
+"poison",
+"stone"
+],
+"corpse_weight": 10,
+"corpse_nutrition": 10,
+"size": 0,
+"flags1": 1610883072,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 2
+},
+{
+"type": "tuch",
+"damage": "ston",
+"n": 0,
+"d": 0
+},
+{
+"type": "none",
+"damage": "ston",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 10,
+"name": "cockatrice",
+"symbol": "\u0003",
+"level": 5,
+"speed": 6,
+"ac": 6,
+"mr": 30,
+"difficulty": 8,
+"frequency": 5,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison",
+"stone"
+],
+"conveys": [
+"poison",
+"stone"
+],
+"corpse_weight": 30,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 1615077376,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "tuch",
+"damage": "ston",
+"n": 0,
+"d": 0
+},
+{
+"type": "none",
+"damage": "ston",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 11,
+"name": "pyrolisk",
+"symbol": "\u0003",
+"level": 6,
+"speed": 6,
+"ac": 6,
+"mr": 30,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [
+"fire",
+"poison"
+],
+"corpse_weight": 30,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 1615077376,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "gaze",
+"damage": "fire",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 12,
+"name": "jackal",
+"symbol": "\u0004",
+"level": 0,
+"speed": 12,
+"ac": 7,
+"mr": 0,
+"difficulty": 1,
+"frequency": 3,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 300,
+"corpse_nutrition": 250,
+"size": 1,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 2
+}
+]
+},
+{
+"id": 13,
+"name": "fox",
+"symbol": "\u0004",
+"level": 0,
+"speed": 15,
+"ac": 7,
+"mr": 0,
+"difficulty": 1,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 300,
+"corpse_nutrition": 250,
+"size": 1,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 14,
+"name": "coyote",
+"symbol": "\u0004",
+"level": 1,
+"speed": 12,
+"ac": 7,
+"mr": 0,
+"difficulty": 2,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 300,
+"corpse_nutrition": 250,
+"size": 1,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 15,
+"name": "werejackal",
+"symbol": "\u0004",
+"level": 2,
+"speed": 12,
+"ac": 7,
+"mr": 10,
+"difficulty": 4,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 300,
+"corpse_nutrition": 250,
+"size": 1,
+"flags1": 813703168,
+"flags2": 1048581,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 16,
+"name": "little dog",
+"symbol": "\u0004",
+"level": 2,
+"speed": 18,
+"ac": 6,
+"mr": 0,
+"difficulty": 3,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 150,
+"corpse_nutrition": 150,
+"size": 1,
+"flags1": 537141248,
+"flags2": 4194304,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 17,
+"name": "dingo",
+"symbol": "\u0004",
+"level": 4,
+"speed": 16,
+"ac": 5,
+"mr": 0,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 18,
+"name": "dog",
+"symbol": "\u0004",
+"level": 4,
+"speed": 16,
+"ac": 5,
+"mr": 0,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 537141248,
+"flags2": 4194304,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 19,
+"name": "large dog",
+"symbol": "\u0004",
+"level": 6,
+"speed": 15,
+"ac": 4,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 800,
+"corpse_nutrition": 250,
+"size": 2,
+"flags1": 537141248,
+"flags2": 71303168,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 20,
+"name": "wolf",
+"symbol": "\u0004",
+"level": 5,
+"speed": 12,
+"ac": 4,
+"mr": 0,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 500,
+"corpse_nutrition": 250,
+"size": 2,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 21,
+"name": "werewolf",
+"symbol": "\u0004",
+"level": 5,
+"speed": 12,
+"ac": 4,
+"mr": 20,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 500,
+"corpse_nutrition": 250,
+"size": 2,
+"flags1": 813703168,
+"flags2": 1048581,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 22,
+"name": "winter wolf cub",
+"symbol": "\u0004",
+"level": 5,
+"speed": 12,
+"ac": 4,
+"mr": 0,
+"difficulty": 7,
+"frequency": 2,
+"gen": [
+"nohell",
+"sgroup",
+"genocidable"
+],
+"resists": [
+"cold"
+],
+"conveys": [
+"cold"
+],
+"corpse_weight": 250,
+"corpse_nutrition": 200,
+"size": 1,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "brea",
+"damage": "cold",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 23,
+"name": "warg",
+"symbol": "\u0004",
+"level": 7,
+"speed": 12,
+"ac": 4,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 850,
+"corpse_nutrition": 350,
+"size": 2,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 24,
+"name": "winter wolf",
+"symbol": "\u0004",
+"level": 7,
+"speed": 12,
+"ac": 4,
+"mr": 20,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"nohell",
+"genocidable"
+],
+"resists": [
+"cold"
+],
+"conveys": [
+"cold"
+],
+"corpse_weight": 700,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 537141248,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "brea",
+"damage": "cold",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 25,
+"name": "hell hound pup",
+"symbol": "\u0004",
+"level": 7,
+"speed": 12,
+"ac": 4,
+"mr": 20,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"hell",
+"sgroup",
+"genocidable"
+],
+"resists": [
+"fire"
+],
+"conveys": [
+"fire"
+],
+"corpse_weight": 200,
+"corpse_nutrition": 200,
+"size": 1,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "brea",
+"damage": "fire",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 26,
+"name": "hell hound",
+"symbol": "\u0004",
+"level": 12,
+"speed": 14,
+"ac": 2,
+"mr": 20,
+"difficulty": 14,
+"frequency": 1,
+"gen": [
+"hell",
+"genocidable"
+],
+"resists": [
+"fire"
+],
+"conveys": [
+"fire"
+],
+"corpse_weight": 600,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 537141248,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "brea",
+"damage": "fire",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 27,
+"name": "gas spore",
+"symbol": "\u0005",
+"level": 1,
+"speed": 3,
+"ac": 10,
+"mr": 0,
+"difficulty": 2,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 10,
+"corpse_nutrition": 10,
+"size": 1,
+"flags1": 123905,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "boom",
+"damage": "phys",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 28,
+"name": "floating eye",
+"symbol": "\u0005",
+"level": 2,
+"speed": 1,
+"ac": 9,
+"mr": 10,
+"difficulty": 3,
+"frequency": 5,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 10,
+"corpse_nutrition": 10,
+"size": 1,
+"flags1": 59905,
+"flags2": 1310720,
+"flags3": 512,
+"attacks": [
+{
+"type": "none",
+"damage": "plys",
+"n": 0,
+"d": 70
+}
+]
+},
+{
+"id": 29,
+"name": "freezing sphere",
+"symbol": "\u0005",
+"level": 6,
+"speed": 13,
+"ac": 4,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"nohell",
+"genocidable"
+],
+"resists": [
+"cold"
+],
+"conveys": [
+"cold"
+],
+"corpse_weight": 10,
+"corpse_nutrition": 10,
+"size": 1,
+"flags1": 125953,
+"flags2": 1310720,
+"flags3": 512,
+"attacks": [
+{
+"type": "expl",
+"damage": "cold",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 30,
+"name": "flaming sphere",
+"symbol": "\u0005",
+"level": 6,
+"speed": 13,
+"ac": 4,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire"
+],
+"conveys": [
+"fire"
+],
+"corpse_weight": 10,
+"corpse_nutrition": 10,
+"size": 1,
+"flags1": 125953,
+"flags2": 1310720,
+"flags3": 512,
+"attacks": [
+{
+"type": "expl",
+"damage": "fire",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 31,
+"name": "shocking sphere",
+"symbol": "\u0005",
+"level": 6,
+"speed": 13,
+"ac": 4,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"shock"
+],
+"conveys": [
+"shock"
+],
+"corpse_weight": 10,
+"corpse_nutrition": 10,
+"size": 1,
+"flags1": 125953,
+"flags2": 1310720,
+"flags3": 512,
+"attacks": [
+{
+"type": "expl",
+"damage": "elec",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 32,
+"name": "kitten",
+"symbol": "\u0006",
+"level": 2,
+"speed": 18,
+"ac": 6,
+"mr": 0,
+"difficulty": 3,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 150,
+"corpse_nutrition": 150,
+"size": 1,
+"flags1": 537141248,
+"flags2": 12582912,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 33,
+"name": "housecat",
+"symbol": "\u0006",
+"level": 4,
+"speed": 16,
+"ac": 5,
+"mr": 0,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 200,
+"corpse_nutrition": 200,
+"size": 1,
+"flags1": 537141248,
+"flags2": 4194304,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 34,
+"name": "jaguar",
+"symbol": "\u0006",
+"level": 4,
+"speed": 15,
+"ac": 6,
+"mr": 0,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 35,
+"name": "lynx",
+"symbol": "\u0006",
+"level": 5,
+"speed": 15,
+"ac": 6,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 300,
+"size": 1,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 10
+}
+]
+},
+{
+"id": 36,
+"name": "panther",
+"symbol": "\u0006",
+"level": 5,
+"speed": 15,
+"ac": 6,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 10
+}
+]
+},
+{
+"id": 37,
+"name": "large cat",
+"symbol": "\u0006",
+"level": 6,
+"speed": 15,
+"ac": 4,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 250,
+"corpse_nutrition": 250,
+"size": 1,
+"flags1": 537141248,
+"flags2": 71303168,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 38,
+"name": "tiger",
+"symbol": "\u0006",
+"level": 6,
+"speed": 12,
+"ac": 6,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 10
+}
+]
+},
+{
+"id": 39,
+"name": "gremlin",
+"symbol": "\u0007",
+"level": 5,
+"speed": 12,
+"ac": 2,
+"mr": 25,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 100,
+"corpse_nutrition": 20,
+"size": 1,
+"flags1": 268566530,
+"flags2": 16777216,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "curs",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 40,
+"name": "gargoyle",
+"symbol": "\u0007",
+"level": 6,
+"speed": 10,
+"ac": -4,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"stone"
+],
+"conveys": [
+"stone"
+],
+"corpse_weight": 1000,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 2229248,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 41,
+"name": "winged gargoyle",
+"symbol": "\u0007",
+"level": 9,
+"speed": 15,
+"ac": -2,
+"mr": 0,
+"difficulty": 11,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"stone"
+],
+"conveys": [
+"stone"
+],
+"corpse_weight": 1200,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 6423553,
+"flags2": 2215642112,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 42,
+"name": "hobbit",
+"symbol": "\b",
+"level": 1,
+"speed": 9,
+"ac": 10,
+"mr": 0,
+"difficulty": 2,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 500,
+"corpse_nutrition": 200,
+"size": 1,
+"flags1": 1610743808,
+"flags2": 1073741824,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 43,
+"name": "dwarf",
+"symbol": "\b",
+"level": 2,
+"speed": 6,
+"ac": 10,
+"mr": 10,
+"difficulty": 4,
+"frequency": 3,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 900,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 1610743904,
+"flags2": 1946157089,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 44,
+"name": "bugbear",
+"symbol": "\b",
+"level": 3,
+"speed": 9,
+"ac": 5,
+"mr": 0,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1250,
+"corpse_nutrition": 250,
+"size": 3,
+"flags1": 1610743808,
+"flags2": 1140850688,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 45,
+"name": "dwarf lord",
+"symbol": "\b",
+"level": 4,
+"speed": 6,
+"ac": 10,
+"mr": 10,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 900,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 1610743904,
+"flags2": 1946223648,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 46,
+"name": "dwarf king",
+"symbol": "\b",
+"level": 6,
+"speed": 6,
+"ac": 10,
+"mr": 20,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 900,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 1610743904,
+"flags2": 1946224672,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 47,
+"name": "mind flayer",
+"symbol": "\b",
+"level": 9,
+"speed": 12,
+"ac": 5,
+"mr": 90,
+"difficulty": 13,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1627521025,
+"flags2": 1913651200,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "tent",
+"damage": "drin",
+"n": 2,
+"d": 1
+},
+{
+"type": "tent",
+"damage": "drin",
+"n": 2,
+"d": 1
+},
+{
+"type": "tent",
+"damage": "drin",
+"n": 2,
+"d": 1
+}
+]
+},
+{
+"id": 48,
+"name": "master mind flayer",
+"symbol": "\b",
+"level": 13,
+"speed": 12,
+"ac": 0,
+"mr": 90,
+"difficulty": 19,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1627521025,
+"flags2": 1913651200,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "tent",
+"damage": "drin",
+"n": 2,
+"d": 1
+},
+{
+"type": "tent",
+"damage": "drin",
+"n": 2,
+"d": 1
+},
+{
+"type": "tent",
+"damage": "drin",
+"n": 2,
+"d": 1
+},
+{
+"type": "tent",
+"damage": "drin",
+"n": 2,
+"d": 1
+},
+{
+"type": "tent",
+"damage": "drin",
+"n": 2,
+"d": 1
+}
+]
+},
+{
+"id": 49,
+"name": "manes",
+"symbol": "\t",
+"level": 1,
+"speed": 3,
+"ac": 7,
+"mr": 0,
+"difficulty": 3,
+"frequency": 1,
+"gen": [
+"lgroup",
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 100,
+"corpse_nutrition": 100,
+"size": 1,
+"flags1": 268435456,
+"flags2": 17825792,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 50,
+"name": "homunculus",
+"symbol": "\t",
+"level": 2,
+"speed": 12,
+"ac": 6,
+"mr": 10,
+"difficulty": 3,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [
+"sleep",
+"poison"
+],
+"corpse_weight": 60,
+"corpse_nutrition": 100,
+"size": 0,
+"flags1": 268435457,
+"flags2": 16777216,
+"flags3": 768,
+"attacks": [
+{
+"type": "bite",
+"damage": "slee",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 51,
+"name": "imp",
+"symbol": "\t",
+"level": 3,
+"speed": 12,
+"ac": 2,
+"mr": 20,
+"difficulty": 4,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 20,
+"corpse_nutrition": 10,
+"size": 0,
+"flags1": 8388608,
+"flags2": 25165824,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 52,
+"name": "lemure",
+"symbol": "\t",
+"level": 3,
+"speed": 3,
+"ac": 7,
+"mr": 0,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"hell",
+"lgroup",
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [
+"sleep"
+],
+"corpse_weight": 150,
+"corpse_nutrition": 100,
+"size": 2,
+"flags1": 276824064,
+"flags2": 26476544,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 53,
+"name": "quasit",
+"symbol": "\t",
+"level": 3,
+"speed": 15,
+"ac": 2,
+"mr": 20,
+"difficulty": 7,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 200,
+"corpse_nutrition": 200,
+"size": 1,
+"flags1": 8388608,
+"flags2": 16777216,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "drdx",
+"n": 1,
+"d": 2
+},
+{
+"type": "claw",
+"damage": "drdx",
+"n": 1,
+"d": 2
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 54,
+"name": "tengu",
+"symbol": "\t",
+"level": 6,
+"speed": 13,
+"ac": 5,
+"mr": 30,
+"difficulty": 7,
+"frequency": 3,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 300,
+"corpse_nutrition": 200,
+"size": 1,
+"flags1": 100663296,
+"flags2": 16777216,
+"flags3": 768,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 7
+}
+]
+},
+{
+"id": 55,
+"name": "blue jelly",
+"symbol": "\n",
+"level": 4,
+"speed": 0,
+"ac": 8,
+"mr": 10,
+"difficulty": 5,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"poison"
+],
+"conveys": [
+"cold",
+"poison"
+],
+"corpse_weight": 50,
+"corpse_nutrition": 20,
+"size": 2,
+"flags1": 130052,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "none",
+"damage": "cold",
+"n": 0,
+"d": 6
+}
+]
+},
+{
+"id": 56,
+"name": "spotted jelly",
+"symbol": "\n",
+"level": 5,
+"speed": 0,
+"ac": 8,
+"mr": 10,
+"difficulty": 6,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"acid",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 50,
+"corpse_nutrition": 20,
+"size": 2,
+"flags1": 134347780,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "none",
+"damage": "acid",
+"n": 0,
+"d": 6
+}
+]
+},
+{
+"id": 57,
+"name": "ochre jelly",
+"symbol": "\n",
+"level": 6,
+"speed": 3,
+"ac": 8,
+"mr": 20,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"acid",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 50,
+"corpse_nutrition": 20,
+"size": 2,
+"flags1": 134347780,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "engl",
+"damage": "acid",
+"n": 3,
+"d": 6
+},
+{
+"type": "none",
+"damage": "acid",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 58,
+"name": "kobold",
+"symbol": "\u000b",
+"level": 0,
+"speed": 6,
+"ac": 10,
+"mr": 0,
+"difficulty": 1,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 100,
+"size": 1,
+"flags1": 1879179264,
+"flags2": 1074790400,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 59,
+"name": "large kobold",
+"symbol": "\u000b",
+"level": 1,
+"speed": 6,
+"ac": 10,
+"mr": 0,
+"difficulty": 2,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 450,
+"corpse_nutrition": 150,
+"size": 1,
+"flags1": 1879179264,
+"flags2": 1074790400,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 60,
+"name": "kobold lord",
+"symbol": "\u000b",
+"level": 2,
+"speed": 6,
+"ac": 10,
+"mr": 0,
+"difficulty": 3,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 500,
+"corpse_nutrition": 200,
+"size": 1,
+"flags1": 1879179264,
+"flags2": 1074856960,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 61,
+"name": "kobold shaman",
+"symbol": "\u000b",
+"level": 2,
+"speed": 6,
+"ac": 6,
+"mr": 10,
+"difficulty": 4,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 450,
+"corpse_nutrition": 150,
+"size": 1,
+"flags1": 1879179264,
+"flags2": 2148532224,
+"flags3": 768,
+"attacks": [
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 62,
+"name": "leprechaun",
+"symbol": "\f",
+"level": 5,
+"speed": 15,
+"ac": 8,
+"mr": 20,
+"difficulty": 4,
+"frequency": 4,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 60,
+"corpse_nutrition": 30,
+"size": 0,
+"flags1": 33685504,
+"flags2": 269484032,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "sgld",
+"n": 1,
+"d": 2
+}
+]
+},
+{
+"id": 63,
+"name": "small mimic",
+"symbol": "\r",
+"level": 7,
+"speed": 3,
+"ac": 7,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"acid"
+],
+"conveys": [],
+"corpse_weight": 300,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 539292932,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 64,
+"name": "large mimic",
+"symbol": "\r",
+"level": 8,
+"speed": 3,
+"ac": 7,
+"mr": 10,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"acid"
+],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 539292948,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "stck",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 65,
+"name": "giant mimic",
+"symbol": "\r",
+"level": 9,
+"speed": 3,
+"ac": 7,
+"mr": 20,
+"difficulty": 11,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"acid"
+],
+"conveys": [],
+"corpse_weight": 800,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 539292948,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "stck",
+"n": 3,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "stck",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 66,
+"name": "wood nymph",
+"symbol": "\u000e",
+"level": 3,
+"speed": 12,
+"ac": 9,
+"mr": 20,
+"difficulty": 5,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 33685504,
+"flags2": 1074921472,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "sitm",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "sedu",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 67,
+"name": "water nymph",
+"symbol": "\u000e",
+"level": 3,
+"speed": 12,
+"ac": 9,
+"mr": 20,
+"difficulty": 5,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 33685506,
+"flags2": 1074921472,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "sitm",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "sedu",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 68,
+"name": "mountain nymph",
+"symbol": "\u000e",
+"level": 3,
+"speed": 12,
+"ac": 9,
+"mr": 20,
+"difficulty": 5,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 33685504,
+"flags2": 1074921472,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "sitm",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "sedu",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 69,
+"name": "goblin",
+"symbol": "\u000f",
+"level": 0,
+"speed": 6,
+"ac": 10,
+"mr": 0,
+"difficulty": 1,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 100,
+"size": 1,
+"flags1": 1610743808,
+"flags2": 1073741952,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 70,
+"name": "hobgoblin",
+"symbol": "\u000f",
+"level": 1,
+"speed": 9,
+"ac": 10,
+"mr": 0,
+"difficulty": 3,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1000,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140850816,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 71,
+"name": "orc",
+"symbol": "\u000f",
+"level": 1,
+"speed": 9,
+"ac": 10,
+"mr": 0,
+"difficulty": 3,
+"frequency": 0,
+"gen": [
+"nogen",
+"lgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 850,
+"corpse_nutrition": 150,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1946157185,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 72,
+"name": "hill orc",
+"symbol": "\u000f",
+"level": 2,
+"speed": 9,
+"ac": 10,
+"mr": 0,
+"difficulty": 4,
+"frequency": 2,
+"gen": [
+"lgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1000,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1946157184,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 73,
+"name": "Mordor orc",
+"symbol": "\u000f",
+"level": 3,
+"speed": 5,
+"ac": 10,
+"mr": 0,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"lgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1200,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1946157184,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 74,
+"name": "Uruk-hai",
+"symbol": "\u000f",
+"level": 3,
+"speed": 7,
+"ac": 10,
+"mr": 0,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"lgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1300,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1946157184,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 75,
+"name": "orc shaman",
+"symbol": "\u000f",
+"level": 3,
+"speed": 9,
+"ac": 5,
+"mr": 10,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1000,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3019899008,
+"flags3": 768,
+"attacks": [
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 76,
+"name": "orc-captain",
+"symbol": "\u000f",
+"level": 5,
+"speed": 5,
+"ac": 10,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1350,
+"corpse_nutrition": 350,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1946157184,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 77,
+"name": "rock piercer",
+"symbol": "\u0010",
+"level": 3,
+"speed": 1,
+"ac": 3,
+"mr": 0,
+"difficulty": 4,
+"frequency": 4,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 200,
+"corpse_nutrition": 200,
+"size": 1,
+"flags1": 537164048,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 78,
+"name": "iron piercer",
+"symbol": "\u0010",
+"level": 5,
+"speed": 1,
+"ac": 0,
+"mr": 0,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 537164048,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 79,
+"name": "glass piercer",
+"symbol": "\u0010",
+"level": 7,
+"speed": 1,
+"ac": 0,
+"mr": 0,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"acid"
+],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 300,
+"size": 2,
+"flags1": 537164048,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 80,
+"name": "rothe",
+"symbol": "\u0011",
+"level": 2,
+"speed": 9,
+"ac": 7,
+"mr": 0,
+"difficulty": 4,
+"frequency": 4,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 100,
+"size": 3,
+"flags1": 1610883072,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 81,
+"name": "mumak",
+"symbol": "\u0011",
+"level": 5,
+"speed": 9,
+"ac": 0,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2500,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 1076109312,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "butt",
+"damage": "phys",
+"n": 4,
+"d": 12
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 82,
+"name": "leocrotta",
+"symbol": "\u0011",
+"level": 6,
+"speed": 18,
+"ac": 4,
+"mr": 10,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1200,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 1610883072,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 83,
+"name": "wumpus",
+"symbol": "\u0011",
+"level": 8,
+"speed": 3,
+"ac": 2,
+"mr": 10,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2500,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 1610883088,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 84,
+"name": "titanothere",
+"symbol": "\u0011",
+"level": 12,
+"speed": 12,
+"ac": 6,
+"mr": 0,
+"difficulty": 13,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2650,
+"corpse_nutrition": 650,
+"size": 3,
+"flags1": 1076109312,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 85,
+"name": "baluchitherium",
+"symbol": "\u0011",
+"level": 14,
+"speed": 12,
+"ac": 5,
+"mr": 0,
+"difficulty": 15,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 3800,
+"corpse_nutrition": 800,
+"size": 3,
+"flags1": 1076109312,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 5,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 5,
+"d": 4
+}
+]
+},
+{
+"id": 86,
+"name": "mastodon",
+"symbol": "\u0011",
+"level": 20,
+"speed": 12,
+"ac": 5,
+"mr": 0,
+"difficulty": 22,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 3800,
+"corpse_nutrition": 800,
+"size": 3,
+"flags1": 1076109312,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "butt",
+"damage": "phys",
+"n": 4,
+"d": 8
+},
+{
+"type": "butt",
+"damage": "phys",
+"n": 4,
+"d": 8
+}
+]
+},
+{
+"id": 87,
+"name": "sewer rat",
+"symbol": "\u0012",
+"level": 0,
+"speed": 12,
+"ac": 7,
+"mr": 0,
+"difficulty": 1,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 20,
+"corpse_nutrition": 12,
+"size": 0,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 88,
+"name": "giant rat",
+"symbol": "\u0012",
+"level": 1,
+"speed": 10,
+"ac": 7,
+"mr": 0,
+"difficulty": 2,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 30,
+"corpse_nutrition": 30,
+"size": 0,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 89,
+"name": "rabid rat",
+"symbol": "\u0012",
+"level": 2,
+"speed": 12,
+"ac": 6,
+"mr": 0,
+"difficulty": 4,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 30,
+"corpse_nutrition": 5,
+"size": 0,
+"flags1": 805576704,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "drco",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 90,
+"name": "wererat",
+"symbol": "\u0012",
+"level": 2,
+"speed": 12,
+"ac": 6,
+"mr": 10,
+"difficulty": 4,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 40,
+"corpse_nutrition": 30,
+"size": 0,
+"flags1": 813703168,
+"flags2": 1048581,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 91,
+"name": "rock mole",
+"symbol": "\u0012",
+"level": 3,
+"speed": 3,
+"ac": 0,
+"mr": 20,
+"difficulty": 4,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 30,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 2147754016,
+"flags2": 1880096768,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 92,
+"name": "woodchuck",
+"symbol": "\u0012",
+"level": 3,
+"speed": 3,
+"ac": 0,
+"mr": 20,
+"difficulty": 4,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 30,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 1074012194,
+"flags2": 9437184,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 93,
+"name": "cave spider",
+"symbol": "\u0013",
+"level": 1,
+"speed": 12,
+"ac": 3,
+"mr": 0,
+"difficulty": 3,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 50,
+"corpse_nutrition": 50,
+"size": 0,
+"flags1": 541335680,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 2
+}
+]
+},
+{
+"id": 94,
+"name": "centipede",
+"symbol": "\u0013",
+"level": 2,
+"speed": 4,
+"ac": 3,
+"mr": 0,
+"difficulty": 4,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 50,
+"corpse_nutrition": 50,
+"size": 0,
+"flags1": 541335680,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "drst",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 95,
+"name": "giant spider",
+"symbol": "\u0013",
+"level": 5,
+"speed": 15,
+"ac": 4,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 100,
+"corpse_nutrition": 100,
+"size": 3,
+"flags1": 809771008,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "drst",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 96,
+"name": "scorpion",
+"symbol": "\u0013",
+"level": 5,
+"speed": 15,
+"ac": 3,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 50,
+"corpse_nutrition": 100,
+"size": 1,
+"flags1": 809771136,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 2
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 2
+},
+{
+"type": "stng",
+"damage": "drst",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 97,
+"name": "lurker above",
+"symbol": "\u0014",
+"level": 10,
+"speed": 3,
+"ac": 3,
+"mr": 0,
+"difficulty": 12,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 800,
+"corpse_nutrition": 350,
+"size": 4,
+"flags1": 537194753,
+"flags2": 84934656,
+"flags3": 0,
+"attacks": [
+{
+"type": "engl",
+"damage": "dgst",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 98,
+"name": "trapper",
+"symbol": "\u0014",
+"level": 12,
+"speed": 3,
+"ac": 3,
+"mr": 0,
+"difficulty": 14,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 800,
+"corpse_nutrition": 350,
+"size": 4,
+"flags1": 537194752,
+"flags2": 84934656,
+"flags3": 0,
+"attacks": [
+{
+"type": "engl",
+"damage": "dgst",
+"n": 1,
+"d": 10
+}
+]
+},
+{
+"id": 99,
+"name": "pony",
+"symbol": "\u0015",
+"level": 3,
+"speed": 16,
+"ac": 6,
+"mr": 0,
+"difficulty": 4,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1300,
+"corpse_nutrition": 250,
+"size": 2,
+"flags1": 1074012160,
+"flags2": 79691776,
+"flags3": 512,
+"attacks": [
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 2
+}
+]
+},
+{
+"id": 100,
+"name": "white unicorn",
+"symbol": "\u0015",
+"level": 4,
+"speed": 24,
+"ac": 2,
+"mr": 70,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 1300,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 1073750016,
+"flags2": 612368384,
+"flags3": 512,
+"attacks": [
+{
+"type": "butt",
+"damage": "phys",
+"n": 1,
+"d": 12
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 101,
+"name": "gray unicorn",
+"symbol": "\u0015",
+"level": 4,
+"speed": 24,
+"ac": 2,
+"mr": 70,
+"difficulty": 6,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 1300,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 1073750016,
+"flags2": 612368384,
+"flags3": 512,
+"attacks": [
+{
+"type": "butt",
+"damage": "phys",
+"n": 1,
+"d": 12
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 102,
+"name": "black unicorn",
+"symbol": "\u0015",
+"level": 4,
+"speed": 24,
+"ac": 2,
+"mr": 70,
+"difficulty": 6,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 1300,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 1073750016,
+"flags2": 612368384,
+"flags3": 512,
+"attacks": [
+{
+"type": "butt",
+"damage": "phys",
+"n": 1,
+"d": 12
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 103,
+"name": "horse",
+"symbol": "\u0015",
+"level": 5,
+"speed": 20,
+"ac": 5,
+"mr": 0,
+"difficulty": 7,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 1074012160,
+"flags2": 79691776,
+"flags3": 512,
+"attacks": [
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 104,
+"name": "warhorse",
+"symbol": "\u0015",
+"level": 7,
+"speed": 24,
+"ac": 4,
+"mr": 0,
+"difficulty": 9,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1800,
+"corpse_nutrition": 350,
+"size": 3,
+"flags1": 1074012160,
+"flags2": 79691776,
+"flags3": 512,
+"attacks": [
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 10
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 105,
+"name": "fog cloud",
+"symbol": "\u0016",
+"level": 3,
+"speed": 1,
+"ac": 0,
+"mr": 0,
+"difficulty": 4,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 1176581,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "engl",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 106,
+"name": "dust vortex",
+"symbol": "\u0016",
+"level": 4,
+"speed": 20,
+"ac": 2,
+"mr": 30,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 128001,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "engl",
+"damage": "blnd",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 107,
+"name": "ice vortex",
+"symbol": "\u0016",
+"level": 5,
+"speed": 20,
+"ac": 2,
+"mr": 30,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"nohell",
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 128001,
+"flags2": 1310720,
+"flags3": 512,
+"attacks": [
+{
+"type": "engl",
+"damage": "cold",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 108,
+"name": "energy vortex",
+"symbol": "\u0016",
+"level": 6,
+"speed": 20,
+"ac": 2,
+"mr": 30,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep",
+"disint",
+"shock",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 1176577,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "engl",
+"damage": "elec",
+"n": 1,
+"d": 6
+},
+{
+"type": "engl",
+"damage": "dren",
+"n": 2,
+"d": 6
+},
+{
+"type": "none",
+"damage": "elec",
+"n": 0,
+"d": 4
+}
+]
+},
+{
+"id": 109,
+"name": "steam vortex",
+"symbol": "\u0016",
+"level": 7,
+"speed": 22,
+"ac": 2,
+"mr": 30,
+"difficulty": 9,
+"frequency": 2,
+"gen": [
+"hell",
+"genocidable"
+],
+"resists": [
+"fire",
+"sleep",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 1176577,
+"flags2": 1310720,
+"flags3": 512,
+"attacks": [
+{
+"type": "engl",
+"damage": "fire",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 110,
+"name": "fire vortex",
+"symbol": "\u0016",
+"level": 8,
+"speed": 22,
+"ac": 2,
+"mr": 30,
+"difficulty": 10,
+"frequency": 1,
+"gen": [
+"hell",
+"genocidable"
+],
+"resists": [
+"fire",
+"sleep",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 1176577,
+"flags2": 1310720,
+"flags3": 512,
+"attacks": [
+{
+"type": "engl",
+"damage": "fire",
+"n": 1,
+"d": 10
+},
+{
+"type": "none",
+"damage": "fire",
+"n": 0,
+"d": 4
+}
+]
+},
+{
+"id": 111,
+"name": "baby long worm",
+"symbol": "\u0017",
+"level": 5,
+"speed": 3,
+"ac": 5,
+"mr": 0,
+"difficulty": 6,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 250,
+"size": 3,
+"flags1": 537683968,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 112,
+"name": "baby purple worm",
+"symbol": "\u0017",
+"level": 8,
+"speed": 3,
+"ac": 5,
+"mr": 0,
+"difficulty": 9,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 600,
+"corpse_nutrition": 250,
+"size": 3,
+"flags1": 537681920,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 113,
+"name": "long worm",
+"symbol": "\u0017",
+"level": 9,
+"speed": 3,
+"ac": 5,
+"mr": 10,
+"difficulty": 10,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 7,
+"flags1": 541878272,
+"flags2": 101711872,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 114,
+"name": "purple worm",
+"symbol": "\u0017",
+"level": 15,
+"speed": 9,
+"ac": 6,
+"mr": 20,
+"difficulty": 17,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2700,
+"corpse_nutrition": 700,
+"size": 7,
+"flags1": 541876224,
+"flags2": 101711872,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "engl",
+"damage": "dgst",
+"n": 1,
+"d": 10
+}
+]
+},
+{
+"id": 115,
+"name": "grid bug",
+"symbol": "\u0018",
+"level": 0,
+"speed": 12,
+"ac": 9,
+"mr": 0,
+"difficulty": 1,
+"frequency": 3,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"shock",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 15,
+"corpse_nutrition": 10,
+"size": 0,
+"flags1": 262144,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "elec",
+"n": 1,
+"d": 1
+}
+]
+},
+{
+"id": 116,
+"name": "xan",
+"symbol": "\u0018",
+"level": 7,
+"speed": 18,
+"ac": -4,
+"mr": 0,
+"difficulty": 9,
+"frequency": 3,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 300,
+"corpse_nutrition": 300,
+"size": 0,
+"flags1": 268705793,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "stng",
+"damage": "legs",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 117,
+"name": "yellow light",
+"symbol": "\u0019",
+"level": 3,
+"speed": 15,
+"ac": 0,
+"mr": 0,
+"difficulty": 5,
+"frequency": 4,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"disint",
+"shock",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 1,
+"flags1": 1178629,
+"flags2": 1310720,
+"flags3": 512,
+"attacks": [
+{
+"type": "expl",
+"damage": "blnd",
+"n": 10,
+"d": 20
+}
+]
+},
+{
+"id": 118,
+"name": "black light",
+"symbol": "\u0019",
+"level": 5,
+"speed": 15,
+"ac": 0,
+"mr": 0,
+"difficulty": 7,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"disint",
+"shock",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 1,
+"flags1": 17955845,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "expl",
+"damage": "halu",
+"n": 10,
+"d": 12
+}
+]
+},
+{
+"id": 119,
+"name": "zruty",
+"symbol": "\u001a",
+"level": 9,
+"speed": 8,
+"ac": 3,
+"mr": 0,
+"difficulty": 11,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1200,
+"corpse_nutrition": 600,
+"size": 3,
+"flags1": 537264128,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 120,
+"name": "couatl",
+"symbol": "\u001b",
+"level": 8,
+"speed": 10,
+"ac": 5,
+"mr": 30,
+"difficulty": 11,
+"frequency": 1,
+"gen": [
+"nohell",
+"sgroup"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 900,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 268967937,
+"flags2": 117444608,
+"flags3": 768,
+"attacks": [
+{
+"type": "bite",
+"damage": "drst",
+"n": 2,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "hugs",
+"damage": "wrap",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 121,
+"name": "Aleax",
+"symbol": "\u001b",
+"level": 10,
+"speed": 8,
+"ac": 0,
+"mr": 30,
+"difficulty": 12,
+"frequency": 1,
+"gen": [
+"nohell"
+],
+"resists": [
+"cold",
+"sleep",
+"shock",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 16908288,
+"flags2": 1124077568,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 122,
+"name": "Angel",
+"symbol": "\u001b",
+"level": 14,
+"speed": 10,
+"ac": -4,
+"mr": 55,
+"difficulty": 19,
+"frequency": 1,
+"gen": [
+"nohell"
+],
+"resists": [
+"cold",
+"sleep",
+"shock",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 16908289,
+"flags2": 1191186433,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "magc",
+"damage": "magm",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 123,
+"name": "ki-rin",
+"symbol": "\u001b",
+"level": 16,
+"speed": 18,
+"ac": -5,
+"mr": 90,
+"difficulty": 21,
+"frequency": 1,
+"gen": [
+"nohell"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 17047553,
+"flags2": 117445633,
+"flags3": 768,
+"attacks": [
+{
+"type": "kick",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "butt",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 124,
+"name": "Archon",
+"symbol": "\u001b",
+"level": 19,
+"speed": 16,
+"ac": -6,
+"mr": 80,
+"difficulty": 26,
+"frequency": 1,
+"gen": [
+"nohell"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"shock",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 25296897,
+"flags2": 3338671105,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "gaze",
+"damage": "blnd",
+"n": 2,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 125,
+"name": "bat",
+"symbol": "\u001c",
+"level": 0,
+"speed": 22,
+"ac": 8,
+"mr": 0,
+"difficulty": 2,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 20,
+"corpse_nutrition": 20,
+"size": 0,
+"flags1": 537141249,
+"flags2": 8388608,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 126,
+"name": "giant bat",
+"symbol": "\u001c",
+"level": 2,
+"speed": 22,
+"ac": 7,
+"mr": 0,
+"difficulty": 3,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 30,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 537141249,
+"flags2": 9437184,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 127,
+"name": "raven",
+"symbol": "\u001c",
+"level": 4,
+"speed": 20,
+"ac": 6,
+"mr": 0,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 40,
+"corpse_nutrition": 20,
+"size": 1,
+"flags1": 537141249,
+"flags2": 9437184,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "blnd",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 128,
+"name": "vampire bat",
+"symbol": "\u001c",
+"level": 5,
+"speed": 20,
+"ac": 6,
+"mr": 0,
+"difficulty": 7,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 30,
+"corpse_nutrition": 20,
+"size": 1,
+"flags1": 1887707137,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "drst",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 129,
+"name": "plains centaur",
+"symbol": "\u001d",
+"level": 4,
+"speed": 18,
+"ac": 4,
+"mr": 0,
+"difficulty": 6,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2500,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 1610743808,
+"flags2": 1409286144,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 130,
+"name": "forest centaur",
+"symbol": "\u001d",
+"level": 5,
+"speed": 18,
+"ac": 3,
+"mr": 10,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2550,
+"corpse_nutrition": 600,
+"size": 3,
+"flags1": 1610743808,
+"flags2": 1409286144,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 131,
+"name": "mountain centaur",
+"symbol": "\u001d",
+"level": 6,
+"speed": 20,
+"ac": 2,
+"mr": 10,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2550,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 1610743808,
+"flags2": 1409286144,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 10
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 132,
+"name": "baby gray dragon",
+"symbol": "\u001e",
+"level": 12,
+"speed": 9,
+"ac": 2,
+"mr": 10,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 538976257,
+"flags2": 873463808,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 133,
+"name": "baby silver dragon",
+"symbol": "\u001e",
+"level": 12,
+"speed": 9,
+"ac": 2,
+"mr": 10,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 538976257,
+"flags2": 873463808,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 134,
+"name": "baby red dragon",
+"symbol": "\u001e",
+"level": 12,
+"speed": 9,
+"ac": 2,
+"mr": 10,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 538976257,
+"flags2": 873463808,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 135,
+"name": "baby white dragon",
+"symbol": "\u001e",
+"level": 12,
+"speed": 9,
+"ac": 2,
+"mr": 10,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 538976257,
+"flags2": 873463808,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 136,
+"name": "baby orange dragon",
+"symbol": "\u001e",
+"level": 12,
+"speed": 9,
+"ac": 2,
+"mr": 10,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 538976257,
+"flags2": 873463808,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 137,
+"name": "baby black dragon",
+"symbol": "\u001e",
+"level": 12,
+"speed": 9,
+"ac": 2,
+"mr": 10,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"disint"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 538976257,
+"flags2": 873463808,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 138,
+"name": "baby blue dragon",
+"symbol": "\u001e",
+"level": 12,
+"speed": 9,
+"ac": 2,
+"mr": 10,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"shock"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 538976257,
+"flags2": 873463808,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 139,
+"name": "baby green dragon",
+"symbol": "\u001e",
+"level": 12,
+"speed": 9,
+"ac": 2,
+"mr": 10,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 807411713,
+"flags2": 873463808,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 140,
+"name": "baby yellow dragon",
+"symbol": "\u001e",
+"level": 12,
+"speed": 9,
+"ac": 2,
+"mr": 10,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"acid",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 673193985,
+"flags2": 873463808,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 141,
+"name": "gray dragon",
+"symbol": "\u001e",
+"level": 15,
+"speed": 9,
+"ac": -1,
+"mr": 20,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 4500,
+"corpse_nutrition": 1500,
+"size": 7,
+"flags1": 559947777,
+"flags2": 3054501888,
+"flags3": 0,
+"attacks": [
+{
+"type": "brea",
+"damage": "magm",
+"n": 4,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 142,
+"name": "silver dragon",
+"symbol": "\u001e",
+"level": 15,
+"speed": 9,
+"ac": -1,
+"mr": 20,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold"
+],
+"conveys": [],
+"corpse_weight": 4500,
+"corpse_nutrition": 1500,
+"size": 7,
+"flags1": 559947777,
+"flags2": 3054501888,
+"flags3": 0,
+"attacks": [
+{
+"type": "brea",
+"damage": "cold",
+"n": 4,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 143,
+"name": "red dragon",
+"symbol": "\u001e",
+"level": 15,
+"speed": 9,
+"ac": -1,
+"mr": 20,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire"
+],
+"conveys": [
+"fire"
+],
+"corpse_weight": 4500,
+"corpse_nutrition": 1500,
+"size": 7,
+"flags1": 559947777,
+"flags2": 3054501888,
+"flags3": 512,
+"attacks": [
+{
+"type": "brea",
+"damage": "fire",
+"n": 6,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 144,
+"name": "white dragon",
+"symbol": "\u001e",
+"level": 15,
+"speed": 9,
+"ac": -1,
+"mr": 20,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold"
+],
+"conveys": [
+"cold"
+],
+"corpse_weight": 4500,
+"corpse_nutrition": 1500,
+"size": 7,
+"flags1": 559947777,
+"flags2": 3054501888,
+"flags3": 0,
+"attacks": [
+{
+"type": "brea",
+"damage": "cold",
+"n": 4,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 145,
+"name": "orange dragon",
+"symbol": "\u001e",
+"level": 15,
+"speed": 9,
+"ac": -1,
+"mr": 20,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep"
+],
+"conveys": [
+"sleep"
+],
+"corpse_weight": 4500,
+"corpse_nutrition": 1500,
+"size": 7,
+"flags1": 559947777,
+"flags2": 3054501888,
+"flags3": 0,
+"attacks": [
+{
+"type": "brea",
+"damage": "slee",
+"n": 4,
+"d": 25
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 146,
+"name": "black dragon",
+"symbol": "\u001e",
+"level": 15,
+"speed": 9,
+"ac": -1,
+"mr": 20,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"disint"
+],
+"conveys": [
+"disint"
+],
+"corpse_weight": 4500,
+"corpse_nutrition": 1500,
+"size": 7,
+"flags1": 559947777,
+"flags2": 3054501888,
+"flags3": 0,
+"attacks": [
+{
+"type": "brea",
+"damage": "disn",
+"n": 1,
+"d": 255
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 147,
+"name": "blue dragon",
+"symbol": "\u001e",
+"level": 15,
+"speed": 9,
+"ac": -1,
+"mr": 20,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"shock"
+],
+"conveys": [
+"shock"
+],
+"corpse_weight": 4500,
+"corpse_nutrition": 1500,
+"size": 7,
+"flags1": 559947777,
+"flags2": 3054501888,
+"flags3": 0,
+"attacks": [
+{
+"type": "brea",
+"damage": "elec",
+"n": 4,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 148,
+"name": "green dragon",
+"symbol": "\u001e",
+"level": 15,
+"speed": 9,
+"ac": -1,
+"mr": 20,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 4500,
+"corpse_nutrition": 1500,
+"size": 7,
+"flags1": 828383233,
+"flags2": 3054501888,
+"flags3": 0,
+"attacks": [
+{
+"type": "brea",
+"damage": "drst",
+"n": 4,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 149,
+"name": "yellow dragon",
+"symbol": "\u001e",
+"level": 15,
+"speed": 9,
+"ac": -1,
+"mr": 20,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"acid",
+"stone"
+],
+"conveys": [
+"stone"
+],
+"corpse_weight": 4500,
+"corpse_nutrition": 1500,
+"size": 7,
+"flags1": 694165505,
+"flags2": 3054501888,
+"flags3": 0,
+"attacks": [
+{
+"type": "brea",
+"damage": "acid",
+"n": 4,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 150,
+"name": "stalker",
+"symbol": "\u001f",
+"level": 8,
+"speed": 12,
+"ac": 3,
+"mr": 0,
+"difficulty": 9,
+"frequency": 3,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 900,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 17039361,
+"flags2": 93323264,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 4,
+"d": 4
+}
+]
+},
+{
+"id": 151,
+"name": "air elemental",
+"symbol": "\u001f",
+"level": 8,
+"speed": 36,
+"ac": 2,
+"mr": 30,
+"difficulty": 10,
+"frequency": 1,
+"gen": [],
+"resists": [
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 1176577,
+"flags2": 67371008,
+"flags3": 0,
+"attacks": [
+{
+"type": "engl",
+"damage": "phys",
+"n": 1,
+"d": 10
+}
+]
+},
+{
+"id": 152,
+"name": "fire elemental",
+"symbol": "\u001f",
+"level": 8,
+"speed": 12,
+"ac": 2,
+"mr": 30,
+"difficulty": 10,
+"frequency": 1,
+"gen": [],
+"resists": [
+"fire",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 1178625,
+"flags2": 67371008,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "fire",
+"n": 3,
+"d": 6
+},
+{
+"type": "none",
+"damage": "fire",
+"n": 0,
+"d": 4
+}
+]
+},
+{
+"id": 153,
+"name": "earth elemental",
+"symbol": "\u001f",
+"level": 8,
+"speed": 6,
+"ac": 2,
+"mr": 30,
+"difficulty": 10,
+"frequency": 1,
+"gen": [],
+"resists": [
+"fire",
+"cold",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 2500,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 2225160,
+"flags2": 67371008,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 154,
+"name": "water elemental",
+"symbol": "\u001f",
+"level": 8,
+"speed": 6,
+"ac": 2,
+"mr": 30,
+"difficulty": 10,
+"frequency": 1,
+"gen": [],
+"resists": [
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 2500,
+"corpse_nutrition": 0,
+"size": 4,
+"flags1": 1177090,
+"flags2": 67371008,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 5,
+"d": 6
+}
+]
+},
+{
+"id": 155,
+"name": "lichen",
+"symbol": " ",
+"level": 0,
+"speed": 1,
+"ac": 9,
+"mr": 0,
+"difficulty": 1,
+"frequency": 4,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 20,
+"corpse_nutrition": 200,
+"size": 1,
+"flags1": 130048,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "tuch",
+"damage": "stck",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 156,
+"name": "brown mold",
+"symbol": " ",
+"level": 1,
+"speed": 0,
+"ac": 9,
+"mr": 0,
+"difficulty": 2,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"poison"
+],
+"conveys": [
+"cold",
+"poison"
+],
+"corpse_weight": 50,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 130048,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "none",
+"damage": "cold",
+"n": 0,
+"d": 6
+}
+]
+},
+{
+"id": 157,
+"name": "yellow mold",
+"symbol": " ",
+"level": 1,
+"speed": 0,
+"ac": 9,
+"mr": 0,
+"difficulty": 2,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 50,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 268565504,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "none",
+"damage": "stun",
+"n": 0,
+"d": 4
+}
+]
+},
+{
+"id": 158,
+"name": "green mold",
+"symbol": " ",
+"level": 1,
+"speed": 0,
+"ac": 9,
+"mr": 0,
+"difficulty": 2,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"acid",
+"stone"
+],
+"conveys": [
+"stone"
+],
+"corpse_weight": 50,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 134347776,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "none",
+"damage": "acid",
+"n": 0,
+"d": 4
+}
+]
+},
+{
+"id": 159,
+"name": "red mold",
+"symbol": " ",
+"level": 1,
+"speed": 0,
+"ac": 9,
+"mr": 0,
+"difficulty": 2,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [
+"fire",
+"poison"
+],
+"corpse_weight": 50,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 130048,
+"flags2": 1310720,
+"flags3": 512,
+"attacks": [
+{
+"type": "none",
+"damage": "fire",
+"n": 0,
+"d": 4
+}
+]
+},
+{
+"id": 160,
+"name": "shrieker",
+"symbol": " ",
+"level": 3,
+"speed": 1,
+"ac": 7,
+"mr": 0,
+"difficulty": 2,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 100,
+"corpse_nutrition": 100,
+"size": 1,
+"flags1": 130048,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": []
+},
+{
+"id": 161,
+"name": "violet fungus",
+"symbol": " ",
+"level": 3,
+"speed": 1,
+"ac": 7,
+"mr": 0,
+"difficulty": 5,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 100,
+"corpse_nutrition": 100,
+"size": 1,
+"flags1": 130048,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "tuch",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "tuch",
+"damage": "stck",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 162,
+"name": "gnome",
+"symbol": "!",
+"level": 1,
+"speed": 6,
+"ac": 10,
+"mr": 4,
+"difficulty": 3,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 650,
+"corpse_nutrition": 100,
+"size": 1,
+"flags1": 1610743808,
+"flags2": 1073741889,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 163,
+"name": "gnome lord",
+"symbol": "!",
+"level": 3,
+"speed": 8,
+"ac": 10,
+"mr": 4,
+"difficulty": 4,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 700,
+"corpse_nutrition": 120,
+"size": 1,
+"flags1": 1610743808,
+"flags2": 1073808448,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 164,
+"name": "gnomish wizard",
+"symbol": "!",
+"level": 3,
+"speed": 10,
+"ac": 4,
+"mr": 10,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 700,
+"corpse_nutrition": 120,
+"size": 1,
+"flags1": 1610743808,
+"flags2": 2147483712,
+"flags3": 768,
+"attacks": [
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 165,
+"name": "gnome king",
+"symbol": "!",
+"level": 5,
+"speed": 10,
+"ac": 10,
+"mr": 20,
+"difficulty": 6,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 750,
+"corpse_nutrition": 150,
+"size": 1,
+"flags1": 1610743808,
+"flags2": 1073809472,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 166,
+"name": "giant",
+"symbol": "\"",
+"level": 6,
+"speed": 6,
+"ac": 0,
+"mr": 0,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2250,
+"corpse_nutrition": 750,
+"size": 4,
+"flags1": 537001984,
+"flags2": 1845501952,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 10
+}
+]
+},
+{
+"id": 167,
+"name": "stone giant",
+"symbol": "\"",
+"level": 6,
+"speed": 6,
+"ac": 0,
+"mr": 0,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2250,
+"corpse_nutrition": 750,
+"size": 4,
+"flags1": 537001984,
+"flags2": 1845501952,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 10
+}
+]
+},
+{
+"id": 168,
+"name": "hill giant",
+"symbol": "\"",
+"level": 8,
+"speed": 10,
+"ac": 6,
+"mr": 0,
+"difficulty": 10,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2200,
+"corpse_nutrition": 700,
+"size": 4,
+"flags1": 537001984,
+"flags2": 1845501952,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 169,
+"name": "fire giant",
+"symbol": "\"",
+"level": 9,
+"speed": 12,
+"ac": 4,
+"mr": 5,
+"difficulty": 11,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"fire"
+],
+"conveys": [
+"fire"
+],
+"corpse_weight": 2250,
+"corpse_nutrition": 750,
+"size": 4,
+"flags1": 537001984,
+"flags2": 1845501952,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 10
+}
+]
+},
+{
+"id": 170,
+"name": "frost giant",
+"symbol": "\"",
+"level": 10,
+"speed": 12,
+"ac": 3,
+"mr": 10,
+"difficulty": 13,
+"frequency": 1,
+"gen": [
+"nohell",
+"sgroup",
+"genocidable"
+],
+"resists": [
+"cold"
+],
+"conveys": [
+"cold"
+],
+"corpse_weight": 2250,
+"corpse_nutrition": 750,
+"size": 4,
+"flags1": 537001984,
+"flags2": 1845501952,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 12
+}
+]
+},
+{
+"id": 171,
+"name": "ettin",
+"symbol": "\"",
+"level": 10,
+"speed": 12,
+"ac": 3,
+"mr": 0,
+"difficulty": 13,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1700,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 537264128,
+"flags2": 1175453696,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 172,
+"name": "storm giant",
+"symbol": "\"",
+"level": 16,
+"speed": 12,
+"ac": 3,
+"mr": 10,
+"difficulty": 19,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"shock"
+],
+"conveys": [
+"shock"
+],
+"corpse_weight": 2250,
+"corpse_nutrition": 750,
+"size": 4,
+"flags1": 537001984,
+"flags2": 1845501952,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 12
+}
+]
+},
+{
+"id": 173,
+"name": "titan",
+"symbol": "\"",
+"level": 16,
+"speed": 18,
+"ac": -3,
+"mr": 70,
+"difficulty": 20,
+"frequency": 1,
+"gen": [],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2300,
+"corpse_nutrition": 900,
+"size": 4,
+"flags1": 1610743809,
+"flags2": 3456106496,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 174,
+"name": "minotaur",
+"symbol": "\"",
+"level": 15,
+"speed": 15,
+"ac": 6,
+"mr": 0,
+"difficulty": 17,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 700,
+"size": 3,
+"flags1": 537264128,
+"flags2": 101711872,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 10
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 10
+},
+{
+"type": "butt",
+"damage": "phys",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 175,
+"name": "jabberwock",
+"symbol": "$",
+"level": 15,
+"speed": 12,
+"ac": -2,
+"mr": 50,
+"difficulty": 18,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1300,
+"corpse_nutrition": 600,
+"size": 3,
+"flags1": 537133057,
+"flags2": 1175453696,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 10
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 10
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 10
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 10
+}
+]
+},
+{
+"id": 176,
+"name": "Keystone Kop",
+"symbol": "%",
+"level": 1,
+"speed": 6,
+"ac": 10,
+"mr": 10,
+"difficulty": 3,
+"frequency": 0,
+"gen": [
+"nogen",
+"lgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 131072,
+"flags2": 1083244552,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 177,
+"name": "Kop Sergeant",
+"symbol": "%",
+"level": 2,
+"speed": 8,
+"ac": 10,
+"mr": 10,
+"difficulty": 4,
+"frequency": 0,
+"gen": [
+"nogen",
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 131072,
+"flags2": 1150353416,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 178,
+"name": "Kop Lieutenant",
+"symbol": "%",
+"level": 3,
+"speed": 10,
+"ac": 10,
+"mr": 20,
+"difficulty": 5,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 131072,
+"flags2": 1150353416,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 179,
+"name": "Kop Kaptain",
+"symbol": "%",
+"level": 4,
+"speed": 12,
+"ac": 10,
+"mr": 20,
+"difficulty": 6,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 131072,
+"flags2": 1150353416,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 180,
+"name": "lich",
+"symbol": "&",
+"level": 11,
+"speed": 6,
+"ac": 0,
+"mr": 30,
+"difficulty": 14,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [
+"cold"
+],
+"corpse_weight": 1200,
+"corpse_nutrition": 100,
+"size": 2,
+"flags1": 276956160,
+"flags2": 2148532226,
+"flags3": 256,
+"attacks": [
+{
+"type": "tuch",
+"damage": "cold",
+"n": 1,
+"d": 10
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 181,
+"name": "demilich",
+"symbol": "&",
+"level": 14,
+"speed": 9,
+"ac": -2,
+"mr": 60,
+"difficulty": 18,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [
+"cold"
+],
+"corpse_weight": 1200,
+"corpse_nutrition": 100,
+"size": 2,
+"flags1": 276956160,
+"flags2": 2148532226,
+"flags3": 256,
+"attacks": [
+{
+"type": "tuch",
+"damage": "cold",
+"n": 3,
+"d": 4
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 182,
+"name": "master lich",
+"symbol": "&",
+"level": 17,
+"speed": 9,
+"ac": -4,
+"mr": 90,
+"difficulty": 21,
+"frequency": 1,
+"gen": [
+"hell",
+"genocidable"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [
+"fire",
+"cold"
+],
+"corpse_weight": 1200,
+"corpse_nutrition": 100,
+"size": 2,
+"flags1": 276956160,
+"flags2": 2148532226,
+"flags3": 260,
+"attacks": [
+{
+"type": "tuch",
+"damage": "cold",
+"n": 3,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 183,
+"name": "arch-lich",
+"symbol": "&",
+"level": 25,
+"speed": 9,
+"ac": -6,
+"mr": 90,
+"difficulty": 29,
+"frequency": 1,
+"gen": [
+"hell",
+"genocidable"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"shock",
+"poison"
+],
+"conveys": [
+"fire",
+"cold"
+],
+"corpse_weight": 1200,
+"corpse_nutrition": 100,
+"size": 2,
+"flags1": 276956160,
+"flags2": 2148532226,
+"flags3": 260,
+"attacks": [
+{
+"type": "tuch",
+"damage": "cold",
+"n": 5,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 184,
+"name": "kobold mummy",
+"symbol": "'",
+"level": 3,
+"speed": 8,
+"ac": 6,
+"mr": 20,
+"difficulty": 4,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 50,
+"size": 1,
+"flags1": 268633088,
+"flags2": 1048578,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 185,
+"name": "gnome mummy",
+"symbol": "'",
+"level": 4,
+"speed": 10,
+"ac": 6,
+"mr": 20,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 650,
+"corpse_nutrition": 50,
+"size": 1,
+"flags1": 268633088,
+"flags2": 1048642,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 186,
+"name": "orc mummy",
+"symbol": "'",
+"level": 5,
+"speed": 10,
+"ac": 5,
+"mr": 20,
+"difficulty": 6,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 850,
+"corpse_nutrition": 75,
+"size": 2,
+"flags1": 268633088,
+"flags2": 806355074,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 187,
+"name": "dwarf mummy",
+"symbol": "'",
+"level": 5,
+"speed": 10,
+"ac": 5,
+"mr": 20,
+"difficulty": 6,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 900,
+"corpse_nutrition": 150,
+"size": 2,
+"flags1": 268633088,
+"flags2": 806354978,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 188,
+"name": "elf mummy",
+"symbol": "'",
+"level": 6,
+"speed": 12,
+"ac": 4,
+"mr": 30,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 800,
+"corpse_nutrition": 175,
+"size": 2,
+"flags1": 268633088,
+"flags2": 1048594,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 189,
+"name": "human mummy",
+"symbol": "'",
+"level": 6,
+"speed": 12,
+"ac": 4,
+"mr": 30,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 268633088,
+"flags2": 1048578,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 190,
+"name": "ettin mummy",
+"symbol": "'",
+"level": 7,
+"speed": 12,
+"ac": 4,
+"mr": 30,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1700,
+"corpse_nutrition": 250,
+"size": 4,
+"flags1": 268633088,
+"flags2": 68157442,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 191,
+"name": "giant mummy",
+"symbol": "'",
+"level": 8,
+"speed": 14,
+"ac": 3,
+"mr": 30,
+"difficulty": 10,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 2050,
+"corpse_nutrition": 375,
+"size": 4,
+"flags1": 268633088,
+"flags2": 605036546,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 192,
+"name": "red naga hatchling",
+"symbol": "(",
+"level": 3,
+"speed": 10,
+"ac": 6,
+"mr": 0,
+"difficulty": 4,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [
+"fire",
+"poison"
+],
+"corpse_weight": 500,
+"corpse_nutrition": 100,
+"size": 3,
+"flags1": 1613260800,
+"flags2": 67108864,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 193,
+"name": "black naga hatchling",
+"symbol": "(",
+"level": 3,
+"speed": 10,
+"ac": 6,
+"mr": 0,
+"difficulty": 4,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison",
+"acid",
+"stone"
+],
+"conveys": [
+"poison",
+"stone"
+],
+"corpse_weight": 500,
+"corpse_nutrition": 100,
+"size": 3,
+"flags1": 673736704,
+"flags2": 67108864,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 194,
+"name": "golden naga hatchling",
+"symbol": "(",
+"level": 3,
+"speed": 10,
+"ac": 6,
+"mr": 0,
+"difficulty": 4,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 500,
+"corpse_nutrition": 100,
+"size": 3,
+"flags1": 1613260800,
+"flags2": 67108864,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 195,
+"name": "guardian naga hatchling",
+"symbol": "(",
+"level": 3,
+"speed": 10,
+"ac": 6,
+"mr": 0,
+"difficulty": 4,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 500,
+"corpse_nutrition": 100,
+"size": 3,
+"flags1": 1613260800,
+"flags2": 67108864,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 196,
+"name": "red naga",
+"symbol": "(",
+"level": 6,
+"speed": 12,
+"ac": 4,
+"mr": 0,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [
+"fire",
+"poison"
+],
+"corpse_weight": 2600,
+"corpse_nutrition": 400,
+"size": 4,
+"flags1": 1617455104,
+"flags2": 67108864,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "brea",
+"damage": "fire",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 197,
+"name": "black naga",
+"symbol": "(",
+"level": 8,
+"speed": 14,
+"ac": 2,
+"mr": 10,
+"difficulty": 10,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison",
+"acid",
+"stone"
+],
+"conveys": [
+"poison",
+"stone"
+],
+"corpse_weight": 2600,
+"corpse_nutrition": 400,
+"size": 4,
+"flags1": 677931008,
+"flags2": 67108864,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "spit",
+"damage": "acid",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 198,
+"name": "golden naga",
+"symbol": "(",
+"level": 10,
+"speed": 14,
+"ac": 2,
+"mr": 70,
+"difficulty": 13,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 2600,
+"corpse_nutrition": 400,
+"size": 4,
+"flags1": 1617455104,
+"flags2": 67108864,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 199,
+"name": "guardian naga",
+"symbol": "(",
+"level": 12,
+"speed": 16,
+"ac": 0,
+"mr": 50,
+"difficulty": 16,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 2600,
+"corpse_nutrition": 400,
+"size": 4,
+"flags1": 1885890560,
+"flags2": 67108864,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "plys",
+"n": 1,
+"d": 6
+},
+{
+"type": "spit",
+"damage": "drst",
+"n": 1,
+"d": 6
+},
+{
+"type": "hugs",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 200,
+"name": "ogre",
+"symbol": ")",
+"level": 5,
+"speed": 10,
+"ac": 5,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1600,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 537001984,
+"flags2": 1946157056,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 5
+}
+]
+},
+{
+"id": 201,
+"name": "ogre lord",
+"symbol": ")",
+"level": 7,
+"speed": 12,
+"ac": 3,
+"mr": 30,
+"difficulty": 9,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1700,
+"corpse_nutrition": 700,
+"size": 3,
+"flags1": 537001984,
+"flags2": 1946223616,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 202,
+"name": "ogre king",
+"symbol": ")",
+"level": 9,
+"speed": 14,
+"ac": 4,
+"mr": 60,
+"difficulty": 11,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1700,
+"corpse_nutrition": 750,
+"size": 3,
+"flags1": 537001984,
+"flags2": 1946224640,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 5
+}
+]
+},
+{
+"id": 203,
+"name": "gray ooze",
+"symbol": "*",
+"level": 3,
+"speed": 1,
+"ac": 8,
+"mr": 0,
+"difficulty": 4,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire",
+"cold",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [
+"fire",
+"cold",
+"poison"
+],
+"corpse_weight": 500,
+"corpse_nutrition": 250,
+"size": 2,
+"flags1": 1744958468,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "rust",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 204,
+"name": "brown pudding",
+"symbol": "*",
+"level": 5,
+"speed": 3,
+"ac": 8,
+"mr": 0,
+"difficulty": 6,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"shock",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [
+"cold",
+"shock",
+"poison"
+],
+"corpse_weight": 500,
+"corpse_nutrition": 250,
+"size": 2,
+"flags1": 1744958468,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "dcay",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 205,
+"name": "green slime",
+"symbol": "*",
+"level": 6,
+"speed": 6,
+"ac": 6,
+"mr": 0,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"hell",
+"genocidable"
+],
+"resists": [
+"cold",
+"shock",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 150,
+"size": 3,
+"flags1": 2013393924,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "tuch",
+"damage": "slim",
+"n": 1,
+"d": 4
+},
+{
+"type": "none",
+"damage": "slim",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 206,
+"name": "black pudding",
+"symbol": "*",
+"level": 10,
+"speed": 6,
+"ac": 6,
+"mr": 0,
+"difficulty": 12,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"shock",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [
+"cold",
+"shock",
+"poison"
+],
+"corpse_weight": 900,
+"corpse_nutrition": 250,
+"size": 3,
+"flags1": 1744958468,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "corr",
+"n": 3,
+"d": 8
+},
+{
+"type": "none",
+"damage": "corr",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 207,
+"name": "quantum mechanic",
+"symbol": "+",
+"level": 7,
+"speed": 12,
+"ac": 3,
+"mr": 10,
+"difficulty": 9,
+"frequency": 3,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 20,
+"size": 2,
+"flags1": 1912733696,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "tlpt",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 208,
+"name": "rust monster",
+"symbol": ",",
+"level": 5,
+"speed": 18,
+"ac": 2,
+"mr": 0,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1000,
+"corpse_nutrition": 250,
+"size": 2,
+"flags1": 2147753986,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "tuch",
+"damage": "rust",
+"n": 0,
+"d": 0
+},
+{
+"type": "tuch",
+"damage": "rust",
+"n": 0,
+"d": 0
+},
+{
+"type": "none",
+"damage": "rust",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 209,
+"name": "disenchanter",
+"symbol": ",",
+"level": 12,
+"speed": 12,
+"ac": -10,
+"mr": 0,
+"difficulty": 14,
+"frequency": 2,
+"gen": [
+"hell",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 750,
+"corpse_nutrition": 200,
+"size": 3,
+"flags1": 537133056,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "ench",
+"n": 4,
+"d": 4
+},
+{
+"type": "none",
+"damage": "ench",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 210,
+"name": "garter snake",
+"symbol": "-",
+"level": 1,
+"speed": 8,
+"ac": 8,
+"mr": 0,
+"difficulty": 3,
+"frequency": 1,
+"gen": [
+"lgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 50,
+"corpse_nutrition": 60,
+"size": 0,
+"flags1": 541878402,
+"flags2": 0,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 2
+}
+]
+},
+{
+"id": 211,
+"name": "snake",
+"symbol": "-",
+"level": 4,
+"speed": 15,
+"ac": 3,
+"mr": 0,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 100,
+"corpse_nutrition": 80,
+"size": 1,
+"flags1": 810313858,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "drst",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 212,
+"name": "water moccasin",
+"symbol": "-",
+"level": 4,
+"speed": 15,
+"ac": 3,
+"mr": 0,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen",
+"lgroup",
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 150,
+"corpse_nutrition": 80,
+"size": 1,
+"flags1": 810313858,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "drst",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 213,
+"name": "python",
+"symbol": "-",
+"level": 6,
+"speed": 3,
+"ac": 5,
+"mr": 0,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 250,
+"corpse_nutrition": 100,
+"size": 3,
+"flags1": 541878274,
+"flags2": 68157440,
+"flags3": 256,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "tuch",
+"damage": "phys",
+"n": 0,
+"d": 0
+},
+{
+"type": "hugs",
+"damage": "wrap",
+"n": 1,
+"d": 4
+},
+{
+"type": "hugs",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 214,
+"name": "pit viper",
+"symbol": "-",
+"level": 6,
+"speed": 15,
+"ac": 2,
+"mr": 0,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 100,
+"corpse_nutrition": 60,
+"size": 2,
+"flags1": 810313858,
+"flags2": 1048576,
+"flags3": 256,
+"attacks": [
+{
+"type": "bite",
+"damage": "drst",
+"n": 1,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "drst",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 215,
+"name": "cobra",
+"symbol": "-",
+"level": 6,
+"speed": 18,
+"ac": 2,
+"mr": 0,
+"difficulty": 10,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 250,
+"corpse_nutrition": 100,
+"size": 2,
+"flags1": 810313858,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "drst",
+"n": 2,
+"d": 4
+},
+{
+"type": "spit",
+"damage": "blnd",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 216,
+"name": "troll",
+"symbol": ".",
+"level": 7,
+"speed": 12,
+"ac": 4,
+"mr": 0,
+"difficulty": 9,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 800,
+"corpse_nutrition": 350,
+"size": 3,
+"flags1": 545390592,
+"flags2": 84934656,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 2
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 4,
+"d": 2
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 217,
+"name": "ice troll",
+"symbol": ".",
+"level": 9,
+"speed": 10,
+"ac": 2,
+"mr": 20,
+"difficulty": 12,
+"frequency": 1,
+"gen": [
+"nohell",
+"genocidable"
+],
+"resists": [
+"cold"
+],
+"conveys": [
+"cold"
+],
+"corpse_weight": 1000,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 545390592,
+"flags2": 84934656,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "cold",
+"n": 2,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 218,
+"name": "rock troll",
+"symbol": ".",
+"level": 9,
+"speed": 12,
+"ac": 0,
+"mr": 0,
+"difficulty": 12,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1200,
+"corpse_nutrition": 300,
+"size": 3,
+"flags1": 545390592,
+"flags2": 1158676480,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 219,
+"name": "water troll",
+"symbol": ".",
+"level": 11,
+"speed": 14,
+"ac": 4,
+"mr": 40,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1200,
+"corpse_nutrition": 350,
+"size": 3,
+"flags1": 545390594,
+"flags2": 84934656,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 220,
+"name": "Olog-hai",
+"symbol": ".",
+"level": 13,
+"speed": 12,
+"ac": -4,
+"mr": 0,
+"difficulty": 16,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 545390592,
+"flags2": 1158676480,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 221,
+"name": "umber hulk",
+"symbol": "/",
+"level": 9,
+"speed": 6,
+"ac": 2,
+"mr": 25,
+"difficulty": 12,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1200,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 536870944,
+"flags2": 67108864,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 5
+},
+{
+"type": "gaze",
+"damage": "conf",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 222,
+"name": "vampire",
+"symbol": "0",
+"level": 10,
+"speed": 12,
+"ac": 1,
+"mr": 25,
+"difficulty": 12,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 276956161,
+"flags2": 118505474,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "drli",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 223,
+"name": "vampire lord",
+"symbol": "0",
+"level": 12,
+"speed": 14,
+"ac": 0,
+"mr": 50,
+"difficulty": 14,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 276956161,
+"flags2": 118572034,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "bite",
+"damage": "drli",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 224,
+"name": "Vlad the Impaler",
+"symbol": "0",
+"level": 28,
+"speed": 26,
+"ac": -6,
+"mr": 80,
+"difficulty": 32,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 276956161,
+"flags2": 119097347,
+"flags3": 584,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 10
+},
+{
+"type": "bite",
+"damage": "drli",
+"n": 1,
+"d": 12
+}
+]
+},
+{
+"id": 225,
+"name": "barrow wight",
+"symbol": "1",
+"level": 3,
+"speed": 12,
+"ac": 5,
+"mr": 5,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1200,
+"corpse_nutrition": 0,
+"size": 2,
+"flags1": 132096,
+"flags2": 1091567618,
+"flags3": 0,
+"attacks": [
+{
+"type": "weap",
+"damage": "drli",
+"n": 0,
+"d": 0
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 226,
+"name": "wraith",
+"symbol": "1",
+"level": 6,
+"speed": 12,
+"ac": 4,
+"mr": 15,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 2,
+"flags1": 1180673,
+"flags2": 17825794,
+"flags3": 0,
+"attacks": [
+{
+"type": "tuch",
+"damage": "drli",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 227,
+"name": "Nazgul",
+"symbol": "1",
+"level": 13,
+"speed": 12,
+"ac": 0,
+"mr": 25,
+"difficulty": 17,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 0,
+"size": 2,
+"flags1": 132096,
+"flags2": 1158742019,
+"flags3": 0,
+"attacks": [
+{
+"type": "weap",
+"damage": "drli",
+"n": 1,
+"d": 4
+},
+{
+"type": "brea",
+"damage": "slee",
+"n": 2,
+"d": 25
+}
+]
+},
+{
+"id": 228,
+"name": "xorn",
+"symbol": "2",
+"level": 8,
+"speed": 9,
+"ac": -2,
+"mr": 20,
+"difficulty": 11,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"fire",
+"cold",
+"stone"
+],
+"conveys": [
+"stone"
+],
+"corpse_weight": 1200,
+"corpse_nutrition": 700,
+"size": 2,
+"flags1": 2149581832,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 229,
+"name": "monkey",
+"symbol": "3",
+"level": 2,
+"speed": 12,
+"ac": 6,
+"mr": 0,
+"difficulty": 4,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 100,
+"corpse_nutrition": 50,
+"size": 1,
+"flags1": 1611005952,
+"flags2": 0,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "sitm",
+"n": 0,
+"d": 0
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 230,
+"name": "ape",
+"symbol": "3",
+"level": 4,
+"speed": 12,
+"ac": 6,
+"mr": 0,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1100,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 1611005952,
+"flags2": 67108864,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 231,
+"name": "owlbear",
+"symbol": "3",
+"level": 5,
+"speed": 12,
+"ac": 5,
+"mr": 0,
+"difficulty": 7,
+"frequency": 3,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1700,
+"corpse_nutrition": 700,
+"size": 3,
+"flags1": 537264128,
+"flags2": 101711872,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "hugs",
+"damage": "phys",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 232,
+"name": "yeti",
+"symbol": "3",
+"level": 5,
+"speed": 15,
+"ac": 6,
+"mr": 0,
+"difficulty": 7,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold"
+],
+"conveys": [
+"cold"
+],
+"corpse_weight": 1600,
+"corpse_nutrition": 700,
+"size": 3,
+"flags1": 537264128,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 233,
+"name": "carnivorous ape",
+"symbol": "3",
+"level": 6,
+"speed": 12,
+"ac": 6,
+"mr": 0,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1250,
+"corpse_nutrition": 550,
+"size": 3,
+"flags1": 537264128,
+"flags2": 68157440,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "hugs",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 234,
+"name": "sasquatch",
+"symbol": "3",
+"level": 7,
+"speed": 15,
+"ac": 6,
+"mr": 0,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1550,
+"corpse_nutrition": 750,
+"size": 3,
+"flags1": 1627783168,
+"flags2": 67108864,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 235,
+"name": "kobold zombie",
+"symbol": "4",
+"level": 0,
+"speed": 6,
+"ac": 10,
+"mr": 0,
+"difficulty": 1,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 50,
+"size": 1,
+"flags1": 268633088,
+"flags2": 17825794,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 236,
+"name": "gnome zombie",
+"symbol": "4",
+"level": 1,
+"speed": 6,
+"ac": 10,
+"mr": 0,
+"difficulty": 2,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 650,
+"corpse_nutrition": 50,
+"size": 1,
+"flags1": 268633088,
+"flags2": 17825858,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 5
+}
+]
+},
+{
+"id": 237,
+"name": "orc zombie",
+"symbol": "4",
+"level": 2,
+"speed": 6,
+"ac": 9,
+"mr": 0,
+"difficulty": 3,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 850,
+"corpse_nutrition": 75,
+"size": 2,
+"flags1": 268633088,
+"flags2": 17825922,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 238,
+"name": "dwarf zombie",
+"symbol": "4",
+"level": 2,
+"speed": 6,
+"ac": 9,
+"mr": 0,
+"difficulty": 3,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 900,
+"corpse_nutrition": 150,
+"size": 2,
+"flags1": 268633088,
+"flags2": 17825826,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 239,
+"name": "elf zombie",
+"symbol": "4",
+"level": 3,
+"speed": 6,
+"ac": 9,
+"mr": 0,
+"difficulty": 4,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 800,
+"corpse_nutrition": 175,
+"size": 2,
+"flags1": 197632,
+"flags2": 17825810,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 7
+}
+]
+},
+{
+"id": 240,
+"name": "human zombie",
+"symbol": "4",
+"level": 4,
+"speed": 6,
+"ac": 8,
+"mr": 0,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 197632,
+"flags2": 17825794,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 241,
+"name": "ettin zombie",
+"symbol": "4",
+"level": 6,
+"speed": 8,
+"ac": 6,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1700,
+"corpse_nutrition": 250,
+"size": 4,
+"flags1": 197632,
+"flags2": 84934658,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 10
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 10
+}
+]
+},
+{
+"id": 242,
+"name": "ghoul",
+"symbol": "4",
+"level": 3,
+"speed": 6,
+"ac": 10,
+"mr": 0,
+"difficulty": 5,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 50,
+"size": 1,
+"flags1": 1879245824,
+"flags2": 9437186,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "plys",
+"n": 1,
+"d": 2
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 243,
+"name": "giant zombie",
+"symbol": "4",
+"level": 8,
+"speed": 8,
+"ac": 6,
+"mr": 0,
+"difficulty": 9,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 2050,
+"corpse_nutrition": 375,
+"size": 4,
+"flags1": 197632,
+"flags2": 84942850,
+"flags3": 256,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 244,
+"name": "skeleton",
+"symbol": "4",
+"level": 12,
+"speed": 8,
+"ac": 4,
+"mr": 0,
+"difficulty": 14,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"cold",
+"sleep",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 300,
+"corpse_nutrition": 5,
+"size": 2,
+"flags1": 2294784,
+"flags2": 1183842306,
+"flags3": 256,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "tuch",
+"damage": "slow",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 245,
+"name": "straw golem",
+"symbol": "7",
+"level": 3,
+"speed": 12,
+"ac": 10,
+"mr": 0,
+"difficulty": 4,
+"frequency": 1,
+"gen": [],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 197632,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 2
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 2
+}
+]
+},
+{
+"id": 246,
+"name": "paper golem",
+"symbol": "7",
+"level": 3,
+"speed": 12,
+"ac": 10,
+"mr": 0,
+"difficulty": 4,
+"frequency": 1,
+"gen": [],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 400,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 197632,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 247,
+"name": "rope golem",
+"symbol": "7",
+"level": 4,
+"speed": 9,
+"ac": 8,
+"mr": 0,
+"difficulty": 6,
+"frequency": 1,
+"gen": [],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 450,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 197632,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "hugs",
+"damage": "phys",
+"n": 6,
+"d": 1
+}
+]
+},
+{
+"id": 248,
+"name": "gold golem",
+"symbol": "7",
+"level": 5,
+"speed": 9,
+"ac": 6,
+"mr": 0,
+"difficulty": 6,
+"frequency": 1,
+"gen": [],
+"resists": [
+"sleep",
+"poison",
+"acid"
+],
+"conveys": [],
+"corpse_weight": 450,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 2294784,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 3
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 3
+}
+]
+},
+{
+"id": 249,
+"name": "leather golem",
+"symbol": "7",
+"level": 6,
+"speed": 6,
+"ac": 6,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 800,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 197632,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 250,
+"name": "wood golem",
+"symbol": "7",
+"level": 7,
+"speed": 3,
+"ac": 4,
+"mr": 0,
+"difficulty": 8,
+"frequency": 1,
+"gen": [],
+"resists": [
+"cold",
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 900,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 2294784,
+"flags2": 1310720,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 251,
+"name": "flesh golem",
+"symbol": "7",
+"level": 9,
+"speed": 8,
+"ac": 9,
+"mr": 30,
+"difficulty": 10,
+"frequency": 1,
+"gen": [],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"shock",
+"poison"
+],
+"conveys": [
+"fire",
+"cold",
+"sleep",
+"shock",
+"poison"
+],
+"corpse_weight": 1400,
+"corpse_nutrition": 600,
+"size": 3,
+"flags1": 197632,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 252,
+"name": "clay golem",
+"symbol": "7",
+"level": 11,
+"speed": 7,
+"ac": 7,
+"mr": 40,
+"difficulty": 12,
+"frequency": 1,
+"gen": [],
+"resists": [
+"sleep",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1550,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 2294784,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 10
+}
+]
+},
+{
+"id": 253,
+"name": "stone golem",
+"symbol": "7",
+"level": 14,
+"speed": 6,
+"ac": 5,
+"mr": 50,
+"difficulty": 15,
+"frequency": 1,
+"gen": [],
+"resists": [
+"sleep",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1900,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 2294784,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 8
+}
+]
+},
+{
+"id": 254,
+"name": "glass golem",
+"symbol": "7",
+"level": 16,
+"speed": 6,
+"ac": 1,
+"mr": 50,
+"difficulty": 18,
+"frequency": 1,
+"gen": [],
+"resists": [
+"sleep",
+"poison",
+"acid"
+],
+"conveys": [],
+"corpse_weight": 1800,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 2294784,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 255,
+"name": "iron golem",
+"symbol": "7",
+"level": 18,
+"speed": 6,
+"ac": 3,
+"mr": 60,
+"difficulty": 22,
+"frequency": 1,
+"gen": [],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"shock",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 2000,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 270730240,
+"flags2": 1141899264,
+"flags3": 0,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 10
+},
+{
+"type": "brea",
+"damage": "drst",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 256,
+"name": "human",
+"symbol": "5",
+"level": 0,
+"speed": 12,
+"ac": 10,
+"mr": 0,
+"difficulty": 2,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140850697,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 257,
+"name": "wererat",
+"symbol": "5",
+"level": 2,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 3,
+"frequency": 1,
+"gen": [],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1887567872,
+"flags2": 1074790413,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 258,
+"name": "werejackal",
+"symbol": "5",
+"level": 2,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 3,
+"frequency": 1,
+"gen": [],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1887567872,
+"flags2": 1074790413,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 259,
+"name": "werewolf",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 20,
+"difficulty": 6,
+"frequency": 1,
+"gen": [],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1887567872,
+"flags2": 1074790413,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 260,
+"name": "elf",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 2,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"sleep"
+],
+"conveys": [
+"sleep"
+],
+"corpse_weight": 800,
+"corpse_nutrition": 350,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 1140850705,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 261,
+"name": "Woodland-elf",
+"symbol": "5",
+"level": 4,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 6,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"sleep"
+],
+"conveys": [
+"sleep"
+],
+"corpse_weight": 800,
+"corpse_nutrition": 350,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 1073741840,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 262,
+"name": "Green-elf",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"sleep"
+],
+"conveys": [
+"sleep"
+],
+"corpse_weight": 800,
+"corpse_nutrition": 350,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 1073741840,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 263,
+"name": "Grey-elf",
+"symbol": "5",
+"level": 6,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 8,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"sleep"
+],
+"conveys": [
+"sleep"
+],
+"corpse_weight": 800,
+"corpse_nutrition": 350,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 1073741840,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 264,
+"name": "elf-lord",
+"symbol": "5",
+"level": 8,
+"speed": 12,
+"ac": 10,
+"mr": 20,
+"difficulty": 11,
+"frequency": 2,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [
+"sleep"
+],
+"conveys": [
+"sleep"
+],
+"corpse_weight": 800,
+"corpse_nutrition": 350,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 1140917264,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 265,
+"name": "Elvenking",
+"symbol": "5",
+"level": 9,
+"speed": 12,
+"ac": 10,
+"mr": 25,
+"difficulty": 11,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep"
+],
+"conveys": [
+"sleep"
+],
+"corpse_weight": 800,
+"corpse_nutrition": 350,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 1140918288,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 266,
+"name": "doppelganger",
+"symbol": "5",
+"level": 9,
+"speed": 12,
+"ac": 5,
+"mr": 20,
+"difficulty": 11,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [
+"sleep"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1141915657,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 12
+}
+]
+},
+{
+"id": 267,
+"name": "shopkeeper",
+"symbol": "5",
+"level": 12,
+"speed": 18,
+"ac": 0,
+"mr": 50,
+"difficulty": 15,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3290431497,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 4
+}
+]
+},
+{
+"id": 268,
+"name": "guard",
+"symbol": "5",
+"level": 12,
+"speed": 12,
+"ac": 10,
+"mr": 40,
+"difficulty": 14,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1142948361,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 10
+}
+]
+},
+{
+"id": 269,
+"name": "prisoner",
+"symbol": "5",
+"level": 12,
+"speed": 12,
+"ac": 10,
+"mr": 0,
+"difficulty": 14,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1142947849,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 270,
+"name": "Oracle",
+"symbol": "5",
+"level": 12,
+"speed": 0,
+"ac": 0,
+"mr": 50,
+"difficulty": 13,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 2228233,
+"flags3": 512,
+"attacks": [
+{
+"type": "none",
+"damage": "magm",
+"n": 0,
+"d": 4
+}
+]
+},
+{
+"id": 271,
+"name": "aligned priest",
+"symbol": "5",
+"level": 12,
+"speed": 12,
+"ac": 10,
+"mr": 50,
+"difficulty": 15,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"shock"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1075840009,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 10
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 272,
+"name": "high priest",
+"symbol": "5",
+"level": 25,
+"speed": 15,
+"ac": 7,
+"mr": 70,
+"difficulty": 30,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"sleep",
+"shock",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 3254786057,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 10
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 2,
+"d": 8
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 273,
+"name": "soldier",
+"symbol": "5",
+"level": 6,
+"speed": 10,
+"ac": 10,
+"mr": 0,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1158677001,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 274,
+"name": "sergeant",
+"symbol": "5",
+"level": 8,
+"speed": 10,
+"ac": 10,
+"mr": 5,
+"difficulty": 10,
+"frequency": 1,
+"gen": [
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1158677001,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 275,
+"name": "nurse",
+"symbol": "5",
+"level": 11,
+"speed": 6,
+"ac": 0,
+"mr": 0,
+"difficulty": 13,
+"frequency": 3,
+"gen": [
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1048585,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "heal",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 276,
+"name": "lieutenant",
+"symbol": "5",
+"level": 10,
+"speed": 10,
+"ac": 10,
+"mr": 15,
+"difficulty": 12,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1158677001,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 277,
+"name": "captain",
+"symbol": "5",
+"level": 12,
+"speed": 10,
+"ac": 10,
+"mr": 15,
+"difficulty": 14,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1158677001,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 4
+}
+]
+},
+{
+"id": 278,
+"name": "watchman",
+"symbol": "5",
+"level": 6,
+"speed": 10,
+"ac": 10,
+"mr": 0,
+"difficulty": 8,
+"frequency": 1,
+"gen": [
+"nogen",
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1159725577,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 279,
+"name": "watch captain",
+"symbol": "5",
+"level": 10,
+"speed": 10,
+"ac": 10,
+"mr": 15,
+"difficulty": 12,
+"frequency": 1,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1159725577,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 280,
+"name": "Medusa",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 2,
+"mr": 50,
+"difficulty": 25,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"poison",
+"stone"
+],
+"conveys": [
+"poison",
+"stone"
+],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 1879179779,
+"flags2": 68812801,
+"flags3": 576,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "gaze",
+"damage": "ston",
+"n": 0,
+"d": 0
+},
+{
+"type": "bite",
+"damage": "drst",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 281,
+"name": "Wizard of Yendor",
+"symbol": "5",
+"level": 30,
+"speed": 12,
+"ac": -8,
+"mr": 100,
+"difficulty": 34,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [
+"fire",
+"poison"
+],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1736573953,
+"flags2": 2249263113,
+"flags3": 607,
+"attacks": [
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 12
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 282,
+"name": "Croesus",
+"symbol": "5",
+"level": 20,
+"speed": 15,
+"ac": 0,
+"mr": 40,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 4145612809,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 10
+}
+]
+},
+{
+"id": 283,
+"name": "ghost",
+"symbol": "6",
+"level": 10,
+"speed": 3,
+"ac": -5,
+"mr": 50,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"cold",
+"sleep",
+"disint",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 0,
+"size": 2,
+"flags1": 1180681,
+"flags2": 17825795,
+"flags3": 256,
+"attacks": [
+{
+"type": "tuch",
+"damage": "phys",
+"n": 1,
+"d": 1
+}
+]
+},
+{
+"id": 284,
+"name": "shade",
+"symbol": "6",
+"level": 12,
+"speed": 10,
+"ac": 10,
+"mr": 0,
+"difficulty": 14,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"cold",
+"sleep",
+"disint",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 0,
+"size": 2,
+"flags1": 17957897,
+"flags2": 59768835,
+"flags3": 256,
+"attacks": [
+{
+"type": "tuch",
+"damage": "plys",
+"n": 2,
+"d": 6
+},
+{
+"type": "tuch",
+"damage": "slow",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 285,
+"name": "water demon",
+"symbol": "8",
+"level": 8,
+"speed": 12,
+"ac": -4,
+"mr": 30,
+"difficulty": 11,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 268566530,
+"flags2": 1125122305,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 286,
+"name": "succubus",
+"symbol": "8",
+"level": 6,
+"speed": 12,
+"ac": 0,
+"mr": 70,
+"difficulty": 8,
+"frequency": 1,
+"gen": [],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 268566529,
+"flags2": 51511552,
+"flags3": 768,
+"attacks": []
+},
+{
+"id": 287,
+"name": "horned devil",
+"symbol": "8",
+"level": 6,
+"speed": 9,
+"ac": -5,
+"mr": 50,
+"difficulty": 9,
+"frequency": 2,
+"gen": [
+"hell"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 270532608,
+"flags2": 51380480,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 3
+},
+{
+"type": "stng",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 288,
+"name": "incubus",
+"symbol": "8",
+"level": 6,
+"speed": 12,
+"ac": 0,
+"mr": 70,
+"difficulty": 8,
+"frequency": 1,
+"gen": [],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 268566529,
+"flags2": 51446016,
+"flags3": 768,
+"attacks": []
+},
+{
+"id": 289,
+"name": "erinys",
+"symbol": "8",
+"level": 7,
+"speed": 12,
+"ac": 2,
+"mr": 30,
+"difficulty": 10,
+"frequency": 2,
+"gen": [
+"hell",
+"sgroup"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 268566528,
+"flags2": 1192362241,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "drst",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 290,
+"name": "barbed devil",
+"symbol": "8",
+"level": 8,
+"speed": 12,
+"ac": 0,
+"mr": 35,
+"difficulty": 10,
+"frequency": 2,
+"gen": [
+"hell",
+"sgroup"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 270532608,
+"flags2": 51380480,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "stng",
+"damage": "phys",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 291,
+"name": "marilith",
+"symbol": "8",
+"level": 7,
+"speed": 12,
+"ac": -6,
+"mr": 80,
+"difficulty": 11,
+"frequency": 1,
+"gen": [
+"hell"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 285868032,
+"flags2": 1125253376,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 292,
+"name": "vrock",
+"symbol": "8",
+"level": 8,
+"speed": 12,
+"ac": 0,
+"mr": 50,
+"difficulty": 11,
+"frequency": 2,
+"gen": [
+"hell",
+"sgroup"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 268435456,
+"flags2": 51380480,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 293,
+"name": "hezrou",
+"symbol": "8",
+"level": 9,
+"speed": 6,
+"ac": -2,
+"mr": 55,
+"difficulty": 12,
+"frequency": 2,
+"gen": [
+"hell",
+"sgroup"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 268566528,
+"flags2": 51380480,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 3
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 4,
+"d": 4
+}
+]
+},
+{
+"id": 294,
+"name": "bone devil",
+"symbol": "8",
+"level": 9,
+"speed": 15,
+"ac": -1,
+"mr": 40,
+"difficulty": 13,
+"frequency": 2,
+"gen": [
+"hell",
+"sgroup"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 268435456,
+"flags2": 1125122304,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "stng",
+"damage": "drst",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 295,
+"name": "ice devil",
+"symbol": "8",
+"level": 11,
+"speed": 6,
+"ac": -4,
+"mr": 55,
+"difficulty": 14,
+"frequency": 2,
+"gen": [
+"hell"
+],
+"resists": [
+"fire",
+"cold",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 285212672,
+"flags2": 51380480,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "stng",
+"damage": "cold",
+"n": 3,
+"d": 4
+}
+]
+},
+{
+"id": 296,
+"name": "nalfeshnee",
+"symbol": "8",
+"level": 11,
+"speed": 9,
+"ac": -1,
+"mr": 65,
+"difficulty": 15,
+"frequency": 1,
+"gen": [
+"hell"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 268566528,
+"flags2": 51380480,
+"flags3": 768,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 4
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 297,
+"name": "pit fiend",
+"symbol": "8",
+"level": 13,
+"speed": 6,
+"ac": -3,
+"mr": 65,
+"difficulty": 16,
+"frequency": 2,
+"gen": [
+"hell"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 285212672,
+"flags2": 1125122304,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 2
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 2
+},
+{
+"type": "hugs",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 298,
+"name": "sandestin",
+"symbol": "8",
+"level": 13,
+"speed": 12,
+"ac": 4,
+"mr": 60,
+"difficulty": 15,
+"frequency": 1,
+"gen": [
+"hell"
+],
+"resists": [
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 131072,
+"flags2": 1157644289,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 299,
+"name": "balrog",
+"symbol": "8",
+"level": 16,
+"speed": 5,
+"ac": -2,
+"mr": 75,
+"difficulty": 20,
+"frequency": 1,
+"gen": [
+"hell"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 285212673,
+"flags2": 1192231168,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 8,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 6
+}
+]
+},
+{
+"id": 300,
+"name": "Juiblex",
+"symbol": "8",
+"level": 50,
+"speed": 3,
+"ac": -7,
+"mr": 65,
+"difficulty": 26,
+"frequency": 0,
+"gen": [
+"nogen",
+"hell",
+"unique"
+],
+"resists": [
+"fire",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 0,
+"size": 3,
+"flags1": 419463685,
+"flags2": 51971329,
+"flags3": 321,
+"attacks": [
+{
+"type": "engl",
+"damage": "dise",
+"n": 4,
+"d": 10
+},
+{
+"type": "spit",
+"damage": "acid",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 301,
+"name": "Yeenoghu",
+"symbol": "8",
+"level": 56,
+"speed": 18,
+"ac": -5,
+"mr": 80,
+"difficulty": 31,
+"frequency": 0,
+"gen": [
+"nogen",
+"hell",
+"unique"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 900,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 285212673,
+"flags2": 1125713153,
+"flags3": 769,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "conf",
+"n": 2,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "plys",
+"n": 1,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "magm",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 302,
+"name": "Orcus",
+"symbol": "8",
+"level": 66,
+"speed": 9,
+"ac": -6,
+"mr": 85,
+"difficulty": 36,
+"frequency": 0,
+"gen": [
+"nogen",
+"hell",
+"unique"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 285212673,
+"flags2": 1125714177,
+"flags3": 837,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 4
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 8,
+"d": 6
+},
+{
+"type": "stng",
+"damage": "drst",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 303,
+"name": "Geryon",
+"symbol": "8",
+"level": 72,
+"speed": 3,
+"ac": -3,
+"mr": 75,
+"difficulty": 36,
+"frequency": 0,
+"gen": [
+"nogen",
+"hell",
+"unique"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 285736961,
+"flags2": 51972353,
+"flags3": 769,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "stng",
+"damage": "drst",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 304,
+"name": "Dispater",
+"symbol": "8",
+"level": 78,
+"speed": 15,
+"ac": -2,
+"mr": 80,
+"difficulty": 40,
+"frequency": 0,
+"gen": [
+"nogen",
+"hell",
+"unique"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 2,
+"flags1": 285343745,
+"flags2": 1125714177,
+"flags3": 769,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 6,
+"d": 6
+}
+]
+},
+{
+"id": 305,
+"name": "Baalzebub",
+"symbol": "8",
+"level": 89,
+"speed": 9,
+"ac": -5,
+"mr": 85,
+"difficulty": 45,
+"frequency": 0,
+"gen": [
+"nogen",
+"hell",
+"unique"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 3,
+"flags1": 285212673,
+"flags2": 51972353,
+"flags3": 833,
+"attacks": [
+{
+"type": "bite",
+"damage": "drst",
+"n": 2,
+"d": 6
+},
+{
+"type": "gaze",
+"damage": "stun",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 306,
+"name": "Asmodeus",
+"symbol": "8",
+"level": 105,
+"speed": 12,
+"ac": -7,
+"mr": 90,
+"difficulty": 53,
+"frequency": 0,
+"gen": [
+"nogen",
+"hell",
+"unique"
+],
+"resists": [
+"fire",
+"cold",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 285343745,
+"flags2": 119081217,
+"flags3": 833,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 4,
+"d": 4
+},
+{
+"type": "magc",
+"damage": "cold",
+"n": 6,
+"d": 6
+}
+]
+},
+{
+"id": 307,
+"name": "Demogorgon",
+"symbol": "8",
+"level": 106,
+"speed": 15,
+"ac": -8,
+"mr": 95,
+"difficulty": 57,
+"frequency": 0,
+"gen": [
+"nogen",
+"hell",
+"unique"
+],
+"resists": [
+"fire",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 500,
+"size": 4,
+"flags1": 285220865,
+"flags2": 51972353,
+"flags3": 769,
+"attacks": [
+{
+"type": "magc",
+"damage": "spel",
+"n": 8,
+"d": 6
+},
+{
+"type": "stng",
+"damage": "drli",
+"n": 1,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "dise",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "dise",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 308,
+"name": "Death",
+"symbol": "8",
+"level": 30,
+"speed": 12,
+"ac": -5,
+"mr": 100,
+"difficulty": 34,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"shock",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 1,
+"size": 2,
+"flags1": 92405761,
+"flags2": 119013377,
+"flags3": 1792,
+"attacks": [
+{
+"type": "tuch",
+"damage": "deth",
+"n": 8,
+"d": 8
+},
+{
+"type": "tuch",
+"damage": "deth",
+"n": 8,
+"d": 8
+}
+]
+},
+{
+"id": 309,
+"name": "Pestilence",
+"symbol": "8",
+"level": 30,
+"speed": 12,
+"ac": -5,
+"mr": 100,
+"difficulty": 34,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"shock",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 1,
+"size": 2,
+"flags1": 92405761,
+"flags2": 119013377,
+"flags3": 1792,
+"attacks": [
+{
+"type": "tuch",
+"damage": "pest",
+"n": 8,
+"d": 8
+},
+{
+"type": "tuch",
+"damage": "pest",
+"n": 8,
+"d": 8
+}
+]
+},
+{
+"id": 310,
+"name": "Famine",
+"symbol": "8",
+"level": 30,
+"speed": 12,
+"ac": -5,
+"mr": 100,
+"difficulty": 34,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"shock",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 1,
+"size": 2,
+"flags1": 92405761,
+"flags2": 119013377,
+"flags3": 1792,
+"attacks": [
+{
+"type": "tuch",
+"damage": "famn",
+"n": 8,
+"d": 8
+},
+{
+"type": "tuch",
+"damage": "famn",
+"n": 8,
+"d": 8
+}
+]
+},
+{
+"id": 311,
+"name": "djinni",
+"symbol": "8",
+"level": 7,
+"speed": 12,
+"ac": 4,
+"mr": 30,
+"difficulty": 8,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1500,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 268566529,
+"flags2": 1090519041,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 312,
+"name": "jellyfish",
+"symbol": "9",
+"level": 3,
+"speed": 3,
+"ac": 6,
+"mr": 0,
+"difficulty": 5,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [
+"poison"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 80,
+"corpse_nutrition": 20,
+"size": 1,
+"flags1": 269019650,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "stng",
+"damage": "drst",
+"n": 3,
+"d": 3
+}
+]
+},
+{
+"id": 313,
+"name": "piranha",
+"symbol": "9",
+"level": 5,
+"speed": 12,
+"ac": 4,
+"mr": 0,
+"difficulty": 6,
+"frequency": 0,
+"gen": [
+"nogen",
+"sgroup",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 60,
+"corpse_nutrition": 30,
+"size": 1,
+"flags1": 541878786,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 314,
+"name": "shark",
+"symbol": "9",
+"level": 7,
+"speed": 12,
+"ac": 2,
+"mr": 0,
+"difficulty": 9,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 500,
+"corpse_nutrition": 350,
+"size": 3,
+"flags1": 543975938,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 5,
+"d": 6
+}
+]
+},
+{
+"id": 315,
+"name": "giant eel",
+"symbol": "9",
+"level": 5,
+"speed": 9,
+"ac": -1,
+"mr": 0,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 200,
+"corpse_nutrition": 250,
+"size": 4,
+"flags1": 541878786,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 3,
+"d": 6
+},
+{
+"type": "tuch",
+"damage": "wrap",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 316,
+"name": "electric eel",
+"symbol": "9",
+"level": 7,
+"speed": 10,
+"ac": -3,
+"mr": 0,
+"difficulty": 10,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [
+"shock"
+],
+"conveys": [
+"shock"
+],
+"corpse_weight": 200,
+"corpse_nutrition": 250,
+"size": 4,
+"flags1": 541878786,
+"flags2": 1048576,
+"flags3": 512,
+"attacks": [
+{
+"type": "bite",
+"damage": "elec",
+"n": 4,
+"d": 6
+},
+{
+"type": "tuch",
+"damage": "wrap",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 317,
+"name": "kraken",
+"symbol": "9",
+"level": 20,
+"speed": 3,
+"ac": 6,
+"mr": 0,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1800,
+"corpse_nutrition": 1000,
+"size": 4,
+"flags1": 537141762,
+"flags2": 68157441,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "hugs",
+"damage": "wrap",
+"n": 2,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 5,
+"d": 4
+}
+]
+},
+{
+"id": 318,
+"name": "newt",
+"symbol": ":",
+"level": 0,
+"speed": 6,
+"ac": 8,
+"mr": 0,
+"difficulty": 1,
+"frequency": 5,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 10,
+"corpse_nutrition": 20,
+"size": 0,
+"flags1": 537141762,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 2
+}
+]
+},
+{
+"id": 319,
+"name": "gecko",
+"symbol": ":",
+"level": 1,
+"speed": 6,
+"ac": 8,
+"mr": 0,
+"difficulty": 2,
+"frequency": 5,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 10,
+"corpse_nutrition": 20,
+"size": 0,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 3
+}
+]
+},
+{
+"id": 320,
+"name": "iguana",
+"symbol": ":",
+"level": 2,
+"speed": 6,
+"ac": 7,
+"mr": 0,
+"difficulty": 3,
+"frequency": 5,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 30,
+"corpse_nutrition": 30,
+"size": 0,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 321,
+"name": "baby crocodile",
+"symbol": ":",
+"level": 3,
+"speed": 6,
+"ac": 7,
+"mr": 0,
+"difficulty": 4,
+"frequency": 0,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 200,
+"corpse_nutrition": 200,
+"size": 2,
+"flags1": 537141762,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 322,
+"name": "lizard",
+"symbol": ":",
+"level": 5,
+"speed": 6,
+"ac": 6,
+"mr": 10,
+"difficulty": 6,
+"frequency": 5,
+"gen": [
+"genocidable"
+],
+"resists": [
+"stone"
+],
+"conveys": [
+"stone"
+],
+"corpse_weight": 10,
+"corpse_nutrition": 40,
+"size": 0,
+"flags1": 537141248,
+"flags2": 1048576,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 323,
+"name": "chameleon",
+"symbol": ":",
+"level": 6,
+"speed": 5,
+"ac": 6,
+"mr": 10,
+"difficulty": 7,
+"frequency": 2,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 100,
+"corpse_nutrition": 100,
+"size": 0,
+"flags1": 537141248,
+"flags2": 1064961,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 4,
+"d": 2
+}
+]
+},
+{
+"id": 324,
+"name": "crocodile",
+"symbol": ":",
+"level": 6,
+"speed": 9,
+"ac": 5,
+"mr": 0,
+"difficulty": 7,
+"frequency": 1,
+"gen": [
+"genocidable"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 543433218,
+"flags2": 68157440,
+"flags3": 0,
+"attacks": [
+{
+"type": "bite",
+"damage": "phys",
+"n": 4,
+"d": 2
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 12
+}
+]
+},
+{
+"id": 325,
+"name": "salamander",
+"symbol": ":",
+"level": 8,
+"speed": 12,
+"ac": -1,
+"mr": 0,
+"difficulty": 12,
+"frequency": 1,
+"gen": [
+"hell"
+],
+"resists": [
+"fire",
+"sleep"
+],
+"conveys": [
+"fire"
+],
+"corpse_weight": 1500,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 271187968,
+"flags2": 3239051264,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "tuch",
+"damage": "fire",
+"n": 1,
+"d": 6
+},
+{
+"type": "hugs",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "hugs",
+"damage": "fire",
+"n": 3,
+"d": 6
+}
+]
+},
+{
+"id": 326,
+"name": "long worm tail",
+"symbol": ";",
+"level": 0,
+"speed": 0,
+"ac": 0,
+"mr": 0,
+"difficulty": 1,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 0,
+"corpse_nutrition": 0,
+"size": 0,
+"flags1": 0,
+"flags2": 1,
+"flags3": 0,
+"attacks": []
+},
+{
+"id": 327,
+"name": "archeologist",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 1,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743904,
+"flags2": 1140850697,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 328,
+"name": "barbarian",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 1,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140850697,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 329,
+"name": "caveman",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 0,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140916233,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 330,
+"name": "cavewoman",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 0,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140981769,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 331,
+"name": "healer",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 1,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140850697,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 332,
+"name": "knight",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 1,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140850697,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 333,
+"name": "monk",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 2,
+"difficulty": 11,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1073872896,
+"flags2": 1140916233,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 334,
+"name": "priest",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 2,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140916233,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 335,
+"name": "priestess",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 2,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140981769,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 336,
+"name": "ranger",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 2,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140850697,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 337,
+"name": "rogue",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 1,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1946157065,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 338,
+"name": "samurai",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 1,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140850697,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 339,
+"name": "tourist",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 1,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140850697,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 340,
+"name": "valkyrie",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 1,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"cold"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1140981769,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 341,
+"name": "wizard",
+"symbol": "5",
+"level": 10,
+"speed": 12,
+"ac": 10,
+"mr": 3,
+"difficulty": 12,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3288334345,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 342,
+"name": "Lord Carnarvon",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 30,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743904,
+"flags2": 3291021321,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 343,
+"name": "Pelias",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 30,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3291021321,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 344,
+"name": "Shaman Karnov",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 30,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3291021321,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 345,
+"name": "Hippocrates",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 40,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3291021321,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 346,
+"name": "King Arthur",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 40,
+"difficulty": 23,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3291021321,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 347,
+"name": "Grand Master",
+"symbol": "5",
+"level": 25,
+"speed": 12,
+"ac": 0,
+"mr": 70,
+"difficulty": 30,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"sleep",
+"shock",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1090650112,
+"flags2": 2250309641,
+"flags3": 640,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 4,
+"d": 10
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 2,
+"d": 8
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 348,
+"name": "Arch Priest",
+"symbol": "5",
+"level": 25,
+"speed": 12,
+"ac": 7,
+"mr": 70,
+"difficulty": 30,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"sleep",
+"shock",
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 3290497033,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 10
+},
+{
+"type": "kick",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 2,
+"d": 8
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 349,
+"name": "Orion",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 30,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 2200,
+"corpse_nutrition": 700,
+"size": 4,
+"flags1": 1627521538,
+"flags2": 3291021321,
+"flags3": 896,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 350,
+"name": "Master of Thieves",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 30,
+"difficulty": 24,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 4095803401,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 351,
+"name": "Lord Sato",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 30,
+"difficulty": 23,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3291021321,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 352,
+"name": "Twoflower",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 10,
+"mr": 20,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3291021321,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 353,
+"name": "Norn",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 80,
+"difficulty": 23,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"cold"
+],
+"conveys": [],
+"corpse_weight": 1800,
+"corpse_nutrition": 550,
+"size": 4,
+"flags1": 1610743808,
+"flags2": 3290562569,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 354,
+"name": "Neferet the Green",
+"symbol": "5",
+"level": 20,
+"speed": 12,
+"ac": 0,
+"mr": 60,
+"difficulty": 23,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3291086857,
+"flags3": 640,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 2,
+"d": 8
+}
+]
+},
+{
+"id": 355,
+"name": "Minion of Huhetotl",
+"symbol": "8",
+"level": 16,
+"speed": 12,
+"ac": -2,
+"mr": 75,
+"difficulty": 23,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 285212673,
+"flags2": 1192231169,
+"flags3": 848,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 8,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 356,
+"name": "Thoth Amon",
+"symbol": "5",
+"level": 16,
+"speed": 12,
+"ac": 0,
+"mr": 10,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3340304393,
+"flags3": 592,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 357,
+"name": "Chromatic Dragon",
+"symbol": "\u001e",
+"level": 16,
+"speed": 12,
+"ac": 0,
+"mr": 30,
+"difficulty": 23,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"cold",
+"sleep",
+"disint",
+"shock",
+"poison",
+"acid",
+"stone"
+],
+"conveys": [
+"fire",
+"cold",
+"sleep",
+"disint",
+"shock",
+"poison",
+"stone"
+],
+"corpse_weight": 4500,
+"corpse_nutrition": 1700,
+"size": 7,
+"flags1": 824188928,
+"flags2": 3071410177,
+"flags3": 592,
+"attacks": [
+{
+"type": "brea",
+"damage": "rbre",
+"n": 6,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 8
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 4,
+"d": 8
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 4,
+"d": 8
+},
+{
+"type": "stng",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 358,
+"name": "Cyclops",
+"symbol": "\"",
+"level": 18,
+"speed": 12,
+"ac": 0,
+"mr": 0,
+"difficulty": 23,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1900,
+"corpse_nutrition": 700,
+"size": 4,
+"flags1": 1610743808,
+"flags2": 1863393281,
+"flags3": 848,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 8
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 359,
+"name": "Ixoth",
+"symbol": "\u001e",
+"level": 15,
+"speed": 12,
+"ac": -1,
+"mr": 20,
+"difficulty": 22,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"stone"
+],
+"conveys": [
+"fire"
+],
+"corpse_weight": 4500,
+"corpse_nutrition": 1600,
+"size": 7,
+"flags1": 555753473,
+"flags2": 3071868929,
+"flags3": 592,
+"attacks": [
+{
+"type": "brea",
+"damage": "fire",
+"n": 8,
+"d": 6
+},
+{
+"type": "bite",
+"damage": "phys",
+"n": 4,
+"d": 8
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 4
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 360,
+"name": "Master Kaen",
+"symbol": "5",
+"level": 25,
+"speed": 12,
+"ac": -10,
+"mr": 10,
+"difficulty": 31,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"poison",
+"stone"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1090650112,
+"flags2": 3340304393,
+"flags3": 592,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 16,
+"d": 2
+},
+{
+"type": "claw",
+"damage": "phys",
+"n": 16,
+"d": 2
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 361,
+"name": "Nalzok",
+"symbol": "8",
+"level": 16,
+"speed": 12,
+"ac": -2,
+"mr": 85,
+"difficulty": 23,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"poison",
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 3,
+"flags1": 285212673,
+"flags2": 1192820993,
+"flags3": 848,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 8,
+"d": 4
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 4,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 362,
+"name": "Scorpius",
+"symbol": "\u0013",
+"level": 15,
+"speed": 12,
+"ac": 10,
+"mr": 0,
+"difficulty": 17,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"poison",
+"stone"
+],
+"conveys": [
+"poison"
+],
+"corpse_weight": 750,
+"corpse_nutrition": 350,
+"size": 2,
+"flags1": 809771008,
+"flags2": 3340304385,
+"flags3": 80,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 6
+},
+{
+"type": "stng",
+"damage": "dise",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 363,
+"name": "Master Assassin",
+"symbol": "5",
+"level": 15,
+"speed": 12,
+"ac": 0,
+"mr": 30,
+"difficulty": 20,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3339780105,
+"flags3": 592,
+"attacks": [
+{
+"type": "weap",
+"damage": "drst",
+"n": 2,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 8
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 364,
+"name": "Ashikaga Takauji",
+"symbol": "5",
+"level": 15,
+"speed": 12,
+"ac": 0,
+"mr": 40,
+"difficulty": 19,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3340304393,
+"flags3": 592,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 365,
+"name": "Lord Surtur",
+"symbol": "\"",
+"level": 15,
+"speed": 12,
+"ac": 2,
+"mr": 50,
+"difficulty": 19,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"fire",
+"stone"
+],
+"conveys": [
+"fire"
+],
+"corpse_weight": 2250,
+"corpse_nutrition": 850,
+"size": 4,
+"flags1": 1610743808,
+"flags2": 1863917569,
+"flags3": 848,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 10
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 10
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 2,
+"d": 6
+}
+]
+},
+{
+"id": 366,
+"name": "Dark One",
+"symbol": "5",
+"level": 15,
+"speed": 12,
+"ac": 0,
+"mr": 80,
+"difficulty": 20,
+"frequency": 0,
+"gen": [
+"nogen",
+"unique"
+],
+"resists": [
+"stone"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3339714569,
+"flags3": 592,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "claw",
+"damage": "samu",
+"n": 1,
+"d": 4
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 367,
+"name": "student",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743904,
+"flags2": 1142947849,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 368,
+"name": "chieftain",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1142947849,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 369,
+"name": "neanderthal",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1142947849,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 2,
+"d": 4
+}
+]
+},
+{
+"id": 370,
+"name": "attendant",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [
+"poison"
+],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1142947849,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 371,
+"name": "page",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1142947849,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 372,
+"name": "abbot",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 20,
+"difficulty": 8,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1073872896,
+"flags2": 1142947849,
+"flags3": 512,
+"attacks": [
+{
+"type": "claw",
+"damage": "phys",
+"n": 8,
+"d": 2
+},
+{
+"type": "kick",
+"damage": "stun",
+"n": 3,
+"d": 2
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 373,
+"name": "acolyte",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 20,
+"difficulty": 8,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1142947849,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "clrc",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 374,
+"name": "hunter",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1627521024,
+"flags2": 1142947849,
+"flags3": 768,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 4
+}
+]
+},
+{
+"id": 375,
+"name": "thug",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1411383305,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+}
+]
+},
+{
+"id": 376,
+"name": "ninja",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1141899273,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 377,
+"name": "roshi",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1142947849,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 378,
+"name": "guide",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 20,
+"difficulty": 8,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3290431497,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+},
+{
+"id": 379,
+"name": "warrior",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 10,
+"difficulty": 7,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 1143078921,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+},
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 8
+}
+]
+},
+{
+"id": 380,
+"name": "apprentice",
+"symbol": "5",
+"level": 5,
+"speed": 12,
+"ac": 10,
+"mr": 30,
+"difficulty": 8,
+"frequency": 0,
+"gen": [
+"nogen"
+],
+"resists": [],
+"conveys": [],
+"corpse_weight": 1450,
+"corpse_nutrition": 400,
+"size": 2,
+"flags1": 1610743808,
+"flags2": 3290431497,
+"flags3": 512,
+"attacks": [
+{
+"type": "weap",
+"damage": "phys",
+"n": 1,
+"d": 6
+},
+{
+"type": "magc",
+"damage": "spel",
+"n": 0,
+"d": 0
+}
+]
+}
+]
