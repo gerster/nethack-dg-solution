@@ -495,6 +495,9 @@ SOKO_FULL_SOLVE = True
 # SOKO_HOLE_MEMORY (ON, bug fix 2026-09-29): never path onto a remembered Sokoban hole hidden under items
 SOKO_HOLE_MEMORY = True
 
+# SOKO_EXPLORE_HERE (ON, bug fix 2026-09-29): the Sokoban route explores the candidate Oracle level itself
+SOKO_EXPLORE_HERE = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():

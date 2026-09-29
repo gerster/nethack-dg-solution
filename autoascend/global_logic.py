@@ -690,7 +690,14 @@ class GlobalLogic:
                 target, direction, why = (all_ups, '<', 'overshot, going back up') if all_ups else (None, None, '')
             elif depth < (entry[1] if entry is not None else 10):
                 if entry is None and 5 <= depth and agent.blstats.time - since < 1500:
-                    yield False   # Oracle not identified yet: explore this candidate level a while (her room, fountains)
+                    # Oracle not identified yet: explore THIS candidate level a while (her room, fountains). (bug fix
+                    # 2026-09-29) yielding False handed control to go_to_least_explored_level, which climbed back to the
+                    # level above, where this strategy sent us down again: sok3 s10012 ping-ponged Dlvl 7<->8 ~835 times
+                    if jf_config.SOKO_EXPLORE_HERE:
+                        yield True
+                        agent.exploration.explore1(None).run()
+                        return
+                    yield False
                 # never the Mines branch staircase (the Dlvl 2-4 branch level has two '>': ping-pong seen)
                 downs = [p for p in reachable(G.STAIR_DOWN) if (dest(p) or (None,))[0] != Level.GNOMISH_MINES]
                 target, direction, why = (downs, '>', 'heading down to the Oracle') if downs else (None, None, '')
