@@ -56,6 +56,7 @@ class Inventory:
         self.empty_wands = set()  # inventory texts of wands that answered "Nothing happens"
         self.multi_container_squares = set()  # (dungeon, level, y, x) where #loot asks 'Loot which containers?'
         self._debt_pay_turn = -1               # SHOP_RULES: last debt payment attempt
+        self._shk_low = {}                    # B17: level key -> shopkeeper pays 3/8 (True) or 1/2 (False)
         self._container_failures = {}         # (dungeon, level, y, x) -> failed use_container attempts
         self.unreachable_items_until = {}     # (dungeon, level, y, x) -> turn: items at a pit bottom out of reach
         self._dig_stash = None                # SHOP_DROPDIG: (dungeon, level, y, x, turn dropped)
@@ -1011,6 +1012,10 @@ class Inventory:
         for item in items:
             if not item.is_armor() or not item.is_unambiguous():
                 continue
+            # SHOP_RULES: never put on unpaid armour -- worn, it can't be dropped when we can't pay (disc18: 'could not pay
+            # for a +0 scale mail (being worn) (unpaid)' 9541 times, a stall on Dlvl 2)
+            if jf_config.SHOP_RULES and item.shop_status == Item.UNPAID and not item.equipped:
+                continue
             if jf_config.KEEP_MAGIC_BOOTS and power.never_wear(item):
                 continue  # kept for the Castle; cursed levitation boots would end the dig-dive
 
@@ -1701,6 +1706,8 @@ class Inventory:
     def pay_or_drop_unpaid(self):
         """Never walk off with unpaid goods: pay (one item on the bill: '... for N zorkmids.  Pay? [yn]',
         answered 'y'), and drop whatever is still unpaid (not enough gold)."""
+        if self.agent.blstats.time < getattr(self, '_unpaid_stuck_until', -1):
+            return   # nothing we can do about it for now (don't spin: 9541 retries in disc18)
         debt = jf_config.SHOP_RULES and getattr(self.agent, '_shop_debt', False)
         if not debt and not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
             return
@@ -1724,6 +1731,15 @@ class Inventory:
         unpaid = [i for i in flatten_items(self.items) if i.shop_status == Item.UNPAID]
         if unpaid:
             self.agent.log(f'SHOP could not pay for {[i.text for i in unpaid]}: dropping')
+            worn = [i for i in unpaid if i.equipped and i.is_armor()]
+            if jf_config.SHOP_RULES and worn:
+                # worn unpaid armour can't be dropped: take it off first (one per call; the next call drops it)
+                try:
+                    self.takeoff(worn[0])
+                except (AgentPanic, AssertionError) as e:   # cursed, or a suit under a cloak
+                    self.agent.log(f'SHOP cannot take off {worn[0].text!r}: {str(e)[:60]}')
+                    self._unpaid_stuck_until = self.agent.blstats.time + 300
+                return
             self.drop(unpaid)
 
     # ---- sell-offer price identification (jf_config.SELL_PRICE_ID)
@@ -1770,10 +1786,17 @@ class Inventory:
             yield letter
             for _ in range(8):
                 obs = self.agent._observation
-                if obs['misc'][0]:            # a y/n question: the sale offer, or credit instead of gold
-                    prompts.append(self.agent.single_message)
+                top = bytes(obs['tty_chars'][0]).decode('latin-1').rstrip()
+                if os.environ.get('JF_SELL_DEBUG') == '1':
+                    self.agent.log(f'SELLDBG misc={list(obs["misc"])} top={top!r}')
+                # (fix B17) 'You drop a ruby ring.--More--' comes first and the misc flags also read as a question: the old
+                # loop answered 'n' to the --More-- 8 times and never saw the offer behind it
+                if '--More--' in top:
+                    yield A.MiscAction.MORE
+                elif obs['misc'][0] and ('Sell ' in top or ' credit ' in top or '[ynaq]' in top or '[yn]' in top):
+                    prompts.append(top)       # the sale offer, or credit instead of gold: decline
                     yield 'n'
-                elif obs['misc'][2]:          # --More--
+                elif obs['misc'][2]:
                     yield A.MiscAction.MORE
                 else:
                     return
@@ -1794,7 +1817,19 @@ class Inventory:
             return
         # armour prices include 10 per point of enchantment (getprice): allow +0..+2
         spes = (0, 1, 2) if item.category == nh.ARMOR_CLASS else (0,)
-        fits = [o for o in item.objs if any(offer in self._sell_offers(o.cost + 10 * s) for s in spes)]
+        # shk.c set_cost: a shopkeeper with m_id % 4 == 0 pays 3/8 instead of 1/2 for every unidentified item -- one
+        # formula per shopkeeper, so an offer only one formula explains settles the ambiguous ones (a ring's 75)
+        key = self.agent.current_level().key()
+        low = self._shk_low.get(key)
+        half = lambda c: max((c * 10 // 2 + 5) // 10, 1)
+        three8 = lambda c: max((c * 3 * 10 // 8 + 5) // 10, 1)
+        fit_h = [o for o in item.objs if any(offer == half(o.cost + 10 * s) for s in spes)]
+        fit_l = [o for o in item.objs if any(offer == three8(o.cost + 10 * s) for s in spes)]
+        if low is None and bool(fit_h) != bool(fit_l):
+            low = bool(fit_l)
+            self._shk_low[key] = low
+            self.agent.log(f'POWER shopkeeper here pays {"3/8" if low else "1/2"}')
+        fits = fit_l if low else fit_h if low is not None else fit_h + [o for o in fit_l if o not in fit_h]
         if not fits:
             self.agent.log(f'POWER sell-test {item.text!r}: offer {offer} fits nothing in {[o.name for o in item.objs]}')
             return

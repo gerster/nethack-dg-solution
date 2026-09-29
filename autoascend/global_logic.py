@@ -662,6 +662,8 @@ class GlobalLogic:
             agent.log(f'AMULET strangulation: removing -> {(agent.message or "")[:80]!r}')
         agent.inventory.items.update(force=True)
 
+    _ring_rejected = set()   # B17: ring glyphs not to trial again (class-level default, copied on first add)
+    _ring_trial = None
     _GOOD_RINGS = ('slow digestion', 'free action', 'poison resistance', 'protection', 'increase damage')
 
     @utils.debug_log('wear_good_rings')
@@ -686,10 +688,36 @@ class GlobalLogic:
             if i.object.name in ('protection', 'increase damage') and not (i.modifier is not None and i.modifier > 0):
                 continue
             cands.append((self._GOOD_RINGS.index(i.object.name), i))
+        # B17 UNKNOWN_RING_WEAR: a trial ring whose identity turned out bad (or that levitates) comes off again
+        trial = getattr(self, '_ring_trial', None)
+        if jf_config.UNKNOWN_RING_WEAR and trial is not None:
+            tr = next((i for i in worn if i.glyphs[0] == trial), None)
+            if tr is None:
+                self._ring_trial = None
+            elif tr.is_unambiguous() and tr.object.name not in self._GOOD_RINGS and 'cursed' not in tr.text.replace('uncursed', ''):
+                yield True
+                self._remove_ring(tr, f'trial ring is {tr.object.name}')
+                self._ring_rejected.add(trial)
+                self._ring_trial = None
+                return
+        if not cands and jf_config.UNKNOWN_RING_WEAR and self._ring_trial is None and len(worn) < 2 and \
+                agent.current_level().dungeon_number != Level.SOKOBAN:
+            # objects.c price 200: free action, levitation, regeneration, searching, slow digestion, teleportation -- no
+            # silent harm (hunger / aggravate monster are 100 / 150). mkobj.c curses the bad rings 90% of the time, so
+            # only a ring the game shows as uncursed/blessed (altar), narrowed to that group by the sell price test
+            for i in rings:
+                t = i.text
+                if i.equipped or i.is_unambiguous() or i.glyphs[0] in self._ring_rejected or \
+                        not (' uncursed ' in f' {t} ' or ' blessed ' in f' {t} ') or \
+                        not {o.name for o in i.objs} <= self._TRIAL_RINGS:
+                    continue
+                cands.append((99, i))
+                break
         if not cands:
             yield False
         yield True
         ring = min(cands, key=lambda c: c[0])[1]
+        trial_ring = not ring.is_unambiguous()
         letter = agent.inventory.items.get_letter(ring)
 
         def gen():
@@ -701,7 +729,27 @@ class GlobalLogic:
 
         with agent.atom_operation():
             agent.step(A.Command.PUTON, gen())
-        agent.log(f'RING put on {ring.text!r}: {(agent.message or "")[:80]!r}')
+        agent.log(f'RING put on {ring.text!r}{" (trial)" if trial_ring else ""}: {(agent.message or "")[:80]!r}')
+        agent.inventory.items.update(force=True)
+        if trial_ring:
+            self._ring_trial = ring.glyphs[0]
+            if 'float' in (agent.message or ''):     # 'You start to float in the air!' (levitation, now identified)
+                worn_now = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and i.equipped and
+                                 i.glyphs[0] == ring.glyphs[0]), None)
+                if worn_now is not None:
+                    self._remove_ring(worn_now, 'levitation')
+                self._ring_rejected.add(ring.glyphs[0])
+                self._ring_trial = None
+
+    _TRIAL_RINGS = frozenset(('free action', 'levitation', 'regeneration', 'searching', 'slow digestion', 'teleportation'))
+
+    def _remove_ring(self, ring, why):
+        agent = self.agent
+        with agent.atom_operation():
+            agent.step(A.Command.REMOVE)
+            if 'What do you want to remove?' in agent.message:
+                agent.type_text(agent.inventory.items.get_letter(ring))
+        agent.log(f'RING removed {ring.text!r} ({why}): {(agent.message or "")[:80]!r}')
         agent.inventory.items.update(force=True)
 
     @utils.debug_log('wear_soko_prize')

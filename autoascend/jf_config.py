@@ -185,6 +185,8 @@ KEEP_POTIONS = False
 SELL_PRICE_ID = False
 # B17: price-test every unknown ring/potion/amulet in a buying shop (not only levitation candidates)
 PRICE_ID_ALL = True
+# B17: put on an uncursed/blessed unknown ring narrowed to the 200 zm group (see wear_good_rings)
+UNKNOWN_RING_WEAR = True
 # --- power: the post-castle campaign (castle_power.py, hooks in castle_logic; inert before the castle) ---
 # on the castle's landing square: engrave-test unknown wands, drop every scroll that may be scare monster (the
 # minotaurs of the west maze killed 27 of 61 real kits, most before any item was tried), then try the
