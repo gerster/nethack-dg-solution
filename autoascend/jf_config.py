@@ -110,6 +110,8 @@ CORPSE_GLYPH_CHECK = True
 DOOR_OBJECT_FIX = True
 # B2: use a known dig/teleport escape while HP < EARLY_ESCAPE_TTD x the adjacent monsters' expected damage per turn
 EARLY_ESCAPE = True
+# never use PICKUP to look at a pile while in a shop (inventory.get_items_below_me)
+SHOP_NO_PICKUP_LOOK = True
 EARLY_ESCAPE_TTD = 3.5
 FAINT_ESTIMATE_MARGIN = 90
 # Gehennom (dive_logic.valley_step, valley_sneak, valley_retreat, gehennom_escape): walk the Valley of the Dead

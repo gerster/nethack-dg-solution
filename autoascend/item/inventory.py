@@ -604,6 +604,13 @@ class Inventory:
                                                                             self.agent.blstats.y,
                                                                             self.agent.blstats.x))]
                     letters = [None]
+                elif jf_config.SHOP_NO_PICKUP_LOOK and \
+                        self.agent.current_level().shop[self.agent.blstats.y, self.agent.blstats.x]:
+                    # (fix 2026-09-29) never PICKUP-to-look in a shop: with one object here it is picked up at once, unpaid
+                    # (dev11 s20022: 698 asserts on the shopkeeper's quote; with the reply parsed, dev12 went on to pick up
+                    # bolts and gold, engrave-test an unpaid wand, and the shopkeeper killed it). Unknown pile: skip it.
+                    items = []
+                    letters = []
                 else:
                     self.agent.step(A.Command.PICKUP)  # FIXME: parse LOOK output, add this fragment to pickup method
                     if 'Pick up what?' not in self.agent.popup:
