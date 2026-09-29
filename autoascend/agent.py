@@ -3717,6 +3717,8 @@ class Agent:
                             self.type_text(self.inventory.items.get_letter(scroll))
                     else:
                         self.zap(twand, '.')
+                    self.log(f'EARLY ESCAPE used {(dig or scroll or twand).text!r}: {(self.message or "")[:90]!r} '
+                             f'now d{self.blstats.depth} ({self.blstats.y},{self.blstats.x})')
                     return
         if jf_config.LAST_RESORT and self._critically_low_hp() and self.blstats.carrying_capacity < 4 and \
                 not poly_buffer:
