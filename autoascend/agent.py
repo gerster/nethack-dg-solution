@@ -1943,7 +1943,9 @@ class Agent:
                 self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 100
                 cnt.pop(key, None)
                 self.log(f'GOTO tile {(expected_y, expected_x)} blocked by a monster 20 times: avoiding it for 100 turns')
-            raise AgentPanic(f'Monster on a next tile when moving: ({expected_y},{expected_x})')
+            mname = MON.permonst(g).mname if MON.is_monster(g) else 'invisible/unknown'
+            pea = 'peaceful ' if self.monster_tracker.peaceful_monster_mask[expected_y, expected_x] else ''
+            raise AgentPanic(f'Monster on a next tile when moving: ({expected_y},{expected_x}) {pea}{mname}')
 
         # (ours) JF_SOKO_GUARD: in Sokoban only the solver pushes boulders (it steps with direction(), not move()).
         # Other strategies' moves pushed boulders off the plan: eat_corpses_from_ground walked into one, fight2
