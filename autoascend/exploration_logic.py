@@ -51,6 +51,12 @@ class ExplorationLogic:
         beyond = to_visit & (dis != -1)
         if beyond.sum() < 5:   # a lone unexplored square isn't worth a trap (a jf14 smoke test did that on Dlvl 14)
             return False
+        # (bug fix 2026-09-29) at most 3 tries per level: disc1 s61868 walked into the same trap for ~15000 turns chasing
+        # the same 5 unexplored squares every 100 turns
+        tries = self.__dict__.setdefault('_trap_resort_tries', {})
+        if tries.get(level.key(), 0) >= 3:
+            return False
+        tries[level.key()] = tries.get(level.key(), 0) + 1
         self._trap_resort_turn[level.key()] = agent.blstats.time
         if jf_config.TRAP_LAST_RESORT < 0:   # diagnostics only: no behaviour change
             agent.log(f'TRAPS last resort (log only): {int(beyond.sum())} unexplored squares only beyond known traps')
