@@ -1563,6 +1563,8 @@ class GlobalLogic:
         boulders = int(self.soko_boulders().sum()) if os.environ.get("JF_SOKO_GUARD") == "1" else \
             int(utils.isin(agent.glyphs, G.BOULDER).sum())
         min_est = int(os.environ.get("JF_SOKO_DIGBREAK_NUT", 800))
+        if getattr(agent, '_pick_unusable', False):
+            return None
         if pick is None or est is None or est < min_est or agent.blstats.hunger_state >= Hunger.HUNGRY or \
                 agent.hands_welded() or \
                 boulders - 1 < holes or agent.character.prop.polymorph:
@@ -1602,6 +1604,8 @@ class GlobalLogic:
             raise
         gone = not utils.isin(agent.glyphs[by - 1:by, bx:bx + 1], G.BOULDER).any()
         self._dig_fractured = 'falls apart' in (agent.message or '') or gone
+        if 'welded to your hand' in (agent.message or ''):
+            agent._pick_unusable = True     # a cursed weapon stays welded: never again this game (dgr: 302 retries)
         # (a retry only follows a dig that broke nothing, so this is the window's first fracture either way)
         agent.log(f'SOKO dig-break result: {(agent.message or "")[:100]!r}')
         agent.inventory.items.update(force=True)
