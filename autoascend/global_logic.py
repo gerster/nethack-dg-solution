@@ -1132,7 +1132,7 @@ class GlobalLogic:
                 self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
                 self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
-                self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
+                self.wear_good_rings().condition(lambda: jf_config.WEAR_GOOD_RINGS or os.environ.get("JF_RINGS") == "1").every(100),
                 self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
@@ -2591,7 +2591,7 @@ class GlobalLogic:
                         self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                         self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
-                        self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
+                        self.wear_good_rings().condition(lambda: jf_config.WEAR_GOOD_RINGS or os.environ.get("JF_RINGS") == "1").every(100),
                         self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
                     ])
                 )
