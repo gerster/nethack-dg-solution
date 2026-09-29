@@ -329,7 +329,10 @@ class ExplorationLogic:
             # hypothesis: respecting the explicit shop-closure engraving avoids
             # kicking down the locked door and provoking a lethal shopkeeper.
             engraving = ''.join(c for c in self.agent.inventory.engraving_below_me.lower() if c.isalpha())
-            closed_shop = difflib.SequenceMatcher(None, engraving, 'closedforinventory').ratio() >= 0.55
+            closed_shop = difflib.SequenceMatcher(None, engraving, 'closedforinventory').ratio() >= 0.55 or \
+                utils.engraving_could_be(self.agent.inventory.engraving_below_me or '', 'Closed for inventory')
+            # (bug fix 2026-09-29: the ratio missed worn signs -- smoke2 s10052 kicked in the door under
+            # 'C????|  o  ir? ? c v', angered Chicoutimi and killed him: 'You murderer!')
             # from inside a shop the door is the shopkeeper's (a digger fell into a closed shop and kicked
             # its locked door: the shopkeeper killed it)
             level = self.agent.current_level()

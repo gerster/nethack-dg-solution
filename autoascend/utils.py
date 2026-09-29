@@ -194,3 +194,36 @@ def slice_square_with_padding(array, center_y, center_x, radius, pad_value=0):
     return slice_with_padding(array, center_y - radius, center_y + radius + 1,
                               center_x - radius, center_x + radius + 1, pad_value=pad_value)
 
+
+
+# (port 2026-09-29) engrave.c rubouts[] / wipeout_text(): a worn engraving keeps every character's position; each one
+# stays, becomes a look-alike (possibly worn again), '?' (no look-alike), or a space (from '?', punctuation or a space)
+_RUBOUTS = {'A': '^', 'B': 'Pb[', 'C': '(', 'D': '|)[', 'E': '|FL[_', 'F': '|-', 'G': 'C(', 'H': '|-', 'I': '|',
+            'K': '|<', 'L': '|_', 'M': '|', 'N': '|\\', 'O': 'C(', 'P': 'F', 'Q': 'C(', 'R': 'PF', 'T': '|', 'U': 'J',
+            'V': '/\\', 'W': 'V/\\', 'Z': '/', 'b': '|', 'd': 'c|', 'e': 'c', 'g': 'c', 'h': 'n', 'j': 'i', 'k': '|',
+            'l': '|', 'm': 'nr', 'n': 'r', 'o': 'c', 'q': 'c', 'w': 'v', 'y': 'v', ':': '.', ';': ',:', ',': '.', '=': '-',
+            '+': '-|', '*': '+', '@': '0', '0': 'C(', '1': '|', '6': 'o'}
+
+
+def _wear_closure(ch):
+    out, todo = {ch, '?', ' '}, [ch]
+    while todo:
+        c = todo.pop()
+        for n in _RUBOUTS.get(c, ''):
+            if n not in out:
+                out.add(n)
+                todo.append(n)
+    return out
+
+
+def engraving_could_be(seen, original, min_kept=3):
+    """True if `seen` can be a worn copy of `original` (same positions; trailing spaces may be cut)."""
+    seen = seen.rstrip()
+    if not seen or len(seen) > len(original):
+        return False
+    kept = 0
+    for e, t in zip(seen, original):
+        if e not in _wear_closure(t):
+            return False
+        kept += e not in '? '
+    return kept >= min_kept

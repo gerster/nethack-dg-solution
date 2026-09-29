@@ -429,7 +429,8 @@ class Agent:
         if _tr and getattr(self, 'blstats', None) is not None:
             t0, t1 = map(int, _tr.split('-'))
             if t0 <= self.blstats.time <= t1:
-                self.log(f'TRACE {action!r} {"/".join(getattr(self.env, "dbg_stack", [])[-6:])}')
+                self.log(f'TRACE {action!r} {"/".join(getattr(self.env, "dbg_stack", [])[-6:])} '
+                         f'msg={(self.message or "")[:100]!r}')
         observation, reward, done, info = self.env.step(action)
         observation = {k: v.copy() for k, v in observation.items()}
         self.step_count += 1
