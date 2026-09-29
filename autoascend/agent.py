@@ -1868,7 +1868,8 @@ class Agent:
         from the square still erases any Elbereth, so the gain is while resting."""
         if os.environ.get("JF_ELBERETH_BURN") != "1" or self.character.prop.blind:
             return None
-        for name in ('digging', 'fire'):
+        # ELBERETH_DIG_WAND (test): False keeps the digging wand's charges for the last resort's dig-down escape
+        for name in (('digging', 'fire') if jf_config.ELBERETH_DIG_WAND else ('fire',)):
             for i in self.inventory.items:
                 if i.is_wand() and i.is_unambiguous() and i.object.name == name and \
                         not self.inventory.is_known_empty(i) and i.comment != 'EMPT' and \

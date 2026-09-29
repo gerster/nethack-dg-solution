@@ -441,6 +441,10 @@ LR_TELEPORT = True
 # UNSTICK_BLINDFOLD (ON, bug fix 2026-09-29): retry removing a worn blindfold/towel; pray for a cursed one
 UNSTICK_BLINDFOLD = True
 
+# ELBERETH_DIG_WAND (test 2026-09-29): engrave Elbereth with a wand of digging (True, current) or keep its charges
+# for escapes (False). b22: 34/116 games engraved with it 120 times; deaths at 5 HP found it empty.
+ELBERETH_DIG_WAND = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
