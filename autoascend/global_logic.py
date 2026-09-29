@@ -1106,6 +1106,92 @@ class GlobalLogic:
             self.agent.log(f'SOKO BOTHACK level {lv.key()} recognised as {tag}')
         return tags[lv.key()]
 
+    def _soko_endgame_push(self):
+        """(ours) JF_SOKO_ENDGAME: the boulder count fell off BotHack's table (one below its last entry in all 14
+        prayP1/C2 drops: a monster's wand of digging destroyed one, or the remembered boulder map dropped a phantom)
+        while holes remain. Exact search instead of a drop: BFS over orthogonal pushes (never walking onto an open
+        hole or pit, never pushing onto stairs), goal = one hole filled. Executes the first push of the shortest
+        sequence. False: acted; None: no sequence within the limits (the caller drops the level)."""
+        from collections import deque
+        agent = self.agent
+        lv = agent.current_level()
+        H, W = lv.walkable.shape
+        holes0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
+        if not holes0:
+            return None
+        bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else utils.isin(agent.glyphs, G.BOULDER)
+        B0 = frozenset((int(y), int(x)) for y, x in zip(*bmap.nonzero()))
+        stairs = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP | G.STAIR_DOWN).nonzero()))
+        floor = lv.walkable.copy()
+        for (y, x) in B0 | holes0:
+            floor[y, x] = True          # boulder squares and holes are floor under them
+        D = ((-1, 0), (1, 0), (0, -1), (0, 1))
+
+        def reach(p, B, Hs):
+            seen, todo = {p}, [p]
+            while todo:
+                y, x = todo.pop()
+                for dy, dx in D:
+                    q = (y + dy, x + dx)
+                    if 0 <= q[0] < H and 0 <= q[1] < W and floor[q] and q not in B and q not in Hs and q not in seen:
+                        seen.add(q)
+                        todo.append(q)
+            return seen
+
+        P0 = (int(agent.blstats.y), int(agent.blstats.x))
+        R0 = reach(P0, B0, holes0)
+        prev = {(B0, holes0, min(R0)): None}
+        q = deque([(B0, holes0, P0, 0)])
+        goal = None
+        while q and len(prev) < 30000:
+            B, Hs, P, depth = q.popleft()
+            if len(Hs) < len(holes0):
+                goal = (B, Hs, min(reach(P, B, Hs)))
+                break
+            if depth >= 25:
+                continue
+            R = reach(P, B, Hs)
+            for (by, bx) in B:
+                for dy, dx in D:
+                    pp, t = (by - dy, bx - dx), (by + dy, bx + dx)
+                    if pp not in R or not (0 <= t[0] < H and 0 <= t[1] < W) or not floor[t] or t in B or t in stairs:
+                        continue
+                    B2 = B - {(by, bx)}
+                    H2 = Hs
+                    if t in Hs:
+                        H2 = Hs - {t}      # the boulder plugs the hole and is gone
+                    else:
+                        B2 = B2 | {t}
+                    key = (B2, H2, min(reach((by, bx), B2, H2)))
+                    if key not in prev:
+                        prev[key] = ((B, Hs, min(R)), (pp, (dy, dx)))
+                        q.append((B2, H2, (by, bx), depth + 1))
+        if goal is None:
+            agent.log(f'SOKO ENDGAME no push sequence fills a hole ({len(B0)} boulders, {len(holes0)} holes, {len(prev)} states)')
+            return None
+        seq = []
+        k = goal
+        while prev.get(k) is not None:
+            k, push = prev[k]
+            seq.append(push)
+        seq.reverse()
+        if not seq:
+            return None
+        (py, px), (dy, dx) = seq[0]
+        if getattr(self, '_endgame_logged', None) != (lv.key(), len(holes0), len(B0)):
+            self._endgame_logged = (lv.key(), len(holes0), len(B0))
+            agent.log(f'SOKO ENDGAME off BotHack\'s table: {len(B0)} boulders, {len(holes0)} holes -> {len(seq)} pushes to fill one')
+        try:
+            if (agent.blstats.y, agent.blstats.x) != (py, px):
+                agent.go_to(py, px)
+                return False
+            with agent.atom_operation():
+                agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
+            self._soko_last_push_t = agent.blstats.time
+        except (AgentPanic, AssertionError):
+            agent.search()
+        return False
+
     def _soko_bothack_step(self):
         """(ours) JF_SOKO_BOTHACK: one action of BotHack's Sokoban solver. Its solutions are keyed by the number of
         boulders left: a list of straight player walks (src -> dest) that each push one boulder ahead. A walk is
@@ -1240,6 +1326,10 @@ class GlobalLogic:
             n = len(real_b) + (100 if tag == 'soko-4a' and boulder(30, 15) else 0)
             sol = DATA['solutions'][tag].get(str(n), DATA['solutions'][tag].get(n))
             agent.log(f'SOKO BOTHACK {tag}: count off the table, suspects taken as boulders -> n={n}')
+        if sol is None and os.environ.get("JF_SOKO_ENDGAME") == "1":
+            r = self._soko_endgame_push()
+            if r is not None:
+                return r
         if sol is None:
             self._soko_drop(f'BotHack {tag}: no solution for {n} boulders')
 
@@ -1596,6 +1686,11 @@ class GlobalLogic:
         ident = self.__dict__.get('_soko_ident', {}).get(self.agent.current_level().key())
         if ident:
             self._soko_dump(ident[2], ident[4], f'at drop ({reason})')
+        elif os.environ.get("JF_SOKO_DUMP") == "1":
+            rows = [bytes(r).decode(errors='replace').replace('\0', ' ') for r in self.agent.last_observation['tty_chars']]
+            traps = [(int(a) + 1, int(b)) for a, b in zip(*utils.isin(self.agent.current_level().objects, G.TRAPS).nonzero())]
+            self.agent.log(f'SOKO DUMP at drop ({reason}); remembered traps (tty row, col): {traps}\n' +
+                           '\n'.join(f'{yy:2d} {rows[yy][20:62]}' for yy in range(1, 22)))
         """(ours) drop the current Sokoban level: log why (JF_SOKO_MB drop diagnosis), remember it for the return
         trip (JF_SOKO_RETURN), move the tour on."""
         lv = self.agent.current_level().key()
