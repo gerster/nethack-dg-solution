@@ -1158,6 +1158,7 @@ class GlobalLogic:
         lv = agent.current_level()
         H, W = lv.walkable.shape
         holes0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
+        holes0 = holes0 | frozenset(getattr(lv, 'soko_holes', ()))   # SOKO_HOLE_MEMORY: holes hidden under items
         # (ours) JF_SOKO_EXIT: exit_to = the down stairs -- the goal becomes 'a walk to them opens up' (w4s: 38/216
         # games stuck > 2000 turns in 'return to main dungeon' on a Sokoban level, sealed in by their own boulders)
         if not holes0 and exit_to is None:
