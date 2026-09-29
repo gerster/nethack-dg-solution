@@ -1354,9 +1354,21 @@ class GlobalLogic:
                 if (agent.blstats.y, agent.blstats.x) != (py, px):
                     agent.go_to(py, px)
                     return False
+                t0 = agent.blstats.time
                 with agent.atom_operation():
                     agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
                 self._soko_last_push_t = agent.blstats.time
+                # (bug fix 2026-09-29) a refused push ('You try to move the boulder, but in vain.') takes no turn: the
+                # cached plan replayed it ~90k times (dev5/dev1/boh2 seed games at 18 steps per turn). After 5 refusals
+                # drop the plan and give this position up like the search path does.
+                if agent.blstats.time == t0 and (agent.blstats.y, agent.blstats.x) == (py, px):
+                    n = self.__dict__.setdefault('_endgame_refused', {})
+                    n[fail_key] = n.get(fail_key, 0) + 1
+                    if n[fail_key] >= 5:
+                        plan.pop((B0, holes0), None)
+                        self.__dict__.setdefault('_endgame_giveup', set()).add(fail_key)
+                        agent.log(f'SOKO endgame push {(py, px)}+{(dy, dx)} refused 5x: plan dropped')
+                        agent.search()
             except (AgentPanic, AssertionError):
                 agent.search()
             return False
