@@ -694,6 +694,17 @@ class GlobalLogic:
                 # never the Mines branch staircase (the Dlvl 2-4 branch level has two '>': ping-pong seen)
                 downs = [p for p in reachable(G.STAIR_DOWN) if (dest(p) or (None,))[0] != Level.GNOMISH_MINES]
                 target, direction, why = (downs, '>', 'heading down to the Oracle') if downs else (None, None, '')
+        if not target and jf_config.SOKO_NAV_TRAPS and level.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) \
+                and utils.isin(level.objects, G.STAIR_UP | G.STAIR_DOWN).any() and \
+                agent._last_turn - agent._allow_walking_through_traps_turn > 50:
+            # (bug fix 2026-09-29) stairs known but cut off by known traps: the dive walks through them, the Sokoban route
+            # didn't and explored instead (b22_1 s56668: ~10000 turns on Dlvl 4 until the search budget ran out)
+            tries = self.__dict__.setdefault('_soko_trap_try', {})
+            if agent.blstats.time - tries.get(level.key(), -10 ** 9) > 300:
+                tries[level.key()] = agent.blstats.time
+                agent._allow_walking_through_traps_turn = agent._last_turn
+                agent.last_bfs_step = -1
+                agent.log('SOKO nav: stairs cut off by known traps: walking through them')
         if not target:
             yield False           # nothing known to walk to: normal exploration finds it
         yield True
