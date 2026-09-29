@@ -230,6 +230,18 @@ class GlobalLogic:
 
         self.dive = DiveLogic(agent)
 
+    def _soko_budget_expired(self, since):
+        """(ours) JF_SOKO_IDLE_BUDGET: the solve budget counts idle turns only -- while boulders still move, keep
+        solving (w4s 216 games: 16 hit the 8000-turn budget mid-solve, several on the top level, then spent
+        3000-7000 turns failing to walk back out past their own boulders). Out after 2000 turns without a push
+        (and the normal budget spent), or at 25000 total."""
+        t = self.agent.blstats.time
+        cap = int(os.environ.get("JF_SOKO_SOLVE_TURNS", 8000))
+        if os.environ.get("JF_SOKO_IDLE_BUDGET") == "1":
+            last = max(since, getattr(self, '_soko_last_push_t', since))
+            return (t - since > cap and t - last > 2000) or t - since > 25000
+        return t - since > cap
+
     def _soko_budget_out(self):
         if not getattr(self, '_soko_budget_hit', False):
             self._soko_budget_hit = True
@@ -617,7 +629,7 @@ class GlobalLogic:
         if os.environ.get("JF_SOKO_WAIT") != "1":
             return False
         since = self._milestone_since.setdefault(Milestone.SOLVE_SOKOBAN, self.agent.blstats.time)
-        if self.agent.blstats.time - since <= int(os.environ.get("JF_SOKO_SOLVE_TURNS", 8000)):
+        if not self._soko_budget_expired(since):
             return False
         self.agent.log(f'SOKO budget spent ({self.agent.blstats.time - since} turns): on to Mines\' End')
         self.milestone = Milestone.FIND_MINES_END
@@ -2012,7 +2024,7 @@ class GlobalLogic:
                                      not utils.isin(self.agent.current_level().objects, G.DOOR_CLOSED).any() and
                                      os.environ.get("JF_SOKO_BOTHACK") != "1") or \
                     getattr(self, '_soko_bh_done', False) or \
-                    (vcap and self.agent.blstats.time - since_v > vcap and self._soko_budget_out())
+                    (vcap and self._soko_budget_expired(since_v) and self._soko_budget_out())
                 # (ours) JF_SOKO_BOTHACK: 'no closed door on the top level' fired mid-solve when the zoo's
                 # monsters opened the doors; done = the solver's own verdict (holes filled, prize squares walked)
                 level = (Level.SOKOBAN, 1)

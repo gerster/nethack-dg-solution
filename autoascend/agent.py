@@ -35,7 +35,8 @@ class Agent:
     def __init__(self, env, seed=0, verbose=False, panic_on_errors=False):
         self.env = env
         self.verbose = verbose
-        self.rng = np.random.RandomState(seed)
+        # (ours) JF_BOT_SEED: a different bot RNG on the same game seeds -- an A/A' that diverges like a real change
+        self.rng = np.random.RandomState(int(os.environ.get("JF_BOT_SEED", seed)))
         self.panic_on_errors = panic_on_errors
         self.all_panics = []
 
