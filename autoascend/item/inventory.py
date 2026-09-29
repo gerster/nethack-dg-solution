@@ -580,6 +580,18 @@ class Inventory:
                     else:
                         items = []
                         letters = []
+                elif 'Things that are here:' not in self.agent.popup and \
+                        any(l.startswith('You see here ') for l in self.agent.popup):
+                    # a dungeon feature plus one object: ['There is a doorway here.', 'You see here a rock.']. PICKUP
+                    # would take that object at once ('R - a rock.' asserted 4122 times in t72a): parse the LOOK line
+                    line = next(l for l in self.agent.popup if l.startswith('You see here '))
+                    item_str = line[len('You see here '):]
+                    item_str = item_str[:item_str.rindex('.')] if item_str.endswith('.') else item_str
+                    items = [self.item_manager.get_item_from_text(item_str,
+                                                                  position=(*self.agent.current_level().key(),
+                                                                            self.agent.blstats.y,
+                                                                            self.agent.blstats.x))]
+                    letters = [None]
                 else:
                     self.agent.step(A.Command.PICKUP)  # FIXME: parse LOOK output, add this fragment to pickup method
                     if 'Pick up what?' not in self.agent.popup:
@@ -599,6 +611,12 @@ class Inventory:
                             # only one object here can be picked up (e.g. the iron chain attached to the
                             # ball is skipped), so PICKUP tries to lift it at once. It is too heavy anyway.
                             self.agent.step(A.Command.ESC)
+                            items = []
+                            letters = []
+                        elif re.match(r'[a-zA-Z$#] - ', self.agent.message):
+                            # pickup.c: with a single object here (the popup was a dungeon feature's 'There is a
+                            # doorway here.') PICKUP takes it at once: 'N - an orcish helm.' It's in the pack now
+                            # (4122 of these asserts in t72a, each one aborting the item logic)
                             items = []
                             letters = []
                         else:
