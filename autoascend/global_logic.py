@@ -1537,7 +1537,7 @@ class GlobalLogic:
                     r = self._soko_dig_break(ax, ay, bx, by, tag)
                     if r is not None:
                         return r
-                if t - since > 300:
+                if t - since > 300 and not (getattr(self, '_dig_waiting', False) and t - since < 1000):
                     self._soko_drop(f'BotHack {tag} n={n}: move {(ax, ay)}->{(bx, by)} blocked for 300 turns')
             self._soko_last_push_t = agent.blstats.time
             return False
@@ -1563,14 +1563,29 @@ class GlobalLogic:
         boulders = int(self.soko_boulders().sum()) if os.environ.get("JF_SOKO_GUARD") == "1" else \
             int(utils.isin(agent.glyphs, G.BOULDER).sum())
         min_est = int(os.environ.get("JF_SOKO_DIGBREAK_NUT", 800))
+        timed = os.environ.get("JF_SOKO_DIGBREAK_TIMED") == "1"
+        if timed:
+            # (ours) JF_SOKO_DIGBREAK_TIMED: Luck times out toward 0 at every moves % 600 == 0 (allmain.c), so a break
+            # at t % 600 >= 565 costs a prayer-free window of < 40 turns -- any fed state that isn't Weak will do
+            min_est = 60
         if getattr(agent, '_pick_unusable', False):
             return None
-        if pick is None or est is None or est < min_est or agent.blstats.hunger_state >= Hunger.HUNGRY or \
+        if any(i.objs and any(o.name in ('luckstone', 'loadstone', 'touchstone', 'flint') for o in i.objs) and
+               i.category == nh.GEM_CLASS and not (i.is_unambiguous() and i.object.name in ('touchstone', 'flint'))
+               for i in agent.inventory.items):
+            return None      # timeout.c: a carried luckstone stops bad Luck from timing out -- never with a gray stone
+        if pick is None or est is None or est < min_est or \
+                agent.blstats.hunger_state >= (Hunger.WEAK if timed else Hunger.HUNGRY) or \
                 agent.hands_welded() or \
                 boulders - 1 < holes or agent.character.prop.polymorph:
             return None
         if (agent.blstats.x, agent.blstats.y + 1) != (ax, ay):
             return None      # stand where the push starts: the boulder is next to us
+        if timed and agent.blstats.time % 600 < 565:
+            self._dig_waiting = True
+            agent.search()
+            return False     # wait for the window's end (the caller keeps the level while we wait)
+        self._dig_waiting = False
         d = agent.calc_direction(ay - 1, ax, by - 1, bx)
         letter = agent.inventory.items.get_letter(pick)
         agent.log(f'SOKO BOTHACK {tag}: monster pinned behind the boulder at {(bx, by)}: breaking it with the '
