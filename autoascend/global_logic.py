@@ -2560,6 +2560,7 @@ class GlobalLogic:
                 self.agent.unsqueeze(),
                 self.agent.unbox_boulders(),
                 self.agent.unstick_blindfold(),
+                self.agent.feye_blocker(),
             ])
             .preempt(self.agent, [
                 self.follow_guard(),

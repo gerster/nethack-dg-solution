@@ -470,6 +470,9 @@ WERE_REFETCH = True
 # SOKO_NAV_TRAPS (ON, bug fix 2026-09-29): the Sokoban route walks through known traps when they cut off the stairs
 SOKO_NAV_TRAPS = True
 
+# FEYE_BLOCKER (ON, bug fix 2026-09-29): pinned 300+ turns by a floating eye with no safe attack -> melee it anyway
+FEYE_BLOCKER = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():

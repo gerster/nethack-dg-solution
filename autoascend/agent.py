@@ -2681,6 +2681,37 @@ class Agent:
         self.inventory.arrange_items().run()
         self.inventory.unreachable_items_until[self.inventory._here()] = self.blstats.time + 5000
 
+    @utils.debug_log('feye_blocker')
+    @Strategy.wrap
+    def feye_blocker(self):
+        """(bug fix 2026-09-29) FEYE_BLOCKER: a floating eye that has pinned us to one square for 300+ turns, with no safe
+        way to kill it (no blindfold/towel, nothing to throw): disc4 s75119 searched next to one in a Sokoban corridor for
+        ~9500 turns and starved. uhitm.c passive(): its gaze paralyses for up to 127 turns -- alone, that beats starving.
+        Only with no other hostile within 7 squares and HP >= 50%."""
+        if not jf_config.FEYE_BLOCKER or self.character.prop.blind or self.character.prop.polymorph:
+            yield False
+        bl = self.blstats
+        here = (*self.current_level().key(), bl.y, bl.x)
+        st = getattr(self, '_feye_block_since', None)
+        if st is None or st[0] != here:
+            self._feye_block_since = (here, bl.time)
+            yield False
+        if bl.time - st[1] < 300 or bl.hitpoints < bl.max_hitpoints / 2:
+            yield False
+        mons = self.get_visible_monsters()
+        eyes = [m for m in mons if m[3].mname == 'floating eye' and utils.adjacent((bl.y, bl.x), (m[1], m[2]))]
+        if not eyes or any(m[3].mname != 'floating eye' and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons):
+            yield False
+        if self._feye_can_safe_attack():
+            yield False     # the FEYE logic has a safe way: leave it to that
+        yield True
+        _, y, x, _, _ = eyes[0]
+        self._feye_block_since = (here, bl.time - 250)   # at most one swing per ~50 turns
+        self.log(f'FEYE_BLOCKER pinned {bl.time - st[1]} turns next to the floating eye at {(y, x)}: attacking it')
+        with self.atom_operation():
+            self.step(A.Command.FIGHT)
+            self.direction(y, x)
+
     @utils.debug_log('unstick_blindfold')
     @Strategy.wrap
     def unstick_blindfold(self):
