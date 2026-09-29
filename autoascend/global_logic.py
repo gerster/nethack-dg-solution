@@ -1432,6 +1432,22 @@ class GlobalLogic:
         floor = lv.walkable.copy()
         for (y, x) in B0 | holes0:
             floor[y, x] = True          # boulder squares and holes are floor under them
+        if jf_config.SOKO_OFFICIAL_FLOOR:
+            # SOKO_OFFICIAL_FLOOR: our walkable map misses floor we haven't been near (dev23opus: Opus found soko4-1's
+            # (1,6) drawn as a wall, and the search called such boards unsolvable). Sokoban walls can't change (no
+            # digging), so the official map's floor, placed where it matches what we've seen, is exact.
+            cache = self.__dict__.setdefault('_soko_official', {})
+            if lv.key() not in cache:
+                from .soko_maps import official_floor
+                name, off, score = official_floor(lv.walkable, utils.isin(lv.objects, G.WALL))
+                cache[lv.key()] = off
+                agent.log(f'SOKO official map {name} (score {score}): '
+                          f'{"+" + str(int((off & ~floor).sum())) + " floor squares" if off is not None else "no match"}')
+            off = cache[lv.key()]
+            if off is not None:
+                floor |= off
+                # squares never seen at all (objects == -1) become walkable for go_to too; a seen glyph overrides it
+                lv.walkable[off & (lv.objects == -1)] = True
         D = ((-1, 0), (1, 0), (0, -1), (0, 1))
 
         def reach(p, B, Hs):

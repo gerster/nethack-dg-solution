@@ -514,6 +514,9 @@ SOKO_FULL_SOLVE = True
 # SOKO_OPUS (2026-09-29, David): when BotHack's table and the exact search both fail on a Sokoban board, ask Claude Opus
 # through the headless Claude Code CLI for a full push plan, validated on our board model before use (opus_soko.py)
 SOKO_OPUS = False
+# SOKO_OFFICIAL_FLOOR (2026-09-29): the Sokoban exact search / Opus plan on the official map's floor (soko_maps.py), not
+# only the squares we've seen as walkable
+SOKO_OFFICIAL_FLOOR = True
 
 # SOKO_HOLE_MEMORY (ON, bug fix 2026-09-29): never path onto a remembered Sokoban hole hidden under items
 SOKO_HOLE_MEMORY = True
