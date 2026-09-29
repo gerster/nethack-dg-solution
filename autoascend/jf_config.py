@@ -111,7 +111,9 @@ DOOR_OBJECT_FIX = True
 # B2: use a known dig/teleport escape while HP < EARLY_ESCAPE_TTD x the adjacent monsters' expected damage per turn
 EARLY_ESCAPE = True
 # never use PICKUP to look at a pile while in a shop (inventory.get_items_below_me)
-SHOP_NO_PICKUP_LOOK = True
+SHOP_NO_PICKUP_LOOK = False   # dev14/15: the pickup-to-look is how the bot shops; skipping it cost 11-12 of 14 games
+# SHOP_RULES (shk.c): no engrave-tests in a shop or with unpaid wands (usage fee), leave shop-floor gold, pay debts
+SHOP_RULES = True
 EARLY_ESCAPE_TTD = 3.5
 FAINT_ESTIMATE_MARGIN = 90
 # Gehennom (dive_logic.valley_step, valley_sneak, valley_retreat, gehennom_escape): walk the Valley of the Dead

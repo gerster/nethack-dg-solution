@@ -55,6 +55,7 @@ class Inventory:
         self._sell_tested = set()     # (level key, glyph) already offered to this level's shopkeeper (SELL_PRICE_ID)
         self.empty_wands = set()  # inventory texts of wands that answered "Nothing happens"
         self.multi_container_squares = set()  # (dungeon, level, y, x) where #loot asks 'Loot which containers?'
+        self._debt_pay_turn = -1               # SHOP_RULES: last debt payment attempt
         self._container_failures = {}         # (dungeon, level, y, x) -> failed use_container attempts
         self.unreachable_items_until = {}     # (dungeon, level, y, x) -> turn: items at a pit bottom out of reach
         self._dig_stash = None                # SHOP_DROPDIG: (dungeon, level, y, x, turn dropped)
@@ -1332,11 +1333,17 @@ class Inventory:
         if self.agent.character.prop.blind or self.skip_engrave_counter > 0 or self.agent.hands_welded():
             yield False
             return
+        # SHOP_RULES (shk.c check_unpaid_usage): engraving with an unpaid wand costs a usage fee -- debt that makes leaving
+        # a robbery (dev12 s20022: 'Ahem.  Usage fee, 66 zorkmids.', later killed by the shopkeeper). Not in a shop at all.
+        lv = self.agent.current_level()
+        if jf_config.SHOP_RULES and lv.shop[self.agent.blstats.y, self.agent.blstats.x]:
+            yield False
+            return
         yielded = False
         for item in self.agent.inventory.items:
             if not isinstance(item.objs[0], O.Wand):
                 continue
-            if item.is_unambiguous():
+            if item.is_unambiguous() or item.shop_status == Item.UNPAID:
                 continue
             if self.agent.current_level().objects[self.agent.blstats.y, self.agent.blstats.x] not in G.FLOOR:
                 continue
@@ -1694,7 +1701,8 @@ class Inventory:
     def pay_or_drop_unpaid(self):
         """Never walk off with unpaid goods: pay (one item on the bill: '... for N zorkmids.  Pay? [yn]',
         answered 'y'), and drop whatever is still unpaid (not enough gold)."""
-        if not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
+        debt = jf_config.SHOP_RULES and getattr(self.agent, '_shop_debt', False)
+        if not debt and not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
             return
 
         def answers():
@@ -1710,6 +1718,9 @@ class Inventory:
                 else:
                     return
         self.agent.step(A.Command.PAY, answers())
+        if debt and ("don't have enough gold" in (self.agent.message or '') or
+                     "don't seem to have enough" in (self.agent.message or '')):
+            self.agent.log(f'SHOP cannot pay the debt: {(self.agent.message or "")[:90]!r}')
         unpaid = [i for i in flatten_items(self.items) if i.shop_status == Item.UNPAID]
         if unpaid:
             self.agent.log(f'SHOP could not pay for {[i.text for i in unpaid]}: dropping')
@@ -1853,6 +1864,13 @@ class Inventory:
                 yield True
                 self._fetch_dig_stash()
                 return
+        # SHOP_RULES: a debt (usage fee, shop gold picked up) is paid before anything else, whatever our gold
+        if jf_config.SHOP_RULES and getattr(agent, '_shop_debt', False) and bl.gold > 0 and \
+                agent.current_level().shop[bl.y, bl.x] and self._debt_pay_turn != bl.time:
+            self._debt_pay_turn = bl.time
+            yield True
+            self.pay_or_drop_unpaid()
+            return
         if not jf_config.BUY_FOOD or bl.gold < 20 or bl.hunger_state >= Hunger.FAINTING:
             yield False
         level = agent.current_level()

@@ -633,6 +633,17 @@ class Agent:
                 self._weight_audit()
             except Exception:  # noqa: BLE001
                 pass
+        # SHOP_RULES (shk.c): usage fees and gold picked up in a shop are debt (eshk->debit); leaving with it is robbery
+        if jf_config.SHOP_RULES and self.message:
+            m = self.message
+            if 'Usage fee' in m or 'Your debt increases' in m or 'pay before leaving' in m or \
+                    "Don't you leave without paying" in m or ('You owe ' in m and 'zorkmid' in m):
+                if not getattr(self, '_shop_debt', False):
+                    self.log(f'SHOP debt: {m[:90]!r}')
+                self._shop_debt = True
+            elif 'You pay that debt' in m or 'debt is covered' in m or 'You pay the remainder' in m or \
+                    'You do not owe' in m or "You don't owe" in m:
+                self._shop_debt = False
         if self.message and 'You are being punished' in self.message:
             self._punished = True
         elif self.message and self.__dict__.get('_punished') and ('chain disappears' in self.message or

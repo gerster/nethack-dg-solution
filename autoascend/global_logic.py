@@ -92,8 +92,13 @@ class ItemPriority(ItemPriorityBase):
             return False
 
         if self._drop_gold_till_turn < self.agent.blstats.time:
+            here_shop = jf_config.SHOP_RULES and self.agent.current_level().shop[self.agent.blstats.y, self.agent.blstats.x]
             for item in items:
                 if item.category == nh.COIN_CLASS:
+                    # SHOP_RULES (shk.c): gold on a shop floor is the shopkeeper's -- picking it up is debt ('Your debt
+                    # increases by 1 zorkmid.  $ - a gold piece.' in dev12 before the Kops came)
+                    if here_shop and item in self.agent.inventory.items_below_me:
+                        continue
                     add_item(item)
 
         for allow_unknown_status in [False, True]:
