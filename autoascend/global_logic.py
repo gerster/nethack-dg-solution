@@ -1359,6 +1359,9 @@ class GlobalLogic:
             n = len(real_b) + (100 if tag == 'soko-4a' and boulder(30, 15) else 0)
             sol = DATA['solutions'][tag].get(str(n), DATA['solutions'][tag].get(n))
             agent.log(f'SOKO BOTHACK {tag}: count off the table, suspects taken as boulders -> n={n}')
+        if sol is not None and os.environ.get("JF_SOKO_REP_ESCAPE") == "1" and \
+                self.__dict__.get('_bh_offtable', {}).get(key) == n:
+            sol = None       # this table entry looped (see below): search instead
         if sol is None and os.environ.get("JF_SOKO_ENDGAME") == "1":
             r = self._soko_endgame_push()
             if r is not None:
@@ -1382,6 +1385,18 @@ class GlobalLogic:
             me = (agent.blstats.x, agent.blstats.y + 1)
             rep = self.__dict__.setdefault('_bh_rep', {})
             rep[(key, n, pair)] = rep.get((key, n, pair), 0) + 1
+            back = self.__dict__.setdefault('_bh_back', {})
+            if me != (ax, ay):
+                back[(key, n, pair)] = back.get((key, n, pair), 0) + 1
+            if os.environ.get("JF_SOKO_REP_ESCAPE") == "1" and back.get((key, n, pair), 0) > 40:
+                # (ours) dgb: 9/216 games walked one pair back and forth 300+ times per 500 turns (a boulder the
+                # table expects is gone -- dug by a dwarf, or never tracked): the table can't be finished from
+                # here, so the exact search (JF_SOKO_ENDGAME) takes over at this boulder count
+                self.__dict__.setdefault('_bh_offtable', {})[key] = n
+                agent.log(f'SOKO BOTHACK {tag}: walked back to {(ax, ay)} for the push to {(bx, by)} '
+                          f'{back[(key, n, pair)]}x at n={n}: off the table, searching')
+                back[(key, n, pair)] = 0
+                return False
             if os.environ.get("JF_BH_DEBUG") == "1" and rep[(key, n, pair)] == 6:
                 rows = [bytes(r).decode(errors='replace').replace('\0', ' ') for r in agent.last_observation['tty_chars']]
                 agent.log('BHDUMP\n' + '\n'.join(f'{y:2d} {rows[y][24:56]}' for y in range(3, 21)))
