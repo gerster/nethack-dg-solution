@@ -1573,6 +1573,14 @@ class GlobalLogic:
             return None      # one penalty at a time (RETRY: unless the last dig never broke anything)
         pick = next((i for i in agent.inventory.items if i.is_unambiguous() and i.object.name == 'pick-axe' and
                      i.status != Item.CURSED), None)
+        if pick is None:
+            # a dwarvish mattock digs too, but it is two-handed (wield.c: can't wield it over a shield): take an
+            # uncursed shield off first; wear_best_stuff puts it back once Excalibur is re-wielded
+            pick = next((i for i in agent.inventory.items if i.is_unambiguous() and
+                         i.object.name == 'dwarvish mattock' and i.status != Item.CURSED), None)
+            shield = agent.inventory.items.off_hand
+            if pick is not None and shield is not None and shield.is_armor() and shield.status == Item.CURSED:
+                pick = None
         est = agent.nutrition() if hasattr(agent, 'nutrition') else None
         holes = int(utils.isin(lv.objects, G.TRAPS).sum())
         boulders = int(self.soko_boulders().sum()) if os.environ.get("JF_SOKO_GUARD") == "1" else \
@@ -1602,9 +1610,18 @@ class GlobalLogic:
             return False     # wait for the window's end (the caller keeps the level while we wait)
         self._dig_waiting = False
         d = agent.calc_direction(ay - 1, ax, by - 1, bx)
+        shield = agent.inventory.items.off_hand
+        if pick.object.name == 'dwarvish mattock' and shield is not None and shield.is_armor() and shield.equipped:
+            try:
+                agent.inventory.takeoff(shield)
+                agent.inventory.items.update(force=True)
+            except (AgentPanic, AssertionError) as e:
+                agent.log(f'SOKO dig-break: shield would not come off: {e}')
+                return None
+            agent.log('SOKO dig-break: took the shield off for the mattock')
         letter = agent.inventory.items.get_letter(pick)
         agent.log(f'SOKO BOTHACK {tag}: monster pinned behind the boulder at {(bx, by)}: breaking it with the '
-                  f'pick-axe ({boulders} boulders, {holes} holes, nutrition ~{est:.0f}); Luck -1, no prayer until the '
+                  f'{pick.object.name} ({boulders} boulders, {holes} holes, nutrition ~{est:.0f}); Luck -1, no prayer until the '
                   f'next turn % 600')
         t0 = agent.blstats.time
         retry = t0 < getattr(agent, '_luck_penalty_until', -1)

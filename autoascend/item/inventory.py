@@ -1872,6 +1872,7 @@ class Inventory:
             return
         key = (*level.key(), y, x)
         self._dig_stash = (*key, agent.blstats.time)
+        self._dig_stash_entered = False
         self.unreachable_items_until[key] = agent.blstats.time + 100000
 
     def _dig_stash_fetch(self):
@@ -1887,6 +1888,13 @@ class Inventory:
             return False
         if any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
             return False
+        # fetch as soon as we've been in the shop and walked out again (sdd0: 4 of 7 stashes were left behind --
+        # the tour walked to the stairs while blocked or unaffordable food kept the browse timer running)
+        inside = bool(level.shop_interior[bl.y, bl.x])
+        if inside:
+            self._dig_stash_entered = True
+        elif getattr(self, '_dig_stash_entered', False) or bl.time - t0 > 100:
+            return True
         if bl.time - t0 > jf_config.SHOP_DROPDIG_MAX or bl.gold < 20 or bl.hunger_state >= Hunger.WEAK or \
                 self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL:
             return True
