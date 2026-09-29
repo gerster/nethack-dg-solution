@@ -416,6 +416,7 @@ class Character:
             cap = 1000
         elif self.agent.blstats.time < getattr(self.agent, '_wounded_legs_until', -1):
             cap = max(0, cap - 100)   # wounded legs ('Your legs are in no shape for kicking'): at least one side
+        self.agent._cap_raw = cap   # B14: the cap before the audit's bound (the bound is clamped against it)
         bound = getattr(self.agent, '_cap_bound', None)
         if bound is not None and self.agent.blstats.time < bound[1]:
             cap = min(cap, bound[0])   # the game's own encumbrance showed the cap is lower (agent._weight_audit)

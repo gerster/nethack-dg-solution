@@ -102,6 +102,12 @@ WEAK_PRAYER_GAP = 1200
 # B1: eat.c rotted = age / (10 + rn2(20)); sick at rotted > 3, tainted > 5, and kill corpses are never cursed
 # (mkobj.c) -- so anything under 40 turns is safe. 30 left ~75 fresh corpses per batch to expire.
 CORPSE_MAX_AGE = 39
+# B1: eat from a stack of same-kind corpses when the recorded (first-kill) age is fresh (see eat_corpses_from_ground)
+EAT_STACKS = True
+# B11: record a kill's corpse age only if that corpse's glyph shows on the square (else: no drop, unknown age)
+CORPSE_GLYPH_CHECK = True
+# B12: an object seen in a doorway remembered as a closed door clears the closed door (agent.update_level)
+DOOR_OBJECT_FIX = True
 FAINT_ESTIMATE_MARGIN = 90
 # Gehennom (dive_logic.valley_step, valley_sneak, valley_retreat, gehennom_escape): walk the Valley of the Dead
 # to its '>' (fixed map in valley.py), digging through its three locked secret doors with the pick-axe; never

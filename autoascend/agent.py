@@ -959,6 +959,10 @@ class Agent:
                 recorded = []
                 for y, x in zip(*utils.isin(mons, [glyph]).nonzero()):
                     # TODO: it works because level.items is updated in `inventory.check_items`
+                    # B11 (disc17 s10277): a garter snake leaves a corpse 1 time in 4 (mon.c corpse_chance); the kill was
+                    # recorded as fresh over an older, tainted one. A new corpse lands on top, so require its glyph now.
+                    if jf_config.CORPSE_GLYPH_CHECK and self.glyphs[y, x] != corpse_glyph:
+                        continue
                     if all(map(lambda item: item.is_corpse() and item.monster_id != monster_id, level.items[y, x])):
                         level.corpses_to_eat[y, x][monster_id] = self.blstats.time
                         recorded.append((int(y), int(x)))
@@ -1154,6 +1158,13 @@ class Agent:
         mask = utils.isin(self.glyphs, G.MONS, G.PETS, G.BODIES, G.OBJECTS, G.STATUES)
         level.seen[mask] = True
         level.walkable[mask & (level.objects == -1)] = True
+        # B12 (disc17 s10279, 54k turns in a closet): a door remembered closed but now showing an object can't be closed
+        # any more (objects never lie in a closed doorway) -- it was opened or broken; forget the closed door
+        if jf_config.DOOR_OBJECT_FIX:
+            stale = utils.isin(self.glyphs, G.BODIES, G.OBJECTS) & utils.isin(level.objects, G.DOOR_CLOSED)
+            if stale.any():
+                level.objects[stale] = -1
+                level.walkable[stale] = True
 
         mask = utils.isin(self.glyphs, G.WALL, G.DOOR_CLOSED, G.BARS)
         level.seen[mask] = True
@@ -1927,10 +1938,14 @@ class Agent:
         est = 0 if excess <= 0 else (5 if wc <= 1 else min((excess * 2 // wc) + 1, 5))
         real = int(self.blstats.carrying_capacity)
         key = (est, real, total)
-        if real > est and est == 0 and total > 0:
+        n_game = int((self.last_observation['inv_letters'] != 0).sum()) if self.last_observation is not None else -1
+        if real > est and est == 0 and total > 0 and len(items) == n_game:
             # the game says we're over capacity (hack.c calc_capacity: inv_weight() > weight_cap()), so the real cap
-            # is below what we carry: wounded legs (-100 each) aren't in NLE's status. Keep under that bound a while
-            self._cap_bound = (total - 1, self.blstats.time + 100)
+            # is below what we carry: wounded legs (-100 each) aren't in NLE's status. Keep under that bound a while.
+            # B14 (disc17 s10280): only with a fresh inventory (a just-worn plate mail not yet parsed gave bound 358 and
+            # the pack planner dropped sword, wands, rings, bag), and never below the cap - 200 (weight_cap: legs only)
+            raw = getattr(self, '_cap_raw', wc)
+            self._cap_bound = (max(total - 1, raw - 200), self.blstats.time + 100)
         key = (est, real, total)
         if est != real and getattr(self, '_weight_audit_last', None) != key:
             self._weight_audit_last = key
@@ -3455,8 +3470,12 @@ class Agent:
         oldest = os.environ.get("JF_EAT_OLDEST") == "1"
         age_of = lambda e: level.corpses_to_eat.get((e[0], e[1]), {}).get(e[2], self.blstats.time)
         order = (lambda e: (dis[e[0], e[1]] > 8, age_of(e), dis[e[0], e[1]])) if oldest else (lambda e: dis[e[0], e[1]])
+        cand = to_eat
         to_eat = sorted(filter(lambda e: dis[e[0], e[1]] != -1 and (max_dist is None or dis[e[0], e[1]] <= max_dist),
                                to_eat), key=order)
+        if trace:
+            self.log(f'EATTRACE pick max_dist={max_dist}: cand={[(int(y), int(x), int(dis[y, x])) for y, x, _ in cand]} '
+                     f'-> {[(int(y), int(x)) for y, x, _ in to_eat[:3]]}')
         if not to_eat:
             yield False
 
@@ -3466,7 +3485,12 @@ class Agent:
             if not yielded:
                 yielded = True
                 yield True
-            self.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 255, 0), is_path=True))
+            try:
+                self.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 255, 0), is_path=True))
+            except AgentPanic as e:
+                if trace:
+                    self.log(f'EATTRACE go_to ({target_y},{target_x}) interrupted: {str(e)[:80]}')
+                raise
 
         # TODO: checking level.corpses_to_eat again (moving to non-existing corpses often)
         if (target_y, target_x) in level.corpses_to_eat and monster_id in level.corpses_to_eat[target_y, target_x]:
@@ -3474,10 +3498,16 @@ class Agent:
             if level.shop[target_y, target_x]:
                 del level.corpses_to_eat[target_y, target_x]
                 return
+            if trace:
+                self.log(f'EATTRACE at ({target_y},{target_x}) age {self.blstats.time - corpse_age}: below='
+                         f'{[(i.text[:30], i.count) for i in self.inventory.items_below_me if i.is_corpse()]}')
             for item in self.inventory.items_below_me:
                 # a stack of same-kind corpses has one merged (averaged) age we can't know: 'There are 2
                 # raven corpses here; eat one?' -> 'Ulch - that meat was tainted!', dead at Dlvl 22
-                if item.is_corpse() and item.monster_id == monster_id and item.count == 1:
+                # EAT_STACKS (B1): our record is the FIRST kill's turn (later kills on the square aren't recorded) and
+                # invent.c merged() averages ages by quantity, so the stack is never older than the record
+                if item.is_corpse() and item.monster_id == monster_id and \
+                        (item.count == 1 or jf_config.EAT_STACKS):
                     if self._is_corpse_editable(monster_id, corpse_age):
                         if not yielded:
                             yielded = True
