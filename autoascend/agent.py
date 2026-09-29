@@ -1154,7 +1154,9 @@ class Agent:
         self._update_level_corpses()
         # (the dive only: in the spawn-limited grind the loop costs steps, not score, and a change there reshuffles
         # every game)
-        if jf_config.SESSILE_MEMORY and self.global_logic.dive.diving:
+        # (2026-09-29) all game long now: the grind's check_items / open_visit_search walked into molds and floating
+        # eyes ~300 times per 12 games in disc13 (a reshuffle of the grind no longer matters)
+        if jf_config.SESSILE_MEMORY:
             self._update_level_sessile(level)
         if jf_config.PIT_AWARE_FIGHT:
             self._update_pit_state()
