@@ -2017,7 +2017,11 @@ class GlobalLogic:
             return None
         holes = utils.isin(lv.objects, G.TRAPS)
         boulders = utils.isin(agent.glyphs, G.BOULDER)
-        passable = (lv.walkable | boulders) & ~holes
+        # Sokoban is walled in and premapped: anything but a wall, bars or a hole will do (the prize room behind the
+        # unsolved part isn't 'walkable' yet -- its sleepers and items hide the floor; smokesk: 'no path' 4 of 4)
+        walls = utils.isin(lv.objects, G.WALL) | utils.isin(agent.glyphs, G.WALL) | \
+            utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS)
+        passable = ~walls & ~holes
         from collections import deque
         start = (bl.y, bl.x)
         prev = {start: None}

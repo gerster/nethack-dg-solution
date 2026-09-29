@@ -522,9 +522,20 @@ class Agent:
                 self.log(f'EV CORPSE gone {MON.permonst(k[3] + nh.GLYPH_MON_OFF).mname} age={now - k[4]} '
                          f'satiated_in_window={w["sat"]}')
 
+    _TIMEOUT_ZERO_MSGS = ('feeling of reconciliation', 'glimpse a four-leaf clover', 'brushed your')
+
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
         done = self.update_message_and_popup(observation)
+        # (port 2026-09-29) pray.c dosacrifice(): 'You have a feeling of reconciliation' = the prayer timeout just hit 0
+        # (and Luck < 0 was reset); a four-leaf clover / 'something brushed your foot' = it already was 0. Either way a
+        # prayer is safe now (the angry-god branch prints other messages).
+        if jf_config.SACRIFICE_TIMEOUT_SIGNAL and self.message and \
+                any(m in self.message for m in self._TIMEOUT_ZERO_MSGS) and getattr(self, 'blstats', None) is not None:
+            if getattr(self, '_prayer_timeout_zero_turn', None) != self.blstats.time:
+                self._prayer_timeout_zero_turn = self.blstats.time
+                self._luck_penalty_until = -1
+                self.log('PRAYER timeout is 0 (sacrifice message): prayer safe')
         if os.environ.get("JF_LOG_EVENTS") == "1":
             self._log_events()
         if os.environ.get("JF_NUTRITION") == "1":
@@ -1181,6 +1192,9 @@ class Agent:
         if not certain_death and self.prayer_failed and self.last_prayer_turn is not None and \
                 self.blstats.time - self.last_prayer_turn < self.PRAYER_FAILURE_WAIT:
             return False
+        zero = getattr(self, '_prayer_timeout_zero_turn', None)
+        if zero is not None and (self.last_prayer_turn is None or self.last_prayer_turn < zero):
+            return True     # the game told us the timeout is 0 (SACRIFICE_TIMEOUT_SIGNAL)
         return (
                 (self.last_prayer_turn is None and self.blstats.time > (100 if jf_config.EXACT_PRAYER else 300)) or
                 (self.last_prayer_turn is not None and self.blstats.time - self.last_prayer_turn > limit)

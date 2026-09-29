@@ -454,6 +454,9 @@ BLOCKED_TILE_FORBID = True
 # SOKO_BREAKTHROUGH (ON, bug fix 2026-09-29): break through to the Sokoban prize instead of dropping the top level
 SOKO_BREAKTHROUGH = True
 
+# SACRIFICE_TIMEOUT_SIGNAL (ON, port 2026-09-29): sacrifice messages that mean 'prayer timeout 0' make prayer safe
+SACRIFICE_TIMEOUT_SIGNAL = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
