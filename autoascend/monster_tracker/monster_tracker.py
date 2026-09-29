@@ -32,10 +32,11 @@ class MonsterTracker:
             self.agent.step(A.Command.WHATIS, iter(['M']))
             if 'No monsters are currently shown on the map.' in self.agent.message:
                 return {}
-            try:
-                index = self.agent.popup.index('All monsters currently shown on the map:')
-            except IndexError:
-                assert 0, (self.agent.message, self.agent.popup)
+            # (bug fix 2026-09-29) list.index raises ValueError, not IndexError, and pager.c also says 'Monsters currently
+            # shown near you:' -- take any header line, else a normal panic (6 uncaught ValueErrors in disc6/7)
+            index = next((i for i, l in enumerate(self.agent.popup) if 'currently shown' in l), None)
+            if index is None:
+                raise AgentPanic(f'monster list not found: {self.agent.message[:60]!r} {self.agent.popup[:2]!r}')
             regex = re.compile(r"^<(\d+),(\d+)>  ([\x00-\x7F])  ([a-zA-z-,' ]+)$")
 
             monsters = {}
