@@ -5096,6 +5096,12 @@ class DiveLogic:
                             logged.add((level.key(), p))
                             agent.log(f'RETURN up stairs at {p} known from their destination {d[0]}')
                         exits.append((int(p[0]), int(p[1])))
+        if exits and level.dungeon_number == Level.SOKOBAN and os.environ.get("JF_SOKO_EXIT") == "1":
+            dis = agent.bfs()
+            if all(dis[int(y), int(x)] == -1 for y, x in exits):
+                r = agent.global_logic._soko_endgame_push(exit_to={(int(y), int(x)) for y, x in exits})
+                if r is False:
+                    return
         if exits and self._take_stairs(exits, direction):
             return
         self.exploration(None).until(agent, self._budgeted(lambda: any(

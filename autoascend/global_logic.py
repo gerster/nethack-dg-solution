@@ -1118,7 +1118,7 @@ class GlobalLogic:
             self.agent.log(f'SOKO BOTHACK level {lv.key()} recognised as {tag}')
         return tags[lv.key()]
 
-    def _soko_endgame_push(self):
+    def _soko_endgame_push(self, exit_to=None):
         """(ours) JF_SOKO_ENDGAME: the boulder count fell off BotHack's table (one below its last entry in all 14
         prayP1/C2 drops: a monster's wand of digging destroyed one, or the remembered boulder map dropped a phantom)
         while holes remain. Exact search instead of a drop: BFS over orthogonal pushes (never walking onto an open
@@ -1129,11 +1129,16 @@ class GlobalLogic:
         lv = agent.current_level()
         H, W = lv.walkable.shape
         holes0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
-        if not holes0:
+        # (ours) JF_SOKO_EXIT: exit_to = the down stairs -- the goal becomes 'a walk to them opens up' (w4s: 38/216
+        # games stuck > 2000 turns in 'return to main dungeon' on a Sokoban level, sealed in by their own boulders)
+        if not holes0 and exit_to is None:
             return None
         bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else utils.isin(agent.glyphs, G.BOULDER)
         B0 = frozenset((int(y), int(x)) for y, x in zip(*bmap.nonzero()))
         stairs = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP | G.STAIR_DOWN).nonzero()))
+        fail_key = (lv.key(), B0, holes0, (int(agent.blstats.y), int(agent.blstats.x)))
+        if exit_to is not None and fail_key in self.__dict__.setdefault('_exit_fail', set()):
+            return None     # searched this exact position already: nothing opens (don't re-run a 30k-state BFS)
         floor = lv.walkable.copy()
         for (y, x) in B0 | holes0:
             floor[y, x] = True          # boulder squares and holes are floor under them
@@ -1157,7 +1162,12 @@ class GlobalLogic:
         goal = None
         while q and len(prev) < 30000:
             B, Hs, P, depth = q.popleft()
-            if len(Hs) < len(holes0):
+            if exit_to is not None:
+                Rg = reach(P, B, Hs)
+                if Rg & exit_to:
+                    goal = (B, Hs, min(Rg))
+                    break
+            elif len(Hs) < len(holes0):
                 goal = (B, Hs, min(reach(P, B, Hs)))
                 break
             if depth >= 25:
@@ -1178,6 +1188,13 @@ class GlobalLogic:
                     if key not in prev:
                         prev[key] = ((B, Hs, min(R)), (pp, (dy, dx)))
                         q.append((B2, H2, (by, bx), depth + 1))
+        if goal is None and exit_to is not None:
+            self._exit_fail.add(fail_key)
+            if getattr(self, '_exit_logged', None) != (lv.key(), len(B0)):
+                self._exit_logged = (lv.key(), len(B0))
+                agent.log(f'SOKO EXIT no push sequence reaches the stairs {sorted(exit_to)} ({len(B0)} boulders, '
+                          f'{len(prev)} states)')
+            return None
         if goal is None:
             agent.log(f'SOKO ENDGAME no push sequence fills a hole ({len(B0)} boulders, {len(holes0)} holes, {len(prev)} states)')
             return None
@@ -1190,7 +1207,11 @@ class GlobalLogic:
         if not seq:
             return None
         (py, px), (dy, dx) = seq[0]
-        if getattr(self, '_endgame_logged', None) != (lv.key(), len(holes0), len(B0)):
+        if exit_to is not None:
+            if getattr(self, '_exit_logged', None) != (lv.key(), len(B0), 'go'):
+                self._exit_logged = (lv.key(), len(B0), 'go')
+                agent.log(f'SOKO EXIT sealed in: {len(seq)} pushes open the way to the stairs')
+        elif getattr(self, '_endgame_logged', None) != (lv.key(), len(holes0), len(B0)):
             self._endgame_logged = (lv.key(), len(holes0), len(B0))
             agent.log(f'SOKO ENDGAME off BotHack\'s table: {len(B0)} boulders, {len(holes0)} holes -> {len(seq)} pushes to fill one')
         try:
