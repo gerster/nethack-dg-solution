@@ -448,6 +448,9 @@ ELBERETH_DIG_WAND = True
 # REST_STALEMATE (ON, bug fix 2026-09-29): stop an Elbereth rest held 100 turns at >= 90% HP (150 turns off)
 REST_STALEMATE = True
 
+# BLOCKED_TILE_FORBID (ON, bug fix 2026-09-29): a tile a monster blocked 20 times in 200 turns is avoided for 100
+BLOCKED_TILE_FORBID = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():

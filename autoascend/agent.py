@@ -1818,6 +1818,18 @@ class Agent:
         if (expected_y != self.blstats.y or expected_x != self.blstats.x) \
                 and self.monster_tracker.monster_mask[expected_y, expected_x]:
             # TODO: consider handling it in different way, since this situation is sometimes expected
+            # (bug fix 2026-09-29) the same blocked tile over and over (disc1 s62801: 304 times at (10,33) over 1100
+            # turns of open_visit_search): after 20 blocks within 200 turns keep paths off it for 100 turns
+            key = (*self.current_level().key(), expected_y, expected_x)
+            cnt = self.__dict__.setdefault('_blocked_tiles', {})
+            n, t0 = cnt.get(key, (0, self.blstats.time))
+            if self.blstats.time - t0 > 200:
+                n, t0 = 0, self.blstats.time
+            cnt[key] = (n + 1, t0)
+            if n + 1 >= 20 and jf_config.BLOCKED_TILE_FORBID:
+                self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 100
+                cnt.pop(key, None)
+                self.log(f'GOTO tile {(expected_y, expected_x)} blocked by a monster 20 times: avoiding it for 100 turns')
             raise AgentPanic(f'Monster on a next tile when moving: ({expected_y},{expected_x})')
 
         # (ours) JF_SOKO_GUARD: in Sokoban only the solver pushes boulders (it steps with direction(), not move()).
