@@ -438,6 +438,9 @@ UNBOX = True
 HEAL_BEFORE_WAND = True
 LR_TELEPORT = True
 
+# UNSTICK_BLINDFOLD (ON, bug fix 2026-09-29): retry removing a worn blindfold/towel; pray for a cursed one
+UNSTICK_BLINDFOLD = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():

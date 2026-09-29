@@ -1139,6 +1139,8 @@ class GlobalLogic:
         fail_key = (lv.key(), B0, holes0, (int(agent.blstats.y), int(agent.blstats.x)))
         if exit_to is not None and fail_key in self.__dict__.setdefault('_exit_fail', set()):
             return None     # searched this exact position already: nothing opens (don't re-run a 30k-state BFS)
+        if fail_key in self.__dict__.setdefault('_endgame_giveup', set()):
+            return None     # a push here was refused 30 times (a pinned monster): leave it to the level logic
         floor = lv.walkable.copy()
         for (y, x) in B0 | holes0:
             floor[y, x] = True          # boulder squares and holes are floor under them
@@ -1220,6 +1222,19 @@ class GlobalLogic:
                 return False
             with agent.atom_operation():
                 agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
+            msg = agent.message or ''
+            if 'monster behind the boulder' in msg or 'but in vain' in msg:
+                # (bug fix 2026-09-29) a refused push takes no game time: b22_0 s47356 pushed N ~90000 times per 500
+                # turns. Search (a turn: the monster may move off), and after 30 refusals give this position up
+                # (it counts as searched, so the next call returns None and the level logic moves on).
+                k = (lv.key(), py, px, dy, dx, len(B0))
+                n = self.__dict__.setdefault('_endgame_refused', {}).get(k, 0) + 1
+                self._endgame_refused[k] = n
+                if n >= 30:
+                    self.__dict__.setdefault('_endgame_giveup', set()).add(fail_key)
+                    agent.log(f'SOKO ENDGAME push {(py, px)}+{(dy, dx)} refused {n} times: giving up this position')
+                agent.search()
+                return False
             self._soko_last_push_t = agent.blstats.time
         except (AgentPanic, AssertionError):
             agent.search()
@@ -2400,6 +2415,7 @@ class GlobalLogic:
                 # boxed in by diagonal squeezes while carrying > 600 (jf_config.UNSQUEEZE)
                 self.agent.unsqueeze(),
                 self.agent.unbox_boulders(),
+                self.agent.unstick_blindfold(),
             ])
             .preempt(self.agent, [
                 self.follow_guard(),

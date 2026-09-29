@@ -2591,6 +2591,42 @@ class Agent:
         self.inventory.arrange_items().run()
         self.inventory.unreachable_items_until[self.inventory._here()] = self.blstats.time + 5000
 
+    @utils.debug_log('unstick_blindfold')
+    @Strategy.wrap
+    def unstick_blindfold(self):
+        """(bug fix 2026-09-29) a blindfold/towel still worn after a FEYE blind attack: b22_0 s49718 put on a cursed towel,
+        '_feye_blindfold_stuck' was set once and never retried, and it stayed blind for ~10000 turns (its towel was
+        uncursed by then). Retry REMOVE every 50 turns; while it's cursed, pray when safe (pray.c: TROUBLE_CURSED_BLINDFOLD
+        is a major trouble)."""
+        if not jf_config.UNSTICK_BLINDFOLD or self.character.prop.polymorph:
+            yield False
+        worn = next((i for i in self.inventory.items if i.objs and i.objs[0].name in self._FEYE_TOOLS and i.equipped),
+                    None)
+        if worn is None or self.blstats.time - getattr(self, '_unstick_try', -999) < 50:
+            yield False
+        yield True
+        self._unstick_try = self.blstats.time
+        if worn.status == Item.CURSED:
+            if not self.prayer_failed and self.is_safe_to_pray(800):
+                self.log(f'UNSTICK praying for the cursed {worn.text!r}')
+                self._pray_reason = 'cursed blindfold'
+                self.pray()
+            return
+        letter = self.inventory.items.get_letter(worn)
+
+        def remove():
+            if 'What do you want to remove?' in self.single_message:
+                yield letter
+
+        self.step(A.Command.REMOVE, remove())
+        self.inventory.items.update(force=True)
+        if not any(i.objs and i.objs[0].name in self._FEYE_TOOLS and i.equipped for i in self.inventory.items):
+            self._feye_blindfold_stuck = False
+            self.log(f'UNSTICK removed {worn.text!r}')
+        elif 'cursed' in (self.message or ''):
+            worn.status = Item.CURSED
+            self.log(f'UNSTICK {worn.text!r} is cursed')
+
     @utils.debug_log('unbox_boulders')
     @Strategy.wrap
     def unbox_boulders(self):
