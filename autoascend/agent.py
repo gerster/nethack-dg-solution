@@ -3686,7 +3686,10 @@ class Agent:
                 dpt = sum(escalation.their_dpt(m[3].mname, self.blstats.armor_class) for m in adj)
             except Exception:  # noqa: BLE001
                 adj, dpt = [], 0
-            if adj and dpt > 0 and self.blstats.hitpoints < jf_config.EARLY_ESCAPE_TTD * dpt and \
+            # Fainting: helpless for turns at a time, any attacker lands free hits (dev7 s20? 37602: Uruk-hai, 80 -> 9 HP
+            # while Fainting, died holding a wand of digging and a teleport scroll)
+            fainting = self.blstats.hunger_state >= Hunger.FAINTING
+            if adj and dpt > 0 and (fainting or self.blstats.hitpoints < jf_config.EARLY_ESCAPE_TTD * dpt) and \
                     not self.current_level().shop[y, x] and self._instant_escape_ok():
                 items = list(self.inventory.items)
                 dig = next((i for i in items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
@@ -3727,7 +3730,9 @@ class Agent:
             # (bug fix 2026-09-29) at a hit or two from death, an instant escape beats Elbereth (engraving costs the turn and
             # monsters sometimes ignore it): b21_0 s43725 engraved at 2/79 HP carrying a wand of digging and was bitten
             # to death while engraving
-            desperate = self.blstats.hitpoints <= max(5, self.blstats.max_hitpoints // 10) and self._instant_escape_ok()
+            desperate = (self.blstats.hitpoints <= max(5, self.blstats.max_hitpoints // 10) or
+                         (jf_config.EARLY_ESCAPE and self.blstats.hunger_state >= Hunger.FAINTING)) and \
+                self._instant_escape_ok()
             if adjacent and jf_config.LR_ELBERETH and self.current_level().dungeon_number != 1 and not desperate:
                 dive = self.global_logic.dive
                 close = dive._near_hostiles(radius=3)
