@@ -1604,7 +1604,10 @@ class Inventory:
             yield False
         bl = self.agent.blstats
         hurt = bl.hitpoints < max(15, bl.max_hitpoints // 2)
-        for item in self.agent.inventory.items_below_me:
+        for item in list(self.agent.inventory.items_below_me):
+            # checking one container re-reads the pile: a later item of the old list is stale (25 asserts in disc12)
+            if item not in self.agent.inventory.items_below_me:
+                continue
             if item.is_possible_container():
                 # an unidentified bag may be a bag of tricks: 'It develops a huge set of teeth and bites
                 # you!' (d10) killed an XL1 that had just prayed out of a bear trap
@@ -1617,6 +1620,8 @@ class Inventory:
                     fail_msg = self.agent.untrap_container_below_me()
                     if fail_msg is not None and check_if_triggered_container_trap(fail_msg):
                         raise AgentPanic('triggered trap while looting')
+                    if item not in self.agent.inventory.items_below_me:
+                        continue
                 self.check_container_content(item)
         if not yielded:
             yield False

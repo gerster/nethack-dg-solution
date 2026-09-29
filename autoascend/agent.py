@@ -2286,7 +2286,11 @@ class Agent:
         if from_y == to_y and from_x == to_x:
             return [(to_y, to_x)]
 
-        if dis is None:
+        if dis is None or dis[from_y, from_x] != 0:
+            # (bug fix 2026-09-29) a distance map from another origin (a stale BFS cache after a displacement) made
+            # the walk back find no neighbour one step closer: 'assert chosen is not None' 45 times in disc12
+            if dis is not None:
+                self.last_bfs_step = -1
             dis = self.bfs(from_y, from_x)
 
         assert dis[to_y, to_x] != -1
