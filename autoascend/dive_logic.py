@@ -1653,8 +1653,11 @@ class DiveLogic:
         level = agent.current_level()
         # (bug fix 2026-09-29) Minetown may not be identified yet (disc5 s10106: 3 murders on Mines 3 while hallucinating):
         # dungeon.def puts it on Mines level 3 or 4; a known shop or altar also means town-like peacefuls
+        # (fix 2026-09-29) a Mines 3/4 level counts only with town features (doors, fountains, an altar -- Mines fillers have
+        # none, see _hunt_level_ok): otherwise hallucinating bots ping-ponged 3 <-> 4 (id2, 130 stair trips)
+        town_features = utils.isin(level.objects, G.DOORS, G.FOUNTAIN, G.ALTAR).any()
         maybe_town = level.key() == agent.global_logic.minetown_level or \
-            (level.dungeon_number == Level.GNOMISH_MINES and level.level_number in (3, 4)) or \
+            (level.dungeon_number == Level.GNOMISH_MINES and level.level_number in (3, 4) and town_features) or \
             level.shop.any() or bool(level.altars)
         if not agent.character.prop.hallu or not maybe_town:
             yield False
