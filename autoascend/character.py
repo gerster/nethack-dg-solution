@@ -61,6 +61,9 @@ ALL_SPELL_CATEGORIES = [
 ]
 
 
+_NYMPH_MLET = nh.permonst(nh.glyph_to_mon([g for g in range(nh.GLYPH_MON_OFF, nh.GLYPH_MON_OFF + nh.NUMMONS) if nh.permonst(nh.glyph_to_mon(g)).mname == 'water nymph'][0])).mlet
+
+
 class Property:
     def __init__(self, agent):
         self.agent = agent
@@ -396,7 +399,18 @@ class Character:
         # TODO: levitation, etc
         # hack.c weight_cap(): 25 * (ACURRSTR + Con) + 50, at most MAX_CARR_CAP 1000 (NLE's STR25 is ACURRSTR);
         # levitating it is 1000; each wounded leg takes 100
-        cap = min(1000, (self.agent.blstats.strength_percentage + self.agent.blstats.constitution) * 25 + 50)
+        cap = (self.agent.blstats.strength_percentage + self.agent.blstats.constitution) * 25 + 50
+        g = self.agent.glyphs[self.agent.blstats.y, self.agent.blstats.x]
+        if self.self_glyph is not None and g != self.self_glyph and nh.glyph_is_monster(g):
+            # polymorphed (disc13: a quaff-tested polymorph made a 47-weight pack 'Stressed'): the form's size
+            pm = nh.permonst(nh.glyph_to_mon(g))
+            if pm.mlet == _NYMPH_MLET:
+                cap = 1000
+            elif not pm.cwt:
+                cap = cap * pm.msize // 2                        # MZ_HUMAN
+            elif not (pm.mflags2 & 0x04000000) or pm.cwt > 1450:  # M2_STRONG, WT_HUMAN
+                cap = cap * pm.cwt // 1450
+        cap = min(1000, cap)
         obs = self.agent.last_observation
         if obs is not None and int(obs['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV:
             cap = 1000

@@ -1905,9 +1905,11 @@ class Agent:
             n = self.__dict__.setdefault('_weight_audit_n', [0])
             n[0] += 1
             if n[0] <= 40:
-                heavy = sorted(zip(ws, (i.text for i in items)), reverse=True)[:5]
+                heavy = sorted(zip(ws, (i.text for i in items)), reverse=True)
+                heavy = [(w, t[:40]) for w, t in heavy if w > 0]
+                poly = self.character.prop.polymorph
                 self.log(f'WEIGHT audit: model says level {est} (carried {total}, cap {wc}) but the game says {real}; '
-                         f'heaviest {heavy}')
+                         f'poly={poly} legs={self.blstats.time < getattr(self, "_wounded_legs_until", -1)} items {heavy}')
 
     def kick(self, y, x=None):
         if self.blstats.time < self._no_kick_until:
