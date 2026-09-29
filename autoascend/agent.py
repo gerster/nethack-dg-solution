@@ -1864,6 +1864,13 @@ class Agent:
     def kick(self, y, x=None):
         if self.blstats.time < self._no_kick_until:
             raise AgentPanic('legs too wounded to kick')
+        if int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV:
+            # dokick.c: a levitating hero has "nothing to brace yourself against" and the kick takes no time; a
+            # quaff-tested potion of levitation made the door loop spin into the turn-inactivity guard (disc10
+            # 6621 ended on Dlvl 1). Wait the float out a little and let the caller pick something else.
+            self._no_kick_until = self.blstats.time + 15
+            self.search(5)
+            raise AgentPanic('levitating: cannot kick')
         with self.panic_if_position_changes():
             with self.atom_operation():
                 self.step(A.Command.KICK)
@@ -1872,6 +1879,9 @@ class Agent:
                     self._no_kick_until = self.blstats.time + 100
                     raise AgentPanic('legs too wounded to kick')
                 self.direction(self.calc_direction(self.blstats.y, self.blstats.x, y, x))
+                if 'nothing to brace yourself against' in self.message:
+                    self._no_kick_until = self.blstats.time + 15
+                    raise AgentPanic('levitating: cannot kick')
 
     def search(self, max_count=1):
         assert max_count >= 1
