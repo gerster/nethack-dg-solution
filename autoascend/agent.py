@@ -1159,9 +1159,9 @@ class Agent:
         level.seen[mask] = True
         level.walkable[mask & (level.objects == -1)] = True
         # B12 (disc17 s10279, 54k turns in a closet): a door remembered closed but now showing an object can't be closed
-        # any more (objects never lie in a closed doorway) -- it was opened or broken; forget the closed door
+        # any more (objects never lie in a closed doorway or a wall) -- opened, broken or dug; forget it
         if jf_config.DOOR_OBJECT_FIX:
-            stale = utils.isin(self.glyphs, G.BODIES, G.OBJECTS) & utils.isin(level.objects, G.DOOR_CLOSED)
+            stale = utils.isin(self.glyphs, G.BODIES, G.OBJECTS) & utils.isin(level.objects, G.DOOR_CLOSED, G.WALL)
             if stale.any():
                 level.objects[stale] = -1
                 level.walkable[stale] = True
@@ -3672,6 +3672,49 @@ class Agent:
                          f'engr={(self.inventory.engraving_below_me or "")[:10]!r} can_engrave={self.can_engrave()}')
             except Exception as e:  # noqa: BLE001
                 self.log(f'LR gate log failed: {type(e).__name__}: {e}')
+        # EARLY_ESCAPE (B2: 3 deaths with a known teleport scroll, 5 with a wand of digging in disc16-17): a fast hitter
+        # kills from well above the critical-HP gate (disc17 s10278: a leocrotta, 76/113 -> dead in ~2 turns). With a
+        # known instant escape and the adjacent monsters' expected damage (escalation.their_dpt: mhitu.c to-hit x
+        # attacks x speed) able to kill within EARLY_ESCAPE_TTD turns, leave now: dig down, else teleport.
+        if jf_config.EARLY_ESCAPE and not self._critically_low_hp() and self.blstats.carrying_capacity < 4 and \
+                not poly_buffer and self.blstats.hitpoints * 4 < self.blstats.max_hitpoints * 3 and \
+                self.blstats.time - getattr(self, '_early_escape_turn', -99) > 20:
+            try:
+                import escalation
+                y, x = self.blstats.y, self.blstats.x
+                adj = [m for m in self.get_visible_monsters() if utils.adjacent((m[1], m[2]), (y, x))]
+                dpt = sum(escalation.their_dpt(m[3].mname, self.blstats.armor_class) for m in adj)
+            except Exception:  # noqa: BLE001
+                adj, dpt = [], 0
+            if adj and dpt > 0 and self.blstats.hitpoints < jf_config.EARLY_ESCAPE_TTD * dpt and \
+                    not self.current_level().shop[y, x] and self._instant_escape_ok():
+                items = list(self.inventory.items)
+                dig = next((i for i in items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
+                            i.object.name == 'digging' and not self.inventory.is_known_empty(i) and
+                            i.comment != 'EMPT'), None) if jf_config.LAST_RESORT_DIG and self._dig_down_possible() else None
+                tele_ok = jf_config.LR_TELEPORT and self._teleport_possible()
+                scroll = next((i for i in items if i.category == nh.SCROLL_CLASS and i.is_unambiguous() and
+                               i.object.name == 'teleportation'), None) if tele_ok else None
+                twand = next((i for i in items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
+                              i.object.name == 'teleportation' and not self.inventory.is_known_empty(i) and
+                              i.comment != 'EMPT'), None) if tele_ok else None
+                if dig is not None or scroll is not None or twand is not None:
+                    yield True
+                    self._early_escape_turn = self.blstats.time
+                    self.log(f'EARLY ESCAPE hp={self.blstats.hitpoints}/{self.blstats.max_hitpoints} dpt={dpt:.1f} '
+                             f'adj={[m[3].mname for m in adj]}')
+                    if dig is not None:
+                        self._last_resort_dig_turn = self.blstats.time
+                        self.zap(dig, '>')
+                        if 'too hard to dig' in (self.message or ''):
+                            self.global_logic.dive.undiggable.add(self.current_level().key())
+                    elif scroll is not None:
+                        with self.atom_operation():
+                            self.step(A.Command.READ)
+                            self.type_text(self.inventory.items.get_letter(scroll))
+                    else:
+                        self.zap(twand, '.')
+                    return
         if jf_config.LAST_RESORT and self._critically_low_hp() and self.blstats.carrying_capacity < 4 and \
                 not poly_buffer:
             y, x = self.blstats.y, self.blstats.x

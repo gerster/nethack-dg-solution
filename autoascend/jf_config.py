@@ -108,6 +108,9 @@ EAT_STACKS = True
 CORPSE_GLYPH_CHECK = True
 # B12: an object seen in a doorway remembered as a closed door clears the closed door (agent.update_level)
 DOOR_OBJECT_FIX = True
+# B2: use a known dig/teleport escape while HP < EARLY_ESCAPE_TTD x the adjacent monsters' expected damage per turn
+EARLY_ESCAPE = True
+EARLY_ESCAPE_TTD = 3.5
 FAINT_ESTIMATE_MARGIN = 90
 # Gehennom (dive_logic.valley_step, valley_sneak, valley_retreat, gehennom_escape): walk the Valley of the Dead
 # to its '>' (fixed map in valley.py), digging through its three locked secret doors with the pick-axe; never
