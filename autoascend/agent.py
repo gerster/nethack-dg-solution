@@ -1927,6 +1927,11 @@ class Agent:
         est = 0 if excess <= 0 else (5 if wc <= 1 else min((excess * 2 // wc) + 1, 5))
         real = int(self.blstats.carrying_capacity)
         key = (est, real, total)
+        if real > est and est == 0 and total > 0:
+            # the game says we're over capacity (hack.c calc_capacity: inv_weight() > weight_cap()), so the real cap
+            # is below what we carry: wounded legs (-100 each) aren't in NLE's status. Keep under that bound a while
+            self._cap_bound = (total - 1, self.blstats.time + 100)
+        key = (est, real, total)
         if est != real and getattr(self, '_weight_audit_last', None) != key:
             self._weight_audit_last = key
             n = self.__dict__.setdefault('_weight_audit_n', [0])

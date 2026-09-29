@@ -416,6 +416,9 @@ class Character:
             cap = 1000
         elif self.agent.blstats.time < getattr(self.agent, '_wounded_legs_until', -1):
             cap = max(0, cap - 100)   # wounded legs ('Your legs are in no shape for kicking'): at least one side
+        bound = getattr(self.agent, '_cap_bound', None)
+        if bound is not None and self.agent.blstats.time < bound[1]:
+            cap = min(cap, bound[0])   # the game's own encumbrance showed the cap is lower (agent._weight_audit)
         # UNSQUEEZE: boxed in by diagonal squeezes (hack.c cant_squeeze_thru: > 600 carried), keep under 600
         if self.agent.blstats.time < getattr(self.agent, '_squeeze_cap_until', -1):
             cap = min(cap, 550)
