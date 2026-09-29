@@ -2608,7 +2608,6 @@ class GlobalLogic:
                 self.agent.unbox_boulders(),
                 self.agent.gas_escape(),
                 self.agent.unstick_blindfold(),
-                self.agent.feye_blocker(),
             ])
             .preempt(self.agent, [
                 self.follow_guard(),
@@ -2686,5 +2685,7 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.agent.emergency_strategy(),
+                # (moved here 2026-09-29: in the lower list fight2 outranked it and it never ran -- disc9 s10093)
+                self.agent.feye_blocker(),
             ])
         )
