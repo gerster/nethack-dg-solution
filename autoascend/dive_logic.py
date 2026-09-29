@@ -2684,9 +2684,17 @@ class DiveLogic:
             if jf_config.MEDUSA_DIG and self.on_medusa_level() and self.turns_on_level() > 800:
                 return True
             level = self.agent.current_level()
-            return bool(jf_config.STRATEGIC_DIG_TURNS) and self.diving and \
+            # (fix 2026-09-29) time since THIS arrival (turns_on_level counts from the first visit: sok2 ping-ponged Dlvl 7
+            # <-> 8, digging again on every return) and only while the task is to go down (not 'return to main dungeon')
+            arr = getattr(self, '_arrival', None)
+            if arr is None or arr[0] != level.key():
+                self._arrival = (level.key(), self.agent.blstats.time)
+                return False
+            going_down = (self._last_task or '') in ('descend', 'rest before descending') or \
+                str(self._last_task or '').startswith('descend')
+            return bool(jf_config.STRATEGIC_DIG_TURNS) and self.diving and going_down and \
                 level.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) and \
-                self.turns_on_level() > jf_config.STRATEGIC_DIG_TURNS
+                self.agent.blstats.time - arr[1] > jf_config.STRATEGIC_DIG_TURNS
         except Exception:  # noqa: BLE001
             return False
 
