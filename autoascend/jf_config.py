@@ -461,6 +461,9 @@ SACRIFICE_TIMEOUT_SIGNAL = True
 # LUCK_LEDGER (ON, port 2026-09-29): Luck-loss messages block prayer until Luck times out (600 turns per point)
 LUCK_LEDGER = True
 
+# DISORIENTED_PEACEFUL_GUARD (ON, port 2026-09-29): stunned/confused next to a peaceful -> search, never step
+DISORIENTED_PEACEFUL_GUARD = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():

@@ -419,6 +419,22 @@ class Agent:
         if isinstance(action, str):
             assert len(action) == 1
             action = A.ACTIONS[A.ACTIONS.index(ord(action))]
+        # (port 2026-09-29) uhitm.c attack_checks(): no 'Really attack?' while Confused, Stunned or Hallucinating, and
+        # hack.c domove(): a stunned step (a confused one 1 in 5) goes in a random direction -- smoke2 s10053 stepped into
+        # Yawolloh while disoriented by a barrow wight's spell ('Yawolloh gets angry!', then the Watch: 2x 'You murderer!').
+        # While stunned/confused with a peaceful next to us, search instead of moving or attacking.
+        if jf_config.DISORIENTED_PEACEFUL_GUARD and isinstance(action, A.CompassDirection) and \
+                getattr(self, 'blstats', None) is not None and self.last_observation is not None and \
+                not any(w in (self.single_message or '') + ' '.join(self.single_popup or [])
+                        for w in ('direction', 'Where do you want', 'Pick ', 'instructions', 'pick ')) and \
+                not any(self._observation['misc']) and \
+                int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]) & (nh.BL_MASK_STUN | nh.BL_MASK_CONF):
+            y0, x0 = self.blstats.y, self.blstats.x
+            if self.monster_tracker.peaceful_monster_mask[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2].any():
+                if getattr(self, '_disoriented_logged', None) != self.blstats.time:
+                    self._disoriented_logged = self.blstats.time
+                    self.log('DISORIENTED next to a peaceful: searching instead of moving')
+                action = A.Command.SEARCH
         _sa = os.environ.get("JF_SCREEN_AT")
         if _sa and getattr(self, 'blstats', None) is not None and self.blstats.time >= int(_sa) and \
                 not getattr(self, '_screen_dumped', False):
