@@ -2038,7 +2038,8 @@ class Agent:
                 elif 'diagonally into an intact doorway' in self.message:
                     self.current_level().intact_doors[expected_y, expected_x] = True
                 raise AgentPanic(f'agent position do not match after "move": '
-                                 f'expected ({expected_y}, {expected_x}), got ({self.blstats.y}, {self.blstats.x})')
+                                 f'expected ({expected_y}, {expected_x}), got ({self.blstats.y}, {self.blstats.x}) '
+                                 f'msg={(self.message or "")[:70]!r}')
 
     def hands_welded(self):
         """engrave.c/do_wear.c freehand(): a cursed (welded) two-hander, or a cursed weapon with a shield,
