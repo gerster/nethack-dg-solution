@@ -2712,6 +2712,39 @@ class Agent:
             self.step(A.Command.FIGHT)
             self.direction(y, x)
 
+    @utils.debug_log('gas_escape')
+    @Strategy.wrap
+    def gas_escape(self):
+        """(bug fix 2026-09-29) GAS_ESCAPE: inside a stinking cloud (region.c: 'Something is burning your lungs!', 'You cough
+        and spit blood!' blind; the cloud glyph S_poisoncloud when seen) walk out -- disc4 s75121 stood blind in one
+        until dead. Target: the nearest reachable square 4+ from where the gas hit us and not under a visible cloud."""
+        if not jf_config.GAS_ESCAPE:
+            yield False
+        bl = self.blstats
+        msg = self.message or ''
+        cloud = self.glyphs == SS.S_poisoncloud
+        y0, x0 = bl.y, bl.x
+        near_cloud = cloud[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2].any()
+        if 'burning your lungs' in msg or 'You cough' in msg or near_cloud:
+            if bl.time > getattr(self, '_gas_until', -1):
+                self._gas_origin = (y0, x0)
+            self._gas_until = bl.time + 8
+        if bl.time > getattr(self, '_gas_until', -1):
+            yield False
+        oy, ox = self._gas_origin
+        if max(abs(y0 - oy), abs(x0 - ox)) >= 4 and not near_cloud:
+            yield False
+        dis = self.bfs()
+        cand = (dis > 0) & ~cloud
+        ys, xs = np.nonzero(cand)
+        far = [(int(dis[y, x]), int(y), int(x)) for y, x in zip(ys, xs) if max(abs(y - oy), abs(x - ox)) >= 4]
+        if not far:
+            yield False
+        yield True
+        _, ty, tx = min(far)
+        self.log(f'GAS escaping the cloud: {(y0, x0)} -> {(ty, tx)}')
+        self.go_to(ty, tx, max_steps=3)
+
     @utils.debug_log('unstick_blindfold')
     @Strategy.wrap
     def unstick_blindfold(self):
