@@ -845,7 +845,9 @@ class Inventory:
             else:
                 self.agent.step(A.Command.EAT)
             if item in self.items.all_items:
-                while re.search('There (is|are)[a-zA-Z0-9- ]* here; eat (it|one)\?', self.agent.message):
+                # (bug fix 2026-09-29) any name: 'a kobold corpse named #old' has a '#', the old class [a-zA-Z0-9- ] didn't
+                # match, the letter went into the y/n prompt and rep2 s10053 looped until the game ended at T845
+                while re.search(r'There (is|are) .* here; eat (it|one)\?', self.agent.message):
                     self.agent.type_text('n')
                 self.agent.type_text(letter)
                 return True
@@ -853,9 +855,13 @@ class Inventory:
             elif item in self.items_below_me:
                 while ' eat it? [ynq]' in self.agent.message or \
                         ' eat one? [ynq]' in self.agent.message:
-                    if item.text in self.agent.message:
-                        self.type_text('y')
+                    # (bug fix 2026-09-29) names stripped on both sides, and 'n' to anything else (this loop never
+                    # answered a non-matching prompt: an endless loop)
+                    want = re.sub(r' named .*$', '', item.text)
+                    if want in re.sub(r' named [^;]*? here;', ' here;', self.agent.message):
+                        self.agent.type_text('y')
                         return True
+                    self.agent.type_text('n')
                 if "What do you want to eat?" in self.agent.message or \
                         "You don't have anything to eat." in self.agent.message:
                     raise AgentPanic('no food is lying here')
@@ -1853,7 +1859,8 @@ class Inventory:
         if bl.gold < 30 or bl.hunger_state >= Hunger.WEAK or not level.refused_doors or \
                 level.dig_tool_refused is None or bl.time - level.dig_tool_refused > 5000 or \
                 self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or agent.get_visible_monsters() or \
-                getattr(level, 'dig_stash_done', False):
+                getattr(level, 'dig_stash_done', False) or \
+                level.key() in self.__dict__.get('_stash_failed_levels', ()):
             return None
         dis = agent.bfs()
         best = None
@@ -1899,6 +1906,7 @@ class Inventory:
         level = agent.current_level()
         if level.key() != (dn, ln):
             agent.log(f'SHOP_DROPDIG left the level without the tools (dropped at t{t0})')
+            self.__dict__.setdefault('_stash_failed_levels', set()).add((dn, ln))
             self.unreachable_items_until.pop((dn, ln, y, x), None)
             self._dig_stash = None
             return False
@@ -1911,7 +1919,9 @@ class Inventory:
         inside = bool(level.shop_interior[bl.y, bl.x])
         if inside:
             self._dig_stash_entered = True
-        elif getattr(self, '_dig_stash_entered', False) or bl.time - t0 > 100:
+        elif getattr(self, '_dig_stash_entered', False) or bl.time - t0 > 10:
+            # (bug fix 2026-09-29) not in the shop 10 turns after the drop: the dive took over (smoke0: 5 of 7 stashes
+            # were left behind within ~30 turns, then re-dropped on the way back) -- fetch at once
             return True
         if bl.time - t0 > jf_config.SHOP_DROPDIG_MAX or bl.gold < 20 or bl.hunger_state >= Hunger.WEAK or \
                 self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL:
