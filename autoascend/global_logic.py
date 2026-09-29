@@ -1166,6 +1166,22 @@ class GlobalLogic:
         B0 = frozenset((int(y), int(x)) for y, x in zip(*bmap.nonzero()))
         stairs = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP | G.STAIR_DOWN).nonzero()))
         fail_key = (lv.key(), B0, holes0, (int(agent.blstats.y), int(agent.blstats.x)))
+        # (bug fix 2026-09-29) follow a found plan push by push instead of re-searching before every push (a 25-push plan
+        # re-ran a multi-second search 25 times: the disc8 game crawled for minutes of wall clock per few turns)
+        plan = self.__dict__.setdefault('_endgame_plan', {}).get((lv.key(), exit_to is not None))
+        cached = plan.get((B0, holes0)) if plan else None
+        if cached is not None:
+            (py, px), (dy, dx) = cached
+            try:
+                if (agent.blstats.y, agent.blstats.x) != (py, px):
+                    agent.go_to(py, px)
+                    return False
+                with agent.atom_operation():
+                    agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
+                self._soko_last_push_t = agent.blstats.time
+            except (AgentPanic, AssertionError):
+                agent.search()
+            return False
         if exit_to is not None and fail_key in self.__dict__.setdefault('_exit_fail', set()):
             return None     # searched this exact position already: nothing opens (don't re-run a 30k-state BFS)
         if fail_key in self.__dict__.setdefault('_endgame_giveup', set()):
@@ -1250,10 +1266,14 @@ class GlobalLogic:
             return None
         seq = []
         k = goal
+        plan_map = {}
         while prev.get(k) is not None:
-            k, push = prev[k]
+            pk, push = prev[k]
+            plan_map[(pk[0], pk[1])] = push
+            k = pk
             seq.append(push)
         seq.reverse()
+        self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), exit_to is not None)] = plan_map
         if not seq:
             return None
         (py, px), (dy, dx) = seq[0]
