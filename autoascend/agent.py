@@ -2708,7 +2708,9 @@ class Agent:
         eyes = [(None, y, x, None, None) for (k, y, x), t in seen.items()
                 if k == key and bl.time - t <= 50 and utils.adjacent((bl.y, bl.x), (y, x))]
         # (only mobile hostiles within 3 count: disc6 s10093 never fired -- Sokoban's monsters behind boulders are 'near')
-        if not eyes or any(m[3].mname not in self._FIGHT_PASSIVE and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 3
+        # only hostiles that can reach us veto it: disc9 trace of s10093 -- a 1-wide dead-end corridor, the eye below us and a
+        # queue of monsters (x v i d i) stuck behind it, all 'within 3' -- the bot waited there until it starved
+        if not eyes or any(m[3].mname not in self._FIGHT_PASSIVE and utils.adjacent((bl.y, bl.x), (m[1], m[2]))
                            for m in mons):
             yield False
         # (not deferring to _feye_can_safe_attack(): disc5 s10093 still starved -- the 'safe' way existed on paper for 9500
