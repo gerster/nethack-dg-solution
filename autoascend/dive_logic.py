@@ -79,6 +79,8 @@ RANGED_MONSTERS = frozenset((
     'kobold shaman', 'orc shaman', 'gnomish wizard', 'energy vortex', 'yellow light', 'black light',
     'mind flayer', 'master mind flayer', 'titan', 'couatl', 'ki-rin', 'Aleax', 'Angel',
     'nalfeshnee', 'pit fiend', 'balrog', 'djinni', 'storm giant'))
+# monst.c: the AT_GAZE attackers (a gaze reaches us on Elbereth; the floating eye's is passive only)
+_GAZE_MONSTERS = frozenset(('pyrolisk', 'beholder', 'Archon', 'umber hulk', 'Medusa', 'Baalzebub'))
 # XP farm: under-levelled on a fully explored level, wait on the up staircase (escape route)
 # for random spawns instead of descending. 0 disables.
 FARM_TURNS = 0
@@ -1385,6 +1387,8 @@ class DiveLogic:
         mlet = getattr(mon, 'mlet', '')
         cls = ord(mlet) if isinstance(mlet, str) and len(mlet) == 1 else -1
         name = getattr(mon, 'mname', '')
+        if os.environ.get("JF_GAZE_RANGED") == "1" and name in _GAZE_MONSTERS:
+            return True   # (ours) a gaze needs no contact: monst.c AT_GAZE (a pyrolisk burned 3 resting bots to death)
         return cls in (MON.S_HUMAN, MON.S_DRAGON) or name in ('minotaur', 'unknown') or name in RANGED_MONSTERS
 
     def _melee_ignores_elbereth(self, mon):
@@ -1517,6 +1521,9 @@ class DiveLogic:
             self._elbereth_resting = False
             yield False
         yield True
+        if os.environ.get("JF_REST_TRACE") == "1":
+            agent.log(f'REST step: hp={bl.hitpoints}/{bl.max_hitpoints} engr={engraving!r} '
+                      f'near={[(m[3].mname, int(m[0])) for m in near]} msg={(agent.message or "")[:90]!r}')
         if not self._elbereth_resting:
             agent.log(f'ELBERETH rest start: {[m[3].mname for m in near]}')
         self._elbereth_resting = True
