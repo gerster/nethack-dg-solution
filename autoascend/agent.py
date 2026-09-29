@@ -2117,6 +2117,18 @@ class Agent:
             walkable &= ~(level.forbidden_until > self.blstats.time)
         if jf_config.HAZARD_FIXES and self.inventory.items.gloves is None:
             walkable &= ~(level.petrify_until > self.blstats.time)
+        # (bug fix 2026-09-29) SOKO_HOLE_MEMORY: a Sokoban hole under dropped items shows the items, not '^' -- sok1 s10029
+        # fell through one right after a gold golem died on it and lost its plan. Remember holes until seen filled.
+        if level.dungeon_number == Level.SOKOBAN and jf_config.SOKO_HOLE_MEMORY:
+            holes = level.__dict__.setdefault('soko_holes', set())
+            for hy, hx in zip(*utils.isin(self.glyphs, G.TRAPS).nonzero()):
+                holes.add((int(hy), int(hx)))
+            for hy, hx in list(holes):
+                g = self.glyphs[hy, hx]
+                if g in G.FLOOR or g in G.BOULDER:   # plugged (floor) or a boulder sitting in it
+                    holes.discard((hy, hx))
+                elif (hy, hx) != (y, x):
+                    walkable[hy, hx] = False
 
         if self._last_turn - self._allow_walking_through_traps_turn > 50:
             walkable &= ~utils.isin(level.objects, G.TRAPS)
