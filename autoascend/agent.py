@@ -78,6 +78,7 @@ class Agent:
         self._last_resort_dig_turn = -1   # LAST_RESORT_DIG: at most one zap per turn
         self._last_resort_zapped = set()  # LR_WAND_ONCE: glyphs of unknown wands the last resort already zapped
         self.prayer_failed = False
+        self._boh_cursed = False  # BAG_OF_HOLDING: the bag showed it is cursed
         self._monk_meat_meals = 0
         self._previous_glyphs = None
         self._last_turn = -1
@@ -575,6 +576,25 @@ class Agent:
             where = 'CONFIRMED on the Elbereth prize square' if confirmed else \
                 ('at a known prize square' if at_prize else 'picked up elsewhere on the top level (maybe not the prize)')
             self.log(f'SOKO PRIZE secured: {new[0]!r} at T{bl.time} ({where})')
+            if jf_config.BAG_OF_HOLDING and (confirmed or at_prize) and 'amulet' not in new[0]:
+                self._learn_prize_bag(new[0])
+
+    def _learn_prize_bag(self, text):
+        """BAG_OF_HOLDING: the bag on a Sokoban prize square is the bag of holding (sokoban.des); teach the item
+        manager like wear_soko_prize does for the amulet."""
+        boh = O.from_name('bag of holding')
+        im = self.inventory.item_manager
+        item = next((i for i in self.inventory.items if i.text == text), None)
+        if item is None or len(item.glyphs) != 1 or boh not in item.objs:
+            self.log(f'BOH prize bag not learned: {text!r} ({None if item is None else item.objs})')
+            return
+        gl = item.glyphs[0]
+        if gl in im.glyph_to_object or boh in im.object_to_glyph:
+            return
+        im.glyph_to_object[gl] = boh
+        im.object_to_glyph[boh] = gl
+        self.inventory.items._previous_inv_strs = None
+        self.log(f'BOH prize bag (glyph {gl}) learned as a bag of holding')
     # (port 2026-09-29) LUCK_LEDGER: messages that come with a Luck loss (eat.c cannibalism -2..-5, mon.c murder -2 and
     # co-aligned unicorn -5 'You feel guilty', uhitm.c/dothrow.c broken mirror -2 "That's bad luck!", pray.c own-race or
     # temple sacrifice). Luck < 0 fails every prayer (pray.c can_pray); it recovers 1 per 600 turns (timeout.c).

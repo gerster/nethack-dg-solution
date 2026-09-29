@@ -38,6 +38,7 @@ class ItemPriority(ItemPriorityBase):
 
         ret_bag = {}
         bag = None
+        use_boh = False
 
         def add_item(item, count=None, to_bag=False):
             nonlocal ret_inv, ret_bag, remaining_weight
@@ -59,12 +60,36 @@ class ItemPriority(ItemPriorityBase):
             if count is not None:
                 max_to_add = min(max_to_add, count)
             ret[item] = min(item.count, how_many_already_total + max_to_add) - (how_many_already_total - how_many_already)
-            remaining_weight -= item.unit_weight(with_content=False) * (ret[item] - how_many_already)
+            w = item.unit_weight(with_content=False) * (ret[item] - how_many_already)
+            if ret is ret_bag and use_boh:
+                w = (w + 1) // 2  # BAG_OF_HOLDING: inside the bag it weighs half (assumed uncursed)
+            remaining_weight -= w
 
+        boh = O.from_name('bag of holding')
+        boh_on = jf_config.BAG_OF_HOLDING and not getattr(self.agent, '_boh_cursed', False)
         for item in items:
             if item.is_container() and item.status in [Item.UNCURSED, Item.BLESSED] and item.objs[0].desc == 'bag':
-                bag = item  # TODO: select the best
-                add_item(bag)
+                if boh_on and item.is_unambiguous() and item.object == boh:
+                    bag = item  # the bag of holding wins over a sack
+                elif bag is None:
+                    bag = item  # TODO: select the best
+        if bag is not None:
+            add_item(bag)
+        use_boh = boh_on and bag is not None and bag.is_unambiguous() and bag.object == boh
+
+        def boh_ok(item):
+            """BAG_OF_HOLDING: identified potions/scrolls/wands that are safe in the bag (pickup.c mbag_explodes:
+            cancellation, bags of holding and tricks blow it up) and not needed in a hurry."""
+            if not use_boh or not item.is_unambiguous() or item.equipped or item.is_container():
+                return False
+            name = item.object.name
+            if item.category == nh.POTION_CLASS:
+                return name not in ('healing', 'extra healing', 'full healing')
+            if item.category == nh.SCROLL_CLASS:
+                return name not in ('teleportation', 'remove curse')
+            if item.category == nh.WAND_CLASS:
+                return name not in ('cancellation', 'digging', 'sleep') and not item.is_offensive_usable_wand()
+            return False
 
         if self._drop_gold_till_turn < self.agent.blstats.time:
             for item in items:
@@ -172,7 +197,7 @@ class ItemPriority(ItemPriorityBase):
                         not item.is_possible_container():
                     to_bag = O.from_name('cancellation', nh.WAND_CLASS) not in item.objs and \
                              not item.is_offensive_usable_wand()
-                    to_bag = False
+                    to_bag = to_bag and boh_ok(item)
                     if not item.is_container():  # remove condition to pick up bags
                         add_item(item, to_bag=to_bag)
 
@@ -183,7 +208,7 @@ class ItemPriority(ItemPriorityBase):
                 if item.status == Item.UNKNOWN:
                     to_bag = O.from_name('cancellation', nh.WAND_CLASS) not in item.objs and \
                              not item.is_offensive_usable_wand()
-                    to_bag = False
+                    to_bag = to_bag and boh_ok(item)
                     if not item.is_container():  # remove condition to pick up bags
                         add_item(item, to_bag=to_bag)
 

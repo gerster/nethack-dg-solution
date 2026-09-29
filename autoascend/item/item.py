@@ -92,7 +92,12 @@ class Item:
         weight = max((obj.wt for obj in self.objs))
 
         if self.is_container() and with_content:
-            weight += self.content.weight()  # TODO: bag of holding
+            cwt = self.content.weight()
+            if jf_config.BAG_OF_HOLDING and self.is_unambiguous() and self.object.name == 'bag of holding':
+                # mkobj.c weight(): cursed 2x, blessed (x+3)/4, otherwise (x+1)/2
+                cwt = cwt * 2 if self.status == Item.CURSED else \
+                    (cwt + 3) // 4 if self.status == Item.BLESSED else (cwt + 1) // 2
+            weight += cwt
 
         return weight
 

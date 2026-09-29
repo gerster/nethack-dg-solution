@@ -269,6 +269,10 @@ class Inventory:
 
         def gen():
             if ' vanished!' in self.agent.message:
+                # pickup.c boh_loss: only a cursed bag of holding (or tricks) loses contents
+                if container.is_unambiguous() and container.object.name == 'bag of holding':
+                    self.agent._boh_cursed = True
+                    self.agent.log(f'BOH cursed: contents vanished ({self.agent.message[:100]!r}); abandoning the bag')
                 self.item_manager.container_contents.pop(container.container_id)
                 raise AgentPanic('some items from the container vanished')
             if 'You carefully open ' in self.agent.single_message or 'You open ' in self.agent.single_message:

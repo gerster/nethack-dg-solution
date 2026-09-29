@@ -512,6 +512,12 @@ WEAR_UNKNOWN_AMULETS = True
 # SOKO_TOP_EXTRA (2026-09-29): extra Sokoban turns on the top level while pushes still happen
 SOKO_TOP_EXTRA = 4000
 
+# BAG_OF_HOLDING (2026-09-29): the Sokoban prize bag (found on its prize square, not an amulet) is learned as a
+# bag of holding; identified non-emergency potions/scrolls/wands go in it (never cancellation, bags, unknown
+# wands -- pickup.c mbag_explodes). Contents weigh (x+1)/2, blessed (x+3)/4, cursed 2x (mkobj.c weight). A
+# cursed bag loses each item 1/13 per opening (boh_loss: '... vanished!'): then the bag is abandoned.
+BAG_OF_HOLDING = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
