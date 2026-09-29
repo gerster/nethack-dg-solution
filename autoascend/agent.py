@@ -2700,7 +2700,9 @@ class Agent:
             yield False
         mons = self.get_visible_monsters()
         eyes = [m for m in mons if m[3].mname == 'floating eye' and utils.adjacent((bl.y, bl.x), (m[1], m[2]))]
-        if not eyes or any(m[3].mname != 'floating eye' and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons):
+        # (only mobile hostiles within 3 count: disc6 s10093 never fired -- Sokoban's monsters behind boulders are 'near')
+        if not eyes or any(m[3].mname not in self._FIGHT_PASSIVE and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 3
+                           for m in mons):
             yield False
         # (not deferring to _feye_can_safe_attack(): disc5 s10093 still starved -- the 'safe' way existed on paper for 9500
         # turns and never happened; after 300 turns pinned it has had its chance)
