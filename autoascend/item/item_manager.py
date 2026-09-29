@@ -27,6 +27,49 @@ class ContainerContent:
         return sum((item.weight() for item in self.items))
 
 
+
+_SING_ONE_OFF = {'children': 'child', 'cubi': 'cubus', 'culi': 'culus', 'djinn': 'djinni', 'erinyes': 'erinys',
+                 'feet': 'foot', 'fungi': 'fungus', 'geese': 'goose', 'knives': 'knife', 'labra': 'labrum',
+                 'lice': 'louse', 'mice': 'mouse', 'mumakil': 'mumak', 'nemeses': 'nemesis', 'ova': 'ovum',
+                 'oxen': 'ox', 'passersby': 'passerby', 'rtices': 'rtex', 'sera': 'serum', 'staves': 'staff',
+                 'teeth': 'tooth'}
+_SING_AS_IS = ('boots', 'shoes', 'gloves', 'lenses', 'scales', 'eyes', 'gauntlets', 'iron bars', 'shuriken',
+               'erinys', 'manes', 'aklys', 'amnesia', 'detect monsters', 'paralysis', 'shape changers', 'nemesis')
+
+
+def makesingular(s):
+    """port of objnam.c makesingular() (NetHack 3.6.7): '2 rubies' -> ruby, 'quarterstaves' -> quarterstaff"""
+    m = re.search(r' of | labeled | called | named | from | in | on | with', s)
+    head, excess = (s[:m.start()], s[m.start():]) if m else (s, '')
+    for plur, sing in _SING_ONE_OFF.items():
+        if head.endswith(plur):
+            return head[:-len(plur)] + sing + excess
+    if head.endswith(_SING_AS_IS):
+        return s
+    if head.endswith('s'):
+        if head.endswith('es'):
+            if head.endswith('ies'):
+                if head.endswith(('cookies', 'mbies', 'yries')) or re.search(r'(^| )(pies|genies)$', head):
+                    return head[:-1] + excess
+                return head[:-3] + 'y' + excess
+            if len(head) >= 4 and head.endswith('ves') and head[-4] in 'lraeiou':
+                if head.endswith(('cloves', 'nerves')):
+                    return head[:-1] + excess
+                return head[:-3] + 'f' + excess
+            if head.endswith(('eses', 'oxes', 'nxes', 'ches', 'zes', 'shes', 'uses', 'sses', 'atoes', 'dingoes', 'Aleaxes')):
+                return head[:-2] + excess
+        elif head.endswith('us'):
+            if not head.endswith(('tengus', 'hezrous')):
+                return s
+        elif head.endswith('ss') or head.endswith('lens'):
+            return s
+        return head[:-1] + excess
+    if head.endswith('men') and not head.endswith(('albumen', 'bitumen', 'lumen', 'abdomen', 'hymen')):
+        return head[:-2] + 'an' + excess
+    if head.endswith(('matzot', 'ae')):
+        return head[:-1] + excess
+    return s
+
 class ItemManager:
     def __init__(self, agent):
         self.agent = agent
@@ -265,7 +308,7 @@ class ItemManager:
             r'( ([+-]\d+))? '
             r"([a-zA-z0-9-!'# ]+)"
             r'( \((?:\d+ aum, )?([0-9]+:[0-9]+|no charge)\))?'   # '(20 aum, no charge)': a free glob in a shop
-            r'( \(([a-zA-Z0-9; ]+(, flickering|, gleaming|, glimmering)?[a-zA-Z0-9; ]*)\))?'
+            r'( \(([a-zA-Z0-9; ]+(, flickering|, gleaming|, glimmering|, lit)?[a-zA-Z0-9; ]*)\))?'
             r'( \((for sale|unpaid), (\d+ aum, )?((\d+)[a-zA-Z- ]+|no charge)\))?'
             r'$',
             text)
@@ -293,6 +336,15 @@ class ItemManager:
                 'weapon in ') or \
                 info.startswith('tethered weapon in ') or re.fullmatch(r'on (right|left) [a-z ]+', info):
             equipped = True
+            at_ready = False
+        elif info in {'being donned', 'being doffed', 'embedded in your skin'} or info.startswith('wielded in other '):
+            # objnam.c doname_base(): armor mid-(un)dress, dragon scales merged into a polymorphed body, #twoweapon
+            equipped = True
+            at_ready = False
+        elif info == 'laid by you' or info.startswith('attached to ') or re.fullmatch(
+                r'(no|\d+) candles?( attached|, lit)|\d+ aum', info):
+            # eggs you laid, a leash on a pet, a candelabrum's candles, a glob's weight
+            equipped = False
             at_ready = False
         elif info in {'at the ready', 'in quiver', 'in quiver pouch', 'lit'}:
             equipped = False
@@ -322,6 +374,10 @@ class ItemManager:
 
         comment = ''
         naming = ''
+        if ' called ' in name:
+            # objnam.c xname(): '<appearance> called <uname>' ('a potion called #te' when blind); the call name
+            # isn't part of the object name
+            name = name[:name.index(' called ')]
         if ' named ' in name:
             # TODO: many of these are artifacts
             naming = name[name.index(' named ') + len(' named '):]
@@ -404,6 +460,7 @@ class ItemManager:
 
         dmg_bonus, to_hit_bonus = None, None
 
+        pre_naming_name = name
         if naming:
             if naming in ['Hachi', 'Idefix', 'Slasher', 'Sirius']:  # pet names
                 pass
@@ -476,6 +533,13 @@ class ItemManager:
             to_hit_bonus = 3  # 1d5
 
         objs, ret_glyphs = ItemManager.parse_name(name)
+        if objs[0].name == 'unknown' and naming and pre_naming_name != name:
+            # a name that isn't an artifact ('a wand named EMPT'): parse the object itself
+            name = pre_naming_name
+            objs, ret_glyphs = ItemManager.parse_name(name)
+        if objs[0].name == 'unknown' and makesingular(name) != name:
+            # plurals objnam.c makeplural() builds and the tables miss ('2 rubies', '2 quarterstaves', '2 aklyses')
+            objs, ret_glyphs = ItemManager.parse_name(makesingular(name))
         if category is not None and category != O.get_category(objs[0]):
             # (bug fix 2026-09-29) 'a set of yellow dragon scales' parsed to a non-armor object first (54 panics in
             # one b22_1 game): keep the candidates of the category the inventory shows, if there are any
@@ -647,7 +711,7 @@ class ItemManager:
             obj_id = list(appearance_ids)[0]
             glyph = obj_id + nh.GLYPH_OBJ_OFF
             objs = sorted(set.union(*[set(O.possibilities_from_glyph(i)) for i in glyphs]))
-            assert name == 'runed broadsword' or \
+            assert name in ('runed broadsword', 'runed broadswords') or \
                    all(map(lambda i: sorted(O.possibilities_from_glyph(i + nh.GLYPH_OBJ_OFF)) == objs, appearance_ids)), \
                 name
 
