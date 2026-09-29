@@ -15,7 +15,7 @@ from . import castle_power
 from .character import Character
 from .dive_logic import DiveLogic
 from .exceptions import AgentPanic
-from .glyph import Hunger, G, MON
+from .glyph import Hunger, G, MON, SS
 from .item import Item, flatten_items
 from .item.item_priority_base import ItemPriorityBase
 from .level import Level
@@ -788,6 +788,13 @@ class GlobalLogic:
                 bl.hitpoints < 0.9 * bl.max_hitpoints or agent.get_visible_monsters() or \
                 level.dungeon_number == Level.SOKOBAN or level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]:
             yield False
+        # (2026-09-29) only in an open room square: a scroll of earth drops boulders on the 8 neighbours (read.c
+        # drop_boulder_on_player/..., round 4 froze two games boxed in a corridor); in a room one can be pushed away
+        y0, x0 = bl.y, bl.x
+        open_nb = sum(1 for yy, xx in agent.neighbors(y0, x0, shuffle=False) if level.walkable[yy, xx] and
+                      level.objects[yy, xx] not in G.DOORS)
+        if open_nb < 6 or level.objects[y0, x0] in G.DOORS or level.objects[y0, x0] not in (SS.S_room, SS.S_darkroom):
+            yield False
         done = self.__dict__.setdefault('_read_labels', set())
         # (ours) armor strategy: a known enchant armor goes on whenever no worn piece is past the safe limit
         # (read.c: a piece above +3, or +5 for elven armor, can evaporate); the scroll picks a random worn piece
@@ -1068,7 +1075,7 @@ class GlobalLogic:
                 # hypothesis: fountain dips summon water demons (killed an XL9 elite game); dip only
                 # at (near) full HP with a prayer in hand, as astra did (full HP, retreat ready)
                 self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
-                self.read_unknown_scrolls().condition(lambda: os.environ.get("JF_READ_SCROLLS") == "1").every(50),
+                self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
                 self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
@@ -2526,7 +2533,7 @@ class GlobalLogic:
                         # (ours) the tour has its own exploration step: our hooks must be here too
                         self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                         self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
-                        self.read_unknown_scrolls().condition(lambda: os.environ.get("JF_READ_SCROLLS") == "1").every(50),
+                        self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                         self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
                         self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
                     ])
