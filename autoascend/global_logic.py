@@ -1553,8 +1553,9 @@ class GlobalLogic:
         next moves % 600 == 0), and only with a spare boulder left (boulders - 1 >= holes). False: acted."""
         agent = self.agent
         lv = agent.current_level()
-        if agent.blstats.time < getattr(agent, '_luck_penalty_until', -1):
-            return None      # one penalty at a time
+        if agent.blstats.time < getattr(agent, '_luck_penalty_until', -1) and \
+                (os.environ.get("JF_SOKO_DIGBREAK_RETRY") != "1" or getattr(self, '_dig_fractured', True)):
+            return None      # one penalty at a time (RETRY: unless the last dig never broke anything)
         pick = next((i for i in agent.inventory.items if i.is_unambiguous() and i.object.name == 'pick-axe' and
                      i.status != Item.CURSED), None)
         est = agent.nutrition() if hasattr(agent, 'nutrition') else None
@@ -1574,7 +1575,9 @@ class GlobalLogic:
                   f'pick-axe ({boulders} boulders, {holes} holes, nutrition ~{est:.0f}); Luck -1, no prayer until the '
                   f'next turn % 600')
         t0 = agent.blstats.time
-        agent._luck_penalty_until = (t0 // 600 + 1) * 600 + 2
+        retry = t0 < getattr(agent, '_luck_penalty_until', -1)
+        if not retry:
+            agent._luck_penalty_until = (t0 // 600 + 1) * 600 + 2
         try:
             with agent.atom_operation():
                 agent.step(A.Command.APPLY)
@@ -1590,6 +1593,16 @@ class GlobalLogic:
                         break
         except (AgentPanic, AssertionError) as e:
             agent.log(f'SOKO dig-break failed: {e}')
+        except Exception as e:  # noqa: BLE001 -- a preempting strategy mid-dig (dgb: 15 of 30 left no result)
+            if os.environ.get("JF_SOKO_DIGBREAK_RETRY") != "1":
+                raise
+            agent.log(f'SOKO dig-break interrupted: {type(e).__name__}')
+            # broken or not? the boulder square tells (a fracture we missed must not allow a second one)
+            self._dig_fractured = not utils.isin(agent.glyphs[by - 1:by, bx:bx + 1], G.BOULDER).any()
+            raise
+        gone = not utils.isin(agent.glyphs[by - 1:by, bx:bx + 1], G.BOULDER).any()
+        self._dig_fractured = 'falls apart' in (agent.message or '') or gone
+        # (a retry only follows a dig that broke nothing, so this is the window's first fracture either way)
         agent.log(f'SOKO dig-break result: {(agent.message or "")[:100]!r}')
         agent.inventory.items.update(force=True)
         try:
