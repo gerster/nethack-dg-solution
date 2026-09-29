@@ -2511,6 +2511,73 @@ class Agent:
         self.inventory.arrange_items().run()
         self.inventory.unreachable_items_until[self.inventory._here()] = self.blstats.time + 5000
 
+    @utils.debug_log('unbox_boulders')
+    @Strategy.wrap
+    def unbox_boulders(self):
+        """UNBOX (bug fix 2026-09-29): boulders on every walkable neighbour leave the BFS one square (it never
+        pushes), and the bot searched in place: rep 216 had 5 games stuck 3500-38000 turns (STALL reachable=1,
+        neighbours all boulders; Sokoban 4:1/4:4 and Dlvl 10/17). After 100 turns boxed in, push each boulder
+        in turn (hack.c moverock; in Sokoban only orthogonally), else break one with a pick-axe (dig.c)."""
+        if not jf_config.UNBOX:
+            yield False
+        level = self.current_level()
+        here = (*level.key(), self.blstats.y, self.blstats.x)
+        if int((self.bfs() != -1).sum()) > 1:
+            self._unbox_since = None
+            yield False
+        since = getattr(self, '_unbox_since', None)
+        if since is None or since[0] != here:
+            self._unbox_since = (here, self.blstats.time)
+            yield False
+        if self.blstats.time - since[1] < 100:
+            yield False
+        y0, x0 = self.blstats.y, self.blstats.x
+        soko = level.dungeon_number == Level.SOKOBAN
+        boulders = [(y, x) for y, x in self.neighbors(y0, x0, shuffle=False)
+                    if self.glyphs[y, x] in G.BOULDER and (not soko or y == y0 or x == x0)]
+        if not boulders:
+            yield False
+        yield True
+        self._unbox_since = (here, self.blstats.time)   # one round per 100 turns
+        self.log(f'UNBOX boxed in by {len(boulders)} boulder(s) at {(y0, x0)}: pushing')
+        for y, x in boulders:
+            try:
+                self.direction(y, x)
+            except (AgentPanic, AssertionError):
+                pass
+            if (self.blstats.y, self.blstats.x) != (y0, x0):
+                self.log(f'UNBOX pushed the boulder at {(y, x)}')
+                return
+        pick = next((i for i in self.inventory.items if i.is_unambiguous() and i.status != Item.CURSED and
+                     i.object.name in ('pick-axe', 'dwarvish mattock')), None)
+        if pick is None or self.hands_welded() or \
+                (pick.object.name == 'dwarvish mattock' and self.inventory.items.off_hand is not None):
+            self.log('UNBOX no boulder moved and no usable pick')
+            return
+        y, x = boulders[0]
+        d = self.calc_direction(y0, x0, y, x)
+        self.log(f'UNBOX breaking the boulder at {(y, x)} with the {pick.object.name}')
+        try:
+            with self.atom_operation():
+                self.step(A.Command.APPLY)
+                self.type_text(self.inventory.items.get_letter(pick))
+                for _ in range(4):
+                    m = self.single_message or ''
+                    if 'In what direction do you want to dig' in m:
+                        self.direction(d)
+                        break
+                    if 'You are now wielding' in m or '--More--' in m or self._observation['misc'][2]:
+                        self.type_text(' ')
+                    else:
+                        break
+        except (AgentPanic, AssertionError) as e:
+            self.log(f'UNBOX dig failed: {e}')
+        self.inventory.items.update(force=True)
+        try:
+            self.wield_best_melee_weapon()
+        except (AgentPanic, AssertionError):
+            pass
+
     def _fight2_perform_action(self, best_action, wait_counter):
         if best_action[0] == 'move':
             _, dy, dx = best_action
@@ -3122,6 +3189,29 @@ class Agent:
                 elbereth_futile = any(dive._ignores_elbereth(m[3]) for m in adjacent) or \
                     self.character.prop.blind or not self.can_engrave() or \
                     ((self.inventory.engraving_below_me or '').lower() == 'elbereth' and self._hurt_recently(2))
+                # LR_TELEPORT (bug fix 2026-09-29): a known scroll of teleportation (read.c: a random spot on the level,
+                # a level teleport if confused) or wand of teleportation zapped at ourselves (zap.c) leaves the crowd
+                # behind; 40 of 216 rep deaths carried an identified scroll, several at < 10% HP for many turns.
+                # Sokoban is a no-teleport level (the scroll only makes us feel disoriented).
+                if jf_config.LR_TELEPORT and level.dungeon_number != Level.SOKOBAN:
+                    scroll = next((i for i in self.inventory.items if i.category == nh.SCROLL_CLASS and
+                                   i.is_unambiguous() and i.object.name == 'teleportation'), None)
+                    wand = next((i for i in self.inventory.items if i.category == nh.WAND_CLASS and
+                                 i.is_unambiguous() and i.object.name == 'teleportation' and
+                                 not self.inventory.is_known_empty(i) and i.comment != 'EMPT'), None)
+                    if (scroll is not None or wand is not None) and \
+                            self.blstats.time - getattr(self, '_lr_teleport_turn', -99) > 2:
+                        yield True
+                        self._lr_teleport_turn = self.blstats.time
+                        if scroll is not None:
+                            self.log(f'LAST RESORT: reading {scroll.text!r}')
+                            with self.atom_operation():
+                                self.step(A.Command.READ)
+                                self.type_text(self.inventory.items.get_letter(scroll))
+                        else:
+                            self.log(f'LAST RESORT: zapping {wand.text!r} at ourselves')
+                            self.zap(wand, '.')
+                        return
                 if jf_config.DESPERATE_PRAYER_GAP and not self.prayer_failed and level.dungeon_number != 1 and \
                         dive.diving and self.blstats.depth >= 5 and elbereth_futile and \
                         self.is_safe_to_pray(jf_config.DESPERATE_PRAYER_GAP):

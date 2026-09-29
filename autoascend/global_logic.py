@@ -2399,6 +2399,7 @@ class GlobalLogic:
             .preempt(self.agent, [
                 # boxed in by diagonal squeezes while carrying > 600 (jf_config.UNSQUEEZE)
                 self.agent.unsqueeze(),
+                self.agent.unbox_boulders(),
             ])
             .preempt(self.agent, [
                 self.follow_guard(),

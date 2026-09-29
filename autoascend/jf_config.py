@@ -424,6 +424,14 @@ SHOP_DROPDIG = True
 SHOP_DROPDIG_MAX = 1500      # fetch the tools back after this many turns whatever happened
 SHOP_DROPDIG_BROWSE = 400    # ... or after this many with no affordable food found in the shop
 
+# UNBOX (ON, bug fix 2026-09-29): boxed in by boulders for 100 turns -> push them, else break one with a pick
+UNBOX = True
+
+# HEAL_BEFORE_WAND, LR_TELEPORT (ON, bug fixes 2026-09-29): drink a known healing potion before a danger zap;
+# the last resort reads a known teleportation scroll / zaps a known teleport wand at itself
+HEAL_BEFORE_WAND = True
+LR_TELEPORT = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():

@@ -1838,6 +1838,13 @@ class DiveLogic:
         adj = [m for m in agent.get_visible_monsters() if utils.adjacent((bl.y, bl.x), (m[1], m[2]))]
         if not adj:
             yield False
+        # (bug fix 2026-09-29) below the emergency's quaff line with a known healing potion, drink first: rep0 s90627
+        # zapped striking at a captain at 7/96 HP and died with a potion of healing in the pack
+        if jf_config.HEAL_BEFORE_WAND and (bl.hitpoints < bl.max_hitpoints / 3 or bl.hitpoints < 8) and any(
+                i.is_unambiguous() and i.category == nh.POTION_CLASS and
+                i.object.name in ('healing', 'extra healing', 'full healing')
+                for i in flatten_items(agent.inventory.items)):
+            yield False
         dpts = [(escalation.their_dpt(getattr(m[3], 'mname', ''), bl.armor_class), m) for m in adj]
         total = sum(d for d, _ in dpts)
         # (ours) JF_WAND_EARLY: zap attack wands well before the last moment (72-game baseline: 28 danger zaps, 1
