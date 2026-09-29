@@ -772,6 +772,45 @@ class GlobalLogic:
         agent.log(f'SOKO leaving the Mines by the up stairs on {level.key()}')
         agent.move('<')
 
+    @utils.debug_log('quaff_unknown_potions')
+    @Strategy.wrap
+    def quaff_unknown_potions(self):
+        """(2026-09-29, David: identify the pile) QUAFF_TEST: drink-test one potion of each unknown appearance when safe
+        (HP >= 90%, nothing hostile in view, not Weak, open room square, not Sokoban/shop). potion.c odds: most unknown
+        potions are harmless or good (healing 5.7%, extra healing 4.7%, restore/gain ability, speed, see invisible, water);
+        the bad ones pass (sleeping, blindness, hallucination, confusion, levitation) or hurt a little (sickness, acid).
+        Knowing healing potions matters: the emergency code quaffs only identified ones."""
+        agent = self.agent
+        bl = agent.blstats
+        cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
+        level = agent.current_level()
+        if agent.character.prop.polymorph or agent.character.prop.blind or \
+                cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_BLIND | nh.BL_MASK_LEV) or \
+                bl.hitpoints < 0.9 * bl.max_hitpoints or bl.hunger_state >= Hunger.WEAK or agent.get_visible_monsters() or \
+                level.dungeon_number == Level.SOKOBAN or level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]:
+            yield False
+        y0, x0 = bl.y, bl.x
+        open_nb = sum(1 for yy, xx in agent.neighbors(y0, x0, shuffle=False) if level.walkable[yy, xx])
+        if open_nb < 6 or level.objects[y0, x0] not in (SS.S_room, SS.S_darkroom):
+            yield False
+        done = self.__dict__.setdefault('_quaffed_looks', set())
+        pot = next((i for i in agent.inventory.items
+                    if i.category == nh.POTION_CLASS and not i.is_unambiguous() and i.status != Item.CURSED and
+                    (i.text or '').split(' (')[0].split(' ', 1)[-1] not in done), None)
+        if pot is None:
+            yield False
+        yield True
+        look = (pot.text or '').split(' (')[0].split(' ', 1)[-1]
+        done.add(look)
+        agent.log(f'QUAFF testing {pot.text!r}')
+        try:
+            agent.inventory.quaff(pot)
+        except (AgentPanic, AssertionError) as e:
+            agent.log(f'QUAFF failed: {e}')
+            return
+        agent.log(f'QUAFF result: {(agent.message or "")[:100]!r}')
+        agent.inventory.items.update(force=True)
+
     @utils.debug_log('read_unknown_scrolls')
     @Strategy.wrap
     def read_unknown_scrolls(self):
@@ -1079,6 +1118,7 @@ class GlobalLogic:
                 # at (near) full HP with a prayer in hand, as astra did (full HP, retreat ready)
                 self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
                 self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
+                self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
                 self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
                 self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
@@ -2537,6 +2577,7 @@ class GlobalLogic:
                         self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                         self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                         self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
+                self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
                         self.wear_good_rings().condition(lambda: os.environ.get("JF_RINGS") == "1").every(100),
                         self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
                     ])

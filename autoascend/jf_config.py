@@ -501,6 +501,9 @@ SOKO_EXPLORE_HERE = True
 # READ_SCROLLS (ON 2026-09-29, David: identify the pile first): read-test unknown scrolls in open room squares when safe
 READ_SCROLLS = True
 
+# QUAFF_TEST (ON 2026-09-29): drink-test one potion per unknown appearance when safe (identify the pile)
+QUAFF_TEST = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
