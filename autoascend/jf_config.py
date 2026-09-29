@@ -500,7 +500,7 @@ GAS_ESCAPE = True
 MEDUSA_DIG = True
 
 # SOKO_SEARCH_STATES / _SECONDS (2026-09-29): budget of the Sokoban exact search (was a 30000-state BFS)
-SOKO_SEARCH_STATES = 150000
+SOKO_SEARCH_STATES = 30000   # (2026-09-29) was 150000: 8 concurrent games of big Sokoban searches filled 48 GB
 SOKO_SEARCH_SECONDS = 25
 
 # STRATEGIC_DIG_TURNS (2026-09-29): under JF_NO_DIG, the dive may dig down after this many turns stuck on one level (0: off)
