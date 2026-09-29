@@ -604,6 +604,17 @@ class Inventory:
                                                                             self.agent.blstats.y,
                                                                             self.agent.blstats.x))]
                     letters = [None]
+                elif jf_config.SHOP_NO_PICKUP_LOOK and 'You see here ' in self.agent.message and \
+                        'Things that are here:' not in self.agent.popup:
+                    # a dungeon feature in the popup ('There is a doorway here.') and the one object in the message: parse
+                    # the LOOK line instead of PICKUP taking the object (in a shop: unpaid, see below)
+                    item_str = self.agent.message[self.agent.message.index('You see here ') + len('You see here '):]
+                    item_str = item_str[:item_str.rindex('.')] if '.' in item_str else item_str
+                    items = [self.item_manager.get_item_from_text(item_str,
+                                                                  position=(*self.agent.current_level().key(),
+                                                                            self.agent.blstats.y,
+                                                                            self.agent.blstats.x))]
+                    letters = [None]
                 elif jf_config.SHOP_NO_PICKUP_LOOK and \
                         self.agent.current_level().shop[self.agent.blstats.y, self.agent.blstats.x]:
                     # (fix 2026-09-29) never PICKUP-to-look in a shop: with one object here it is picked up at once, unpaid
