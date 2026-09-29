@@ -3385,6 +3385,11 @@ class Agent:
                        not self.character.prop.polymorph))
         if poly_buffer:
             low_hp = False
+        # (bug fix 2026-09-29) polymorphed and unhurt: pray.c counts u.mh <= 5 as trouble even at full HP, but the prayer only
+        # 'heals' the form and resets the timeout -- disc6 s78435/s78512 prayed at 3/3 as wererats (gaps 736, 501); the next
+        # hunger prayer then failed and they starved
+        if self.character.prop.polymorph and self.blstats.hitpoints >= self.blstats.max_hitpoints:
+            low_hp = False
         if (
                 (self.is_safe_to_pray(500) and low_hp)
                 or self.fainting_prayer_due()
