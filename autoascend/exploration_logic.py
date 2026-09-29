@@ -437,7 +437,21 @@ class ExplorationLogic:
         @Strategy.wrap
         def open_visit_search(search_prio_limit):
             yielded = False
+            spin_step, spins = self.agent.step_count, 0
             while 1:
+                # (bug fix 2026-09-29) never spin without acting: after a scroll of earth a boulder in a doorway kept the
+                # 'open the neighbour door' branch true with nothing to do (id2 s10151 hung until abandoned)
+                if self.agent.step_count == spin_step:
+                    spins += 1
+                    if spins > 20:
+                        self.agent.log('EXPLORE loop made no move in 20 rounds: searching once')
+                        self.agent.search()
+                        spin_step, spins = self.agent.step_count, 0
+                        if not yielded:
+                            yield False
+                        return
+                else:
+                    spin_step, spins = self.agent.step_count, 0
                 if check_altar_alignment and self.check_altar().check_condition():
                     if not yielded:
                         yielded = True
