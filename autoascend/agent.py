@@ -1909,7 +1909,12 @@ class Agent:
             if self.blstats.time - t0 > 200:
                 n, t0 = 0, self.blstats.time
             cnt[key] = (n + 1, t0)
-            if n + 1 >= 20 and jf_config.BLOCKED_TILE_FORBID:
+            g = self.glyphs[expected_y, expected_x]
+            if n + 1 >= 20 and MON.is_monster(g) and MON.permonst(g).mname in self._FIGHT_PASSIVE:
+                # (2026-09-29) a passive blocker (a spotted jelly on Sokoban's top level, sok1 s10033: 6300 turns): attack it
+                self._attack_blocker = (*self.current_level().key(), expected_y, expected_x, self.blstats.time)
+                cnt.pop(key, None)
+            elif n + 1 >= 20 and jf_config.BLOCKED_TILE_FORBID:
                 self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 100
                 cnt.pop(key, None)
                 self.log(f'GOTO tile {(expected_y, expected_x)} blocked by a monster 20 times: avoiding it for 100 turns')
@@ -2728,12 +2733,28 @@ class Agent:
         bl = self.blstats
         here = (*self.current_level().key(), bl.y, bl.x)
         st = getattr(self, '_feye_block_since', None)
+        blk = getattr(self, '_attack_blocker', None)
+        forced = blk is not None and tuple(blk[:2]) == tuple(self.current_level().key()) and bl.time - blk[4] < 100 and \
+            utils.adjacent((bl.y, bl.x), (blk[2], blk[3]))
         if st is None or st[0] != here:
             self._feye_block_since = (here, bl.time)
-            yield False
-        if bl.time - st[1] < 300 or bl.hitpoints < bl.max_hitpoints / 2:
+            st = self._feye_block_since
+            if not forced:
+                yield False
+        if (bl.time - st[1] < 300 and not forced) or bl.hitpoints < bl.max_hitpoints / 2:
             yield False
         mons = self.get_visible_monsters()
+        if forced:
+            g = self.glyphs[blk[2], blk[3]]
+            if MON.is_monster(g) and MON.permonst(g).mname in self._FIGHT_PASSIVE and \
+                    (MON.permonst(g).mname == 'floating eye' or bl.hitpoints >= 40):
+                yield True
+                self.log(f'PASSIVE_BLOCKER {MON.permonst(g).mname} at {(blk[2], blk[3])} blocked us 20 times: attacking it')
+                with self.atom_operation():
+                    self.step(A.Command.FIGHT)
+                    self.direction(blk[2], blk[3])
+                return
+            self._attack_blocker = None
         # an eye in a dark corridor flickers in and out of view (disc7 s10093 never fired): remember where one was seen
         seen = self.__dict__.setdefault('_eye_seen', {})
         key = self.current_level().key()
