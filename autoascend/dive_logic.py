@@ -2678,8 +2678,15 @@ class DiveLogic:
     def _medusa_dig_ok(self):
         """(bug fix 2026-09-29) MEDUSA_DIG: strategic digging (David: fine) past Medusa's water when no crossing is found:
         medusa.des levels are noteleport but not hardfloor (dig.c Can_dig_down); games searched them for up to 15000 turns."""
+        # STRATEGIC_DIG (David 2026-09-29: 'not a stairs-only run -- the bot should dig strategically'): also while diving,
+        # after STRATEGIC_DIG_TURNS on one level without getting down (stairs hidden, cut off, or a dull maze)
         try:
-            return jf_config.MEDUSA_DIG and self.on_medusa_level() and self.turns_on_level() > 800
+            if jf_config.MEDUSA_DIG and self.on_medusa_level() and self.turns_on_level() > 800:
+                return True
+            level = self.agent.current_level()
+            return bool(jf_config.STRATEGIC_DIG_TURNS) and self.diving and \
+                level.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) and \
+                self.turns_on_level() > jf_config.STRATEGIC_DIG_TURNS
         except Exception:  # noqa: BLE001
             return False
 

@@ -483,6 +483,9 @@ MEDUSA_DIG = True
 SOKO_SEARCH_STATES = 150000
 SOKO_SEARCH_SECONDS = 25
 
+# STRATEGIC_DIG_TURNS (2026-09-29): under JF_NO_DIG, the dive may dig down after this many turns stuck on one level (0: off)
+STRATEGIC_DIG_TURNS = 1500
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
