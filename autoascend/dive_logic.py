@@ -1830,7 +1830,13 @@ class DiveLogic:
             yield False
         dpts = [(escalation.their_dpt(getattr(m[3], 'mname', ''), bl.armor_class), m) for m in adj]
         total = sum(d for d, _ in dpts)
-        if total <= 0 or bl.hitpoints / total >= 4:
+        # (ours) JF_WAND_EARLY: zap attack wands well before the last moment (72-game baseline: 28 danger zaps, 1
+        # on Dlvl 1-3; 7 deaths at XL<=9 carried an identified attack wand) -- turns-to-death < 8 instead of < 4,
+        # and in that early window only the attack wands (no dig-down escape, no teleporting the monster away)
+        early_only = False
+        if total > 0 and os.environ.get("JF_WAND_EARLY") == "1" and 4 <= bl.hitpoints / total < 8:
+            early_only = True
+        elif total <= 0 or bl.hitpoints / total >= 4:
             yield False
         dpt, target = max(dpts, key=lambda x: x[0])
         tname = getattr(target[3], 'mname', '')
@@ -1845,12 +1851,17 @@ class DiveLogic:
                 # engrave-ID's 'The bugs on the floor stop moving!' group: either one stops the attacker
                 wands.setdefault('sleep', i)
         order = [w for w in self._DANGER_WANDS if w in wands and (w != 'teleportation' or boss)]
+        if early_only:
+            # never sleep early: a bounced sleep ray puts a Valkyrie (no sleep resistance) to sleep
+            order = [w for w in order if w in ('cold', 'fire', 'lightning', 'striking', 'magic missile')]
+            if not order:
+                yield False
         level = agent.current_level()
         # (ours) a wand of digging zapped down is the one escape that works even when held (owlbear): a hole to the
         # next level, instantly. Not in Sokoban (its floors can't be dug) or a shop (the shopkeeper grabs the pack).
         dig_ok = 'digging' in wands and level.dungeon_number != Level.SOKOBAN and \
             not (level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]) and not self.in_valley()
-        if dig_ok and not (boss and 'teleportation' in wands):
+        if dig_ok and not early_only and not (boss and 'teleportation' in wands):
             order = ['digging'] + order
         if not order:
             yield False

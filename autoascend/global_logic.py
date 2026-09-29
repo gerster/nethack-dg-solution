@@ -1388,7 +1388,8 @@ class GlobalLogic:
                 since = blk.setdefault((key, n, (ax, ay), (bx, by)), t)
                 thrown = self.__dict__.setdefault('_bh_thrown', {})
                 tk = (key, (bx, by))
-                if os.environ.get("JF_SOKO_THROW") == "1" and t - since > 20 and thrown.get(tk, 0) < 15:
+                tcap = 40 if os.environ.get("JF_SOKO_KILL2") == "1" else 15
+                if os.environ.get("JF_SOKO_THROW") == "1" and t - since > 20 and thrown.get(tk, 0) < tcap:
                     # a monster trapped between the boulder and the holes never leaves (soko30: 300-turn waits did
                     # not help). zap.c bhit(): a thrown object is stopped only by terrain and closed doors, so it
                     # flies over the boulder into the monster -- never striking/force bolt (breaks the boulder)
@@ -1414,9 +1415,49 @@ class GlobalLogic:
                     bl = agent.blstats
                     ok_names = ['cold'] + (['fire', 'lightning', 'magic missile']
                                            if bl.hitpoints >= 0.6 * bl.max_hitpoints else [])
-                    wand = next((i for i in agent.inventory.items if i.is_wand() and len(i.objs) == 1 and
-                                 i.objs[0].name in ok_names and i.is_offensive_usable_wand()), None)
-                    if wand is not None and zapped.get(tk, 0) < 4 and thrown.get(tk, 0) < 99:
+                    kill2 = os.environ.get("JF_SOKO_KILL2") == "1"
+                    if kill2:
+                        # (ours) JF_SOKO_KILL2 (trace1: every zap said 'Nothing happens' -- empty wands were
+                        # re-zapped): skip wands known empty, and accept an engrave-tested wand whose remaining
+                        # possibilities are all safe rays
+                        def _ok_wand(i):
+                            if not i.is_wand() or not i.objs or agent.inventory.is_known_empty(i) or \
+                                    i.comment == 'EMPT' or not all(o.name in ok_names for o in i.objs):
+                                return False
+                            return i.is_offensive_usable_wand() if len(i.objs) == 1 else \
+                                not (i.uses and ':' in i.uses and i.uses.split(':')[1].isdigit() and
+                                     int(i.uses.split(':')[1]) <= 0)
+                        wand = next((i for i in agent.inventory.items if _ok_wand(i)), None)
+                    else:
+                        wand = next((i for i in agent.inventory.items if i.is_wand() and len(i.objs) == 1 and
+                                     i.objs[0].name in ok_names and i.is_offensive_usable_wand()), None)
+                    if kill2 and wand is None and ammo is None and thrown.get(tk, 0) < 99 and \
+                            agent.can_engrave() and not agent.character.prop.blind:
+                        # (ours) JF_SOKO_KILL2 (trace2: the no-ammo games carried 1-5 unidentified wands): engrave-
+                        # test one here -- engrave.c identifies fire/lightning/digging and narrows cold ('ice
+                        # cubes'), magic missile ('bullet holes'), sleep/death, striking. Never zapped blind.
+                        from .castle_power import _untested_wands
+                        tested = self.__dict__.setdefault('_bh_etested', set())
+                        cand = [w for w in _untested_wands(agent) if w.glyphs[0] not in tested]
+                        if cand:
+                            w = cand[0]
+                            tested.add(w.glyphs[0])
+                            im = agent.inventory.item_manager
+                            try:
+                                with agent.atom_operation():
+                                    types = agent.inventory._engrave_single_wand(w)
+                                if types is not None:
+                                    im._glyph_to_possible_wand_types[w.glyphs[0]] = types
+                                    im._already_engraved_glyphs.add(w.glyphs[0])
+                                    im.possible_objects_from_glyph(w.glyphs[0])
+                                agent.inventory.items.update(force=True)
+                                agent.log(f'SOKO BOTHACK {tag}: monster behind the boulder: engrave-tested '
+                                          f'{w.text!r}: {None if types is None else [o.name for o in types]}')
+                            except (AgentPanic, AssertionError) as e:
+                                agent.log(f'SOKO BOTHACK {tag}: engrave test of {w.text!r} failed: {e}')
+                            return False
+                    zcap = 12 if kill2 else 4
+                    if wand is not None and zapped.get(tk, 0) < zcap and thrown.get(tk, 0) < 99:
                         zapped[tk] = zapped.get(tk, 0) + 1
                         agent.log(f'SOKO BOTHACK {tag}: monster behind the boulder at {(bx + ux, by + uy)}: zapping '
                                   f'{wand.text!r} over it ({zapped[tk]})')
@@ -1424,8 +1465,9 @@ class GlobalLogic:
                             agent.zap(wand, agent.calc_direction(ay - 1, ax, by - 1, bx))
                         except AgentPanic:
                             pass
+                        self._bh_trace('zap', ax, ay, bx, by, ux, uy)
                         return False
-                    if ammo is not None and thrown.get(tk, 0) < 15:
+                    if ammo is not None and thrown.get(tk, 0) < tcap:
                         thrown[tk] = thrown.get(tk, 0) + 1
                         agent.log(f'SOKO BOTHACK {tag}: monster behind the boulder at {(bx + ux, by + uy)}: throwing '
                                   f'{ammo.text!r} over it ({thrown[tk]})')
@@ -1433,13 +1475,37 @@ class GlobalLogic:
                             agent.fire(ammo, agent.calc_direction(ay - 1, ax, by - 1, bx))
                         except AgentPanic:
                             pass
+                        except AssertionError:
+                            # a stale inventory entry after the previous throw (trace1 s10010)
+                            if not kill2:
+                                raise
+                            agent.inventory.items.update(force=True)
+                        self._bh_trace('throw', ax, ay, bx, by, ux, uy)
                         return False
+                self._bh_trace('wait', ax, ay, bx, by, ux, uy)
                 if t - since > 300:
                     self._soko_drop(f'BotHack {tag} n={n}: move {(ax, ay)}->{(bx, by)} blocked for 300 turns')
             self._soko_last_push_t = agent.blstats.time
             return False
         agent.log(f'SOKO BOTHACK {tag}: no more moves for {n} boulders')
         self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
+
+    def _bh_trace(self, what, ax, ay, bx, by, ux, uy):
+        """(ours) JF_SOKO_BLOCK_TRACE: what the game says while a push is blocked (deduplicated)."""
+        if os.environ.get("JF_SOKO_BLOCK_TRACE") != "1":
+            return
+        agent = self.agent
+        my, mx = by - 1 + uy, bx + ux
+        g = agent.glyphs[my, mx]
+        seen = MON.permonst(g).mname if MON.is_monster(g) else int(g)
+        key = (what, agent.message, seen, (agent.blstats.x, agent.blstats.y))
+        done = self.__dict__.setdefault('_bh_trace_seen', set())
+        if key in done:
+            return
+        done.add(key)
+        row = self._soko_screen_row(my)
+        agent.log(f'SOKO TRACE {what}: at={(agent.blstats.x, agent.blstats.y)} push={(ax, ay)}->{(bx, by)} '
+                  f'behind={(mx, my)}:{seen} msg={(agent.message or "")[:120]!r} row={row!r}')
 
     def _soko_identify(self):
         """(ours) JF_SOKO_STRICT: which stored map this level is, anchored on its down staircase (every map's '>'
@@ -1696,6 +1762,9 @@ class GlobalLogic:
         lv = self.agent.current_level().key()
         row = self._soko_screen_row(y if y is not None else self.agent.blstats.y)
         self.agent.log(f'SOKO DROP {lv} reason={reason} msg={(self.agent.message or "")[:90]!r} row={row!r}')
+        if os.environ.get("JF_SOKO_BLOCK_TRACE") == "1":
+            self.agent.log('SOKO TRACE inventory at drop: ' + '; '.join(
+                f'{i.text}{" [equipped]" if i.equipped else ""}' for i in self.agent.inventory.items))
         self.__dict__.setdefault('_soko_dropped', set()).add(lv)
         self.agent.stats_logger.log_event('sokoban_dropped')
         self.milestone = Milestone(int(self.milestone) + 1)

@@ -1161,6 +1161,74 @@ class Inventory:
 
         assert 0, message
 
+    # engrave.c: no message at all (after the 'x' in the dust, so cancellation/teleportation/make invisible
+    # would have made it vanish and polymorph would have changed it; light/enlightenment/wishing announce themselves)
+    _ENGRAVE_SILENT = ('secret door detection', 'create monster', 'nothing', 'undead turning', 'opening', 'locking',
+                       'probing')
+
+    def _engrave_wand_written(self, item, letter):
+        """(ours) JF_ENGRAVE_FIX: engrave.c prints the messages of cold, magic missile, sleep/death, striking,
+        slow/speed monster (post_engr_text) only after the text is written; answering the text prompt with ESC gave
+        'The wand glows, then fades' and no information (xl7/skill logs: 35 of 70 tests came back with all 22
+        types). Write an 'x' and read what follows."""
+        smsg = lambda: self.agent.single_message or ''
+        seen = []
+        state = {'skip': False, 'wrote': False}
+
+        def gen():
+            assert smsg().startswith('What do you want to write with?'), smsg()
+            yield letter
+            for _ in range(8):
+                m = smsg()
+                seen.append(m)
+                if re.search(r'What do you want to (write|engrave|burn|add|melt|scrawl|scribble)[a-z ]* here\?', m):
+                    yield 'x'
+                    yield '\r'
+                    state['wrote'] = True
+                    return
+                if 'Do you want to add to the current engraving' in m:
+                    yield 'y'
+                elif 'You cannot wipe out the message that is burned' in m or 'suddenly explodes' in m or \
+                        'too worn out to engrave' in m or 'wish' in m.lower() or 'Create what' in m:
+                    state['skip'] = 'suddenly explodes' in m or 'too worn out' in m or 'burned' in m
+                    return
+                else:
+                    yield ' '
+
+        self.agent.step(A.Command.ENGRAVE, additional_action_iterator=iter(gen()))
+        seen.append(self.agent.message or '')
+        text = ' '.join(seen)
+        if 'too worn out to engrave' in text:
+            self.agent.inventory.call_item(item, 'EMPT')
+            return None
+        if state['skip'] or 'suddenly explodes' in text:
+            return None
+        # each distinct message on its own: the parser asserts exactly one match, and a message seen twice (the
+        # prompt loop records it again) made it fail -- a self-identified digging/light wand then got the silent
+        # set, contradicting the game's name (etest: thousands of item-manager AssertionErrors)
+        r = False
+        for m in dict.fromkeys(x.strip() for x in seen if x and x.strip()):
+            try:
+                rr = self._determine_possible_wands(m, item)
+            except AssertionError:
+                continue
+            if rr is None:
+                return None
+            if len(rr) <= 3:
+                r = rr
+                break
+        if r is False and item.is_unambiguous():
+            r = [item.object]   # the game named it (fire, digging, lightning, light...)
+        glyph_poss = O.possibilities_from_glyph(item.glyphs[0])
+        if r is None:
+            return None
+        if r is False or (len(r) > 3 and state['wrote']):
+            # nothing recognisable although the text was written: one of the silent wands
+            r = [p for p in glyph_poss if p.name in self._ENGRAVE_SILENT] if state['wrote'] else \
+                [p for p in glyph_poss if p.name not in ('light', 'wishing')]
+        self.agent.log(f'WAND engrave text: wrote={state["wrote"]} msgs={text[:220]!r}')
+        return r
+
     @utils.debug_log('inventory.wand_engrave_identify')
     @Strategy.wrap
     def wand_engrave_identify(self):
@@ -1201,6 +1269,7 @@ class Inventory:
                 self.item_manager._glyph_to_possible_wand_types[item.glyphs[0]] = wand_types
                 self.item_manager._already_engraved_glyphs.add(item.glyphs[0])
                 self.item_manager.possible_objects_from_glyph(item.glyphs[0])
+                self.agent.log(f'WAND engrave-tested {item.text!r}: {[o.name for o in wand_types]}')
 
             # uncomment for debugging (stopping when there is a new wand being identified)
             # print(len(self.item_manager.possible_objects_from_glyph(item.glyphs[0])))
@@ -1327,6 +1396,8 @@ class Inventory:
         # try engraving with the wand
         letter = self.agent.inventory.items.get_letter(item)
         possible_wand_types = []
+        if os.environ.get("JF_ENGRAVE_FIX") == "1":
+            return self._engrave_wand_written(item, letter)
 
         def action_generator():
             assert smsg().startswith('What do you want to write with?'), smsg()

@@ -474,6 +474,8 @@ class Character:
             self._parse_enhance_view()
             while self.upgradable_skills:
                 to_upgrade = self.select_skill_to_upgrade()
+                if to_upgrade is None:
+                    break
                 old_skill_level = self.skill_levels.copy()
                 letter = self.upgradable_skills[to_upgrade]
 
@@ -487,9 +489,23 @@ class Character:
                 self.agent.step(A.Command.ENHANCE)
                 self._parse_enhance_view()
                 assert (old_skill_level != self.skill_levels).any(), (old_skill_level, self.skill_levels)
+                inv = {v: k for k, v in self.name_to_skill_type.items()}
+                self.agent.log(f'SKILL enhanced {inv.get(to_upgrade, to_upgrade)} -> level '
+                               f'{int(self.skill_levels[to_upgrade])} (xl {self.agent.blstats.experience_level})')
+
+    # (ours) JF_SKILL_PRIO: NetHack wiki (Valkyrie): long sword first (Excalibur), to Expert; dagger (thrown) next;
+    # slots are scarce (one per XL), so never spend them on skills the bot doesn't rely on
+    _SKILL_PRIO = [O.P_LONG_SWORD, O.P_DAGGER, O.P_AXE, O.P_TWO_HANDED_SWORD, O.P_HAMMER, O.P_SPEAR]
+    _SKILL_NEVER = {O.P_TWO_WEAPON_COMBAT, O.P_RIDING, O.P_BARE_HANDED_COMBAT, O.P_ATTACK_SPELL, O.P_ESCAPE_SPELL}
 
     def select_skill_to_upgrade(self):
         assert self.upgradable_skills
+        if os.environ.get("JF_SKILL_PRIO") == "1":
+            for sk in self._SKILL_PRIO:
+                if sk in self.upgradable_skills:
+                    return sk
+            rest = [sk for sk in self.upgradable_skills if sk not in self._SKILL_NEVER]
+            return rest[0] if rest else None
         # TODO: logic
         return next(iter(self.upgradable_skills.keys()))
 
