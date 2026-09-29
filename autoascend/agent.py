@@ -2798,8 +2798,14 @@ class Agent:
             yield False
 
         dis = self.bfs()
+        # (ours) JF_EAT_OLDEST: after a pack kill the nearest-first order let the rest pass CORPSE_MAX_AGE while we ate
+        # the first (a hill orc takes ~18 turns, eat.c reqtime 3 + cwt/64): 69% of the real, near, allowed corpses
+        # that aged out did so while we ate another. Among corpses within 8 steps, eat the oldest first
+        oldest = os.environ.get("JF_EAT_OLDEST") == "1"
+        age_of = lambda e: level.corpses_to_eat.get((e[0], e[1]), {}).get(e[2], self.blstats.time)
+        order = (lambda e: (dis[e[0], e[1]] > 8, age_of(e), dis[e[0], e[1]])) if oldest else (lambda e: dis[e[0], e[1]])
         to_eat = sorted(filter(lambda e: dis[e[0], e[1]] != -1 and (max_dist is None or dis[e[0], e[1]] <= max_dist),
-                               to_eat), key=lambda e: dis[e[0], e[1]])
+                               to_eat), key=order)
         if not to_eat:
             yield False
 
