@@ -5200,6 +5200,32 @@ class DiveLogic:
                 agent.log(f'SOKO exit unreachable: forgetting {len(hidden)} hidden remembered holes {sorted(hidden)}')
                 level.soko_holes -= hidden
                 agent.last_bfs_step = -1
+        if level.dungeon_number == Level.SOKOBAN and self.turns_on_level() > 1500:
+            dis = agent.bfs()
+            if not exits or all(dis[int(y), int(x)] == -1 for y, x in exits):
+                # a Sokoban hole drops us to the level below -- the way out we want anyway (seed 10192: 33k turns
+                # sealed off from the '>' by one unfilled hole and a corridor of peacefuls)
+                holes = list(zip(*np.isin(level.objects, list(FALL_TRAPS)).nonzero()))
+                y0, x0 = agent.blstats.y, agent.blstats.x
+                best = None
+                for hy, hx in holes:
+                    if utils.adjacent((y0, x0), (hy, hx)):
+                        best = (0, (int(hy), int(hx)), None)
+                        break
+                    for ny, nx in agent.neighbors(hy, hx):
+                        if dis[ny, nx] != -1 and (best is None or dis[ny, nx] < best[0]):
+                            best = (int(dis[ny, nx]), (int(hy), int(hx)), (int(ny), int(nx)))
+                if best is not None:
+                    _, (hy, hx), nb = best
+                    once = self.__dict__.setdefault('_soko_hole_exit_logged', set())
+                    if (level.key(), (hy, hx)) not in once:
+                        once.add((level.key(), (hy, hx)))
+                        agent.log(f'SOKO exit sealed off: leaving through the hole at {(hy, hx)}')
+                    if nb is not None:
+                        agent.go_to(*nb)
+                    else:
+                        self.step_onto(hy, hx, 'Sokoban hole')
+                    return
         if exits and self._take_stairs(exits, direction):
             return
         self.exploration(None).until(agent, self._budgeted(lambda: any(
