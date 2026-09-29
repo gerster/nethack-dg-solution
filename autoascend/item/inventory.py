@@ -1901,6 +1901,8 @@ class Inventory:
             return False
         if any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
             return False
+        if (bl.y, bl.x) != (y, x) and agent.bfs()[y, x] == -1:
+            return False     # not reachable right now (b21_0 s43100: 1200 go_to asserts): try again later
         # fetch as soon as we've been in the shop and walked out again (sdd0: 4 of 7 stashes were left behind --
         # the tour walked to the stairs while blocked or unaffordable food kept the browse timer running)
         inside = bool(level.shop_interior[bl.y, bl.x])

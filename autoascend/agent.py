@@ -1422,6 +1422,25 @@ class Agent:
         turn, est = m
         return est - (self.blstats.time - turn)
 
+    def _instant_escape_ok(self):
+        """A known wand of digging we could zap down here, or a known teleportation scroll/wand (not in Sokoban)."""
+        level = self.current_level()
+        here = level.objects[self.blstats.y, self.blstats.x]
+        dive = self.global_logic.dive
+        for i in self.inventory.items:
+            if not i.is_unambiguous() or i.category not in (nh.WAND_CLASS, nh.SCROLL_CLASS):
+                continue
+            if i.category == nh.WAND_CLASS and (self.inventory.is_known_empty(i) or i.comment == 'EMPT'):
+                continue
+            name = i.object.name
+            if name == 'digging' and i.category == nh.WAND_CLASS and jf_config.LAST_RESORT_DIG and \
+                    here not in G.STAIR_UP and here not in G.STAIR_DOWN and level.dungeon_number != Level.SOKOBAN and \
+                    level.key() not in dive.undiggable:
+                return True
+            if name == 'teleportation' and jf_config.LR_TELEPORT and level.dungeon_number != Level.SOKOBAN:
+                return True
+        return False
+
     def _critically_low_hp(self):
         """pray.c critically_low_hp(): the only HP level at which prayer fixes anything. DT6A's
         'HP < 12' made an XL1 Valkyrie (18 max HP) pray at 11 HP -- no trouble, so once the timeout
@@ -3183,7 +3202,11 @@ class Agent:
             # like a hypocrite') and an unknown ray can bounce back (base2-jf25 s1: a wand of cold at an adjacent
             # jackal at 2 HP; base2-public s3: zapped from a fresh Elbereth, then a potion of sickness killed
             # at 3 HP)
-            if adjacent and jf_config.LR_ELBERETH and self.current_level().dungeon_number != 1:  # not Gehennom
+            # (bug fix 2026-09-29) at a hit or two from death, an instant escape beats Elbereth (engraving costs the turn and
+            # monsters sometimes ignore it): b21_0 s43725 engraved at 2/79 HP carrying a wand of digging and was bitten
+            # to death while engraving
+            desperate = self.blstats.hitpoints <= max(5, self.blstats.max_hitpoints // 10) and self._instant_escape_ok()
+            if adjacent and jf_config.LR_ELBERETH and self.current_level().dungeon_number != 1 and not desperate:
                 dive = self.global_logic.dive
                 close = dive._near_hostiles(radius=3)
                 engraving = (self.inventory.engraving_below_me or '').lower()
