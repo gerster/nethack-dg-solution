@@ -25,7 +25,8 @@ Map legend: '#' wall or blocked square, '.' floor, '0' boulder, '^' hole (or pit
 Coordinates are (x, y): x is the column number from the ruler above the map, y the row number at the left.
 Rules: you move orthogonally only (never diagonally), you cannot walk onto boulders or holes, and you push a boulder
 by stepping into it from the opposite side: it moves one square that way and needs an empty floor or hole square
-beyond it (not a wall, another boulder, or stairs). A boulder pushed into a hole fills it: both are gone and the square
+beyond it (not a wall or another boulder). Pushing a boulder onto a staircase is legal, but don't: '>' is our way
+out of this level, and one on the stairs blocks it. A boulder pushed into a hole fills it: both are gone and the square
 becomes floor. Between pushes you may walk anywhere reachable. There may be more boulders than holes.
 Directions: h = left (x-1), l = right (x+1), k = up (y-1), j = down (y+1).
 Goal: fill every hole. Answer with ONLY a JSON list of pushes [[boulder_x, boulder_y, "dir"], ...] in order,
