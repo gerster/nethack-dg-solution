@@ -411,7 +411,15 @@ class Inventory:
                 return
 
             if ' vanished!' in self.agent.message:
+                if jf_config.BAG_OF_HOLDING and item.is_unambiguous() and item.object.name == 'bag of holding':
+                    self.agent._boh_cursed = True   # pickup.c boh_loss: only a cursed bag loses contents
+                    self.agent.log(f'BOH cursed: contents vanished ({self.agent.message[:100]!r}); abandoning the bag')
                 raise AgentPanic('some items from the container vanished')
+
+            # a take-out over the weight limit asks to continue (pickup.c lift_object): go on, arrange sorts it out
+            while 'You have ' in self.agent.single_message and ' removing ' in self.agent.single_message and \
+                    'Continue? [ynq]' in self.agent.single_message:
+                yield 'y'
 
             if 'cat' in self.agent.message and ' inside the box is ' in self.agent.message:
                 raise AgentPanic('encountered a cat in a box')
