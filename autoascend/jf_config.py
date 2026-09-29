@@ -507,6 +507,9 @@ QUAFF_TEST = True
 # WEAR_GOOD_RINGS (ON 2026-09-29): put on identified slow digestion / free action / poison res / protection / +dmg rings
 WEAR_GOOD_RINGS = True
 
+# SOKO_TOP_EXTRA (2026-09-29): extra Sokoban turns on the top level while pushes still happen
+SOKO_TOP_EXTRA = 4000
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
