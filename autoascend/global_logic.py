@@ -830,6 +830,7 @@ class GlobalLogic:
         scroll = agent.inventory.move_to_inventory(scroll)
         letter = agent.inventory.items.get_letter(scroll)
         agent.log(f'READ testing {scroll.text!r}')
+        agent._unbox_now = False
 
         def screen():
             obs = agent.last_observation
@@ -869,6 +870,8 @@ class GlobalLogic:
                     continue
                 break
         agent.log(f'READ result: {(agent.message or "")[:100]!r}')
+        if 'ceiling rumbles' in (agent.message or ''):
+            agent._unbox_now = True     # scroll of earth: boulders all around -- push one out right away
         agent.inventory.items.update(force=True)
 
     @utils.debug_log('dip_for_excalibur')

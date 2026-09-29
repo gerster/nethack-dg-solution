@@ -2894,9 +2894,16 @@ class Agent:
         since = getattr(self, '_unbox_since', None)
         if since is None or since[0] != here:
             self._unbox_since = (here, self.blstats.time)
+            self._unbox_evals = 0
+            if not getattr(self, '_unbox_now', False):
+                yield False
+            since = self._unbox_since
+        # (fix 2026-09-29) also after 20 checks with no turn passing, or right after a scroll of earth: boxed in, the
+        # exploration spun without acting (no turns -> the 100-turn wait never ended; id1 s10151 hung until abandoned)
+        self._unbox_evals = getattr(self, '_unbox_evals', 0) + 1
+        if self.blstats.time - since[1] < 100 and self._unbox_evals < 20 and not getattr(self, '_unbox_now', False):
             yield False
-        if self.blstats.time - since[1] < 100:
-            yield False
+        self._unbox_now = False
         y0, x0 = self.blstats.y, self.blstats.x
         soko = level.dungeon_number == Level.SOKOBAN
         boulders = [(y, x) for y, x in self.neighbors(y0, x0, shuffle=False)
