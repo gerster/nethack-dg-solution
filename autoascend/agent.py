@@ -3397,6 +3397,14 @@ class Agent:
         # hunger prayer then failed and they starved
         if self.character.prop.polymorph and self.blstats.hitpoints >= self.blstats.max_hitpoints:
             low_hp = False
+        # (bug fix 2026-09-29) ESCAPE_BEFORE_RISKY_PRAYER: a prayer < 1000 turns after the last fails ~1 in 8 (rnz(350) >
+        # gap + 200); a known teleport/dig-down escape is near-certain -- disc8 s82227 prayed at 4/110 HP (gap 529) with a
+        # teleport scroll, the prayer failed and the elf-lord killed it. With a hostile adjacent, let the last resort go first.
+        if low_hp and jf_config.ESCAPE_BEFORE_RISKY_PRAYER and self.last_prayer_turn is not None and \
+                self.blstats.time - self.last_prayer_turn < 1000 and self._instant_escape_ok() and \
+                any(utils.adjacent((m[1], m[2]), (self.blstats.y, self.blstats.x)) for m in self.get_visible_monsters()):
+            self.log(f'EMERGENCY escape before a risky prayer (gap {self.blstats.time - self.last_prayer_turn})')
+            low_hp = False
         if (
                 (self.is_safe_to_pray(500) and low_hp)
                 or self.fainting_prayer_due()

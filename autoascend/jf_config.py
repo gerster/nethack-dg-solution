@@ -486,6 +486,9 @@ SOKO_SEARCH_SECONDS = 25
 # STRATEGIC_DIG_TURNS (2026-09-29): under JF_NO_DIG, the dive may dig down after this many turns stuck on one level (0: off)
 STRATEGIC_DIG_TURNS = 1500
 
+# ESCAPE_BEFORE_RISKY_PRAYER (ON, bug fix 2026-09-29): critical HP + known escape + prayer gap < 1000 -> escape first
+ESCAPE_BEFORE_RISKY_PRAYER = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
