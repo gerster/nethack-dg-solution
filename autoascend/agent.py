@@ -540,6 +540,36 @@ class Agent:
                          f'satiated_in_window={w["sat"]}')
 
     _TIMEOUT_ZERO_MSGS = ('feeling of reconciliation', 'glimpse a four-leaf clover', 'brushed your')
+    _SOKO_PRIZE_SQUARES = {'soko-4a': [(42, 15), (42, 17), (42, 19)], 'soko-4b': [(42, 14), (42, 16), (42, 18)]}
+
+    def _soko_progress_log(self):
+        """(ours, 2026-09-29) explicit Sokoban milestones in the bot log: every level entered, the top level, and the prize
+        (a new amulet or bag in the pack on the top level; 'at a prize square' when it came from BotHack's known spots)."""
+        bl = self.blstats
+        lv = self.current_level()
+        if lv.dungeon_number != Level.SOKOBAN:
+            return
+        seen = self.__dict__.setdefault('_soko_levels_seen', set())
+        if lv.level_number not in seen:
+            seen.add(lv.level_number)
+            self.log(f'SOKO ENTERED Sokoban level {lv.level_number} (Dlvl {bl.depth}) at T{bl.time} XL{bl.experience_level}')
+            if lv.level_number == 1:
+                self.log(f'SOKO TOP reached the top level at T{bl.time}')
+        if lv.level_number != 1 or getattr(self, '_soko_prize_logged', False):
+            return
+        held = [i.text for i in self.inventory.items if ' amulet' in i.text or 'amulet of' in i.text or
+                i.text.endswith(' bag') or ' bag ' in i.text or 'bag of' in i.text]
+        base = self.__dict__.setdefault('_soko_top_items', None)
+        if base is None:
+            self._soko_top_items = held
+            return
+        new = [t for t in held if t not in base]
+        if new:
+            self._soko_prize_logged = True
+            tag = self.global_logic.__dict__.get('_bh_tags', {}).get(lv.key())
+            here = (bl.x, bl.y + 1)
+            at_prize = here in self._SOKO_PRIZE_SQUARES.get(tag, [])
+            self.log(f'SOKO PRIZE secured: {new[0]!r} at T{bl.time} ({"at a prize square" if at_prize else "picked up elsewhere on the top level"})')
     # (port 2026-09-29) LUCK_LEDGER: messages that come with a Luck loss (eat.c cannibalism -2..-5, mon.c murder -2 and
     # co-aligned unicorn -5 'You feel guilty', uhitm.c/dothrow.c broken mirror -2 "That's bad luck!", pray.c own-race or
     # temple sacrifice). Luck < 0 fails every prayer (pray.c can_pray); it recovers 1 per 600 turns (timeout.c).
@@ -559,6 +589,11 @@ class Agent:
         # (port 2026-09-29) pray.c dosacrifice(): 'You have a feeling of reconciliation' = the prayer timeout just hit 0
         # (and Luck < 0 was reset); a four-leaf clover / 'something brushed your foot' = it already was 0. Either way a
         # prayer is safe now (the angry-god branch prints other messages).
+        if getattr(self, 'blstats', None) is not None and getattr(self, 'inventory', None) is not None:
+            try:
+                self._soko_progress_log()
+            except Exception:  # noqa: BLE001 -- logging must never break the game
+                pass
         if jf_config.LUCK_LEDGER and self.message and getattr(self, 'blstats', None) is not None:
             for m, n in self._BAD_LUCK_MSGS:
                 if m in self.message and getattr(self, '_bad_luck_seen', None) != (self.blstats.time, m):
