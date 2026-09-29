@@ -702,9 +702,17 @@ class GlobalLogic:
             tries = self.__dict__.setdefault('_soko_trap_try', {})
             if agent.blstats.time - tries.get(level.key(), -10 ** 9) > 300:
                 tries[level.key()] = agent.blstats.time
+                saved = agent._allow_walking_through_traps_turn
                 agent._allow_walking_through_traps_turn = agent._last_turn
                 agent.last_bfs_step = -1
-                agent.log('SOKO nav: stairs cut off by known traps: walking through them')
+                dis2 = agent.bfs()
+                opened = [p for p in zip(*utils.isin(level.objects, G.STAIR_UP | G.STAIR_DOWN).nonzero())
+                          if dis2[p] != -1 and dis[p] == -1]
+                if opened:
+                    agent.log(f'SOKO nav: stairs {opened[:2]} cut off by known traps: walking through them')
+                else:
+                    agent._allow_walking_through_traps_turn = saved   # traps aren't what hides the stairs
+                agent.last_bfs_step = -1
         if not target:
             yield False           # nothing known to walk to: normal exploration finds it
         yield True
