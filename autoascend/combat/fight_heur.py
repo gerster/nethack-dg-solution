@@ -105,6 +105,8 @@ def missiles_risk_the_watch(agent):
 def ranged_priority(agent, dy, dx, monsters):
     if missiles_risk_the_watch(agent):
         return None
+    if agent.character.prop.hallu:
+        return None   # (bug fix 2026-09-29) hallucinating, a missile's real target is unknown (disc5 s10106 hit a peaceful)
     ret = 11
 
     closest_mon_dis = float('inf')
