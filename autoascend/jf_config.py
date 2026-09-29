@@ -183,6 +183,8 @@ KEEP_POTIONS = False
 # PROTOTYPE, keep off: in power-sell1-jf16 a ring's offer worked (100 -> the 200 zm group) but no potion
 # offer was captured, and one game (s13) looped with 4114 tracebacks before dying.
 SELL_PRICE_ID = False
+# B17: price-test every unknown ring/potion/amulet in a buying shop (not only levitation candidates)
+PRICE_ID_ALL = True
 # --- power: the post-castle campaign (castle_power.py, hooks in castle_logic; inert before the castle) ---
 # on the castle's landing square: engrave-test unknown wands, drop every scroll that may be scare monster (the
 # minotaurs of the west maze killed 27 of 61 real kits, most before any item was tried), then try the

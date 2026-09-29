@@ -1747,8 +1747,10 @@ class Inventory:
         key = self.agent.current_level().key()
         out = []
         for item in self.items:
+            # PRICE_ID_ALL (B17): every unknown ring/potion/amulet, not only the Castle's levitation candidates
             if item.equipped or item.is_unambiguous() or item.category not in self._SELL_BUYERS or \
-                    shop_type not in self._SELL_BUYERS[item.category] or not power.is_passage_candidate(item):
+                    shop_type not in self._SELL_BUYERS[item.category] or item.shop_status != Item.NOT_SHOP or \
+                    (not jf_config.PRICE_ID_ALL and not power.is_passage_candidate(item)):
                 continue
             if (key, item.glyphs[0]) in self._sell_tested or len({o.cost for o in item.objs}) <= 1:
                 continue
