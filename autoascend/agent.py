@@ -3238,6 +3238,18 @@ class Agent:
         # also banks depth), unknown wands at the attacker, unknown potions, unknown scrolls.
         # Overtaxed or worse: NetHack refuses zapping, reading and quaffing without using a turn, and the last
         # resort looped on it (330 turn-inactivity asserts in one jf24 game)
+        if self._critically_low_hp() and getattr(self, '_lr_gate_logged', -1) != self.blstats.time:
+            # (diagnostic) why the last resort does or doesn't fire: b22_0 had 17 deaths at critical HP with an
+            # identified escape item and no LAST RESORT line
+            self._lr_gate_logged = self.blstats.time
+            try:
+                adj = [m[3].mname for m in self.get_visible_monsters()
+                       if utils.adjacent((m[1], m[2]), (self.blstats.y, self.blstats.x))]
+                self.log(f'LR gate hp={self.blstats.hitpoints}/{self.blstats.max_hitpoints} cap={self.blstats.carrying_capacity} '
+                         f'poly_buffer={poly_buffer} adj={adj} escape={self._instant_escape_ok()} '
+                         f'engr={(self.inventory.engraving_below_me or "")[:10]!r} can_engrave={self.can_engrave()}')
+            except Exception as e:  # noqa: BLE001
+                self.log(f'LR gate log failed: {type(e).__name__}: {e}')
         if jf_config.LAST_RESORT and self._critically_low_hp() and self.blstats.carrying_capacity < 4 and \
                 not poly_buffer:
             y, x = self.blstats.y, self.blstats.x
