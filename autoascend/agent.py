@@ -1657,8 +1657,13 @@ class Agent:
         history_len = len(self._message_history)
         hp0, hpmax0 = self.blstats.hitpoints, self.blstats.max_hitpoints
         threats0 = {m[3].mname for m in self.get_visible_monsters() if m[0] <= 5}
-        self.step(A.Command.PRAY)
+        # record the prayer even if the step raises (a were-form prayer that cures lycanthropy raised inside
+        # step, the turn was never stored, and the bot prayed again 104 turns later -- angry god, level lost)
         self.last_prayer_turn = self.blstats.time
+        try:
+            self.step(A.Command.PRAY)
+        finally:
+            self.last_prayer_turn = self.blstats.time
         if os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and hp0 < hpmax0 / 3 and threats0:
             # (ours) 8 of 19 fight deaths came 5-340 turns after a low-HP prayer: healed to full HP, the retreat
             # (HP-based) never fires and the bot walks back into the fight that nearly killed it, now without a
