@@ -1851,6 +1851,29 @@ class DiveLogic:
                 # engrave-ID's 'The bugs on the floor stop moving!' group: either one stops the attacker
                 wands.setdefault('sleep', i)
         order = [w for w in self._DANGER_WANDS if w in wands and (w != 'teleportation' or boss)]
+        if os.environ.get("JF_WAND_BOUNCE") == "1":
+            # (ours) fight_heur's ray simulation (bounces off walls, zap.c buzz): skip a ray that would come back into
+            # us -- sleep (no resistance: rnd(50) turns asleep), death, fire, lightning; a Valkyrie resists cold
+            from .combat.fight_heur import simulate_wand_path
+            ty, tx = int(target[1]), int(target[2])
+            ddy, ddx = int(np.sign(ty - bl.y)), int(np.sign(tx - bl.x))
+            vis = agent.get_visible_monsters()
+
+            def _self_hits(w):
+                wi = wands[w]
+                if not wi.is_ray_wand() or (w == 'cold' and agent.character.role == Character.VALKYRIE):
+                    return 0.0
+                try:
+                    return sum(p for _, _, h, p in simulate_wand_path(agent, wi, vis, ddy, ddx) if h == 'self')
+                except Exception:  # noqa: BLE001
+                    return 1.0
+            order = [w for w in order if _self_hits(w) < 0.05]
+        if os.environ.get("JF_WAND_NOSLEEP") == "1":
+            # (ours) zap.c buzz(): a ray passes the adjacent monster and bounces off walls -- in a corridor it comes
+            # straight back. A sleep ray sleeps a hero without sleep resistance for rnd(50) turns (a death ray kills).
+            # Once engrave-ID worked (JF_ENGRAVE_FIX) sleep zaps went 1 -> 13-23 per 72 games and deaths in Sokoban
+            # (corridors) 9 -> 10-17.
+            order = [w for w in order if w not in ('sleep', 'death')]
         if early_only:
             # never sleep early: a bounced sleep ray puts a Valkyrie (no sleep resistance) to sleep
             order = [w for w in order if w in ('cold', 'fire', 'lightning', 'striking', 'magic missile')]
