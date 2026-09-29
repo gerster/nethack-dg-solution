@@ -163,6 +163,8 @@ class OpusSoko:
         self.calls += 1
         self.req = dict(key=key, proc=proc, t0=time.time(), tries=tries, y0=y0, x0=x0)
         self.log(f'SOKO OPUS asked (try {tries + 1}, call {self.calls}): {len(B)} boulders, {len(Hs)} holes')
+        if tries == 0:
+            self.log('SOKO OPUS board\n' + text)
 
     def _kill(self):
         if self.req is not None:
