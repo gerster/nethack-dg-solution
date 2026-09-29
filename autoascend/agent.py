@@ -531,6 +531,15 @@ class Agent:
             self._nutrition_update()
 
         self._is_reading_message_or_popup = True
+        # (bug fix 2026-09-29) the naming prompt check must come before queued keys: they went into the prompt
+        # ('a potion called #te' in b22, 'a kobold corpse named #old' ended rep2 s10053) -- escape it and drop the
+        # rest of the queue (continuing it after ESC would run its letters as commands)
+        if additional_action_iterator is not None and self.single_message and \
+                re.search(r'Call an? [^:]*:\s*$', self.single_message) and self._text_prompt_escapes < 5:
+            power.note_dust_prompt(self)
+            self._text_prompt_escapes += 1
+            self.step(A.Command.ESC)
+            return
         if additional_action_iterator is not None:
             is_next_action = True
             try:
