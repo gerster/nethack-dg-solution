@@ -625,7 +625,11 @@ class Inventory:
                             self.agent.step(A.Command.ESC)
                             items = []
                             letters = []
-                        elif re.match(r'[a-zA-Z$#] - ', self.agent.message):
+                        elif re.match(r'[a-zA-Z$#] - ', self.agent.message) or \
+                                re.search(r'zorkmids for (this|these) [^"]*"\s+[a-zA-Z$#] - ', self.agent.message):
+                            # (fix 2026-09-29) in a shop the pickup comes with the quote first: '"For you, honored lady;
+                            # only 7 zorkmids for this rock." T - a rock (unpaid, 7 zorkmids).' (698 asserts in dev11
+                            # s43636); the unpaid item is then paid for or dropped by pay_or_drop_unpaid
                             # pickup.c: with a single object here (the popup was a dungeon feature's 'There is a
                             # doorway here.') PICKUP takes it at once: 'N - an orcish helm.' It's in the pack now
                             # (4122 of these asserts in t72a, each one aborting the item logic)
