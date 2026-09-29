@@ -3401,6 +3401,7 @@ class Agent:
         # gap + 200); a known teleport/dig-down escape is near-certain -- disc8 s82227 prayed at 4/110 HP (gap 529) with a
         # teleport scroll, the prayer failed and the elf-lord killed it. With a hostile adjacent, let the last resort go first.
         if low_hp and jf_config.ESCAPE_BEFORE_RISKY_PRAYER and self.last_prayer_turn is not None and \
+                self.blstats.hitpoints <= max(5, self.blstats.max_hitpoints // 10) and \
                 self.blstats.time - self.last_prayer_turn < 1000 and self._instant_escape_ok() and \
                 any(utils.adjacent((m[1], m[2]), (self.blstats.y, self.blstats.x)) for m in self.get_visible_monsters()):
             self.log(f'EMERGENCY escape before a risky prayer (gap {self.blstats.time - self.last_prayer_turn})')
