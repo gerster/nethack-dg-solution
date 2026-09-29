@@ -99,7 +99,9 @@ STARVE_MARGIN = 60
 # to fainting than it saved from failed prayers (see FAINT_SHELTER).
 WEAK_PRAYER_GAP = 1200
 # corpses older than this (turns since the kill) are not eaten (AutoAscend: 50; tainting starts above 50)
-CORPSE_MAX_AGE = 30
+# B1: eat.c rotted = age / (10 + rn2(20)); sick at rotted > 3, tainted > 5, and kill corpses are never cursed
+# (mkobj.c) -- so anything under 40 turns is safe. 30 left ~75 fresh corpses per batch to expire.
+CORPSE_MAX_AGE = 39
 FAINT_ESTIMATE_MARGIN = 90
 # Gehennom (dive_logic.valley_step, valley_sneak, valley_retreat, gehennom_escape): walk the Valley of the Dead
 # to its '>' (fixed map in valley.py), digging through its three locked secret doors with the pick-axe; never
@@ -332,8 +334,9 @@ BEARTRAP_ESCAPE = True
 # rat's HP and starved), and drop the load a rat can't carry so it can eat (public s4 starved Overloaded
 # with 5 food items)
 LYCAN_FIXES = True
-# no lycanthropy cure prayer while Hungry without food (wait for the Weak hunger prayer; see cure_disease)
-LYCAN_CURE_WAIT = False
+# no lycanthropy cure prayer unless the food runway outlasts the next prayer gap (else wait for the Weak prayer;
+# see cure_disease). ON 2026-09-29 (B9: 2 disc16 deaths from cure prayers that spent the hunger prayer)
+LYCAN_CURE_WAIT = True
 # were_unload drops a were form's load whenever Overtaxed or worse, not only when Weak with food to eat
 # t35: jf16 s6 0.602 -> 0.051 (a 9-HP were form dropped all 20 items on Dlvl 3 and never went back for them), jf14 s12
 # and arm-jf25 s0 -0.040 each -- off

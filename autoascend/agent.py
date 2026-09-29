@@ -3958,9 +3958,19 @@ class Agent:
             # Not Hungry is no better: that prayer fixes no hunger either and restarts the timer, so with ~500
             # nutrition left the next hunger prayer comes after ~600+ turns of Fainting (grind-food). Only with
             # a food ration's worth carried is the early cure free.
-            if jf_config.LYCAN_CURE_WAIT and self.blstats.hunger_state < Hunger.WEAK and \
-                    not self.global_logic.dive.diving and self.inventory.carried_nutrition() < 800:
-                yield False
+            # (B9, disc16 s10259/s10265) the dive exception and the carried-food-only test let cure prayers through
+            # that left <1000 turns of food: Weak with no prayer, fainted, dead. Pray only when the nutrition
+            # estimate plus carried food lasts until the next prayer is safe (Weak below 50: eat.c newuhs).
+            if jf_config.LYCAN_CURE_WAIT and self.blstats.hunger_state < Hunger.WEAK:
+                est = self.nutrition()
+                if est is None:
+                    est = 150 if self.blstats.hunger_state >= Hunger.HUNGRY else 500
+                runway = est + self.inventory.carried_nutrition() - 50
+                if runway < jf_config.WEAK_PRAYER_GAP:
+                    if self.__dict__.get('_lycan_wait_logged') != self.blstats.time // 500:
+                        self._lycan_wait_logged = self.blstats.time // 500
+                        self.log(f'LYCAN cure prayer waits: food runway {runway:.0f} < {jf_config.WEAK_PRAYER_GAP} turns')
+                    yield False
             if self.is_safe_to_pray(jf_config.WEAK_PRAYER_GAP):
                 yield True
                 self.pray()
