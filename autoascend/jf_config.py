@@ -458,6 +458,9 @@ SOKO_BREAKTHROUGH = False
 # SACRIFICE_TIMEOUT_SIGNAL (ON, port 2026-09-29): sacrifice messages that mean 'prayer timeout 0' make prayer safe
 SACRIFICE_TIMEOUT_SIGNAL = True
 
+# LUCK_LEDGER (ON, port 2026-09-29): Luck-loss messages block prayer until Luck times out (600 turns per point)
+LUCK_LEDGER = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():

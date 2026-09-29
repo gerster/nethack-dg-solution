@@ -523,6 +523,18 @@ class Agent:
                          f'satiated_in_window={w["sat"]}')
 
     _TIMEOUT_ZERO_MSGS = ('feeling of reconciliation', 'glimpse a four-leaf clover', 'brushed your')
+    # (port 2026-09-29) LUCK_LEDGER: messages that come with a Luck loss (eat.c cannibalism -2..-5, mon.c murder -2 and
+    # co-aligned unicorn -5 'You feel guilty', uhitm.c/dothrow.c broken mirror -2 "That's bad luck!", pray.c own-race or
+    # temple sacrifice). Luck < 0 fails every prayer (pray.c can_pray); it recovers 1 per 600 turns (timeout.c).
+    _BAD_LUCK_MSGS = (('You cannibal!', 5), ('bad feeling deep inside', 5), ('You feel guilty', 5), ("That's bad luck!", 2),
+                      ('You murderer!', 2), ('infamous offense', 5), ('Unluckily, you feel the power', 1))
+
+    def add_bad_luck(self, n, why):
+        t = self.blstats.time
+        until = getattr(self, '_luck_penalty_until', -1)
+        owed = max(0, -(-(until - t) // 600)) if until > t else 0
+        self._luck_penalty_until = (t // 600 + owed + n) * 600 + 2
+        self.log(f'LUCK -{n} ({why}): no prayer until t{self._luck_penalty_until}')
 
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
@@ -530,6 +542,11 @@ class Agent:
         # (port 2026-09-29) pray.c dosacrifice(): 'You have a feeling of reconciliation' = the prayer timeout just hit 0
         # (and Luck < 0 was reset); a four-leaf clover / 'something brushed your foot' = it already was 0. Either way a
         # prayer is safe now (the angry-god branch prints other messages).
+        if jf_config.LUCK_LEDGER and self.message and getattr(self, 'blstats', None) is not None:
+            for m, n in self._BAD_LUCK_MSGS:
+                if m in self.message and getattr(self, '_bad_luck_seen', None) != (self.blstats.time, m):
+                    self._bad_luck_seen = (self.blstats.time, m)
+                    self.add_bad_luck(n, m)
         if jf_config.SACRIFICE_TIMEOUT_SIGNAL and self.message and \
                 any(m in self.message for m in self._TIMEOUT_ZERO_MSGS) and getattr(self, 'blstats', None) is not None:
             if getattr(self, '_prayer_timeout_zero_turn', None) != self.blstats.time:
