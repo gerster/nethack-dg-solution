@@ -2699,7 +2699,14 @@ class Agent:
         if bl.time - st[1] < 300 or bl.hitpoints < bl.max_hitpoints / 2:
             yield False
         mons = self.get_visible_monsters()
-        eyes = [m for m in mons if m[3].mname == 'floating eye' and utils.adjacent((bl.y, bl.x), (m[1], m[2]))]
+        # an eye in a dark corridor flickers in and out of view (disc7 s10093 never fired): remember where one was seen
+        seen = self.__dict__.setdefault('_eye_seen', {})
+        key = self.current_level().key()
+        for m in mons:
+            if m[3].mname == 'floating eye':
+                seen[(key, int(m[1]), int(m[2]))] = bl.time
+        eyes = [(None, y, x, None, None) for (k, y, x), t in seen.items()
+                if k == key and bl.time - t <= 50 and utils.adjacent((bl.y, bl.x), (y, x))]
         # (only mobile hostiles within 3 count: disc6 s10093 never fired -- Sokoban's monsters behind boulders are 'near')
         if not eyes or any(m[3].mname not in self._FIGHT_PASSIVE and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 3
                            for m in mons):
@@ -2708,7 +2715,7 @@ class Agent:
         # turns and never happened; after 300 turns pinned it has had its chance)
         yield True
         _, y, x, _, _ = eyes[0]
-        self._feye_block_since = (here, bl.time - 250)   # at most one swing per ~50 turns
+        self._feye_block_since = (here, bl.time - 290)   # keep swinging (~every 10 turns) until it's gone
         self.log(f'FEYE_BLOCKER pinned {bl.time - st[1]} turns next to the floating eye at {(y, x)}: attacking it')
         with self.atom_operation():
             self.step(A.Command.FIGHT)
