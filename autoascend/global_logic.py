@@ -237,11 +237,6 @@ class GlobalLogic:
         (and the normal budget spent), or at 25000 total."""
         t = self.agent.blstats.time
         cap = int(os.environ.get("JF_SOKO_SOLVE_TURNS", 8000))
-        # (2026-09-29) the top level holds the prize and comes last: 3 of 6 sok3 games that reached it quit on the budget.
-        # There, allow SOKO_TOP_EXTRA more turns while pushes still happen (last push < 2000 turns ago)
-        if self.agent.current_level().key() == (Level.SOKOBAN, 1) and \
-                t - max(since, getattr(self, '_soko_last_push_t', since)) < 2000:
-            cap += jf_config.SOKO_TOP_EXTRA
         if os.environ.get("JF_SOKO_IDLE_BUDGET") == "1":
             last = max(since, getattr(self, '_soko_last_push_t', since))
             return (t - since > cap and t - last > 2000) or t - since > 25000
