@@ -2702,8 +2702,8 @@ class Agent:
         eyes = [m for m in mons if m[3].mname == 'floating eye' and utils.adjacent((bl.y, bl.x), (m[1], m[2]))]
         if not eyes or any(m[3].mname != 'floating eye' and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons):
             yield False
-        if self._feye_can_safe_attack():
-            yield False     # the FEYE logic has a safe way: leave it to that
+        # (not deferring to _feye_can_safe_attack(): disc5 s10093 still starved -- the 'safe' way existed on paper for 9500
+        # turns and never happened; after 300 turns pinned it has had its chance)
         yield True
         _, y, x, _, _ = eyes[0]
         self._feye_block_since = (here, bl.time - 250)   # at most one swing per ~50 turns
@@ -2789,6 +2789,19 @@ class Agent:
                      i.object.name in ('pick-axe', 'dwarvish mattock')), None)
         if pick is None or self.hands_welded() or \
                 (pick.object.name == 'dwarvish mattock' and self.inventory.items.off_hand is not None):
+            # (bug fix 2026-09-29) zap.c bhito(): a wand of striking at a boulder -- 'The boulder falls apart.'
+            # (disc5 s76680: boxed in by 2 Sokoban boulders for ~28000 turns with no pick, then starved)
+            wand = next((i for i in self.inventory.items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
+                         i.object.name == 'striking' and not self.inventory.is_known_empty(i) and
+                         i.comment != 'EMPT'), None)
+            if wand is not None:
+                y, x = boulders[0]
+                self.log(f'UNBOX zapping {wand.text!r} at the boulder at {(y, x)}')
+                try:
+                    self.zap(wand, self.calc_direction(y0, x0, y, x))
+                except (AgentPanic, AssertionError) as e:
+                    self.log(f'UNBOX zap failed: {e}')
+                return
             self.log('UNBOX no boulder moved and no usable pick')
             return
         y, x = boulders[0]
