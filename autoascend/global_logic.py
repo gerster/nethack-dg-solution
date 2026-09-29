@@ -1450,15 +1450,27 @@ class GlobalLogic:
                 lv.walkable[off & (lv.objects == -1)] = True
         D = ((-1, 0), (1, 0), (0, -1), (0, 1))
 
+        # (2026-09-29, David) we walk 8-way in Sokoban too; only pushes are orthogonal. hack.c test_move: no diagonal
+        # squeeze between two bad_rock squares (wall/rock, or a boulder in Sokoban) and no diagonal step into or out
+        # of an intact doorway
+        doors = utils.isin(lv.objects, G.DOORS) | lv.intact_doors
+        D8 = D + ((-1, -1), (-1, 1), (1, -1), (1, 1))
+
+        def solid(c, B):
+            return not (0 <= c[0] < H and 0 <= c[1] < W) or not floor[c] or c in B
+
         def reach(p, B, Hs):
             seen, todo = {p}, [p]
             while todo:
                 y, x = todo.pop()
-                for dy, dx in D:
+                for dy, dx in D8:
                     q = (y + dy, x + dx)
-                    if 0 <= q[0] < H and 0 <= q[1] < W and floor[q] and q not in B and q not in Hs and q not in seen:
-                        seen.add(q)
-                        todo.append(q)
+                    if not (0 <= q[0] < H and 0 <= q[1] < W) or not floor[q] or q in B or q in Hs or q in seen:
+                        continue
+                    if dy and dx and (doors[y, x] or doors[q] or (solid((y + dy, x), B) and solid((y, x + dx), B))):
+                        continue
+                    seen.add(q)
+                    todo.append(q)
             return seen
 
         # (2026-09-29) stationary monsters (a floating eye parked in soko-2b's gap: disc8 s10104) are walls for the plan

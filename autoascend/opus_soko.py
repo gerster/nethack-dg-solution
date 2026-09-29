@@ -23,7 +23,8 @@ D = {'h': (0, -1), 'l': (0, 1), 'k': (-1, 0), 'j': (1, 0)}   # (dy, dx)
 PROMPT = """You are planning boulder pushes for a NetHack Sokoban level that a scripted solver could not finish.
 Map legend: '#' wall or blocked square, '.' floor, '0' boulder, '^' hole (or pit), '@' you, '>' '<' stairs.
 Coordinates are (x, y): x is the column number from the ruler above the map, y the row number at the left.
-Rules: you move orthogonally only (never diagonally), you cannot walk onto boulders or holes, and you push a boulder
+Rules: you walk in all 8 directions, but you cannot squeeze diagonally between two squares that are each a wall or
+a boulder, and you cannot walk onto boulders or holes. You push a boulder orthogonally only (never diagonally),
 by stepping into it from the opposite side: it moves one square that way and needs an empty floor or hole square
 beyond it (not a wall or another boulder). Pushing a boulder onto a staircase is legal, but don't: '>' is our way
 out of this level, and one on the stairs blocks it. A boulder pushed into a hole fills it: both are gone and the square
