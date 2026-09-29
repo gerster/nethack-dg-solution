@@ -1857,6 +1857,13 @@ class DiveLogic:
             if not order:
                 yield False
         level = agent.current_level()
+        if os.environ.get("JF_WAND_SMART") == "1" and level.dungeon_number == Level.SOKOBAN:
+            # (ours) zap.c bhit(): an IMMEDIATE bolt doesn't stop at the monster (range -= 3) and bhitpile() applies
+            # it to every object on its path -- striking fractures a boulder, polymorph/teleportation/make
+            # invisible change or move it. Rays (dobuzz) pass boulders untouched. Round 4b: diedInSoko 9 -> 15.
+            order = [w for w in order if w not in ('striking', 'teleportation', 'polymorph', 'make invisible')]
+            if not order:
+                yield False
         # (ours) a wand of digging zapped down is the one escape that works even when held (owlbear): a hole to the
         # next level, instantly. Not in Sokoban (its floors can't be dug) or a shop (the shopkeeper grabs the pack).
         dig_ok = 'digging' in wands and level.dungeon_number != Level.SOKOBAN and \

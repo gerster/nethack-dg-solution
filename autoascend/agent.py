@@ -1796,9 +1796,61 @@ class Agent:
             return False
         return (self.blstats.y, self.blstats.x) != self._forbidden_engrave_position
 
+    def _elbereth_wand(self):
+        """(ours) JF_ELBERETH_BURN: a known, not-empty wand of digging or fire to engrave Elbereth with. engrave.c
+        wipe_engr_at(): dust (fingers) smudges whenever you are hit or something walks over it; BURN erodes only from
+        magic (1/2) or on ice, ENGRAVE (digging) rarely. Never lightning (it blinds). mon.c setmangry(): attacking
+        from the square still erases any Elbereth, so the gain is while resting."""
+        if os.environ.get("JF_ELBERETH_BURN") != "1" or self.character.prop.blind:
+            return None
+        for name in ('digging', 'fire'):
+            for i in self.inventory.items:
+                if i.is_wand() and i.is_unambiguous() and i.object.name == name and \
+                        not self.inventory.is_known_empty(i) and i.comment != 'EMPT' and \
+                        not (i.uses and ':' in i.uses and i.uses.split(':')[1].isdigit() and
+                             int(i.uses.split(':')[1]) <= 0):
+                    return i
+        return None
+
     def engrave(self, text):
         assert '\r' not in text
         ret = False
+        wand = self._elbereth_wand() if text == 'Elbereth' else None
+        if wand is not None:
+            letter = self.inventory.items.get_letter(wand)
+
+            def wgen():
+                nonlocal ret
+                if 'What do you want to write with?' not in self.single_message:
+                    self._forbidden_engrave_position = (self.blstats.y, self.blstats.x)
+                    yield A.Command.ESC
+                    return
+                yield letter
+                for _ in range(8):
+                    m = self.single_message or ''
+                    if re.search(r'What do you want to (burn|engrave|write)[a-z ]* here\?', m):
+                        yield from text
+                        yield '\r'
+                        ret = True
+                        return
+                    if 'Do you want to add to the current engraving?' in m:
+                        yield 'n'
+                    elif self._observation['misc'][2]:
+                        yield ' '
+                    else:
+                        yield A.Command.ESC
+                        return
+
+            with self.atom_operation():
+                self.step(A.Command.ENGRAVE, wgen())
+                if 'Nothing happens' in (self.message or '') or 'too worn out' in (self.message or ''):
+                    self.inventory.empty_wands.add(wand.text)
+                self.inventory.get_items_below_me()
+            self.log(f'ELBERETH engraved with {wand.text!r}: ok={ret} msg={(self.message or "")[:80]!r}')
+            if ret:
+                self.stats_logger.log_event('elbereth_write')
+                return ret
+            # fall back to the fingers
 
         def gen():
             nonlocal ret
