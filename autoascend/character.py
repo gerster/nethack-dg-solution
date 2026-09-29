@@ -394,7 +394,14 @@ class Character:
     @property
     def carrying_capacity(self):
         # TODO: levitation, etc
+        # hack.c weight_cap(): 25 * (ACURRSTR + Con) + 50, at most MAX_CARR_CAP 1000 (NLE's STR25 is ACURRSTR);
+        # levitating it is 1000; each wounded leg takes 100
         cap = min(1000, (self.agent.blstats.strength_percentage + self.agent.blstats.constitution) * 25 + 50)
+        obs = self.agent.last_observation
+        if obs is not None and int(obs['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV:
+            cap = 1000
+        elif self.agent.blstats.time < getattr(self.agent, '_wounded_legs_until', -1):
+            cap = max(0, cap - 100)   # wounded legs ('Your legs are in no shape for kicking'): at least one side
         # UNSQUEEZE: boxed in by diagonal squeezes (hack.c cant_squeeze_thru: > 600 carried), keep under 600
         if self.agent.blstats.time < getattr(self.agent, '_squeeze_cap_until', -1):
             cap = min(cap, 550)

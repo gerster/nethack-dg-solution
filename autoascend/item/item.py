@@ -68,6 +68,9 @@ class Item:
         )
 
     def weight(self, with_content=True):
+        if self.category == nh.COIN_CLASS:
+            # hack.c inv_weight() / mkobj.c weight(): gold weighs (quan + 50) / 100, not 1 per coin
+            return (self.count + 50) // 100
         return self.count * self.unit_weight(with_content=with_content)
 
     def unit_weight(self, with_content=True):

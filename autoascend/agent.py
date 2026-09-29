@@ -609,6 +609,15 @@ class Agent:
                 self._soko_progress_log()
             except Exception:  # noqa: BLE001 -- logging must never break the game
                 pass
+            try:
+                self._weight_audit()
+            except Exception:  # noqa: BLE001
+                pass
+        if self.message and 'You are being punished' in self.message:
+            self._punished = True
+        elif self.message and self.__dict__.get('_punished') and ('chain disappears' in self.message or
+                                                                  'You are released' in self.message):
+            self._punished = False
         if self.message and ('plug a hole' in self.message or 'plugs a hole' in self.message) and \
                 getattr(self, 'blstats', None) is not None:
             # hack.c moverock(): 'The boulder falls into and plugs a hole in the floor!' -- the plugged hole is next to
@@ -1877,6 +1886,29 @@ class Agent:
                 self.last_cast_fail_turn[spell_name] = self._last_turn
                 self.stats_logger.log_event(f'cast_fail_{spell_name}')
 
+    def _weight_audit(self):
+        """Check our weight model against the game: hack.c calc_capacity() gives the encumbrance level from
+        inv_weight() - weight_cap() as (excess * 2 / wc) + 1, capped at 5; NLE reports the real level. Log each new
+        disagreement (unknown containers / globs are skipped: their weight is a placeholder)."""
+        items = list(self.inventory.items)
+        ws = [i.weight() for i in items]
+        if any(w >= 10000 for w in ws):
+            return
+        total = sum(ws)
+        wc = self.character.carrying_capacity
+        excess = total - wc
+        est = 0 if excess <= 0 else (5 if wc <= 1 else min((excess * 2 // wc) + 1, 5))
+        real = int(self.blstats.carrying_capacity)
+        key = (est, real, total)
+        if est != real and getattr(self, '_weight_audit_last', None) != key:
+            self._weight_audit_last = key
+            n = self.__dict__.setdefault('_weight_audit_n', [0])
+            n[0] += 1
+            if n[0] <= 40:
+                heavy = sorted(zip(ws, (i.text for i in items)), reverse=True)[:5]
+                self.log(f'WEIGHT audit: model says level {est} (carried {total}, cap {wc}) but the game says {real}; '
+                         f'heaviest {heavy}')
+
     def kick(self, y, x=None):
         if self.blstats.time < self._no_kick_until:
             raise AgentPanic('legs too wounded to kick')
@@ -1893,6 +1925,7 @@ class Agent:
                 if 'no shape for kicking' in self.message or 'cannot kick effectively' in self.message:
                     # wounded legs: the door-kicking loop retried until the turn-inactivity guard fired
                     self._no_kick_until = self.blstats.time + 100
+                    self._wounded_legs_until = self.blstats.time + 100
                     raise AgentPanic('legs too wounded to kick')
                 self.direction(self.calc_direction(self.blstats.y, self.blstats.x, y, x))
                 if 'nothing to brace yourself against' in self.message:
@@ -3479,6 +3512,18 @@ class Agent:
                 self.log(f'EMERGENCY deadly status {deadly:#x}: praying')
                 self.pray()
                 return
+
+        # (2026-09-29) punished (a read-tested scroll of punishment): the ball drags us to a halt once Stressed
+        # (ball.c drag_ball) -- seed 10205 looped 280 times on 'You cannot carry all that and also drag the heavy
+        # iron ball'. pray.c fixes TROUBLE_PUNISHED as a minor trouble (prayer timeout < 100), so pray only long
+        # after the last prayer
+        if getattr(self, '_punished', False) and not self.get_visible_monsters() and \
+                self.current_level().dungeon_number != 1 and self.is_safe_to_pray(1000):
+            yield True
+            self.log('PUNISHED: praying the ball and chain off')
+            self._pray_reason = 'punished'
+            self.pray()
+            return
 
         # a were form's HP is only a buffer: at 0 we rehumanize with the HP we had before (polyself.c), so
         # low form HP is no reason to spend healing, a prayer or the last resort (jf16 s11 and jf25 s9 prayed
