@@ -73,6 +73,8 @@ DIVE_TURN = int(os.environ.get("JF_DIVE_TURN", 10 ** 9))   # (ours) env switch: 
 ELBERETH_REST_BELOW = 0.4
 ELBERETH_REST_UNTIL = 0.85
 # breathers, spitters and casters: Elbereth doesn't stop them hurting you from a distance
+# monmove.c onscary(): never scared by Elbereth (besides @, minotaurs, shopkeepers/guards/priests at home, peacefuls)
+ONSCARY_IMMUNE = frozenset({'Wizard of Yendor', 'Angel', 'Death', 'Famine', 'Pestilence'})
 RANGED_MONSTERS = frozenset((
     'winter wolf cub', 'winter wolf', 'hell hound pup', 'hell hound', 'red naga', 'black naga',
     'golden naga', 'guardian naga', 'cobra', 'lich', 'demilich', 'master lich', 'arch-lich',
@@ -1394,7 +1396,9 @@ class DiveLogic:
         name = getattr(mon, 'mname', '')
         if os.environ.get("JF_GAZE_RANGED") == "1" and name in _GAZE_MONSTERS:
             return True   # (ours) a gaze needs no contact: monst.c AT_GAZE (a pyrolisk burned 3 resting bots to death)
-        return cls in (MON.S_HUMAN, MON.S_DRAGON) or name in ('minotaur', 'unknown') or name in RANGED_MONSTERS
+        # (port 2026-09-29) monmove.c onscary() also exempts Rodney, Angels, the Riders and (lawful minions)
+        return cls in (MON.S_HUMAN, MON.S_DRAGON) or name in ('minotaur', 'unknown') or name in RANGED_MONSTERS or \
+            name in ONSCARY_IMMUNE
 
     def _melee_ignores_elbereth(self, mon):
         """onscary() for melee only: @ humans and elves (also shopkeepers, guards, priests) and minotaurs
@@ -1406,7 +1410,7 @@ class DiveLogic:
         name = getattr(mon, 'mname', '')
         if name == 'unknown':
             return self.agent.blstats.time - self._hurt_on_elbereth <= 3
-        return cls == MON.S_HUMAN or name == 'minotaur'
+        return cls == MON.S_HUMAN or name == 'minotaur' or name in ONSCARY_IMMUNE
 
     def on_medusa_level(self):
         return self.medusa_level is not None and self.agent.current_level().key() == self.medusa_level

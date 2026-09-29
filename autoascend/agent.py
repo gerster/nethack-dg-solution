@@ -1436,19 +1436,48 @@ class Agent:
         level = self.current_level()
         here = level.objects[self.blstats.y, self.blstats.x]
         dive = self.global_logic.dive
+        dig_ok = self._dig_down_possible()
+        tele_ok = self._teleport_possible()
         for i in self.inventory.items:
             if not i.is_unambiguous() or i.category not in (nh.WAND_CLASS, nh.SCROLL_CLASS):
                 continue
             if i.category == nh.WAND_CLASS and (self.inventory.is_known_empty(i) or i.comment == 'EMPT'):
                 continue
             name = i.object.name
-            if name == 'digging' and i.category == nh.WAND_CLASS and jf_config.LAST_RESORT_DIG and \
-                    here not in G.STAIR_UP and here not in G.STAIR_DOWN and level.dungeon_number != Level.SOKOBAN and \
-                    level.key() not in dive.undiggable:
+            if name == 'digging' and i.category == nh.WAND_CLASS and jf_config.LAST_RESORT_DIG and dig_ok:
                 return True
-            if name == 'teleportation' and jf_config.LR_TELEPORT and level.dungeon_number != Level.SOKOBAN:
+            if name == 'teleportation' and jf_config.LR_TELEPORT and tele_ok:
                 return True
         return False
+
+    def _dig_down_possible(self):
+        """Port of dig.c zap_dig()/dighole() for a downward zap: the beam bounces off stairs and ladders; the floor is
+        too hard on hardfloor or bottom levels (Sokoban's top level, the Castle, Mines' End -- learned from the message);
+        thrones, altars, graves, water and lava don't hole (fountains do)."""
+        level = self.current_level()
+        here = level.objects[self.blstats.y, self.blstats.x]
+        if here in G.STAIR_UP or here in G.STAIR_DOWN or here in G.ALTAR or \
+                here in (SS.S_throne, SS.S_grave, SS.S_pool, SS.S_lava, SS.S_water):
+            return False
+        if level.dungeon_number == Level.SOKOBAN or level.key() in self.global_logic.dive.undiggable:
+            return False
+        castle = self.global_logic.dive.castle.castle_key
+        return not (castle is not None and level.key() == castle)
+
+    def _teleport_possible(self):
+        """noteleport levels (dat/*.des FLAGS): Sokoban, Medusa, the Castle, Fort Ludios (and Gehennom's special
+        levels): a teleport scroll or wand does nothing there ('You feel disoriented')."""
+        level = self.current_level()
+        dive = self.global_logic.dive
+        if level.dungeon_number in (Level.SOKOBAN, 1):   # 1: Gehennom
+            return False
+        castle = dive.castle.castle_key
+        if castle is not None and level.key() == castle:
+            return False
+        try:
+            return not dive.on_medusa_level()
+        except Exception:  # noqa: BLE001
+            return True
 
     def _critically_low_hp(self):
         """pray.c critically_low_hp(): the only HP level at which prayer fixes anything. DT6A's
@@ -3281,8 +3310,7 @@ class Agent:
                 # LAST_RESORT_DIG: a known wand of digging zapped down is a way out that also banks a level
                 # (dig.c zap_dig: a hole at once where the floor can be dug; not on stairs, where the beam
                 # bounces). ~12% of castle arrivals carried one, engrave-identified.
-                if jf_config.LAST_RESORT_DIG and here not in G.STAIR_UP and here not in G.STAIR_DOWN and \
-                        level.dungeon_number != Level.SOKOBAN and level.key() not in dive.undiggable:
+                if jf_config.LAST_RESORT_DIG and self._dig_down_possible():
                     wand = next((i for i in self.inventory.items if i.category == nh.WAND_CLASS and
                                  i.is_unambiguous() and i.object.name == 'digging' and
                                  not self.inventory.is_known_empty(i) and i.comment != 'EMPT'), None)
@@ -3291,6 +3319,8 @@ class Agent:
                         self._last_resort_dig_turn = self.blstats.time
                         self.log(f'LAST RESORT: zapping {wand.text!r} down')
                         self.zap(wand, '>')
+                        if 'too hard to dig' in (self.message or ''):
+                            dive.undiggable.add(level.key())   # Mines' End, the Castle...: not again here
                         return
                 if stairs_ok and here in G.STAIR_DOWN and level.dungeon_number != Level.SOKOBAN:
                     yield True
@@ -3326,7 +3356,7 @@ class Agent:
                 # a level teleport if confused) or wand of teleportation zapped at ourselves (zap.c) leaves the crowd
                 # behind; 40 of 216 rep deaths carried an identified scroll, several at < 10% HP for many turns.
                 # Sokoban is a no-teleport level (the scroll only makes us feel disoriented).
-                if jf_config.LR_TELEPORT and level.dungeon_number != Level.SOKOBAN:
+                if jf_config.LR_TELEPORT and self._teleport_possible():
                     scroll = next((i for i in self.inventory.items if i.category == nh.SCROLL_CLASS and
                                    i.is_unambiguous() and i.object.name == 'teleportation'), None)
                     wand = next((i for i in self.inventory.items if i.category == nh.WAND_CLASS and
