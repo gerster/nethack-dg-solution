@@ -980,6 +980,16 @@ class Agent:
         bodies = utils.isin(self.glyphs, self._petrifying_bodies)
         if bodies.any():
             self.current_level().petrify_until[bodies] = self.blstats.time + 300  # corpses rot in ~250
+        # (bug fix 2026-09-29) blind, the corpse isn't shown: rep2 s91386 killed a cockatrice blind, stepped onto its
+        # square and felt the corpse (invent.c look_here -> feel_cockatrice: stoned). Kill while blind -> every
+        # neighbour square is off-limits for a corpse's lifetime.
+        if self.character.prop.blind and re.search(r'You kill (the |it)|(cockatrice|chickatrice) is killed', self.message) \
+                and re.search(r'cockatrice|chickatrice', self.message):
+            y0, x0 = self.blstats.y, self.blstats.x
+            pu = self.current_level().petrify_until
+            pu[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2] = self.blstats.time + 300
+            pu[y0, x0] = 0
+            self.log('BLIND kill of a possible cockatrice: neighbours off-limits for 300 turns')
 
         if utils.any_in(self.glyphs, G.PETS):
             self._last_pet_seen = self.blstats.time

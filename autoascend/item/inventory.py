@@ -538,6 +538,16 @@ class Inventory:
         assert not items
 
     def get_items_below_me(self, assume_appropriate_message=False):
+        # (bug fix 2026-09-29) blind and gloveless, LOOK feels the pile (invent.c look_here -> feel_cockatrice): near a
+        # square marked for a cockatrice corpse, don't look -- rep2 s91386 was stoned feeling one
+        ag = self.agent
+        if ag.character.prop.blind and self.items.gloves is None:
+            y0, x0 = ag.blstats.y, ag.blstats.x
+            if (ag.current_level().petrify_until[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2] > ag.blstats.time).any():
+                self.items_below_me = []
+                self.letters_below_me = []
+                self.engraving_below_me = ''
+                return
         with self.agent.panic_if_position_changes():
             with self.agent.atom_operation():
                 if not assume_appropriate_message:
@@ -790,8 +800,11 @@ class Inventory:
                             parts = item.text.split(' ', 1)
                             if len(parts) == 2 and parts[0] in ('a', 'an'):
                                 names.append('a partly eaten ' + parts[1])
-                        if any(f'{nm} here; eat it? [ynq]' in self.agent.message or
-                               f'{nm} here; eat one? [ynq]' in self.agent.message for nm in names):
+                        # (bug fix 2026-09-29) a named corpse ('a kobold corpse named #old here; eat it?') never matched:
+                        # rep2 s10053 answered 'n' forever until the turn-inactivity guard ended the game at T845
+                        msg = re.sub(r' named [^;]*? here;', ' here;', self.agent.message)
+                        if any(f'{nm} here; eat it? [ynq]' in msg or
+                               f'{nm} here; eat one? [ynq]' in msg for nm in names):
                             self.agent.type_text('y')
                             if os.environ.get("JF_EAT_FIX") == "1":
                                 # eaten (or partly): look again. Clear all three like _drop_state_after_error --
