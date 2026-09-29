@@ -378,6 +378,16 @@ class GlobalLogic:
                 self.agent.exploration.explore1(None).run()
 
         while 1:
+            if jf_config.SOKO_BREAKTHROUGH and getattr(self, '_soko_breakthrough', None) == self.agent.current_level().key():
+                r = self._soko_breakthrough_step()
+                if r is True:
+                    return
+                if r is False:
+                    continue
+                lv_key = self._soko_breakthrough
+                self._soko_breakthrough = None
+                self.__dict__.setdefault('_bt_failed', set()).add(lv_key)
+                self._soko_drop('breakthrough failed')
             if os.environ.get("JF_SOKO_BOTHACK") == "1":
                 r = self._soko_bothack_step()
                 if r is True:
@@ -1948,6 +1958,17 @@ class GlobalLogic:
         """(ours) drop the current Sokoban level: log why (JF_SOKO_MB drop diagnosis), remember it for the return
         trip (JF_SOKO_RETURN), move the tour on."""
         lv = self.agent.current_level().key()
+        # (bug fix 2026-09-29) SOKO_BREAKTHROUGH: on the top level, one or two boulders from the prize, don't walk away --
+        # b22_0: 11 games reached it, 2 got the prize; 8 dropped it (4 pinned monsters incl. a stationary giant mimic,
+        # 4 'no solution' positions). dig.c: a pick fractures a Sokoban boulder (Luck -1 each, trap.c sokoban_guilt).
+        if jf_config.SOKO_BREAKTHROUGH and lv == (Level.SOKOBAN, 1) and \
+                lv not in self.__dict__.get('_bt_failed', set()) and self._bt_pick() is not None and \
+                self.__dict__.get('_bh_tags', {}).get(lv) in self._BT_PRIZE:
+            self._soko_breakthrough = lv
+            self._bt_start = self.agent.blstats.time
+            self._bt_breaks = 0
+            self.agent.log(f'SOKO BREAKTHROUGH instead of dropping the top level ({reason})')
+            raise AgentPanic('sokoban breakthrough')
         row = self._soko_screen_row(y if y is not None else self.agent.blstats.y)
         self.agent.log(f'SOKO DROP {lv} reason={reason} msg={(self.agent.message or "")[:90]!r} row={row!r}')
         if os.environ.get("JF_SOKO_BLOCK_TRACE") == "1":
@@ -1957,6 +1978,114 @@ class GlobalLogic:
         self.agent.stats_logger.log_event('sokoban_dropped')
         self.milestone = Milestone(int(self.milestone) + 1)
         raise AgentPanic(f'sokoban level dropped: {reason}')
+
+    _BT_PRIZE = {'soko-4a': [(42, 15), (42, 17), (42, 19)], 'soko-4b': [(42, 14), (42, 16), (42, 18)]}  # (x, tty row)
+
+    def _bt_pick(self):
+        agent = self.agent
+        if agent.hands_welded() or getattr(agent, '_pick_unusable', False):
+            return None
+        for i in agent.inventory.items:
+            if i.is_unambiguous() and i.status != Item.CURSED and i.object.name in ('pick-axe', 'dwarvish mattock'):
+                if i.object.name == 'dwarvish mattock':
+                    sh = agent.inventory.items.off_hand
+                    if sh is not None and sh.is_armor() and sh.status == Item.CURSED:
+                        continue
+                return i
+        return None
+
+    def _soko_breakthrough_step(self):
+        """SOKO_BREAKTHROUGH: walk (4-way, never onto a hole) to the prize squares, breaking the boulders in the way with a
+        pick (at most 3; Luck -1 each, no prayer until it times out). True: done; False: acted; None: give up."""
+        agent = self.agent
+        lv = agent.current_level()
+        bl = agent.blstats
+        tag = self.__dict__.get('_bh_tags', {}).get(lv.key())
+        walked = self.__dict__.setdefault('_bh_prize_walked', set())
+        here = (bl.x, bl.y + 1)
+        prize = self._BT_PRIZE.get(tag, [])
+        if here in prize:
+            walked.add(here)
+        left = [(row - 1, x) for (x, row) in prize if (x, row) not in walked]
+        if not left:
+            agent.log(f'SOKO BREAKTHROUGH done: prize squares walked ({self._bt_breaks} boulders broken)')
+            self._soko_breakthrough = None
+            self._soko_bh_done = True
+            return True
+        if bl.time - self._bt_start > 600:
+            agent.log('SOKO BREAKTHROUGH out of time')
+            return None
+        holes = utils.isin(lv.objects, G.TRAPS)
+        boulders = utils.isin(agent.glyphs, G.BOULDER)
+        passable = (lv.walkable | boulders) & ~holes
+        from collections import deque
+        start = (bl.y, bl.x)
+        prev = {start: None}
+        q = deque([start])
+        goal = None
+        while q:
+            c = q.popleft()
+            if c in left:
+                goal = c
+                break
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                n = (c[0] + dy, c[1] + dx)
+                if n in prev or not (0 <= n[0] < passable.shape[0] and 0 <= n[1] < passable.shape[1]) or \
+                        not passable[n]:
+                    continue
+                prev[n] = c
+                q.append(n)
+        if goal is None:
+            agent.log(f'SOKO BREAKTHROUGH no path to the prize squares {left}')
+            return None
+        path = []
+        c = goal
+        while prev[c] is not None:
+            path.append(c)
+            c = prev[c]
+        ny, nx = path[-1]
+        if not boulders[ny, nx]:
+            agent.move(ny, nx)
+            return False
+        if self._bt_breaks >= 3 or bl.hunger_state >= Hunger.WEAK:
+            agent.log(f'SOKO BREAKTHROUGH stops: {self._bt_breaks} breaks, hunger {bl.hunger_state}')
+            return None
+        pick = self._bt_pick()
+        if pick is None:
+            return None
+        shield = agent.inventory.items.off_hand
+        if pick.object.name == 'dwarvish mattock' and shield is not None and shield.is_armor() and shield.equipped:
+            agent.inventory.takeoff(shield)
+            agent.inventory.items.update(force=True)
+        d = agent.calc_direction(bl.y, bl.x, ny, nx)
+        agent.log(f'SOKO BREAKTHROUGH breaking the boulder at {(ny, nx)} with the {pick.object.name} '
+                  f'({len(path)} steps to the prize)')
+        self._bt_breaks += 1
+        agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1),
+                                        (bl.time // 600 + self._bt_breaks) * 600 + 2)
+        try:
+            with agent.atom_operation():
+                agent.step(A.Command.APPLY)
+                agent.type_text(agent.inventory.items.get_letter(pick))
+                for _ in range(4):
+                    m = agent.single_message or ''
+                    if 'In what direction do you want to dig' in m:
+                        agent.direction(d)
+                        break
+                    if 'You are now wielding' in m or '--More--' in m or agent._observation['misc'][2]:
+                        agent.type_text(' ')
+                    else:
+                        break
+        except (AgentPanic, AssertionError) as e:
+            agent.log(f'SOKO BREAKTHROUGH dig failed: {e}')
+        if 'welded to your hand' in (agent.message or ''):
+            agent._pick_unusable = True
+        agent.inventory.items.update(force=True)
+        try:
+            agent.wield_best_melee_weapon()
+        except (AgentPanic, AssertionError):
+            pass
+        return False
 
     def _soko_peek(self, my, mx):
         """(ours) JF_SOKO_MB: with telepathy, a blindfold/towel on for a moment shows what stands at (my, mx)."""

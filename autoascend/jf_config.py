@@ -451,6 +451,9 @@ REST_STALEMATE = True
 # BLOCKED_TILE_FORBID (ON, bug fix 2026-09-29): a tile a monster blocked 20 times in 200 turns is avoided for 100
 BLOCKED_TILE_FORBID = True
 
+# SOKO_BREAKTHROUGH (ON, bug fix 2026-09-29): break through to the Sokoban prize instead of dropping the top level
+SOKO_BREAKTHROUGH = True
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
