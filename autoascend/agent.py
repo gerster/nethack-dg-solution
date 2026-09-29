@@ -569,7 +569,12 @@ class Agent:
             tag = self.global_logic.__dict__.get('_bh_tags', {}).get(lv.key())
             here = (bl.x, bl.y + 1)
             at_prize = here in self._SOKO_PRIZE_SQUARES.get(tag, [])
-            self.log(f'SOKO PRIZE secured: {new[0]!r} at T{bl.time} ({"at a prize square" if at_prize else "picked up elsewhere on the top level"})')
+            # sokoban.des: the prize lies on $place[0], which also gets a burned 'Elbereth' (and a cursed scare monster)
+            engr = (self.inventory.engraving_below_me or '').lower()
+            confirmed = 'elbereth' in engr
+            where = 'CONFIRMED on the Elbereth prize square' if confirmed else \
+                ('at a known prize square' if at_prize else 'picked up elsewhere on the top level (maybe not the prize)')
+            self.log(f'SOKO PRIZE secured: {new[0]!r} at T{bl.time} ({where})')
     # (port 2026-09-29) LUCK_LEDGER: messages that come with a Luck loss (eat.c cannibalism -2..-5, mon.c murder -2 and
     # co-aligned unicorn -5 'You feel guilty', uhitm.c/dothrow.c broken mirror -2 "That's bad luck!", pray.c own-race or
     # temple sacrifice). Luck < 0 fails every prayer (pray.c can_pray); it recovers 1 per 600 turns (timeout.c).
