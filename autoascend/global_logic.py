@@ -1561,7 +1561,8 @@ class GlobalLogic:
         holes = int(utils.isin(lv.objects, G.TRAPS).sum())
         boulders = int(self.soko_boulders().sum()) if os.environ.get("JF_SOKO_GUARD") == "1" else \
             int(utils.isin(agent.glyphs, G.BOULDER).sum())
-        if pick is None or est is None or est < 800 or agent.blstats.hunger_state >= Hunger.HUNGRY or \
+        min_est = int(os.environ.get("JF_SOKO_DIGBREAK_NUT", 800))
+        if pick is None or est is None or est < min_est or agent.blstats.hunger_state >= Hunger.HUNGRY or \
                 agent.hands_welded() or \
                 boulders - 1 < holes or agent.character.prop.polymorph:
             return None
@@ -1591,6 +1592,11 @@ class GlobalLogic:
             agent.log(f'SOKO dig-break failed: {e}')
         agent.log(f'SOKO dig-break result: {(agent.message or "")[:100]!r}')
         agent.inventory.items.update(force=True)
+        try:
+            if agent.wield_best_melee_weapon():      # back to Excalibur: the pick is now in hand
+                agent.log('SOKO dig-break: re-wielded the best melee weapon')
+        except (AgentPanic, AssertionError):
+            pass
         return False
 
     def _bh_trace(self, what, ax, ay, bx, by, ux, uy):
