@@ -337,7 +337,7 @@ LYCAN_CURE_WAIT = False
 # were_unload drops a were form's load whenever Overtaxed or worse, not only when Weak with food to eat
 # t35: jf16 s6 0.602 -> 0.051 (a 9-HP were form dropped all 20 items on Dlvl 3 and never went back for them), jf14 s12
 # and arm-jf25 s0 -0.040 each -- off
-LYCAN_UNLOAD_ALWAYS = False
+LYCAN_UNLOAD_ALWAYS = True   # ON 2026-09-29 (bug fix): disc3 s73910, an Overloaded wererat, stood ~1500 turns unable to move
 # Weak/Fainting in the tour with no prayer due and a monster within FAINT_GUARD_RADIUS: hold on Elbereth
 # instead of fighting (dive_logic.faint_guard; fainted melee deaths were 8 of 18 Dlvl-1 grind deaths)
 FAINT_GUARD = True
