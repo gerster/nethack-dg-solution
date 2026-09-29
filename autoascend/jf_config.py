@@ -283,6 +283,12 @@ PATH_DIAG_FIX = True
 FIGHT_STALL_TURNS = 150
 FIGHT_STALL_MOVES = 30
 FIGHT_IGNORE_TURNS = 300
+# FIGHT_STALL_GAP (bug fix 2026-09-29, was 10): a stall only ends after this many turns without fight2. rep1 s10042
+# (and 43/216 rep games, ~48k turns) danced N/S for 2500 turns in the tour: the item pickup between fight2 calls
+# opened 11+ turn gaps, so each stall 'ended (gap)' after ~25 turns and FIGHT_STALL_TOUR_TURNS never came
+FIGHT_STALL_GAP = 60
+# PASSIVE_LET_GO (bug fix): let a passive monster (floating eye...) go after this many turns in view (0: off)
+PASSIVE_LET_GO = 150
 # in the tour (the Dlvl 1 grind) only stalls this long are broken, and not by the dance trigger
 FIGHT_STALL_TOUR_TURNS = 400
 # the same in the Valley of the Dead only (GEHENNOM_DIVE; used while FIGHT_STALL_TURNS is 0)

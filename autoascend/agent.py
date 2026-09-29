@@ -419,6 +419,17 @@ class Agent:
         if isinstance(action, str):
             assert len(action) == 1
             action = A.ACTIONS[A.ACTIONS.index(ord(action))]
+        _sa = os.environ.get("JF_SCREEN_AT")
+        if _sa and getattr(self, 'blstats', None) is not None and self.blstats.time >= int(_sa) and \
+                not getattr(self, '_screen_dumped', False):
+            self._screen_dumped = True
+            for row in self._observation['tty_chars']:
+                self.log('SCREEN ' + bytes(row).decode('latin-1').rstrip())
+        _tr = os.environ.get("JF_STACK_TRACE")
+        if _tr and getattr(self, 'blstats', None) is not None:
+            t0, t1 = map(int, _tr.split('-'))
+            if t0 <= self.blstats.time <= t1:
+                self.log(f'TRACE {action!r} {"/".join(getattr(self.env, "dbg_stack", [])[-6:])}')
         observation, reward, done, info = self.env.step(action)
         observation = {k: v.copy() for k, v in observation.items()}
         self.step_count += 1
@@ -2236,11 +2247,13 @@ class Agent:
         bl = self.blstats
         st = self._fight_stall
         key = self.current_level().key()
+        if jf_config.PASSIVE_LET_GO:
+            self._note_passive_blockers(key)
         # contact, or deliberately holding out on Elbereth / hurt: not a stall to break
         contact = best_action[0] in ('melee', 'kick', 'zap', 'wait', 'elbereth') or \
             bl.hitpoints < 0.5 * bl.max_hitpoints
         names = frozenset(m[3].mname for m in monsters if not utils.adjacent((bl.y, bl.x), (m[1], m[2])))
-        ended = None if st is None else 'gap' if bl.time - st[2] > 10 else 'contact' if contact else \
+        ended = None if st is None else 'gap' if bl.time - st[2] > jf_config.FIGHT_STALL_GAP else 'contact' if contact else \
             'kill' if bl.experience_points != st[1] else 'hurt' if self._hurt_recently(3) else None
         if st is None or ended:
             if st is not None and st[2] - st[0] >= 20:
@@ -2286,6 +2299,35 @@ class Agent:
                  f'letting go of {let_go}')
         self._fight_stall = None
         self._fight_moves = []
+
+    def _note_passive_blockers(self, key):
+        """PASSIVE_LET_GO (bug fix 2026-09-29): a passive monster fight2 won't melee (a floating eye) that stays in
+        view near one spot for PASSIVE_LET_GO turns is let go on this level. rep1 s10042: a floating eye in the
+        corridor to a sleeping throne room kept fight2 stepping N/S for 3900 turns -- the FIGHT_STALL breaker
+        never fired, since the passers-by it killed meanwhile counted as contact."""
+        bl = self.blstats
+        seen = self.__dict__.setdefault('_passive_seen', {})
+        # (also any monster that stays out of reach near one spot -- the throne room's sleepers behind that eye kept
+        # the dance going: FIGHT_STALL_TOUR_TURNS in the tour, the dive's stall turns while diving)
+        far_limit = self._fight_stall_turns() if self.global_logic.dive.diving else jf_config.FIGHT_STALL_TOUR_TURNS
+        for _, y, x, mon, glyph in self.get_visible_monsters():
+            passive = mon.mname in self._FIGHT_PASSIVE
+            if not passive and (far_limit <= 0 or utils.adjacent((bl.y, bl.x), (y, x))):
+                seen.pop((key, glyph, int(y) // 3, int(x) // 3), None)
+                continue
+            k = (key, glyph) if passive else (key, glyph, int(y) // 3, int(x) // 3)
+            ent = seen.get(k)
+            if ent is None or bl.time - ent[3] > 60 or max(abs(y - ent[1]), abs(x - ent[2])) > 2:
+                seen[k] = [bl.time, int(y), int(x), bl.time]
+                continue
+            ent[3] = bl.time
+            if bl.time - ent[0] >= (jf_config.PASSIVE_LET_GO if passive else far_limit):
+                k = (key, glyph)
+                cur = self._fight_ignored.get(k)
+                if cur is None or cur[2] < bl.time:
+                    self._fight_ignored[k] = [int(y), int(x), bl.time + jf_config.FIGHT_IGNORE_TURNS, passive]
+                    self.log(f'FIGHT letting go of {"passive " if passive else "unreached "}{mon.mname} at {(int(y), int(x))} '
+                             f'after {bl.time - ent[0]} turns in view')
 
     @utils.debug_log('fight2')
     @Strategy.wrap

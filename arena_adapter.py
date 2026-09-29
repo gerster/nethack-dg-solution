@@ -91,7 +91,19 @@ class ArenaEnvAdapter:
         return contextlib.nullcontext()
 
     def debug_log(self, *args: Any, **kwargs: Any) -> contextlib.AbstractContextManager[None]:
-        return contextlib.nullcontext()
+        # (ours) JF_STACK_TRACE='t0-t1': keep the strategy stack so agent.step can log who moves
+        if not os.environ.get("JF_STACK_TRACE"):
+            return contextlib.nullcontext()
+        return self._dbg_push(kwargs.get('txt', args[0] if args else '?'))
+
+    @contextlib.contextmanager
+    def _dbg_push(self, txt):
+        stack = self.__dict__.setdefault('dbg_stack', [])
+        stack.append(txt)
+        try:
+            yield
+        finally:
+            stack.pop()
 
 
 class AutoAscendDriver:
