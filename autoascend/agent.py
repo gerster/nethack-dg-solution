@@ -423,6 +423,11 @@ class Agent:
         observation = {k: v.copy() for k, v in observation.items()}
         self.step_count += 1
         self._hb_actions[getattr(action, 'name', str(action))] += 1
+        if os.environ.get("JF_INACT_TRACE") == "1":
+            tr = self.__dict__.setdefault('_act_trace', [])
+            tr.append((getattr(action, 'name', str(action)), (self.single_message or '')[:60],
+                       ' | '.join(self.single_popup[:3])[:80] if getattr(self, 'single_popup', None) else ''))
+            del tr[:-40]
         self.score += reward
 
         self.cursor_pos = (observation['tty_cursor'][0] - 1, observation['tty_cursor'][1])
@@ -630,6 +635,12 @@ class Agent:
         if self._last_turn != self.blstats.time:
             self._last_turn = self.blstats.time
             self._inactivity_counter = 0
+        if self._inactivity_counter == 199 and os.environ.get("JF_INACT_TRACE") == "1" and \
+                not getattr(self, '_act_trace_logged', False):
+            self._act_trace_logged = True
+            import traceback
+            self.log('INACT trace: ' + ' ;; '.join(f'{a}/{m!r}/{p!r}' for a, m, p in self.__dict__.get('_act_trace', [])))
+            self.log('INACT stack: ' + ' <- '.join(f'{f.name}:{f.lineno}' for f in traceback.extract_stack()[-25:-1]))
         assert self._inactivity_counter < 200, ('turn inactivity', sorted(set(self._message_history[-50:])))
 
         if getattr(self, '_wish_pending', None) is not None:

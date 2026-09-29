@@ -81,6 +81,9 @@ class Inventory:
         armour swap dropped all light loot and picked it up again (base-jf26 s14: 'The scroll turns to dust')."""
         if not item.can_be_dropped_from_inventory():
             return False
+        if os.environ.get("JF_ARRANGE_FIX") == "1" and item.equipped and \
+                item.category in (nh.AMULET_CLASS, nh.RING_CLASS, nh.TOOL_CLASS):
+            return False   # worn: 'You cannot drop something you are wearing.' (itr1: an endless no-time drop loop)
         return not (power.keep_scroll(item) and item in self.items.all_items)
 
     def dropped_here(self, item, pos=None):
@@ -990,6 +993,21 @@ class Inventory:
             yield False
 
         while 1:
+            if os.environ.get("JF_ARRANGE_FIX") == "1":
+                # (ours) itr0: drop the food ration / pick it up again, forever, without the turn advancing (the
+                # Sokoban zoo's 4000 gold pushed the weight plan over) -- 6 moves in one turn is a loop: stop
+                # arranging until the turn moves on (kept across calls: arrange_items is re-entered every step)
+                g = self.__dict__.setdefault('_arr_guard', [None, 0])
+                if g[0] == self.agent.blstats.time:
+                    g[1] += 1
+                    if g[1] >= 6:
+                        if g[1] == 6:
+                            self.agent.log(f'ARRANGE loop broken at turn {g[0]}')
+                        if not yielded:
+                            yield False
+                        return
+                else:
+                    g[0], g[1] = self.agent.blstats.time, 0
             if jf_config.CONTAINER_LOOP_FIX and self._here() in self.multi_container_squares:
                 # containers here are left alone (their contents aren't ours to plan with)
                 below = list(self.items_below_me)
