@@ -57,6 +57,7 @@ class Inventory:
         self.multi_container_squares = set()  # (dungeon, level, y, x) where #loot asks 'Loot which containers?'
         self._container_failures = {}         # (dungeon, level, y, x) -> failed use_container attempts
         self.unreachable_items_until = {}     # (dungeon, level, y, x) -> turn: items at a pit bottom out of reach
+        self._dig_stash = None                # SHOP_DROPDIG: (dungeon, level, y, x, turn dropped)
         self._buy_food_blocked = {}           # (dungeon, level, y, x) -> (failed walks, skip until turn): BUY_FOOD_GIVEUP
 
     def is_known_empty(self, item):
@@ -1767,9 +1768,21 @@ class Inventory:
     def buy_food(self):
         agent = self.agent
         bl = agent.blstats
+        if jf_config.SHOP_DROPDIG and self._dig_stash is not None:
+            fetch = self._dig_stash_fetch()
+            if fetch:
+                yield True
+                self._fetch_dig_stash()
+                return
         if not jf_config.BUY_FOOD or bl.gold < 20 or bl.hunger_state >= Hunger.FAINTING:
             yield False
         level = agent.current_level()
+        if jf_config.SHOP_DROPDIG and self._dig_stash is None and agent._carries_digging_tool():
+            spot = self._dig_stash_spot()
+            if spot is not None:
+                yield True
+                self._drop_dig_tools(*spot)
+                return
         if not level.shop_interior.any():
             yield False
         if any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
@@ -1812,6 +1825,90 @@ class Inventory:
         agent.log(f'SHOP buying {name} for {price} (gold {bl.gold})')
         self.pickup(items[0], 1)
         self.pay_or_drop_unpaid()
+
+    _DIG_TOOLS = ('pick-axe', 'dwarvish mattock')
+    _FOOD_SHOPS = (0, 1, 6, 11)   # unknown, general store, delicatessen, health food store
+
+    def _dig_stash_spot(self):
+        """SHOP_DROPDIG: the reachable square just outside a door whose shopkeeper refused our digging tool."""
+        agent = self.agent
+        bl = agent.blstats
+        level = agent.current_level()
+        if bl.gold < 30 or bl.hunger_state >= Hunger.WEAK or not level.refused_doors or \
+                level.dig_tool_refused is None or bl.time - level.dig_tool_refused > 5000 or \
+                self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or agent.get_visible_monsters() or \
+                getattr(level, 'dig_stash_done', False):
+            return None
+        dis = agent.bfs()
+        best = None
+        for (dy, dx), (iy, ix) in level.refused_doors.items():
+            sy, sx = dy + iy, dx + ix
+            oy, ox = dy - iy, dx - ix
+            if not (0 <= oy < dis.shape[0] and 0 <= ox < dis.shape[1]) or dis[oy, ox] == -1 or \
+                    level.shop_interior[oy, ox]:
+                continue
+            if int(level.shop_type[sy, sx]) not in self._FOOD_SHOPS:
+                continue
+            if best is None or dis[oy, ox] < best[0]:
+                best = (dis[oy, ox], int(oy), int(ox))
+        return None if best is None else best[1:]
+
+    def _drop_dig_tools(self, y, x):
+        agent = self.agent
+        level = agent.current_level()
+        if (agent.blstats.y, agent.blstats.x) != (y, x):
+            agent.go_to(y, x)
+            if (agent.blstats.y, agent.blstats.x) != (y, x):
+                return
+        tools = [i for i in self.items.all_items if i.objs and i.objs[0].name in self._DIG_TOOLS]
+        if not tools:
+            return
+        agent.log(f'SHOP_DROPDIG dropping {len(tools)} digging tool(s) at ({y}, {x}) (gold {agent.blstats.gold}, '
+                  f'nutr {self.carried_nutrition()})')
+        self.drop(tools)
+        if agent._carries_digging_tool():
+            agent.log('SHOP_DROPDIG drop failed')
+            level.dig_stash_done = True
+            return
+        key = (*level.key(), y, x)
+        self._dig_stash = (*key, agent.blstats.time)
+        self.unreachable_items_until[key] = agent.blstats.time + 100000
+
+    def _dig_stash_fetch(self):
+        """SHOP_DROPDIG: time to walk back to the tools? (never with unpaid goods)"""
+        agent = self.agent
+        bl = agent.blstats
+        dn, ln, y, x, t0 = self._dig_stash
+        level = agent.current_level()
+        if level.key() != (dn, ln):
+            agent.log(f'SHOP_DROPDIG left the level without the tools (dropped at t{t0})')
+            self.unreachable_items_until.pop((dn, ln, y, x), None)
+            self._dig_stash = None
+            return False
+        if any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
+            return False
+        if bl.time - t0 > jf_config.SHOP_DROPDIG_MAX or bl.gold < 20 or bl.hunger_state >= Hunger.WEAK or \
+                self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL:
+            return True
+        return bl.time - t0 > jf_config.SHOP_DROPDIG_BROWSE and self._food_for_sale(agent.bfs()) is None
+
+    def _fetch_dig_stash(self):
+        agent = self.agent
+        dn, ln, y, x, t0 = self._dig_stash
+        level = agent.current_level()
+        level.dig_stash_done = True
+        self.unreachable_items_until.pop((dn, ln, y, x), None)
+        if (agent.blstats.y, agent.blstats.x) != (y, x):
+            agent.go_to(y, x)
+            if (agent.blstats.y, agent.blstats.x) != (y, x):
+                return
+        self._dig_stash = None
+        self.get_items_below_me()
+        tools = [i for i in self.items_below_me if i.objs and i.objs[0].name in self._DIG_TOOLS]
+        agent.log(f'SHOP_DROPDIG fetching {len(tools)} digging tool(s) after {agent.blstats.time - t0} turns '
+                  f'(gold {agent.blstats.gold}, nutr {self.carried_nutrition()})')
+        if tools:
+            self.pickup(tools)
 
     @utils.debug_log('inventory.go_to_item_to_pickup')
     @Strategy.wrap

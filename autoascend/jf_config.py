@@ -416,6 +416,14 @@ WAND_STAIRS_FIX = True
 # ON (train 3.1): no shop pickups with uncontrolled teleportitis, no pile fetch in a shop (jf14 s10: teleported out unpaid, killed by the shopkeeper)
 SHOP_GUARD = True
 
+# SHOP_DROPDIG (ON, bug fix, 2026-09-29): a shopkeeper keeps anyone carrying a pick-axe or mattock out (shk.c u_entered_shop:
+# carrying(PICK_AXE) -> 'Will you please leave your pick-axe outside?'), so BUY_FOOD never ran for pick carriers.
+# Drop the digging tools on the square outside a refused door of a shop that can sell food (general store,
+# delicatessen, health food store, unknown), shop, then walk back and pick them up.
+SHOP_DROPDIG = True
+SHOP_DROPDIG_MAX = 1500      # fetch the tools back after this many turns whatever happened
+SHOP_DROPDIG_BROWSE = 400    # ... or after this many with no affordable food found in the shop
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():
