@@ -1522,7 +1522,10 @@ class DiveLogic:
             yield False
         yield True
         if os.environ.get("JF_REST_TRACE") == "1":
-            agent.log(f'REST step: hp={bl.hitpoints}/{bl.max_hitpoints} engr={engraving!r} '
+            cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
+            flags = [n for n, m in (('conf', nh.BL_MASK_CONF), ('stun', nh.BL_MASK_STUN), ('hallu', nh.BL_MASK_HALLU),
+                                    ('blind', nh.BL_MASK_BLIND)) if cond & m]
+            agent.log(f'REST step: cond={flags} hp={bl.hitpoints}/{bl.max_hitpoints} engr={engraving!r} '
                       f'near={[(m[3].mname, int(m[0])) for m in near]} msg={(agent.message or "")[:90]!r}')
         if not self._elbereth_resting:
             agent.log(f'ELBERETH rest start: {[m[3].mname for m in near]}')
