@@ -2567,6 +2567,7 @@ class GlobalLogic:
             # an Overloaded were form can neither fight nor eat: drop its load first (LYCAN_FIXES)
             .preempt(self.agent, [
                 self.agent.were_unload().condition(lambda: jf_config.LYCAN_FIXES),
+                self.agent.were_refetch().condition(lambda: jf_config.LYCAN_FIXES),
                 # a hold that is over must not leave us standing on its Elbereth (see wipe_hold_elbereth)
                 self.dive.wipe_hold_elbereth().condition(lambda: jf_config.HOLD_LOOP),
             ])

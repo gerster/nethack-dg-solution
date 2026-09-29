@@ -3552,6 +3552,33 @@ class Agent:
         yield True
         self.log(f'LYCAN were form Overloaded (hunger {self.blstats.hunger_state}): dropping {len(to_drop)} items')
         self.inventory.drop(to_drop, smart=False)
+        # WERE_REFETCH: remember the pile; were_refetch walks back for it once we are ourselves again (the t35 loss of
+        # LYCAN_UNLOAD_ALWAYS: a were form dropped all 20 items and never went back for them)
+        self._were_pile = (*self.current_level().key(), self.blstats.y, self.blstats.x, self.blstats.time)
+
+    @utils.debug_log('were_refetch')
+    @Strategy.wrap
+    def were_refetch(self):
+        pile = getattr(self, '_were_pile', None)
+        if not jf_config.WERE_REFETCH or pile is None or self.character.prop.polymorph:
+            yield False
+        dn, ln, y, x, t0 = pile
+        if self.current_level().key() != (dn, ln):
+            yield False
+        if self.bfs()[y, x] == -1:
+            yield False
+        yield True
+        if (self.blstats.y, self.blstats.x) != (y, x):
+            self.go_to(y, x)
+            if (self.blstats.y, self.blstats.x) != (y, x):
+                return
+        self._were_pile = None
+        self.inventory.unreachable_items_until.pop((dn, ln, y, x), None)
+        self.inventory.get_items_below_me()
+        items = [i for i in self.inventory.items_below_me if not i.is_corpse()]
+        self.log(f'LYCAN back to normal: picking up the {len(items)} items dropped at t{t0}')
+        if items:
+            self.inventory.pickup(items)
 
     _TIN_SMELL = re.compile(r'It smells like (?:the )?([A-Za-z -]+?)\.')
     _BAD_TIN_WORDS = ('cockatrice', 'chickatrice', 'Medusa', 'green slime', 'were', 'little dog', 'large dog',
