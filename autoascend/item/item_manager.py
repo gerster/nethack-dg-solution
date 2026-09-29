@@ -558,6 +558,8 @@ class ItemManager:
             ('', nh.FOOD_CLASS),
             ('', nh.COIN_CLASS),
             ('', nh.ROCK_CLASS),
+            ('', nh.BALL_CLASS),    # (2026-09-29) 'a heavy iron ball (chained to you)' after a scroll of punishment
+            ('', nh.CHAIN_CLASS),
         ]
         suffixes = [
             ('s', nh.GEM_CLASS),
