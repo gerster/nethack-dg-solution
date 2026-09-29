@@ -479,6 +479,10 @@ GAS_ESCAPE = True
 # MEDUSA_DIG (ON 2026-09-29): under JF_NO_DIG, still dig down on Medusa's level after 800 turns there
 MEDUSA_DIG = True
 
+# SOKO_SEARCH_STATES / _SECONDS (2026-09-29): budget of the Sokoban exact search (was a 30000-state BFS)
+SOKO_SEARCH_STATES = 150000
+SOKO_SEARCH_SECONDS = 25
+
 _raw = os.environ.get('JF_CFG')
 if _raw:
     for _name, _value in json.loads(_raw).items():

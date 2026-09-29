@@ -1189,10 +1189,26 @@ class GlobalLogic:
         P0 = (int(agent.blstats.y), int(agent.blstats.x))
         R0 = reach(P0, B0, holes0)
         prev = {(B0, holes0, min(R0)): None}
-        q = deque([(B0, holes0, P0, 0)])
+        # (bug fix 2026-09-29) best-first instead of breadth-first, with corner-deadlock pruning and a bigger budget: the
+        # 30000-state BFS gave up on solvable positions ('no push sequence fills a hole (7 boulders, 5 holes, 30000 states)')
+        import heapq, time as _time
+        def h(B, Hs):
+            if not Hs:
+                return 0
+            return min(abs(by - hy) + abs(bx - hx) for (by, bx) in B for (hy, hx) in Hs)
+        def corner(t, Hs):
+            if t in Hs:
+                return False
+            y, x = t
+            wall = lambda yy, xx: not (0 <= yy < H and 0 <= xx < W) or not floor[yy, xx]
+            return (wall(y - 1, x) or wall(y + 1, x)) and (wall(y, x - 1) or wall(y, x + 1))
+        cap = jf_config.SOKO_SEARCH_STATES
+        t_end = _time.time() + jf_config.SOKO_SEARCH_SECONDS
+        ctr = 0
+        q = [(h(B0, holes0), ctr, B0, holes0, P0, 0)]
         goal = None
-        while q and len(prev) < 30000:
-            B, Hs, P, depth = q.popleft()
+        while q and len(prev) < cap and _time.time() < t_end:
+            _, _, B, Hs, P, depth = heapq.heappop(q)
             if exit_to is not None:
                 Rg = reach(P, B, Hs)
                 if Rg & exit_to:
@@ -1209,6 +1225,8 @@ class GlobalLogic:
                     pp, t = (by - dy, bx - dx), (by + dy, bx + dx)
                     if pp not in R or not (0 <= t[0] < H and 0 <= t[1] < W) or not floor[t] or t in B or t in stairs:
                         continue
+                    if exit_to is None and corner(t, Hs):
+                        continue           # a boulder in a non-hole corner never moves again
                     B2 = B - {(by, bx)}
                     H2 = Hs
                     if t in Hs:
@@ -1218,7 +1236,8 @@ class GlobalLogic:
                     key = (B2, H2, min(reach((by, bx), B2, H2)))
                     if key not in prev:
                         prev[key] = ((B, Hs, min(R)), (pp, (dy, dx)))
-                        q.append((B2, H2, (by, bx), depth + 1))
+                        ctr += 1
+                        heapq.heappush(q, (depth + 1 + h(B2, H2), ctr, B2, H2, (by, bx), depth + 1))
         if goal is None and exit_to is not None:
             self._exit_fail.add(fail_key)
             if getattr(self, '_exit_logged', None) != (lv.key(), len(B0)):
