@@ -444,11 +444,11 @@ class ExplorationLogic:
                 if self.agent.step_count == spin_step:
                     spins += 1
                     if spins > 20:
+                        if not yielded:
+                            yield False     # no action allowed before the first yield: just decline
+                            return
                         self.agent.log('EXPLORE loop made no move in 20 rounds: searching once')
                         self.agent.search()
-                        spin_step, spins = self.agent.step_count, 0
-                        if not yielded:
-                            yield False
                         return
                 else:
                     spin_step, spins = self.agent.step_count, 0
