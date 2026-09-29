@@ -1523,6 +1523,31 @@ class GlobalLogic:
                             heapq.heappush(q, (depth + 1 + 2 * h(B2, H2), ctr, B2, H2, (by, bx), depth + 1))
             return None, prev
 
+        def ask_opus():
+            # SOKO_OPUS: the script and the exact search are both out of ideas -- ask Claude Opus (opus_soko.py). While
+            # its answer is pending we spend a turn searching; a validated plan becomes the cached plan map above.
+            from .opus_soko import OpusSoko
+            opus = self.__dict__.get('_opus_soko')
+            if opus is None:
+                opus = self._opus_soko = OpusSoko(agent.log)
+            r = opus.step((lv.key(), B0, holes0), floor, B0, holes0, P0, stairs, reach)
+            if r == 'wait':
+                _time.sleep(1.5)
+                agent.search()
+                return False
+            if r is not None:
+                self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = r
+                return False
+            return None
+
+        if exit_to is None and jf_config.SOKO_OPUS and \
+                (lv.key(), B0, holes0) in self.__dict__.get('_endgame_nosol', ()):
+            # this exact board already beat the search: don't re-run a 25 s search every waiting turn
+            r = ask_opus()
+            if r is not None:
+                return r
+            agent.log(f'SOKO ENDGAME no push sequence fills a hole ({len(B0)} boulders, {len(holes0)} holes; Opus gave up)')
+            return None
         goal, prev = None, {}
         if exit_to is None and jf_config.SOKO_FULL_SOLVE and len(B0) - deadcount(B0) >= len(holes0):
             goal, prev = search(True, jf_config.SOKO_SEARCH_STATES, jf_config.SOKO_SEARCH_SECONDS)
@@ -1538,6 +1563,11 @@ class GlobalLogic:
                 agent.log(f'SOKO EXIT no push sequence reaches the stairs {sorted(exit_to)} ({len(B0)} boulders, '
                           f'{len(prev)} states)')
             return None
+        if goal is None and exit_to is None and jf_config.SOKO_OPUS:
+            self.__dict__.setdefault('_endgame_nosol', set()).add((lv.key(), B0, holes0))
+            r = ask_opus()
+            if r is not None:
+                return r
         if goal is None:
             agent.log(f'SOKO ENDGAME no push sequence fills a hole ({len(B0)} boulders, {len(holes0)} holes, {len(prev)} states)')
             return None

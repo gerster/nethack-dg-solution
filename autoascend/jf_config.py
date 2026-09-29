@@ -511,6 +511,9 @@ ESCAPE_BEFORE_RISKY_PRAYER = True
 
 # SOKO_FULL_SOLVE (ON 2026-09-29): the Sokoban exact search plans for all holes (dead squares + freeze pruning)
 SOKO_FULL_SOLVE = True
+# SOKO_OPUS (2026-09-29, David): when BotHack's table and the exact search both fail on a Sokoban board, ask Claude Opus
+# through the headless Claude Code CLI for a full push plan, validated on our board model before use (opus_soko.py)
+SOKO_OPUS = False
 
 # SOKO_HOLE_MEMORY (ON, bug fix 2026-09-29): never path onto a remembered Sokoban hole hidden under items
 SOKO_HOLE_MEMORY = True
