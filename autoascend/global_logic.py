@@ -1655,8 +1655,18 @@ class GlobalLogic:
             (py, px), (dy, dx) = cached
             try:
                 if (agent.blstats.y, agent.blstats.x) != (py, px):
-                    if agent.bfs()[py, px] == -1 and self._soko_clear_blocker((py, px)):
-                        return False
+                    if agent.bfs()[py, px] == -1:
+                        if self._soko_clear_blocker((py, px)):
+                            return False
+                        # (2026-09-30) the plan's stand square is unreachable for us (the solver thought otherwise):
+                        # dev37 s10295 tried to walk to (13,29) for 7000 turns. After 50 turns re-plan with it blocked.
+                        u = self.__dict__.setdefault('_endgame_unreach', {})
+                        first = u.setdefault((lv.key(), (py, px), B0, holes0), agent.blstats.time)
+                        if agent.blstats.time - first >= 50:
+                            plan.pop((B0, holes0), None)
+                            lv.__dict__.setdefault('soko_blocks', set()).add((py, px))
+                            agent.log(f'SOKO plan square {(py, px)} unreachable for 50 turns: re-planning without it')
+                            return False
                     agent.go_to(py, px)
                     return False
                 t0 = agent.blstats.time
