@@ -477,6 +477,7 @@ BLOCKED_TILE_FORBID = True
 # SOKO_BREAKTHROUGH (OFF 2026-09-29): smokesk showed the prize is cut off by unfilled holes (no crossing them), not by
 # boulders -- breaking boulders cannot reach it; kept for reference
 SOKO_BREAKTHROUGH = False
+SOKO_PIT_WALK = True   # (2026-09-30) a dead entry board (pits, not holes): walk through the pits to < instead of dropping
 
 # SACRIFICE_TIMEOUT_SIGNAL (ON, port 2026-09-29): sacrifice messages that mean 'prayer timeout 0' make prayer safe
 SACRIFICE_TIMEOUT_SIGNAL = True

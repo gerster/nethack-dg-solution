@@ -469,6 +469,17 @@ class GlobalLogic:
                 self.agent.exploration.explore1(None).run()
 
         while 1:
+            if getattr(self, '_soko_pit_walk', None) is not None:
+                if self._soko_pit_walk != self.agent.current_level().key():
+                    self._soko_pit_walk = None      # up (or back down): the normal tour takes over
+                else:
+                    r = self._soko_pit_walk_step()
+                    if r is True:
+                        return
+                    if r is False:
+                        continue
+                    self._soko_pit_walk = None
+                    self._soko_drop('pit walk failed')
             if jf_config.SOKO_BREAKTHROUGH and getattr(self, '_soko_breakthrough', None) == self.agent.current_level().key():
                 r = self._soko_breakthrough_step()
                 if r is True:
@@ -2958,6 +2969,17 @@ class GlobalLogic:
             self._bt_breaks = 0
             self.agent.log(f'SOKO BREAKTHROUGH instead of dropping the top level ({reason})')
             raise AgentPanic('sokoban breakthrough')
+        # (2026-09-30) SOKO_PIT_WALK: the entry level's traps are pits, not holes (sokoban.des soko4-*), and a Sokoban pit
+        # is crawled out of like any other (trap.c climb_pit; no sokoban_guilt): a dead entry board still leads up. dev50:
+        # 3 of 8 'no solution' drops were entry levels (s20802: an ogre lord's scroll of earth walled the pits off)
+        if jf_config.SOKO_PIT_WALK and lv == (Level.SOKOBAN, 4) and \
+                self.__dict__.setdefault('_pit_walk_tries', {}).get(lv, 0) < 2:
+            self._pit_walk_tries[lv] += 1
+            self._soko_pit_walk = lv
+            self._pw_start = self.agent.blstats.time
+            self._pw_stuck = 0
+            self.agent.log(f'SOKO PIT_WALK instead of dropping the entry level ({reason}): walking through the pits to <')
+            raise AgentPanic('sokoban pit walk')
         row = self._soko_screen_row(y if y is not None else self.agent.blstats.y)
         self.agent.log(f'SOKO DROP {lv} reason={reason} msg={(self.agent.message or "")[:90]!r} row={row!r}')
         if os.environ.get("JF_SOKO_BLOCK_TRACE") == "1":
@@ -2983,6 +3005,56 @@ class GlobalLogic:
                         continue
                 return i
         return None
+
+    def _soko_pit_walk_step(self):
+        """SOKO_PIT_WALK: 4-way walk to the entry level's up stairs, through unfilled pits (crawling out takes a few
+        turns) and around boulders. True: went up; False: acted; None: give up (then the level is dropped)."""
+        agent = self.agent
+        lv = agent.current_level()
+        bl = agent.blstats
+        here = (int(bl.y), int(bl.x))
+        ups = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero()))
+        if not ups:
+            agent.log('SOKO PIT_WALK no up stairs known')
+            return None
+        if here in ups:
+            agent.log(f'SOKO PIT_WALK at the up stairs after {bl.time - self._pw_start} turns: going up')
+            agent.direction('<')
+            return True
+        if bl.time - self._pw_start > 800 or self._pw_stuck > 40:
+            agent.log(f'SOKO PIT_WALK gives up ({bl.time - self._pw_start} turns, stuck {self._pw_stuck})')
+            return None
+        walls = utils.isin(lv.objects, G.WALL) | utils.isin(agent.glyphs, G.WALL) | \
+            utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS) | \
+            utils.isin(lv.objects, G.DOOR_CLOSED)
+        boulders = utils.isin(agent.glyphs, G.BOULDER) | utils.isin(lv.objects, G.BOULDER)
+        passable = ~walls & ~boulders & (lv.walkable | utils.isin(lv.objects, G.TRAPS) |
+                                          utils.isin(lv.objects, G.STAIR_UP) | (lv.objects == -1))
+        from collections import deque
+        prev = {here: None}
+        q = deque([here])
+        goal = None
+        while q:
+            c = q.popleft()
+            if c in ups:
+                goal = c
+                break
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                n = (c[0] + dy, c[1] + dx)
+                if n in prev or not (0 <= n[0] < passable.shape[0] and 0 <= n[1] < passable.shape[1]) or \
+                        not passable[n]:
+                    continue
+                prev[n] = c
+                q.append(n)
+        if goal is None:
+            agent.log(f'SOKO PIT_WALK no 4-way path to {sorted(ups)}')
+            return None
+        c = goal
+        while prev[c] != here:
+            c = prev[c]
+        agent.direction(agent.calc_direction(here[0], here[1], c[0], c[1]))
+        self._pw_stuck = 0 if (int(agent.blstats.y), int(agent.blstats.x)) != here else self._pw_stuck + 1
+        return False
 
     def _soko_breakthrough_step(self):
         """SOKO_BREAKTHROUGH: walk (4-way, never onto a hole) to the prize squares, breaking the boulders in the way with a
