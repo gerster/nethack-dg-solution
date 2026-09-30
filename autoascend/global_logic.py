@@ -1415,7 +1415,8 @@ class GlobalLogic:
             from .soko_maps import official_floor
             name, off, score = official_floor(lv.walkable, utils.isin(lv.objects, G.WALL))
             hit = cache[lv.key()] = (name, off, score, official_floor.holes if off is not None else None, t,
-                                     official_floor.places if off is not None else frozenset())
+                                     official_floor.places if off is not None else frozenset(),
+                                     official_floor.region if off is not None else None)
         return hit[:4]
 
     def _soko_prize_below(self, lv):
@@ -1488,7 +1489,11 @@ class GlobalLogic:
         # (2026-09-30) an extra REAL hole/pit is a hole to fill too: s10313's hole on soko3-1's door square is the only
         # way to the up stairs (dev35: solved level, 7666 turns stuck). The fall memory no longer invents traps in
         # Sokoban, so a hole/pit glyph off the official list is real; other trap kinds stay ignored.
-        fillable = {q for q in extra if lv.objects[q] in self._SOKO_FILLABLE}
+        # only in the puzzle area or on its rim (the door-square hole): a hole inside the stair room can't take a boulder
+        # and is walked around (dev37 s? (26,8) of soko3-1 made the board 'deadlocked' and it was dropped)
+        region = self.__dict__.get('_soko_official', {}).get(lv.key(), (None,) * 7)[6]
+        near_region = lambda q: region is not None and region[max(0, q[0] - 1):q[0] + 2, max(0, q[1] - 1):q[1] + 2].any()
+        fillable = {q for q in extra if lv.objects[q] in self._SOKO_FILLABLE and near_region(q)}
         logged = self.__dict__.setdefault('_extra_traps_logged', {})
         if extra and logged.get(lv.key()) != extra:
             logged[lv.key()] = frozenset(extra)
@@ -1567,10 +1572,9 @@ class GlobalLogic:
         hit = self._soko_official_match(lv)
         if hit[1] is None or hit[0] not in BOULDERS or getattr(lv, 'soko_earth', False):
             return None
-        region = getattr(lv, 'soko_region', None)
+        region = self.__dict__.get('_soko_official', {}).get(lv.key(), (None,) * 7)[6]
         if region is None:
-            from .soko_maps import official_floor
-            region = lv.soko_region = getattr(official_floor, 'region', hit[1])
+            region = hit[1]
         if not ((lv.objects != -1) | ~region).all():
             return None     # puzzle area not all seen yet: boulders may be uncounted (would fake 'solved' at arrival)
         exp = len(HOLES[hit[0]]) - BOULDERS[hit[0]] + n_boulders + getattr(lv, 'soko_broken', 0)
@@ -1796,6 +1800,25 @@ class GlobalLogic:
                 if plan:
                     self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = plan
                     return False
+                wait_blk = [q for q in blockers if q not in getattr(lv, 'soko_blocks', ())]
+                if wait_blk:
+                    # (2026-09-30) no plan with a floating eye / cube / spore on a key square (dev37 s? (23,10) of
+                    # soko3-1: 'deadlocked', dropped at once). If the board works without it, wait for it to move
+                    # (up to 300 turns; FEYE_BLOCKER deals with an eye that won't)
+                    wk = (lv.key(), B0, holes0)
+                    w0 = self.__dict__.setdefault('_blocker_wait', {}).setdefault(wk, agent.blstats.time)
+                    if agent.blstats.time - w0 < 300:
+                        free = floor.copy()
+                        for q in wait_blk:
+                            free[q] = True
+                        if soko_recover.solve(free, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0,
+                                              P0, cells(G.STAIR_UP), cells(G.STAIR_DOWN), lv.key(),
+                                              jf_config.SOKO_RECOVER_SECONDS, agent.log):
+                            if getattr(self, '_blocker_wait_logged', None) != wk:
+                                self._blocker_wait_logged = wk
+                                agent.log(f'SOKO waiting for the monster(s) at {wait_blk} to move (board solvable without)')
+                            agent.search()
+                            return False
                 tried.add(rkey)
         R0 = reach(P0, B0, holes0)
         import heapq, time as _time
