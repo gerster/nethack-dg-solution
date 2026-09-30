@@ -115,6 +115,8 @@ SHOP_NO_PICKUP_LOOK = False   # dev14/15: the pickup-to-look is how the bot shop
 # SHOP_RULES (shk.c): no engrave-tests in a shop or with unpaid wands (usage fee), leave shop-floor gold, pay debts
 SHOP_RULES = True
 EARLY_ESCAPE_TTD = 3.5
+ESCAPE_ZAPPERS = True   # (2026-09-30) a monster seen zapping an attack wand at us (within 8 squares, 15 turns) counts toward the escape threat
+
 FAINT_ESTIMATE_MARGIN = 90
 # Gehennom (dive_logic.valley_step, valley_sneak, valley_retreat, gehennom_escape): walk the Valley of the Dead
 # to its '>' (fixed map in valley.py), digging through its three locked secret doors with the pick-axe; never

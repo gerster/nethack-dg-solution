@@ -3921,6 +3921,23 @@ class Agent:
             # Fainting: helpless for turns at a time, any attacker lands free hits (dev7 s20? 37602: Uruk-hai, 80 -> 9 HP
             # while Fainting, died holding a wand of digging and a teleport scroll)
             fainting = self.blstats.hunger_state >= Hunger.FAINTING
+            if jf_config.ESCAPE_ZAPPERS:
+                # (2026-09-30) smoke loop q15threat s10284: a hill orc zapping a WAND OF STRIKING from range killed us at
+                # 15 HP holding a wand of digging -- only adjacent melee counted (2.5/turn). A monster seen zapping an
+                # attack wand at us in the last 15 turns and still within 8 squares adds that wand's damage
+                import re as _re
+                zm = _re.search(r'The (.+?) zaps an? (?:wand|[a-z ]+wand) of (striking|magic missile|fire|cold|lightning|sleep|death)',
+                                self.message or '')
+                if zm:
+                    self._zapper = (zm.group(1), zm.group(2), self.blstats.time)
+                zp = getattr(self, '_zapper', None)
+                if zp is not None and self.blstats.time - zp[2] <= 15:
+                    near = [m for m in self.get_visible_monsters()
+                            if m[3].mname == zp[0] and max(abs(m[1] - y), abs(m[2] - x)) <= 8]
+                    if near:
+                        dpt += {'striking': 13, 'magic missile': 7, 'fire': 21, 'cold': 21, 'lightning': 21,
+                                'sleep': 40, 'death': 999}[zp[1]]
+                        adj = adj or near
             if adj and dpt > 0 and (fainting or self.blstats.hitpoints < jf_config.EARLY_ESCAPE_TTD * dpt) and \
                     not self.current_level().shop[y, x] and self._instant_escape_ok():
                 items = list(self.inventory.items)
