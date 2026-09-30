@@ -514,6 +514,10 @@ SOKO_FULL_SOLVE = True
 # SOKO_OPUS (2026-09-29, David): when BotHack's table and the exact search both fail on a Sokoban board, ask Claude Opus
 # through the headless Claude Code CLI for a full push plan, validated on our board model before use (opus_soko.py)
 SOKO_OPUS = False
+# SOKO_RECOVER (2026-09-29, David): when BotHack's table is off, solve the whole observed board with the vendored
+# sokorecover 0.2 package (soko_recover.py) instead of the 30000-state exact search; Opus is not used
+SOKO_RECOVER = True
+SOKO_RECOVER_SECONDS = 20
 # SOKO_OFFICIAL_FLOOR (2026-09-29): the Sokoban exact search / Opus plan on the official map's floor (soko_maps.py), not
 # only the squares we've seen as walkable
 SOKO_OFFICIAL_FLOOR = True

@@ -1478,6 +1478,23 @@ class GlobalLogic:
             if (sy, sx) not in B0 and (sy, sx) not in holes0 and 0 <= sy < H and 0 <= sx < W:
                 floor[sy, sx] = False
         P0 = (int(agent.blstats.y), int(agent.blstats.x))
+        recover_tried = False
+        if exit_to is None and jf_config.SOKO_RECOVER:
+            # SOKO_RECOVER: whole-board solve by the vendored sokorecover package (soko_recover.py); its plan becomes
+            # the cached plan map above. A board it can't solve is not retried (the greedy fill-one search below still is).
+            rkey = (lv.key(), B0, holes0)
+            tried = self.__dict__.setdefault('_recover_fail', set())
+            if rkey not in tried:
+                recover_tried = True
+                from . import soko_recover
+                cells = lambda gl: set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, gl).nonzero()))
+                plan = soko_recover.solve(floor, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0,
+                                          P0, cells(G.STAIR_UP), cells(G.STAIR_DOWN), lv.key(),
+                                          jf_config.SOKO_RECOVER_SECONDS, agent.log)
+                if plan:
+                    self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = plan
+                    return False
+                tried.add(rkey)
         R0 = reach(P0, B0, holes0)
         import heapq, time as _time
 
@@ -1577,7 +1594,7 @@ class GlobalLogic:
             agent.log(f'SOKO ENDGAME no push sequence fills a hole ({len(B0)} boulders, {len(holes0)} holes; Opus gave up)')
             return None
         goal, prev = None, {}
-        if exit_to is None and jf_config.SOKO_FULL_SOLVE and len(B0) - deadcount(B0) >= len(holes0):
+        if exit_to is None and jf_config.SOKO_FULL_SOLVE and not recover_tried and len(B0) - deadcount(B0) >= len(holes0):
             goal, prev = search(True, jf_config.SOKO_SEARCH_STATES, jf_config.SOKO_SEARCH_SECONDS)
             if goal is not None and getattr(self, '_full_plan_logged', None) != (lv.key(), len(B0)):
                 self._full_plan_logged = (lv.key(), len(B0))

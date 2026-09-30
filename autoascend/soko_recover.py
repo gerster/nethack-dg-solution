@@ -1,0 +1,93 @@
+"""(ours) SOKO_RECOVER (2026-09-29, David): whole-board Sokoban recovery with the vendored sokorecover 0.2 package
+(standard library only; bundled official solutions + bounded search, ~250 MB peak). Smoke 2026-09-29 on the 8 official
+boards with the real doors: 8/8 initial, 68/72 random one-push deviations, 5/7 old 20 s timeouts; every plan passed an
+independent hack.c replay. Called when BotHack's table is off; it replaces the 30000-state exact search.
+
+The board goes in as a cropped (x, y) grid built from our floor map; the answer (single vi keys) is replayed here on our
+own model and turned into the cached push-plan map of _soko_endgame_push: {(boulders, holes): (stand square, push dir)}.
+The bot's own go_to walks between pushes, so a monster or a surprise only means the next (boulders, holes) key misses
+and the board is solved again from the new position."""
+import time
+
+from .glyph import SS
+from . import sokorecover
+
+KEY = {'h': (0, -1), 'l': (0, 1), 'k': (-1, 0), 'j': (1, 0), 'y': (-1, -1), 'u': (-1, 1), 'b': (1, -1), 'n': (1, 1)}
+PITS = frozenset({SS.S_pit, SS.S_spiked_pit})
+
+
+def observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id):
+    """floor/doors/closed: HxW bool arrays (y, x); B0/holes0: sets of (y, x). Returns (obs, (y0, x0)) or None."""
+    ys, xs = floor.nonzero()
+    if not len(ys):
+        return None
+    H, W = floor.shape
+    y0, y1 = max(0, int(ys.min()) - 1), min(H, int(ys.max()) + 2)
+    x0, x1 = max(0, int(xs.min()) - 1), min(W, int(xs.max()) + 2)
+    rows, door_recs = [], []
+    for y in range(y0, y1):
+        r = []
+        for x in range(x0, x1):
+            c = '.' if floor[y, x] else '#'
+            if (y, x) in stairs_down:
+                c = '>'
+            elif (y, x) in stairs_up:
+                c = '<'
+            elif (floor[y, x] or closed[y, x]) and (doors[y, x] or closed[y, x]):
+                c = '+'
+                door_recs.append({'position': [x - x0, y - y0], 'state': 'closed' if closed[y, x] else 'open'})
+            r.append(c)
+        rows.append(''.join(r))
+    obs = {'schema': 1, 'level_id': str(level_id), 'terrain': rows,
+           'player': [P0[1] - x0, P0[0] - y0],
+           'boulders': [[x - x0, y - y0] for (y, x) in sorted(B0)],
+           'traps': [{'position': [x - x0, y - y0], 'kind': 'pit' if objects[y, x] in PITS else 'hole'}
+                     for (y, x) in sorted(holes0)],
+           'doors': door_recs,
+           'runtime': {'profile': 'ordinary_grounded_v1', 'ready': True, 'sokoban_rules': bool(holes0),
+                       'threats': [], 'prompt': None, 'temporary_obstructions': []}}
+    return obs, (y0, x0)
+
+
+def plan_map(keys, B0, holes0, P0):
+    """Replay the keys on (y, x) sets; returns ({(B, Hs): ((py, px), (dy, dx))}, pushes, holes left)."""
+    B, Hs, pos, plan = set(B0), set(holes0), P0, {}
+    for k in keys:
+        dy, dx = KEY[k]
+        n = (pos[0] + dy, pos[1] + dx)
+        if n in B:
+            plan[(frozenset(B), frozenset(Hs))] = (pos, (dy, dx))
+            t = (n[0] + dy, n[1] + dx)
+            B.discard(n)
+            if t in Hs:
+                Hs.discard(t)
+            else:
+                B.add(t)
+        pos = n
+    return plan, len(plan), len(Hs)
+
+
+def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log):
+    """Returns the plan map, or None (unsolved / refused input; the reason is logged)."""
+    built = observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id)
+    if built is None:
+        return None
+    obs, _ = built
+    t = time.time()
+    try:
+        r = sokorecover.solve(obs, sokorecover.Limits(seconds=seconds, states=2_000_000, expansions=1_000_000,
+                                                      memory_mb=1024))
+    except Exception as e:      # never let the solver take the game down
+        log(f'SOKO RECOVER error {type(e).__name__}: {e}')
+        return None
+    dt = time.time() - t
+    if r.get('status') != 'solved':
+        log(f'SOKO RECOVER {r.get("status")}: {r.get("reason")} ({len(B0)} boulders, {len(holes0)} holes, {dt:.1f}s)')
+        return None
+    plan, n, left = plan_map(r['commands'], B0, holes0, P0)
+    if left or not n:
+        log(f'SOKO RECOVER plan rejected on our model: {n} pushes, {left} holes left')
+        return None
+    log(f'SOKO RECOVER solved: {n} pushes, {len(B0)} boulders, {len(holes0)} holes, {dt:.1f}s, '
+        f'reference={r.get("reference_used")}')
+    return plan
