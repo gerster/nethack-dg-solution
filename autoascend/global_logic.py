@@ -3057,7 +3057,11 @@ class GlobalLogic:
                                      not utils.isin(self.agent.current_level().objects, G.DOOR_CLOSED).any() and
                                      os.environ.get("JF_SOKO_BOTHACK") != "1") or \
                     getattr(self, '_soko_bh_done', False) or \
+                    (getattr(self.agent, '_soko_prize_logged', False) and
+                     self.agent.current_level().key() == (Level.SOKOBAN, 1)) or \
                     (vcap and self._soko_budget_expired(since_v) and self._soko_budget_out())
+                # (2026-09-30) the prize in the pack ends Sokoban too: a replay of s10308 held the bag from T16470 and
+                # walked the top level until the 8000-turn budget (T21760)
                 # (ours) JF_SOKO_BOTHACK: 'no closed door on the top level' fired mid-solve when the zoo's
                 # monsters opened the doors; done = the solver's own verdict (holes filled, prize squares walked)
                 level = (Level.SOKOBAN, 1)
