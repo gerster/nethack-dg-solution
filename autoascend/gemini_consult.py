@@ -192,6 +192,29 @@ def _claude_cli(agent, prompt, schema, tag, timeout=180):
     return d['structured_output']
 
 
+def _ollama(agent, prompt, schema, tag, timeout=600):
+    """(2026-09-30, David: cheaper) JF_LLM=ollama: a local model (JF_LLM_MODEL, default qwen3.8:27b) on this Mac's GPU,
+    JSON-schema output; JF_LLM_THINK=0 turns its reasoning off (faster, weaker)."""
+    import time as _t
+    static, _, dynamic = prompt.partition(SPLIT)
+    body = {'model': os.environ.get('JF_LLM_MODEL', 'qwen3.8:27b'), 'stream': False, 'format': _json_schema(schema),
+            'think': os.environ.get('JF_LLM_THINK', '1') != '0',
+            'options': {'num_ctx': int(os.environ.get('JF_LLM_CTX', 32768))},
+            'messages': [{'role': 'system', 'content': (static or 'You advise a NetHack 3.6.7 bot.') +
+                          '\n\nReply with JSON matching the schema.'},
+                         {'role': 'user', 'content': dynamic or prompt}]}
+    t0 = _t.time()
+    req = urllib.request.Request('http://localhost:11434/api/chat', data=json.dumps(body).encode(),
+                                 headers={'Content-Type': 'application/json'})
+    d = json.load(urllib.request.urlopen(req, timeout=timeout))
+    st = agent.__dict__.setdefault('_llm_usage', {'in': 0, 'out': 0, 'calls': 0, 'secs': 0.0})
+    st['in'] = st.get('in', 0) + d.get('prompt_eval_count', 0); st['out'] = st.get('out', 0) + d.get('eval_count', 0)
+    st['calls'] = st.get('calls', 0) + 1; st['secs'] = st.get('secs', 0.0) + (_t.time() - t0)
+    agent.log(f'LLM ollama {body["model"]} {tag}: in={d.get("prompt_eval_count")} out={d.get("eval_count")} '
+              f'{_t.time() - t0:.1f}s')
+    return json.loads(d['message']['content'])
+
+
 def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     """One LLM call with a JSON response schema (Gemini by default; JF_LLM=haiku|sonnet for Claude). Returns the
     parsed dict or None (logged)."""
@@ -199,9 +222,11 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 30)):   # per-game cap (cost)
         return None
     agent._gemini_calls = n + 1
-    if os.environ.get('JF_LLM') in ('haiku', 'sonnet', 'cli'):
+    if os.environ.get('JF_LLM') in ('haiku', 'sonnet', 'cli', 'ollama'):
         try:
-            ans = (_claude_cli(agent, prompt, schema, tag) if os.environ.get('JF_LLM') == 'cli' else
+            llm = os.environ.get('JF_LLM')
+            ans = (_claude_cli(agent, prompt, schema, tag) if llm == 'cli' else
+                   _ollama(agent, prompt, schema, tag) if llm == 'ollama' else
                    _claude(agent, prompt, schema, tag, timeout=60))
         except Exception as e:  # noqa: BLE001
             agent.log(f'LLM {tag} failed ({type(e).__name__}: {str(e)[:100]})')
