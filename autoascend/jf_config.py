@@ -520,6 +520,8 @@ SOKO_RECOVER = True
 SOKO_RECOVER_SECONDS = 20
 # SOKO_SIDE_FIGHT (2026-09-29): a monster pinned past a boulder is force-fought from a floor square next to it
 SOKO_SIDE_FIGHT = True
+# SOKO_HOLE_CHECK (2026-09-30): remembered holes are checked against the boulder count (a filled hole uses one boulder)
+SOKO_HOLE_CHECK = True
 # SOKO_OFFICIAL_FLOOR (2026-09-29): the Sokoban exact search / Opus plan on the official map's floor (soko_maps.py), not
 # only the squares we've seen as walkable
 SOKO_OFFICIAL_FLOOR = True

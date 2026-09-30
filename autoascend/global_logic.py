@@ -1478,6 +1478,54 @@ class GlobalLogic:
             agent.search()
         return True
 
+    def _soko_expected_holes(self, lv, n_boulders):
+        """Sokoban invariant (David): every filled hole consumes exactly one boulder, so holes left = official holes -
+        official boulders + boulders now + boulders destroyed. None when the official map isn't placed or the counts
+        don't fit (a scroll of earth, boulders not all seen yet)."""
+        from .soko_maps import BOULDERS, HOLES
+        hit = self._soko_official_match(lv)
+        if hit[1] is None or hit[0] not in BOULDERS or getattr(lv, 'soko_earth', False):
+            return None
+        exp = len(HOLES[hit[0]]) - BOULDERS[hit[0]] + n_boulders + getattr(lv, 'soko_broken', 0)
+        return exp if 0 <= exp <= len(HOLES[hit[0]]) else None
+
+    def _soko_check_stale_holes(self, lv, holes0):
+        """(2026-09-30) SOKO_HOLE_CHECK: more remembered holes than the boulder count allows means some are stale (dev33
+        s10308: soko4-2 had 2 boulders left = 0 holes, the memory still held (7,33); the plan pushed a boulder over the
+        filled hole into the dead-end column under '<' and sealed the stairs). Walk next to each hole not seen from
+        close by in the last 300 turns -- the view refreshes it (SOKO_HOLE_MEMORY forgets filled ones). False: walking;
+        None: nothing to check (or all checked: trust the memory)."""
+        agent = self.agent
+        bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else utils.isin(agent.glyphs, G.BOULDER)
+        exp = self._soko_expected_holes(lv, int(bmap.sum()))
+        if exp is None or len(holes0) <= exp:
+            return None
+        t = agent.blstats.time
+        y0, x0 = agent.blstats.y, agent.blstats.x
+        seen = lv.__dict__.setdefault('soko_hole_seen', {})
+        for h in holes0:
+            if max(abs(h[0] - y0), abs(h[1] - x0)) <= 1:
+                seen[h] = t
+        todo = [h for h in holes0 if t - seen.get(h, -10 ** 9) > 300]
+        if not todo:
+            return None
+        dis = agent.bfs()
+        H, W = dis.shape
+        near = sorted((int(dis[q]), q, h) for h in todo for q in
+                      ((h[0] + a, h[1] + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b)
+                      if 0 <= q[0] < H and 0 <= q[1] < W and dis[q] >= 0)
+        if not near:
+            return None
+        _, q, h = near[0]
+        if getattr(self, '_stale_logged', None) != (lv.key(), h):
+            self._stale_logged = (lv.key(), h)
+            agent.log(f'SOKO {len(holes0)} holes remembered but the boulders allow {exp}: going to look at {h}')
+        try:
+            agent.go_to(*q)
+        except (AgentPanic, AssertionError):
+            seen[h] = t      # can't get there: don't insist
+        return False
+
     def _soko_endgame_push(self, exit_to=None):
         """(ours) JF_SOKO_ENDGAME: the boulder count fell off BotHack's table (one below its last entry in all 14
         prayP1/C2 drops: a monster's wand of digging destroyed one, or the remembered boulder map dropped a phantom)
@@ -1494,6 +1542,10 @@ class GlobalLogic:
             oholes = self._soko_clear_phantoms(lv)
             if oholes is not None:
                 holes0 = holes0 & oholes
+        if exit_to is None and jf_config.SOKO_HOLE_CHECK:
+            r = self._soko_check_stale_holes(lv, holes0)
+            if r is not None:
+                return r
         # (ours) JF_SOKO_EXIT: exit_to = the down stairs -- the goal becomes 'a walk to them opens up' (w4s: 38/216
         # games stuck > 2000 turns in 'return to main dungeon' on a Sokoban level, sealed in by their own boulders)
         if not holes0 and exit_to is None:

@@ -149,6 +149,10 @@ HOLES = {
 # names this game's scare monster label (SOKO_SCARE)
 PRIZE_PLACES = {'soko1-1': [(16, 11), (16, 13), (16, 15)], 'soko1-2': [(16, 10), (16, 12), (16, 14)]}
 
+# BOULDERS (2026-09-30): official boulder count per level (sokoban.des). Every filled hole consumes one boulder, so
+# holes left = holes - boulders + boulders now + boulders destroyed: the bot's hole memory can be checked against it
+BOULDERS = {'soko4-1': 10, 'soko4-2': 12, 'soko3-1': 20, 'soko3-2': 16, 'soko2-1': 13, 'soko2-2': 16, 'soko1-1': 18, 'soko1-2': 20}
+
 FLOOR_CHARS = set('.+<>{')
 
 
@@ -183,5 +187,6 @@ def official_floor(walkable, walls):
     out = np.zeros((H, W), bool)
     out[y0:y0 + f.shape[0], x0:x0 + f.shape[1]] = f
     official_floor.holes = frozenset((y0 + y, x0 + x) for x, y in HOLES[name])   # (y, x) game squares of the last match
+    official_floor.name = name
     official_floor.places = frozenset((y0 + y, x0 + x) for x, y in PRIZE_PLACES.get(name, ()))
     return name, out, score
