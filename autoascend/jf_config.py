@@ -480,6 +480,8 @@ SOKO_BREAKTHROUGH = False
 SOKO_PIT_WALK = True   # (2026-09-30) a dead entry board (pits, not holes): walk through the pits to < instead of dropping
 SOKO_STRIKE_BREAK = True   # (2026-09-30) dig-break (pinned monster behind a boulder) may use an identified wand of striking
 SOKO_TRAVEL_WALK = True   # (2026-09-30) a plan square travel did not reach but our BFS can: walk there (travel stops at every hostile in view)
+SOKO_TERRAIN_HOLES = True   # (2026-09-30) the puzzle-open check reads open holes from #terrain (NetHack memory) every 50 turns
+SOKO_BLOCK_CLEAR = True   # (2026-09-30) a blocked Sokoban square shown as lit empty floor is unblocked
 
 # SACRIFICE_TIMEOUT_SIGNAL (ON, port 2026-09-29): sacrifice messages that mean 'prayer timeout 0' make prayer safe
 SACRIFICE_TIMEOUT_SIGNAL = True

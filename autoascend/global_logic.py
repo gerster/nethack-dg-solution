@@ -1551,6 +1551,18 @@ class GlobalLogic:
     def _soko_puzzle_open(self, lv):
         """True while a puzzle hole is still open: a trap glyph or a remembered hole on an official hole square (any
         trap at all when the official map isn't placed)."""
+        agent = self.agent
+        if jf_config.SOKO_TERRAIN_HOLES and lv.key() == agent.current_level().key() and \
+                agent.blstats.time - getattr(lv, '_terrain_holes_t', -999) >= 50:
+            # (2026-09-30, David: tie the bot to what the UI shows) NetHack's own trap memory (#terrain, no game time)
+            # decides which holes are open. The endgame solver refreshed it, but outside it a filled hole stayed 'open'
+            # (vision audit a59: (4,48) on the top level, 2400-3300 turns in 3 games -- the prize never walked to)
+            lv._terrain_holes_t = agent.blstats.time
+            try:
+                agent.check_terrain(force=True)
+                lv.soko_holes = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
+            except (AgentPanic, AssertionError):
+                pass
         oholes = self._soko_clear_phantoms(lv) if jf_config.SOKO_OFFICIAL_FLOOR else None
         traps = utils.isin(lv.objects, G.TRAPS)
         if oholes is None:
@@ -1903,6 +1915,14 @@ class GlobalLogic:
                 agent.log(f'SOKO board changed: forgetting blocked squares {sorted(lv.soko_blocks)}')
             lv.soko_blocks = set()
             lv.soko_blocks_key = bk
+        if jf_config.SOKO_BLOCK_CLEAR and getattr(lv, 'soko_blocks', None):
+            # (2026-09-30) a blocked square that the screen shows as lit, empty floor right now (in view, no monster, no
+            # 'I') is free again -- vision audit a59: a pinned monster's square stayed blocked 920 turns after it left
+            seen_free = {q for q in lv.soko_blocks if 0 <= q[0] < H and 0 <= q[1] < W and
+                         int(agent.glyphs[q]) == SS.S_room and q not in B0}
+            if seen_free:
+                agent.log(f'SOKO blocked squares {sorted(seen_free)} are empty floor in view: unblocked')
+                lv.soko_blocks -= seen_free
         # (2026-09-30) a sessile we can melee (molds, blobs, most jellies) is floor for the plan -- the executor kills
         # it when it's in the way (_soko_clear_blocker); only the never-melee ones stay walls. dev33: an acid blob and
         # a green mold on key squares made soko3-2 'deadlocked' and the level was dropped
