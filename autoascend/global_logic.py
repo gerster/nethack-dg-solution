@@ -2586,6 +2586,14 @@ class GlobalLogic:
             shield = agent.inventory.items.off_hand
             if pick is not None and shield is not None and shield.is_armor() and shield.status == Item.CURSED:
                 pick = None
+        strike = None
+        if pick is None and jf_config.SOKO_STRIKE_BREAK:
+            # (2026-09-30) or a wand of striking: zap.c bhito WAN_STRIKING -> 'The boulder falls apart' (fracture_rock,
+            # same Luck -1), and the bolt goes on into the pinned monster. dev55 s10314: top level dropped with an
+            # identified wand of striking in the pack (pinned monster, no ammo left)
+            strike = next((i for i in agent.inventory.items if i.is_wand() and i.is_unambiguous() and
+                           i.object.name == 'striking' and not agent.inventory.is_known_empty(i) and
+                           i.comment != 'EMPT'), None)
         est = agent.nutrition() if hasattr(agent, 'nutrition') else None
         holes = int(utils.isin(lv.objects, G.TRAPS).sum())
         boulders = int(self.soko_boulders().sum()) if os.environ.get("JF_SOKO_GUARD") == "1" else \
@@ -2602,7 +2610,7 @@ class GlobalLogic:
                i.category == nh.GEM_CLASS and not (i.is_unambiguous() and i.object.name in ('touchstone', 'flint'))
                for i in agent.inventory.items):
             return None      # timeout.c: a carried luckstone stops bad Luck from timing out -- never with a gray stone
-        if pick is None or est is None or est < min_est or \
+        if (pick is None and strike is None) or est is None or est < min_est or \
                 agent.blstats.hunger_state >= (Hunger.WEAK if timed else Hunger.HUNGRY) or \
                 agent.hands_welded() or \
                 boulders - 1 < holes or agent.character.prop.polymorph:
@@ -2641,6 +2649,26 @@ class GlobalLogic:
             return False     # wait for the window's end (the caller keeps the level while we wait)
         self._dig_waiting = False
         d = agent.calc_direction(ay - 1, ax, by - 1, bx)
+        if pick is None:
+            agent.log(f'SOKO BOTHACK {tag}: monster pinned behind the boulder at {(bx, by)}: zapping {strike.text!r} '
+                      f'to break it ({boulders} boulders, {holes} holes); Luck -1, no prayer until the next turn % 600')
+            t0 = agent.blstats.time
+            if t0 >= getattr(agent, '_luck_penalty_until', -1):
+                agent._luck_penalty_until = (t0 // 600 + 1) * 600 + 2
+            try:
+                agent.zap(strike, d)
+            except (AgentPanic, AssertionError) as e:
+                agent.log(f'SOKO strike-break failed: {e}')
+            m = agent.message or ''
+            if 'Nothing happens' in m or 'You wrest' in m:
+                agent.inventory.mark_empty(strike)
+            self._dig_fractured = 'falls apart' in m or \
+                not utils.isin(agent.glyphs[by - 1:by, bx:bx + 1], G.BOULDER).any()
+            if self._dig_fractured:
+                lv.soko_broken = getattr(lv, 'soko_broken', 0) + 1
+            agent.log(f'SOKO strike-break result: {m[:100]!r}')
+            agent.inventory.items.update(force=True)
+            return False
         shield = agent.inventory.items.off_hand
         if pick.object.name == 'dwarvish mattock' and shield is not None and shield.is_armor() and shield.equipped:
             try:

@@ -478,6 +478,7 @@ BLOCKED_TILE_FORBID = True
 # boulders -- breaking boulders cannot reach it; kept for reference
 SOKO_BREAKTHROUGH = False
 SOKO_PIT_WALK = True   # (2026-09-30) a dead entry board (pits, not holes): walk through the pits to < instead of dropping
+SOKO_STRIKE_BREAK = True   # (2026-09-30) dig-break (pinned monster behind a boulder) may use an identified wand of striking
 
 # SACRIFICE_TIMEOUT_SIGNAL (ON, port 2026-09-29): sacrifice messages that mean 'prayer timeout 0' make prayer safe
 SACRIFICE_TIMEOUT_SIGNAL = True
