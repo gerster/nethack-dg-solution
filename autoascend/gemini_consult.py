@@ -242,6 +242,14 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     """One LLM call with a JSON response schema (Gemini by default; JF_LLM=haiku|sonnet for Claude). Returns the
     parsed dict or None (logged)."""
     n = getattr(agent, '_gemini_calls', 0)
+    if os.environ.get('JF_LLM_DUMP') and n < int(os.environ.get('JF_LLM_DUMP')) and os.environ.get('JF_LOG_DIR'):
+        # (2026-09-30, David: 'what context are we using') the full prompt as sent, for reading
+        try:
+            with open(os.path.join(os.environ['JF_LOG_DIR'], f'prompt-{os.getpid()}-{n + 1}-{tag}.md'), 'w') as f:
+                f.write(prompt.replace(SPLIT, '\n\n---------- (above: static, cacheable | below: per call) ----------\n\n')
+                        + '\n\n## Response schema\n' + json.dumps(schema, indent=1))
+        except OSError:
+            pass
     if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 30)):   # per-game cap (cost)
         return None
     agent._gemini_calls = n + 1
