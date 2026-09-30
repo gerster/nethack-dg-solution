@@ -112,7 +112,18 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
         req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
                                      data=json.dumps(body).encode(),
                                      headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
-        d = json.load(urllib.request.urlopen(req, timeout=timeout))
+        import time as _t
+        import urllib.error
+        for attempt in range(4):
+            try:
+                d = json.load(urllib.request.urlopen(req, timeout=timeout))
+                break
+            except urllib.error.HTTPError as he:
+                # (2026-09-30) 429 Too Many Requests: back off and retry (dev72b: 351 plans lost to the rate limit);
+                # 402 Payment Required is not retried (credit gone)
+                if he.code != 429 or attempt == 3:
+                    raise
+                _t.sleep(2 * 2 ** attempt)
         ans = json.loads(''.join(q.get('text', '') for q in d['candidates'][0]['content']['parts'] if not q.get('thought')))
     except Exception as e:  # noqa: BLE001
         agent.log(f'GEMINI {tag} failed ({type(e).__name__}: {str(e)[:80]})')
