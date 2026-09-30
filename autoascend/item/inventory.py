@@ -1920,7 +1920,18 @@ class Inventory:
             yield True
             self.pay_or_drop_unpaid()
             return
+        level_ = agent.current_level()
+        def _trace(why):
+            # (2026-09-30) JF_SHOP_TRACE: why no food is bought on a level with a shop (every 200 turns per reason)
+            if os.environ.get('JF_SHOP_TRACE') == '1' and level_.shop_interior.any():
+                k = (level_.key(), why)
+                tt = self.__dict__.setdefault('_shop_trace_t', {})
+                if bl.time - tt.get(k, -999) >= 200:
+                    tt[k] = bl.time
+                    agent.log(f'SHOPTRACE {level_.key()} no purchase: {why} (gold {bl.gold}, nutrition '
+                              f'{self.carried_nutrition()}, hunger {bl.hunger_state}, in shop {bool(level_.shop[bl.y, bl.x])})')
         if not jf_config.BUY_FOOD or bl.gold < 20 or bl.hunger_state >= Hunger.FAINTING:
+            _trace('gold < 20 or fainting')
             yield False
         level = agent.current_level()
         if jf_config.SHOP_DROPDIG and self._dig_stash is None and agent._carries_digging_tool():
@@ -1946,6 +1957,8 @@ class Inventory:
         else:
             busy = bool(agent.get_visible_monsters())
         if self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or agent._carries_digging_tool() or busy:
+            _trace('enough food' if self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL else
+                   'carrying a digging tool' if agent._carries_digging_tool() else 'hostile near')
             yield False
         if jf_config.SHOP_GUARD and agent.character.teleportitis and not agent.character.teleport_control:
             # a random teleport between the pickup and the payment takes the goods out unpaid: Kops and an
@@ -1954,6 +1967,7 @@ class Inventory:
         dis = agent.bfs()
         target = self._food_for_sale(dis)
         if target is None:
+            _trace('no food for sale seen/reachable')
             yield False
         _, y, x, name, price = target
         key = (level.dungeon_number, level.level_number, y, x)
