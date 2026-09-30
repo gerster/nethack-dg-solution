@@ -1377,6 +1377,44 @@ class GlobalLogic:
             self.agent.log(f'SOKO BOTHACK level {lv.key()} recognised as {tag}')
         return tags[lv.key()]
 
+    def _soko_official_match(self, lv):
+        """(ours) SOKO_OFFICIAL_FLOOR: the official map placed on this level, cached: (name, floor mask or None, score,
+        official hole squares (y, x) or None). A failed match is retried every 50 turns (little seen yet)."""
+        cache = self.__dict__.setdefault('_soko_official', {})
+        hit = cache.get(lv.key())
+        t = self.agent.blstats.time
+        if hit is None or (hit[1] is None and t - hit[4] >= 50):
+            from .soko_maps import official_floor
+            name, off, score = official_floor(lv.walkable, utils.isin(lv.objects, G.WALL))
+            hit = cache[lv.key()] = (name, off, score, official_floor.holes if off is not None else None, t)
+        return hit[:4]
+
+    def _soko_clear_phantoms(self, lv):
+        """(bug fix 2026-09-29) Sokoban has no traps but its official holes (no random traps; the floor can't be dug),
+        so a remembered trap anywhere else is a phantom: dev27rec s19126 had a 'trap door' written on the square
+        BEFORE a fall (DIVE fall memory), a finished soko3-1 looked one hole short and was dropped; BotHack's
+        'no trap glyph left = solved' check could never pass either. Clears such squares from the map and from
+        SOKO_HOLE_MEMORY; returns the official hole squares (None when the map isn't placed)."""
+        oholes = self._soko_official_match(lv)[3]
+        if oholes is None:
+            return None
+        traps = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
+        phantom = (traps | set(getattr(lv, 'soko_holes', ()))) - oholes
+        if len(phantom) > 2:
+            # more than a stray memory: rather a misplaced official map -- trust what we saw
+            if getattr(self, '_phantom_refused', None) != (lv.key(), len(phantom)):
+                self._phantom_refused = (lv.key(), len(phantom))
+                self.agent.log(f'SOKO {len(phantom)} traps off the official holes: map placement distrusted')
+            return None
+        if phantom:
+            self.agent.log(f'SOKO phantom holes cleared (not on the official map): {sorted(phantom)}')
+            for q in phantom:
+                if q in traps:
+                    lv.objects[q] = SS.S_room
+            if hasattr(lv, 'soko_holes'):
+                lv.soko_holes -= phantom
+        return oholes
+
     def _soko_endgame_push(self, exit_to=None):
         """(ours) JF_SOKO_ENDGAME: the boulder count fell off BotHack's table (one below its last entry in all 14
         prayP1/C2 drops: a monster's wand of digging destroyed one, or the remembered boulder map dropped a phantom)
@@ -1389,6 +1427,10 @@ class GlobalLogic:
         H, W = lv.walkable.shape
         holes0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
         holes0 = holes0 | frozenset(getattr(lv, 'soko_holes', ()))   # SOKO_HOLE_MEMORY: holes hidden under items
+        if jf_config.SOKO_OFFICIAL_FLOOR:
+            oholes = self._soko_clear_phantoms(lv)
+            if oholes is not None:
+                holes0 = holes0 & oholes
         # (ours) JF_SOKO_EXIT: exit_to = the down stairs -- the goal becomes 'a walk to them opens up' (w4s: 38/216
         # games stuck > 2000 turns in 'return to main dungeon' on a Sokoban level, sealed in by their own boulders)
         if not holes0 and exit_to is None:
@@ -1439,14 +1481,11 @@ class GlobalLogic:
             # SOKO_OFFICIAL_FLOOR: our walkable map misses floor we haven't been near (dev23opus: Opus found soko4-1's
             # (1,6) drawn as a wall, and the search called such boards unsolvable). Sokoban walls can't change (no
             # digging), so the official map's floor, placed where it matches what we've seen, is exact.
-            cache = self.__dict__.setdefault('_soko_official', {})
-            if lv.key() not in cache:
-                from .soko_maps import official_floor
-                name, off, score = official_floor(lv.walkable, utils.isin(lv.objects, G.WALL))
-                cache[lv.key()] = off
+            name, off, score, _ = self._soko_official_match(lv)
+            if getattr(self, '_official_logged', None) != lv.key():
+                self._official_logged = lv.key()
                 agent.log(f'SOKO official map {name} (score {score}): '
                           f'{"+" + str(int((off & ~floor).sum())) + " floor squares" if off is not None else "no match"}')
-            off = cache[lv.key()]
             if off is not None:
                 floor |= off
                 # squares never seen at all (objects == -1) become walkable for go_to too; a seen glyph overrides it
@@ -1672,6 +1711,8 @@ class GlobalLogic:
         from .bothack_soko_data import DATA
         agent = self.agent
         lv = agent.current_level()
+        if jf_config.SOKO_OFFICIAL_FLOOR:
+            self._soko_clear_phantoms(lv)
         if not utils.isin(lv.objects, G.TRAPS).any():
             # BotHack do-soko: on the top level walk onto each of the prize squares (the item is on one of them)
             prize = {'soko-4a': [(42, 15), (42, 17), (42, 19)], 'soko-4b': [(42, 14), (42, 16), (42, 18)]}.get(

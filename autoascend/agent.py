@@ -1126,10 +1126,18 @@ class Agent:
                     # molds and jellies never move; a floating eye or gas spore drifts (forget it sooner)
                     if (int(y), int(x)) not in level.sessile:
                         self.log(f'SESSILE {mon.mname} at {(int(y), int(x))} remembered')
-                    level.sessile[int(y), int(x)] = (t, 1000 if mon.mmove == 0 else 150)
+                    if mon.mmove:
+                        # (bug fix 2026-09-29) a drifting one (gas spore, floating eye, gelatinous cube) is only where
+                        # we see it now: drop its older squares. The trail stayed walls for 150 turns each -- dev27rec:
+                        # a gelatinous cube's 8-square trail and a gas spore's 2 squares walled off official Sokoban
+                        # floor, and both solvers called soko4-2 / soko1-2 dead (levels dropped).
+                        for k, v in list(level.sessile.items()):
+                            if k != (int(y), int(x)) and len(v) > 2 and v[2] == mon.mname and not mons[k]:
+                                del level.sessile[k]
+                    level.sessile[int(y), int(x)] = (t, 1000 if mon.mmove == 0 else 150, mon.mname)
         if level.sessile and not self.character.prop.blind:
             y0, x0 = self.blstats.y, self.blstats.x
-            for (y, x), (seen, keep) in list(level.sessile.items()):
+            for (y, x), (seen, keep, *_) in list(level.sessile.items()):
                 # gone once seen empty from next to it (a monster there would show), or long unseen
                 if (max(abs(y - y0), abs(x - x0)) <= 1 and not mons[y, x]) or t - seen > keep:
                     del level.sessile[(y, x)]

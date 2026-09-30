@@ -808,7 +808,9 @@ class DiveLogic:
             if 'trap door opens up under you' in msg_all or 'hole under you' in msg_all or \
                     'You fall through' in msg_all:
                 old_level = agent.levels.get(prev[0])
-                if old_level is not None:
+                # (bug fix 2026-09-29) prev[1] is the square BEFORE the fall, not the hole: never in Sokoban, where
+                # the holes show and a phantom 'trap door' on floor made a finished level look unsolvable (dev27rec)
+                if old_level is not None and old_level.dungeon_number != Level.SOKOBAN:
                     old_level.objects[prev[1]] = SS.S_trap_door
                     agent.log(f'DIVE fell through a trap door at {prev[1]} on {prev[0]}; remembered')
         self._last_pos = (key, pos)
