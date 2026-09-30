@@ -1809,6 +1809,18 @@ class Agent:
                                 self.glyphs.copy())
 
     def melee_attack(self, y, x):
+        bl = self.blstats
+        if jf_config.ENGULF_PRAY and (bl.hitpoints < bl.max_hitpoints / 7 or bl.hitpoints < 6) and \
+                utils.any_in(self.glyphs, G.SWALLOW):
+            # (2026-09-30) every attack path, not just engulfed_fight: dev80 s84308's last blow came from the general
+            # fight logic at 12/86 HP inside an ochre jelly (acid splash, dead). pray.c: HP < 1/7 is major trouble
+            safe = self.is_safe_to_pray()
+            if getattr(self, '_engulf_pray_logged', None) != bl.time:
+                self._engulf_pray_logged = bl.time
+                self.log(f'ENGULFED at {bl.hitpoints}/{bl.max_hitpoints} HP: prayer safe={safe}')
+            if safe:
+                self.pray()
+                return True
         if jf_config.FEYE_BLIND and not self.character.prop.blind and self._is_floating_eye_at(y, x) and \
                 self._feye_safe_attack(y, x):
             return True
