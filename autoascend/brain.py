@@ -134,15 +134,18 @@ def triggers(agent):
     bl = agent.blstats
     st = agent.__dict__.setdefault('_brain_state', {'levels': set(), 't': -10**6, 'hp_t': -10**6})
     key = agent.current_level().key()
+    why = None
     if key not in st['levels']:
         st['levels'].add(key)
-        return f'arrived on level {int(key[0])}:{int(key[1])}'
-    if bl.hitpoints < 0.5 * bl.max_hitpoints and bl.time - st['hp_t'] >= 200:
+        why = f'arrived on level {int(key[0])}:{int(key[1])}'
+    elif bl.hitpoints < 0.5 * bl.max_hitpoints and bl.time - st['hp_t'] >= 200:
         st['hp_t'] = bl.time
-        return f'HP down to {bl.hitpoints}/{bl.max_hitpoints}'
-    if bl.time - st['t'] >= int(os.environ.get('JF_BRAIN_EVERY', 1000)):
-        return f'{bl.time - st["t"]} turns since the last plan'
-    return None
+        why = f'HP down to {bl.hitpoints}/{bl.max_hitpoints}'
+    elif bl.time - st['t'] >= int(os.environ.get('JF_BRAIN_EVERY', 1000)):
+        why = f'{bl.time - st["t"]} turns since the last plan' if st['t'] > 0 else 'start of the game'
+    if why is not None:
+        st['t'] = bl.time        # every plan resets the timer (dbg70: never reset -> a Gemini call every step)
+    return why
 
 
 def execute_goal(agent):
