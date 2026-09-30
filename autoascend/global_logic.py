@@ -1497,6 +1497,8 @@ class GlobalLogic:
         hit = self._soko_official_match(lv)
         if hit[1] is None or hit[0] not in BOULDERS or getattr(lv, 'soko_earth', False):
             return None
+        if not ((lv.objects != -1) | ~hit[1]).all():
+            return None     # official floor not all seen yet: boulders may be uncounted (would fake 'solved' at arrival)
         exp = len(HOLES[hit[0]]) - BOULDERS[hit[0]] + n_boulders + getattr(lv, 'soko_broken', 0)
         return exp if 0 <= exp <= len(HOLES[hit[0]]) else None
 
