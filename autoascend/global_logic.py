@@ -1746,9 +1746,16 @@ class GlobalLogic:
                 agent.log(f'SOKO official map {name} (score {score}): '
                           f'{"+" + str(int((off & ~floor).sum())) + " floor squares" if off is not None else "no match"}')
             if off is not None:
-                floor |= off
+                # (2026-09-30) only floor we haven't seen: a SEEN official square our map calls unwalkable stays so --
+                # the solver planned stand squares go_to could never reach (dev39: 'plan square unreachable' x6)
+                unseen = off & (lv.objects == -1)
+                excl = int((off & ~unseen & ~floor).sum())
+                if excl and getattr(self, '_off_excl_logged', None) != (lv.key(), excl):
+                    self._off_excl_logged = (lv.key(), excl)
+                    agent.log(f'SOKO official floor: {excl} seen squares we can\'t walk stay walls for the plan')
+                floor |= unseen
                 # squares never seen at all (objects == -1) become walkable for go_to too; a seen glyph overrides it
-                lv.walkable[off & (lv.objects == -1)] = True
+                lv.walkable[unseen] = True
         D = ((-1, 0), (1, 0), (0, -1), (0, 1))
 
         # (2026-09-29, David) we walk 8-way in Sokoban too; only pushes are orthogonal. hack.c test_move: no diagonal
@@ -2409,7 +2416,7 @@ class GlobalLogic:
             floor[q] = True
         off = self._soko_official_match(lv)[1] if jf_config.SOKO_OFFICIAL_FLOOR else None
         if off is not None:
-            floor |= off
+            floor |= off & (lv.objects == -1)    # unseen official floor only (as in _soko_endgame_push)
         mons_now = utils.isin(agent.glyphs, G.MONS)
         for q in getattr(lv, 'sessile', {}):
             if mons_now[q] and q not in B0 and q not in holes0 and \
