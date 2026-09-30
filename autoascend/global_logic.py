@@ -3920,6 +3920,14 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.agent.fight2(),
             ])
+            # (2026-09-30) hunger loop q12poison s10290: 415 turns 'fighting' floating eyes / a blue jelly / a green mold
+            # that never came near while Weak -> Fainting with 3 food rations in the pack (eating ranks below the
+            # fight), killed fainted. Weak or worse and nothing mobile and hostile adjacent: eat what we carry first
+            .preempt(self.agent, [
+                self.agent.eat_from_inventory().condition(
+                    lambda: jf_config.EAT_OVER_FIGHT and self.agent.blstats.hunger_state >= Hunger.WEAK and
+                    not self.agent._mobile_hostile_adjacent()),
+            ])
             # the Valley of the Dead only (GEHENNOM_DIVE): walk past the graveyards' sleeping undead
             .preempt(self.agent, [
                 self.dive.valley_sneak(),
