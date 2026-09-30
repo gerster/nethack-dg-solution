@@ -2974,7 +2974,7 @@ class GlobalLogic:
         # 3 of 8 'no solution' drops were entry levels (s20802: an ogre lord's scroll of earth walled the pits off)
         if jf_config.SOKO_PIT_WALK and lv == (Level.SOKOBAN, 4) and \
                 self.__dict__.setdefault('_pit_walk_tries', {}).get(lv, 0) < 2:
-            self._pit_walk_tries[lv] += 1
+            self._pit_walk_tries[lv] = self._pit_walk_tries.get(lv, 0) + 1
             self._soko_pit_walk = lv
             self._pw_start = self.agent.blstats.time
             self._pw_stuck = 0
