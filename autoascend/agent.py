@@ -4169,13 +4169,7 @@ class Agent:
         if m is not None:
             y, x = int(m.group(1)), int(m.group(2))
             try:
-                if self.current_level().dungeon_number == Level.SOKOBAN:
-                    # (2026-09-30) not in Sokoban: a move there fails for the direction (no diagonal squeeze past a
-                    # boulder, a monster behind a push), not the square -- forbidding the square for 100 turns cut
-                    # the whole-board solver's stand squares off from go_to (dev39-41: 'plan square unreachable',
-                    # every plan legal under hack.c's rules, soko levels dropped)
-                    pass
-                elif jf_config.TEMP_FORBID:
+                if jf_config.TEMP_FORBID:
                     # TEMP_FORBID: the moves usually fail because of our own state -- caught in a bear trap, stuck in
                     # a web, a were form overloaded -- not because of the square: a permanent forbid boxed a
                     # base2-jf25 s11 dive in on Mines 6 for 5000+ turns after it wriggled out of a bear trap
