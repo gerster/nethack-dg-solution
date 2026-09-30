@@ -2179,6 +2179,8 @@ class DiveLogic:
             yield False
         yield True
         verb, item = opts[choice]
+        # never at a peaceful (dev89luna zapped a polymorph wand at an adjacent shopkeeper)
+        adj = [m for m in adj if not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
         target = min(adj, key=lambda m: m[0]) if adj else None
         if verb == 'pray':
             agent.pray()

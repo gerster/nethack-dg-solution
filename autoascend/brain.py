@@ -42,7 +42,7 @@ def item_menu(agent, soko_done, in_soko):
             opts[f'quaff {t}'] = ('quaff', i)
         elif cat == nh.ARMOR_CLASS:
             opts[f'{"take off" if i.equipped else "wear"} {t}'] = ('takeoff' if i.equipped else 'wear', i)
-        elif cat == nh.FOOD_CLASS and agent.blstats.hunger_state >= 1:
+        elif cat == nh.FOOD_CLASS and agent.blstats.hunger_state >= 2:   # 2 = Hungry (1 is Not Hungry: dev89luna ate its reserve)
             opts[f'eat {t}'] = ('eat', i)
     if agent.blstats.hunger_state >= 3 or agent.blstats.hitpoints < agent.blstats.max_hitpoints / 7:
         opts['pray'] = ('pray', None)
