@@ -1818,7 +1818,9 @@ class GlobalLogic:
                     # holes left). After 30, plan again with that square blocked (2026-09-30), not give the level up.
                     by2, bx2 = beyond
                     if jf_config.SOKO_MIMIC_FIGHT and 0 <= by2 < agent.glyphs.shape[0] and 0 <= bx2 < agent.glyphs.shape[1] and \
-                            nh.glyph_is_object(int(agent.glyphs[by2, bx2])) and agent.glyphs[by2, bx2] not in G.BOULDER:
+                            ((nh.glyph_is_object(int(agent.glyphs[by2, bx2])) and agent.glyphs[by2, bx2] not in G.BOULDER) or
+                             agent.glyphs[by2, bx2] in G.INVISIBLE_MON):
+                        # ('I' too: after the first blow the mimic's square shows NetHack's remembered-unseen marker)
                         # (2026-09-30) a boulder is always pushed onto items (hack.c moverock), so a refused push onto an
                         # 'item' is a mimic posing as one (probe of dev66 s10308: small mimic ap_type=object on the
                         # square; blocked 30x, re-planned in a loop, soko3-2 dropped -- solvable in 107 pushes)
@@ -1826,7 +1828,7 @@ class GlobalLogic:
                         t0 = mt.setdefault((lv.key(), beyond), agent.blstats.time)
                         if agent.blstats.time - t0 < 60:
                             if agent.blstats.time == t0:
-                                agent.log(f'SOKO push onto the item at {beyond} refused: a mimic -- fighting it')
+                                agent.log(f'SOKO push onto the item/I at {beyond} refused: a mimic or hidden monster -- fighting it')
                             if self._soko_clear_blocker(beyond, known='mimic'):
                                 return False
                     n = self.__dict__.setdefault('_endgame_refused', {})
