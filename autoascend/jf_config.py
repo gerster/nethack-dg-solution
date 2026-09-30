@@ -532,6 +532,8 @@ SOKO_BFS_FLOOR = True
 SOKO_NETHACK_MEMORY = True
 # SOKO_AMMO_RESERVE (2026-09-30): before Sokoban is done, don't throw the last N missiles in ordinary fights (0 = off)
 SOKO_AMMO_RESERVE = 5
+# READ_SAFE_BEFORE_SOKO (2026-09-30, David): no read-test of a scroll that may be punishment/amnesia before Sokoban is done
+READ_SAFE_BEFORE_SOKO = True
 # SOKO_OFFICIAL_FLOOR (2026-09-29): the Sokoban exact search / Opus plan on the official map's floor (soko_maps.py), not
 # only the squares we've seen as walkable
 SOKO_OFFICIAL_FLOOR = True

@@ -1073,10 +1073,17 @@ class GlobalLogic:
             agent.log(f'ARMOR result: {(agent.message or "")[:100]!r}')
             agent.inventory.items.update(force=True)
             return
+        # (2026-09-30, David) before Sokoban is done, never a scroll that may be punishment or amnesia: dev48 s? read
+        # one before Sokoban, dragged a ball and chain there, and travel/pushes couldn't reach the plan's squares
+        # (amnesia would wipe the level maps). Price ID narrowing i.objs lets the safe ones through.
+        pre_soko = jf_config.READ_SAFE_BEFORE_SOKO and self.milestone <= Milestone.SOLVE_SOKOBAN and \
+            not getattr(agent, '_soko_prize_logged', False)
+        risky = ('punishment', 'amnesia')
         scroll = next((i for i in flatten_items(agent.inventory.items)
                        if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')
                        and 'unlabeled' not in (i.text or '') and i.status != Item.CURSED and
-                       i.text.split(' labeled ')[-1].split(' (')[0] not in done), None)
+                       i.text.split(' labeled ')[-1].split(' (')[0] not in done and
+                       not (pre_soko and any(o.name in risky for o in (i.objs or ())))), None)
         if scroll is None:
             yield False
         yield True
