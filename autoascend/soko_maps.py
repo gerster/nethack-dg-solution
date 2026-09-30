@@ -188,5 +188,31 @@ def official_floor(walkable, walls):
     out[y0:y0 + f.shape[0], x0:x0 + f.shape[1]] = f
     official_floor.holes = frozenset((y0 + y, x0 + x) for x, y in HOLES[name])   # (y, x) game squares of the last match
     official_floor.name = name
+    official_floor.region = np.zeros((H, W), bool)
+    rg = puzzle_region(name)
+    official_floor.region[y0:y0 + rg.shape[0], x0:x0 + rg.shape[1]] = rg
     official_floor.places = frozenset((y0 + y, x0 + x) for x, y in PRIZE_PLACES.get(name, ()))
     return name, out, score
+
+
+def puzzle_region(name):
+    """(2026-09-30) The part of an official map a boulder can ever be in: floor reachable from the holes without
+    passing a door ('+': the stair / zoo / closet rooms lie behind doors). (H, W) bool in MAP coordinates."""
+    import numpy as np
+    rows = MAPS[name]
+    h, w = len(rows), max(len(r) for r in rows)
+    cell = lambda y, x: rows[y][x] if 0 <= y < h and x < len(rows[y]) else ' '
+    start = (HOLES[name][0][1], HOLES[name][0][0])   # holes lie in the puzzle area (the rows don't mark stairs)
+    seen, todo = {start}, [start]
+    while todo:
+        y, x = todo.pop()
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                q = (y + dy, x + dx)
+                if q not in seen and cell(*q) in FLOOR_CHARS and cell(*q) != '+':
+                    seen.add(q)
+                    todo.append(q)
+    out = np.zeros((h, w), bool)
+    for y, x in seen:
+        out[y, x] = True
+    return out

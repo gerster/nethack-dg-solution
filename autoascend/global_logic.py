@@ -1497,8 +1497,12 @@ class GlobalLogic:
         hit = self._soko_official_match(lv)
         if hit[1] is None or hit[0] not in BOULDERS or getattr(lv, 'soko_earth', False):
             return None
-        if not ((lv.objects != -1) | ~hit[1]).all():
-            return None     # official floor not all seen yet: boulders may be uncounted (would fake 'solved' at arrival)
+        region = getattr(lv, 'soko_region', None)
+        if region is None:
+            from .soko_maps import official_floor
+            region = lv.soko_region = getattr(official_floor, 'region', hit[1])
+        if not ((lv.objects != -1) | ~region).all():
+            return None     # puzzle area not all seen yet: boulders may be uncounted (would fake 'solved' at arrival)
         exp = len(HOLES[hit[0]]) - BOULDERS[hit[0]] + n_boulders + getattr(lv, 'soko_broken', 0)
         return exp if 0 <= exp <= len(HOLES[hit[0]]) else None
 
@@ -2331,7 +2335,9 @@ class GlobalLogic:
             hit = self._soko_official_match(lv)
             if hit[1] is not None and hit[0] in BOULDERS and not getattr(lv, 'soko_earth', False):
                 real = BOULDERS[hit[0]] - (len(HOLES[hit[0]]) - holes) - getattr(lv, 'soko_broken', 0)
-                if real - 1 < holes + 1:
+                # a break must leave a boulder per hole; exactly one per hole only when the model holds no phantom
+                # (model > real = a mimic counted), since the solver check below plans on the model
+                if real - 1 < holes or (real - 1 == holes and boulders > real):
                     if getattr(self, '_digbreak_spare_logged', None) != (lv.key(), real, holes):
                         self._digbreak_spare_logged = (lv.key(), real, holes)
                         agent.log(f'SOKO dig-break refused: {real} real boulders (model {boulders}) for {holes} holes -- '
