@@ -2354,6 +2354,10 @@ class Agent:
 
         walkable_diagonally = walkable & ~utils.isin(level.objects, G.DOORS) & (level.objects != -1) \
             & ~level.intact_doors
+        # (2026-09-30) kept for the Sokoban solver: it plans walks on exactly what go_to will walk (a plan through a
+        # square this BFS refuses sent the bot after unreachable stand squares for thousands of turns)
+        self._bfs_walkable = walkable
+        self._bfs_walkable_diagonally = walkable_diagonally
         can_squeeze = (force_squeeze or self.inventory.items.total_weight <= 600) and \
             self.current_level().dungeon_number != Level.SOKOBAN
         dis = utils.bfs(y, x,

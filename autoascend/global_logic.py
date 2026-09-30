@@ -1752,6 +1752,13 @@ class GlobalLogic:
         if fail_key in self.__dict__.setdefault('_endgame_giveup', set()):
             return None     # a push here was refused 30 times (a pinned monster): leave it to the level logic
         floor = lv.walkable.copy()
+        if jf_config.SOKO_BFS_FLOOR:
+            # (2026-09-30) the floor go_to actually walks: the BFS mask (forbidden / trap / refused squares out), plus
+            # squares only a monster occupies (it moves; the blockers below keep the never-melee ones as walls)
+            agent.bfs()
+            bw = getattr(agent, '_bfs_walkable', None)
+            if bw is not None and bw.shape == floor.shape:
+                floor = (bw | (lv.walkable & utils.isin(agent.glyphs, G.MONS))).copy()
         for (y, x) in B0 | holes0:
             floor[y, x] = True          # boulder squares and holes are floor under them
         if jf_config.SOKO_OFFICIAL_FLOOR:
