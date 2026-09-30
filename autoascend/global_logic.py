@@ -1667,6 +1667,12 @@ class GlobalLogic:
                     if agent.bfs()[py, px] == -1:
                         if self._soko_clear_blocker((py, px)):
                             return False
+                        if MON.is_monster(agent.glyphs[py, px]) or (py, px) in getattr(lv, 'sessile', {}):
+                            # (2026-09-30) a monster stands ON the stand square (replay of s10284: an eye/blob drifted
+                            # onto (14,34); 50 'unreachable' turns later the square was blocked and the level dropped):
+                            # wait for it to move -- not a reason to re-plan
+                            agent.search()
+                            return False
                         # (2026-09-30) the plan's stand square is unreachable for us (the solver thought otherwise):
                         # dev37 s10295 tried to walk to (13,29) for 7000 turns. After 50 turns re-plan with it blocked.
                         u = self.__dict__.setdefault('_endgame_unreach', {})
