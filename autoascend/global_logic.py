@@ -1679,7 +1679,7 @@ class GlobalLogic:
                         # NetHack's own pathing ('_' travel: findtravelpath/test_move -- never through a Sokoban
                         # boulder, round known traps): it decides what is reachable, not our BFS
                         try:
-                            if agent._fast_go_to(py, px):
+                            if agent.soko_travel(py, px):
                                 self.__dict__.get('_endgame_unreach', {}).pop((lv.key(), (py, px), B0, holes0), None)
                                 return False
                         except (AgentPanic, AssertionError):

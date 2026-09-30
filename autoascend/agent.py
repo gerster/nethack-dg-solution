@@ -2435,6 +2435,32 @@ class Agent:
 
     ######## NON-TRIVIAL ACTIONS
 
+    def soko_travel(self, y, x):
+        """(2026-09-30) '_' travel to (y, x) (NetHack's own findtravelpath). Re-reads the cursor after every key and
+        always closes the prompt: _fast_go_to's cursor assert left 'Where do you want to travel to?' open when it
+        failed, every later key went into it ('Can't find dungeon feature', 'Unknown direction') and 5 dev45 games
+        ended on the inactivity guard. True: we stand at (y, x)."""
+        with self.atom_operation():
+            self.step(A.Command.TRAVEL)
+            if 'travel to' not in (self.single_message or self.message or ''):
+                self.step(A.Command.ESC)
+                return (self.blstats.y, self.blstats.x) == (y, x)
+            ok = False
+            try:
+                for _ in range(120):
+                    py, px = self.cursor_pos
+                    if (py, px) == (y, x):
+                        ok = True
+                        break
+                    dy, dx = int(np.sign(y - py)), int(np.sign(x - px))
+                    self.direction(self.calc_direction(py, px, py + dy, px + dx))
+                if ok:
+                    self.direction('.')
+            finally:
+                if not ok or 'travel to' in (self.single_message or ''):
+                    self.step(A.Command.ESC)
+        return (self.blstats.y, self.blstats.x) == (y, x)
+
     def _fast_go_to(self, y, x):
         with self.atom_operation():
             self.step(A.Command.TRAVEL)
