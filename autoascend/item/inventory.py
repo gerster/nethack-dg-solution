@@ -1908,6 +1908,14 @@ class Inventory:
         # an empty square of the shop floor, so the pickup can only take our own item back
         dis = agent.bfs()
         free = level.shop_interior & (level.item_count == 0) & (dis != -1)
+        if jf_config.SELL_FOR_FOOD:
+            # (2026-09-30) shk.c costly_spot: the shopkeeper's own square just inside the door buys nothing -- replay
+            # s10289: 'You drop a pair of iron shoes.' and no offer (the nearest free square was that one)
+            doors = utils.isin(level.objects, G.DOORS) | level.intact_doors
+            near_door = np.zeros_like(free)
+            for dy, dx in zip(*doors.nonzero()):
+                near_door[max(0, dy - 1):dy + 2, max(0, dx - 1):dx + 2] = True
+            free &= ~near_door
         if not free.any():
             yield False
             return
@@ -1919,9 +1927,17 @@ class Inventory:
         item = candidates[0]
         if sell_gold:
             g0 = bl.gold
-            self._sell_test(item, accept=True)
+            prompts = self._sell_test(item, accept=True)
             self.items.update(force=True)
-            agent.log(f'SHOP sold {item.text!r} for food money: gold {g0} -> {agent.blstats.gold}')
+            agent.log(f'SHOP sold {item.text!r} for food money: gold {g0} -> {agent.blstats.gold} (offer {prompts[:1]})')
+            if agent.blstats.gold <= g0:
+                # no sale (no offer, or credit only): take it back
+                self.get_items_below_me()
+                mine = [i for i in self.items_below_me if i.shop_status == Item.NOT_SHOP]
+                if mine:
+                    self.pickup(mine)
+                self._sell_tested.add((level.key(), 'sold'))
+                return
             if agent.blstats.gold >= 60 or not self._spare_for_gold():
                 self._sell_tested.add((level.key(), 'sold'))
             return
