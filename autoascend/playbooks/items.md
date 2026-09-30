@@ -52,3 +52,6 @@ The hero is a lawful dwarven Valkyrie: cold resistant from birth, stealthy, usua
   only at full HP with no monster in view.
 - Price identification in shops and 'call' names are free information; engrave-testing wands is free.
 - Blessed/uncursed/cursed is shown after an altar drop (the Valkyrie can see B/U/C only this way or by pet test).
+- Lizard corpses never rot and cure stoning when eaten (and confusion/stun is not cured by them): KEEP them for
+  emergencies (a cockatrice hit or "You are slowing down"); never eat one as ordinary food. Acidic corpses (acid blob)
+  also cure stoning.
