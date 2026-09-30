@@ -3757,6 +3757,13 @@ class GlobalLogic:
                     verb, item = plan['menu'][a]
                     try:
                         agent.inventory.items.update(force=True)
+                        if item is not None:
+                            # the menu's item object goes stale once the inventory is re-read: find it by its letter
+                            letter = a.split(' (')[0].split()[-1]
+                            item = next((i for i in agent.inventory.items
+                                         if agent.inventory.items.get_letter(i) == letter), None)
+                            if item is None:
+                                continue
                         brain.do_item(agent, verb, item)
                     except AgentPanic:
                         raise
