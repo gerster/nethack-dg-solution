@@ -1440,6 +1440,44 @@ class GlobalLogic:
             return bool(traps.any())
         return any(traps[q] for q in oholes) or bool(set(getattr(lv, 'soko_holes', ())) & oholes)
 
+    # (2026-09-30) slow monsters safe to melee for a Sokoban plan (passive acid/stun/fire; the Valkyrie resists cold):
+    # never a floating eye or gelatinous cube (paralysis), a gas spore (explodes), an ochre jelly (engulfs), the Oracle
+    _SOKO_MELEE_OK = frozenset({'acid blob', 'yellow mold', 'green mold', 'red mold', 'brown mold', 'blue jelly',
+                                'spotted jelly', 'lichen'})
+
+    def _soko_clear_blocker(self, target):
+        """A melee-safe slow monster keeps us from the plan's next square `target`: walk next to it and force-fight it
+        (at >= 60% HP; else wait a turn). True: acted."""
+        agent = self.agent
+        bl = agent.blstats
+        mons = [(max(abs(y - target[0]), abs(x - target[1])), y, x, m.mname)
+                for (_, y, x, m, _) in agent.get_visible_monsters() if m.mname in self._SOKO_MELEE_OK]
+        if not mons:
+            return False
+        _, my, mx, name = min(mons)
+        if bl.hitpoints < 0.6 * bl.max_hitpoints or \
+                (name in ('brown mold', 'blue jelly') and agent.character.role != Character.VALKYRIE):
+            agent.search()   # heal first (brown mold / blue jelly: cold, safe only for the cold-resistant Valkyrie)
+            return True
+        if max(abs(my - bl.y), abs(mx - bl.x)) == 1:
+            if getattr(self, '_blocker_logged', None) != (my, mx):
+                self._blocker_logged = (my, mx)
+                agent.log(f'SOKO plan blocked by a {name} at {(my, mx)}: fighting it')
+            with agent.atom_operation():
+                agent.step(A.Command.FIGHT)
+                agent.direction(agent.calc_direction(bl.y, bl.x, my, mx))
+            return True
+        dis = agent.bfs()
+        near = sorted((int(dis[qy, qx]), qy, qx) for qy in (my - 1, my, my + 1) for qx in (mx - 1, mx, mx + 1)
+                      if (qy, qx) != (my, mx) and 0 <= qy < dis.shape[0] and 0 <= qx < dis.shape[1] and dis[qy, qx] >= 0)
+        if not near:
+            return False
+        try:
+            agent.go_to(near[0][1], near[0][2])
+        except (AgentPanic, AssertionError):
+            agent.search()
+        return True
+
     def _soko_endgame_push(self, exit_to=None):
         """(ours) JF_SOKO_ENDGAME: the boulder count fell off BotHack's table (one below its last entry in all 14
         prayP1/C2 drops: a monster's wand of digging destroyed one, or the remembered boulder map dropped a phantom)
@@ -1472,6 +1510,8 @@ class GlobalLogic:
             (py, px), (dy, dx) = cached
             try:
                 if (agent.blstats.y, agent.blstats.x) != (py, px):
+                    if agent.bfs()[py, px] == -1 and self._soko_clear_blocker((py, px)):
+                        return False
                     agent.go_to(py, px)
                     return False
                 t0 = agent.blstats.time
@@ -1544,8 +1584,12 @@ class GlobalLogic:
         # -- (bug fix 2026-09-29) only while one shows there now: a remembered square (the mold died, the blob or spore
         # drifted off) walled off official floor and 5 dev28map boards were called dead
         mons_now = utils.isin(agent.glyphs, G.MONS)
+        # (2026-09-30) a sessile we can melee (molds, blobs, most jellies) is floor for the plan -- the executor kills
+        # it when it's in the way (_soko_clear_blocker); only the never-melee ones stay walls. dev33: an acid blob and
+        # a green mold on key squares made soko3-2 'deadlocked' and the level was dropped
         blockers = frozenset((sy, sx) for (sy, sx) in getattr(lv, 'sessile', {})
-                             if 0 <= sy < H and 0 <= sx < W and mons_now[sy, sx]) | \
+                             if 0 <= sy < H and 0 <= sx < W and mons_now[sy, sx] and
+                             MON.permonst(agent.glyphs[sy, sx]).mname not in self._SOKO_MELEE_OK) | \
             frozenset(getattr(lv, 'soko_blocks', ()))   # squares of pinned monsters (BotHack 'blocked 300 turns')
         for (sy, sx) in blockers:
             if (sy, sx) not in B0 and (sy, sx) not in holes0:
@@ -2155,7 +2199,8 @@ class GlobalLogic:
             floor |= off
         mons_now = utils.isin(agent.glyphs, G.MONS)
         for q in getattr(lv, 'sessile', {}):
-            if mons_now[q] and q not in B0 and q not in holes0:
+            if mons_now[q] and q not in B0 and q not in holes0 and \
+                    MON.permonst(agent.glyphs[q]).mname not in self._SOKO_MELEE_OK:
                 floor[q] = False
         cells = lambda gl: set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, gl).nonzero()))
         doors = utils.isin(lv.objects, G.DOORS) | lv.intact_doors
