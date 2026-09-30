@@ -366,6 +366,28 @@ class GlobalLogic:
     @Strategy.wrap
     def solve_sokoban_strategy(self):
         # TODO: refactor
+        agent = self.agent
+        bl = agent.blstats
+        if jf_config.SOKO_TOP_REST and agent.current_level().key() == (Level.SOKOBAN, 1) and \
+                bl.hitpoints < jf_config.SOKO_TOP_REST * bl.max_hitpoints and bl.hunger_state < Hunger.HUNGRY and \
+                not any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6 and
+                        not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                        for m in agent.get_visible_monsters()):
+            # (2026-09-30) the top level's treasure zoo wakes as we walk in: dev80 s10290 entered it at 38/86 HP, was
+            # engulfed by an ochre jelly and died (prayer used 446 turns before). Heal first while it is quiet.
+            if getattr(self, '_top_rest_logged', None) != bl.time // 200:
+                self._top_rest_logged = bl.time // 200
+                agent.log(f'SOKO top level: resting to {int(jf_config.SOKO_TOP_REST_UNTIL * 100)}% HP before going on '
+                          f'({bl.hitpoints}/{bl.max_hitpoints})')
+            self._top_resting = True
+        if getattr(self, '_top_resting', False):
+            if bl.hitpoints >= jf_config.SOKO_TOP_REST_UNTIL * bl.max_hitpoints or bl.hunger_state >= Hunger.HUNGRY or \
+                    agent.current_level().key() != (Level.SOKOBAN, 1):
+                self._top_resting = False
+            else:
+                yield True
+                agent.search(5)
+                return
         self._soko_learn_scare(self.agent.current_level())
         prize = self._soko_prize_below(self.agent.current_level())
         if prize:
