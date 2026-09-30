@@ -8,6 +8,7 @@ own model and turned into the cached push-plan map of _soko_endgame_push: {(boul
 The bot's own go_to walks between pushes, so a monster or a surprise only means the next (boulders, holes) key misses
 and the board is solved again from the new position."""
 import json
+import os
 import time
 
 from .glyph import SS
@@ -137,9 +138,16 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         if r.get('status') == 'search_limit':
             # (2026-09-30) a timeout is 'unknown', not 'unsolvable' -- one longer try before the caller gives the board
             # up (dev33 s10300: a 20 s timeout on the top level dropped it)
-            log(f'SOKO RECOVER search_limit at {seconds}s: retrying with {3 * seconds}s')
-            r = sokorecover.solve(obs, sokorecover.Limits(seconds=3 * seconds, states=6_000_000, expansions=3_000_000,
-                                                          memory_mb=1536))
+            # (2026-09-30) stay inside the hang watchdog (JF_HANG_TIMEOUT, 70 s): 20 + 60 s tripped it, the agent was
+            # restarted mid-Sokoban and lost its plan/level memory -> 'sokomap unsolvable', level dropped (dev93 s8336)
+            budget = float(os.environ.get('JF_HANG_TIMEOUT', 70)) - (time.time() - t) - 15
+            retry = min(3 * seconds, budget)
+            if retry < 5:
+                log(f'SOKO RECOVER search_limit at {seconds}s: no time left for a retry (hang watchdog)')
+            else:
+                log(f'SOKO RECOVER search_limit at {seconds}s: retrying with {retry:.0f}s')
+                r = sokorecover.solve(obs, sokorecover.Limits(seconds=retry, states=6_000_000, expansions=3_000_000,
+                                                              memory_mb=1536))
     except Exception as e:      # never let the solver take the game down
         log(f'SOKO RECOVER error {type(e).__name__}: {e}')
         return None
