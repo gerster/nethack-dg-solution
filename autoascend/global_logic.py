@@ -1920,6 +1920,9 @@ class GlobalLogic:
                     # a monster trapped between the boulder and the holes never leaves (soko30: 300-turn waits did
                     # not help). zap.c bhit(): a thrown object is stopped only by terrain and closed doors, so it
                     # flies over the boulder into the monster -- never striking/force bolt (breaks the boulder)
+                    # (bug fix 2026-09-29) fresh inventory first: a stale 'tin opener' (thrown already) crashed the
+                    # throw twice and the loop fell through to 266 turns of waiting (probe replay of seed 10286)
+                    agent.inventory.items.update(force=True)
                     ammo = agent.inventory.get_best_ranged_set()[1] if not agent.character.prop.polymorph else None
                     if ammo is None:
                         ammo = agent._feye_junk()   # spare weapons, rocks
@@ -1931,7 +1934,17 @@ class GlobalLogic:
                         # amulets, containers, unknown or magic tools.
                         junk_tools = ('skeleton key', 'lock pick', 'credit card', 'tin opener', 'leash', 'wax candle',
                                       'tallow candle', 'expensive camera', 'tinning kit', 'can of grease')
+                        # (2026-09-29) unidentified candles are junk either way (wax or tallow), and a second unicorn
+                        # horn is a d12 missile (objects.c: weight 20) -- seed 10286 carried 7 candles and 2 horns
+                        # and waited 266 turns behind a cave spider hidden under a mimic corpse
+                        horns = [i for i in agent.inventory.items if i.objs and i.is_unambiguous() and
+                                 i.object.name == 'unicorn horn' and i.status != Item.CURSED]
                         ammo = next((i for i in agent.inventory.items if not i.equipped and i.objs and
+                                     i.shop_status != Item.UNPAID and i.category == nh.TOOL_CLASS and
+                                     all(o.name in ('wax candle', 'tallow candle') for o in i.objs)), None)
+                        if ammo is None and len(horns) > 1:
+                            ammo = next((i for i in horns if not i.equipped), None)
+                        ammo = ammo or next((i for i in agent.inventory.items if not i.equipped and i.objs and
                                      i.shop_status != Item.UNPAID and i.is_unambiguous() and
                                      ((i.category == nh.ARMOR_CLASS and i.status != Item.CURSED) or
                                       (i.category == nh.TOOL_CLASS and i.object.name in junk_tools)) and
@@ -1971,8 +1984,10 @@ class GlobalLogic:
                                      int(i.uses.split(':')[1]) <= 0)
                         wand = next((i for i in agent.inventory.items if _ok_wand(i)), None)
                     else:
+                        # (bug fix 2026-09-29) never an empty wand: 'Nothing happens' x4 on seed 10286 (probe replay)
                         wand = next((i for i in agent.inventory.items if i.is_wand() and len(i.objs) == 1 and
-                                     i.objs[0].name in ok_names and i.is_offensive_usable_wand()), None)
+                                     i.objs[0].name in ok_names and i.is_offensive_usable_wand() and
+                                     not agent.inventory.is_known_empty(i) and i.comment != 'EMPT'), None)
                     if kill2 and wand is None and ammo is None and thrown.get(tk, 0) < 99 and \
                             agent.can_engrave() and not agent.character.prop.blind:
                         # (ours) JF_SOKO_KILL2 (trace2: the no-ammo games carried 1-5 unidentified wands): engrave-
