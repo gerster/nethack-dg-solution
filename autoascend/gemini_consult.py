@@ -9,6 +9,8 @@ from pathlib import Path
 
 import nle.nethack as nh
 
+from . import journal
+
 _PLAYBOOKS = Path(__file__).parent / 'playbooks'
 _cache = {}
 
@@ -94,6 +96,7 @@ def consult(agent, situation, playbooks, options, tag='stuck', refs=(), extra=''
               ''.join(f'\n\n## Reference: {r} (NetHack wiki snapshot; the 3.6.7 facts above win on conflict)\n{ref(r)}'
                       for r in refs) +
               (f'\n\n## Extra\n{extra}' if extra else '') +
+              f'\n\n{journal.render(agent)}' +
               f'\n\n## Current screen (tty, row 0 = messages, bottom 2 = status)\n{screen_text(agent)}' +
               '\n\n## Recent bot log (oldest first)\n' + '\n'.join(getattr(agent, '_recent_log', [])[-60:]) +
               f'\n\n## Situation\n{situation}\n\n## State\n{state_text(agent)}\n\n## Options\n' +
@@ -114,6 +117,7 @@ def consult(agent, situation, playbooks, options, tag='stuck', refs=(), extra=''
     except Exception as e:  # noqa: BLE001
         agent.log(f'GEMINI {tag} failed ({type(e).__name__}: {str(e)[:80]})')
         return None, 'error'
+    journal.dump(agent)
     choice = ans.get('action')
     reason = (ans.get('reason') or '')[:200]
     agent.log(f'GEMINI {tag}: {choice!r} -- {reason} (prompt {len(prompt)} chars)')

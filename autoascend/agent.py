@@ -126,6 +126,8 @@ class Agent:
                     f'hp{bl.hitpoints}/{bl.max_hitpoints}' if bl is not None else 't?'
             jf_log.log(f'[s{self.step_count} {where}] {msg}')
             # (2026-09-30) the last lines for the Gemini consultant's context (gemini_consult.py)
+            from . import journal
+            journal.note(self, msg, bl.time if bl is not None else -1)
             rl = self.__dict__.setdefault('_recent_log', [])
             rl.append(f't{bl.time if bl is not None else "?"} {msg}'[:300])
             del rl[:-80]
