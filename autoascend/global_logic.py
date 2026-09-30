@@ -367,7 +367,12 @@ class GlobalLogic:
                 try:
                     if (agent.blstats.y, agent.blstats.x) != stand:
                         agent.go_to(*stand)
-                    else:
+                    # walk and kick in one go: between separate calls something walked us off the square after every
+                    # kick (replay of s10294: one 'WHAMMM!!!', then 1800 turns of stepping east and west)
+                    for _ in range(6):
+                        if (agent.blstats.y, agent.blstats.x) != stand or \
+                                agent.current_level().objects[dy, dx] not in G.DOOR_CLOSED:
+                            break
                         agent.kick(dy, dx)
                 except (AgentPanic, AssertionError):
                     agent.search()
