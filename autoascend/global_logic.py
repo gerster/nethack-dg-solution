@@ -1638,6 +1638,17 @@ class GlobalLogic:
         agent = self.agent
         lv = agent.current_level()
         H, W = lv.walkable.shape
+        if jf_config.SOKO_NETHACK_MEMORY and exit_to is None:
+            # (2026-09-30, David) NetHack's own memory, not ours: #terrain shows the known traps with objects and
+            # monsters stripped (a hole under a corpse included) -- the level map takes them from there, and our
+            # hole memory is replaced by it (it went stale). No game time; at most every 20 turns.
+            if agent.blstats.time - getattr(self, '_terrain_t', -99) >= 20:
+                self._terrain_t = agent.blstats.time
+                try:
+                    agent.check_terrain(force=True)
+                except (AgentPanic, AssertionError):
+                    pass
+                lv.soko_holes = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
         holes0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
         holes0 = holes0 | frozenset(getattr(lv, 'soko_holes', ()))   # SOKO_HOLE_MEMORY: holes hidden under items
         if jf_config.SOKO_OFFICIAL_FLOOR:
@@ -1664,7 +1675,18 @@ class GlobalLogic:
             (py, px), (dy, dx) = cached
             try:
                 if (agent.blstats.y, agent.blstats.x) != (py, px):
-                    if agent.bfs()[py, px] == -1:
+                    if jf_config.SOKO_NETHACK_MEMORY:
+                        # NetHack's own pathing ('_' travel: findtravelpath/test_move -- never through a Sokoban
+                        # boulder, round known traps): it decides what is reachable, not our BFS
+                        try:
+                            if agent._fast_go_to(py, px):
+                                self.__dict__.get('_endgame_unreach', {}).pop((lv.key(), (py, px), B0, holes0), None)
+                                return False
+                        except (AgentPanic, AssertionError):
+                            pass
+                    unreachable = (agent.blstats.y, agent.blstats.x) != (py, px) if jf_config.SOKO_NETHACK_MEMORY \
+                        else agent.bfs()[py, px] == -1
+                    if unreachable:
                         if self._soko_clear_blocker((py, px)):
                             return False
                         if MON.is_monster(agent.glyphs[py, px]) or (py, px) in getattr(lv, 'sessile', {}):
