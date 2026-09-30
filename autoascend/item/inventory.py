@@ -1989,7 +1989,10 @@ class Inventory:
                     pass
                 return
         if target is None:
-            _trace('no food for sale seen/reachable')
+            si = level.shop_interior
+            _trace(f'no food for sale seen/reachable [interior {int(si.sum())} sq, with items '
+                   f'{int((si & (level.item_count > 0)).sum())}, reachable {int((si & (dis >= 0)).sum())}, types '
+                   f'{sorted(set(int(t) for t in level.shop_type[si]))}]')
             yield False
         _, y, x, name, price = target
         key = (level.dungeon_number, level.level_number, y, x)
