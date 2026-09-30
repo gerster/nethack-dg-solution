@@ -12,6 +12,7 @@ import nle.nethack as nh
 from . import journal
 
 _PLAYBOOKS = Path(__file__).parent / 'playbooks'
+SPLIT = '\n<<<DYNAMIC>>>\n'   # static (cacheable) context above, per-call context below
 _cache = {}
 
 
@@ -90,6 +91,7 @@ def context(agent, playbooks, refs=(), extra=''):
     return ('\n\n'.join(playbook(p) for p in playbooks) +
             ''.join(f'\n\n## Reference: {r} (NetHack wiki snapshot; the 3.6.7 facts above win on conflict)\n{ref(r)}'
                     for r in refs) +
+            SPLIT +
             (f'\n\n## Extra\n{extra}' if extra else '') +
             f'\n\n{journal.render(agent)}' +
             f'\n\n## Current screen (tty, row 0 = messages, bottom 2 = status)\n{screen_text(agent)}' +
@@ -97,12 +99,84 @@ def context(agent, playbooks, refs=(), extra=''):
             f'\n\n## State\n{state_text(agent)}')
 
 
+def _json_schema(g):
+    """Gemini-style schema (OBJECT/STRING, no additionalProperties) -> JSON Schema for Claude structured outputs."""
+    t = g.get('type', '').lower()
+    out = {'type': {'object': 'object', 'string': 'string', 'integer': 'integer', 'array': 'array',
+                    'boolean': 'boolean', 'number': 'number'}.get(t, t)}
+    if 'enum' in g:
+        out['enum'] = g['enum']
+    if t == 'object':
+        out['properties'] = {k: _json_schema(v) for k, v in g.get('properties', {}).items()}
+        out['required'] = g.get('required', list(out['properties']))
+        out['additionalProperties'] = False
+    if t == 'array':
+        out['items'] = _json_schema(g['items'])
+    return out
+
+
+_client = None
+
+
+def _claude(agent, prompt, schema, tag, timeout):
+    """(2026-09-30, David) JF_LLM=haiku|sonnet: Claude with structured JSON output; the static part of the prompt
+    (playbooks, wiki) is the cached system block, the per-call context the user message."""
+    global _client
+    import anthropic
+    if _client is None:
+        key = os.environ.get('ANTHROPIC_API_KEY')
+        if not key:
+            try:
+                key = open(os.path.expanduser('~/.config/anthropic/key')).read().strip()
+            except OSError:
+                key = None
+        _client = anthropic.Anthropic(api_key=key, timeout=timeout, max_retries=3)
+    static, _, dynamic = prompt.partition(SPLIT)
+    if not dynamic:
+        static, dynamic = '', prompt
+    llm = os.environ.get('JF_LLM')
+    kw = {}
+    if llm == 'sonnet':
+        model = 'claude-sonnet-5-5'
+        kw['output_config'] = {'effort': os.environ.get('JF_LLM_EFFORT', 'medium'),
+                               'format': {'type': 'json_schema', 'schema': _json_schema(schema)}}
+    else:
+        model = 'claude-haiku-4-5'
+        kw['output_config'] = {'format': {'type': 'json_schema', 'schema': _json_schema(schema)}}
+    system = [{'type': 'text', 'text': static or 'You advise a NetHack 3.6.7 bot.', 'cache_control': {'type': 'ephemeral'}}]
+    r = _client.messages.create(model=model, max_tokens=4000, system=system,
+                                messages=[{'role': 'user', 'content': dynamic}], **kw)
+    u = r.usage
+    st = agent.__dict__.setdefault('_llm_usage', {'in': 0, 'cached': 0, 'cache_write': 0, 'out': 0, 'calls': 0})
+    st['in'] += u.input_tokens
+    st['cached'] += getattr(u, 'cache_read_input_tokens', 0) or 0
+    st['cache_write'] += getattr(u, 'cache_creation_input_tokens', 0) or 0
+    st['out'] += u.output_tokens
+    st['calls'] += 1
+    agent.log(f'LLM {model} {tag}: in={u.input_tokens} cached={getattr(u, "cache_read_input_tokens", 0)} '
+              f'write={getattr(u, "cache_creation_input_tokens", 0)} out={u.output_tokens} stop={r.stop_reason}')
+    if r.stop_reason == 'refusal':
+        return None
+    text = next(b.text for b in r.content if b.type == 'text')
+    return json.loads(text)
+
+
 def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
-    """One Gemini call with a JSON response schema. Returns the parsed dict or None (logged)."""
+    """One LLM call with a JSON response schema (Gemini by default; JF_LLM=haiku|sonnet for Claude). Returns the
+    parsed dict or None (logged)."""
     n = getattr(agent, '_gemini_calls', 0)
-    if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 200)):   # runaway-bug cap only
+    if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 30)):   # per-game cap (cost)
         return None
     agent._gemini_calls = n + 1
+    if os.environ.get('JF_LLM') in ('haiku', 'sonnet'):
+        try:
+            ans = _claude(agent, prompt, schema, tag, timeout=60)
+        except Exception as e:  # noqa: BLE001
+            agent.log(f'LLM {tag} failed ({type(e).__name__}: {str(e)[:100]})')
+            return None
+        journal.dump(agent)
+        return ans
+    prompt = prompt.replace(SPLIT, '\n\n')
     try:
         key = open(os.path.expanduser('~/.config/gemini/key')).read().strip()
         body = {'contents': [{'parts': [{'text': prompt}]}],
@@ -133,42 +207,19 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
 
 
 def consult(agent, situation, playbooks, options, tag='stuck', refs=(), extra=''):
-    """Ask Gemini to pick one of `options` (list of strings). Returns (option, reason) or (None, why)."""
+    """Ask the LLM to pick one of `options` (list of strings). Returns (option, reason) or (None, why)."""
     if not options:     # callers are gated by their own flags (JF_GEMINI_STUCK / _ITEMS / _DANGER)
         return None, 'off'
-    n = getattr(agent, '_gemini_calls', 0)
-    if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 60)):   # runaway-bug cap only
-        return None, 'cap'
-    agent._gemini_calls = n + 1
     prompt = ('You advise a NetHack 3.6.7 bot in a situation its code handles badly. Use the facts below '
               '(checked in the game source) and the exact inventory. Pick the single action most likely to get '
               'the bot out of this situation without losing the game; prefer actions with a concrete, known effect.\n\n'
-              + '\n\n'.join(playbook(p) for p in playbooks) +
-              ''.join(f'\n\n## Reference: {r} (NetHack wiki snapshot; the 3.6.7 facts above win on conflict)\n{ref(r)}'
-                      for r in refs) +
-              (f'\n\n## Extra\n{extra}' if extra else '') +
-              f'\n\n{journal.render(agent)}' +
-              f'\n\n## Current screen (tty, row 0 = messages, bottom 2 = status)\n{screen_text(agent)}' +
-              '\n\n## Recent bot log (oldest first)\n' + '\n'.join(getattr(agent, '_recent_log', [])[-60:]) +
-              f'\n\n## Situation\n{situation}\n\n## State\n{state_text(agent)}\n\n## Options\n' +
-              '\n'.join(f'- {o}' for o in options))
-    try:
-        key = open(os.path.expanduser('~/.config/gemini/key')).read().strip()
-        body = {'contents': [{'parts': [{'text': prompt}]}],
-                'generationConfig': {'responseMimeType': 'application/json', 'thinkingConfig': {'thinkingBudget': 1024},
-                                     'responseSchema': {'type': 'OBJECT', 'properties': {
-                                         'action': {'type': 'STRING', 'enum': list(options)},
-                                         'reason': {'type': 'STRING'}}, 'required': ['action', 'reason']}}}
-        model = os.environ.get('JF_ADVISOR_MODEL', 'gemini-flash-latest')
-        req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-                                     data=json.dumps(body).encode(),
-                                     headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
-        d = json.load(urllib.request.urlopen(req, timeout=20))
-        ans = json.loads(''.join(q.get('text', '') for q in d['candidates'][0]['content']['parts'] if not q.get('thought')))
-    except Exception as e:  # noqa: BLE001
-        agent.log(f'GEMINI {tag} failed ({type(e).__name__}: {str(e)[:80]})')
+              + context(agent, playbooks, refs, extra) +
+              f'\n\n## Situation\n{situation}\n\n## Options\n' + '\n'.join(f'- {o}' for o in options))
+    schema = {'type': 'OBJECT', 'properties': {'action': {'type': 'STRING', 'enum': list(options)},
+                                               'reason': {'type': 'STRING'}}, 'required': ['action', 'reason']}
+    ans = call(agent, prompt, schema, tag)
+    if not ans:
         return None, 'error'
-    journal.dump(agent)
     choice = ans.get('action')
     reason = (ans.get('reason') or '')[:200]
     agent.log(f'GEMINI {tag}: {choice!r} -- {reason} (prompt {len(prompt)} chars)')
