@@ -1502,6 +1502,35 @@ class DiveLogic:
             yield False
         resting = self._elbereth_resting
         threshold = ELBERETH_REST_UNTIL if resting else ELBERETH_REST_BELOW
+        # (2026-09-30) FAST_KILLER_VIGIL: a fast hitter that respects Elbereth (a leocrotta: speed 18, 3 attacks) flees
+        # off the rest radius and is back before we can react -- dev64 s10313 walked off its Elbereth at 50/74 HP two
+        # turns after 'The leocrotta turns to flee', re-engraved next to it and took 31+19 in one turn (dead). 17 of 44
+        # Sokoban deaths today were leocrottas. While one was seen within 20 turns, stay on the engraving (searching
+        # keeps it) until HP is 90%+.
+        vigil = False
+        if jf_config.FAST_KILLER_VIGIL:
+            try:
+                import escalation
+                for m in agent.get_visible_monsters():
+                    pm = m[3]
+                    if getattr(pm, 'mmove', 0) > 12 and not self._ignores_elbereth(pm) and \
+                            max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 8 and \
+                            2 * escalation.their_dpt(getattr(pm, 'mname', ''), bl.armor_class) >= bl.hitpoints:
+                        self._fast_killer_seen = (bl.time, getattr(pm, 'mname', '?'))
+            except Exception:  # noqa: BLE001
+                pass
+            seen = getattr(self, '_fast_killer_seen', None)
+            vigil = seen is not None and bl.time - seen[0] <= 20 and bl.hitpoints < 0.9 * bl.max_hitpoints and \
+                (agent.inventory.engraving_below_me or '').lower() == 'elbereth' and not agent.character.prop.blind
+        if vigil:
+            if not getattr(self, '_vigil_logged', None) == (seen[1], seen[0] // 20):
+                self._vigil_logged = (seen[1], seen[0] // 20)
+                agent.log(f'ELBERETH vigil: a {seen[1]} was near {bl.time - seen[0]} turns ago, HP '
+                          f'{bl.hitpoints}/{bl.max_hitpoints}: staying on the engraving')
+            yield True
+            self._elbereth_resting = True
+            agent.search()
+            return
         # a fast hitter (a leocrotta took a dive from 100 to 14 HP in 6 turns) can't be outrun: hide
         # behind Elbereth as soon as HP falls fast, not only below 40%
         falling = not resting and (self._fast_hp_loss() or self._ttd_low()) and \
