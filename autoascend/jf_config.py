@@ -530,6 +530,8 @@ SOKO_BFS_FLOOR = True
 # SOKO_NETHACK_MEMORY (2026-09-30, David): Sokoban holes from #terrain (NetHack's memory), plan squares reached with '_'
 # travel (NetHack's pathing) -- replaces our own hole memory and BFS reachability for the solver
 SOKO_NETHACK_MEMORY = True
+# SOKO_AMMO_RESERVE (2026-09-30): before Sokoban is done, don't throw the last N missiles in ordinary fights (0 = off)
+SOKO_AMMO_RESERVE = 5
 # SOKO_OFFICIAL_FLOOR (2026-09-29): the Sokoban exact search / Opus plan on the official map's floor (soko_maps.py), not
 # only the squares we've seen as walkable
 SOKO_OFFICIAL_FLOOR = True

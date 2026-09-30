@@ -122,6 +122,8 @@ def ranged_priority(agent, dy, dx, monsters):
     launcher, ammo = agent.inventory.get_best_ranged_set()
     if ammo is None:
         return None
+    if jf_config.SOKO_AMMO_RESERVE and launcher is None and _soko_reserve_holds(agent):
+        return None
 
     if launcher is not None and not launcher.equipped:
         ret -= 5
@@ -528,3 +530,18 @@ def get_move_actions(agent, dis, move_priority_heatmap):
         if not np.isnan(move_priority_heatmap[y, x]):
             ret.append((move_priority_heatmap[y, x], ('move', dy, dx)))
     return ret
+
+
+def _soko_reserve_holds(agent):
+    """(2026-09-30) SOKO_AMMO_RESERVE: until Sokoban is done, keep the last few thrown missiles for it -- a monster pinned
+    behind a boulder can only be reached by a throw (zap.c bhit: objects pass boulders), and dev48 lost 7 of 15
+    Sokoban levels to pinned monsters with nothing left to throw. Below half HP we throw anyway."""
+    gl = agent.global_logic
+    from ..global_logic import Milestone
+    if gl.milestone > Milestone.SOLVE_SOKOBAN or getattr(agent, '_soko_prize_logged', False):
+        return False
+    bl = agent.blstats
+    if bl.hitpoints < 0.5 * bl.max_hitpoints:
+        return False
+    n = sum(i.count for i in agent.inventory.items if i.is_thrown_projectile())
+    return n <= jf_config.SOKO_AMMO_RESERVE
