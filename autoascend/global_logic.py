@@ -339,8 +339,7 @@ class GlobalLogic:
                 else:
                     assert self.minetown_level == self.agent.current_level().key()
 
-    @utils.debug_log('solving sokoban')
-    @Strategy.wrap
+
     def _stop_after_soko(self):
         """(2026-09-30) JF_STOP_AFTER_SOKO=1 (dev runs only): end the game once the tour is past Sokoban -- the funnel
         runs don't need the dive, and it doubled their length. #quit, then answer the prompts."""
@@ -363,6 +362,8 @@ class GlobalLogic:
         except Exception as e:  # noqa: BLE001 -- the episode is over
             self.agent.log(f'STOP: {type(e).__name__}')
 
+    @utils.debug_log('solving sokoban')
+    @Strategy.wrap
     def solve_sokoban_strategy(self):
         # TODO: refactor
         self._soko_learn_scare(self.agent.current_level())
