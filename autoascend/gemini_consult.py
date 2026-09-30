@@ -161,6 +161,37 @@ def _claude(agent, prompt, schema, tag, timeout):
     return json.loads(text)
 
 
+def _claude_cli(agent, prompt, schema, tag, timeout=180):
+    """(2026-09-30, David) JF_LLM=cli: the Claude Code CLI in headless mode (`claude -p`, the user's subscription, no
+    API key). Static context = the system prompt (replacing Claude Code's own), tools off, JSON schema output."""
+    import subprocess
+    static, _, dynamic = prompt.partition(SPLIT)
+    if not dynamic:
+        static, dynamic = '', prompt
+    model = os.environ.get('JF_LLM_MODEL', 'haiku')
+    cmd = [os.environ.get('JF_CLAUDE_BIN', os.path.expanduser('~/.local/bin/claude')), '-p', '--model', model,
+           '--no-session-persistence', '--output-format', 'json', '--tools', '',
+           '--system-prompt', (static or 'You advise a NetHack 3.6.7 bot.') +
+           '\n\nAnswer only through the structured output.',
+           '--json-schema', json.dumps(_json_schema(schema))]
+    if os.environ.get('JF_LLM_EFFORT'):
+        cmd += ['--effort', os.environ['JF_LLM_EFFORT']]
+    r = subprocess.run(cmd, input=dynamic, capture_output=True, text=True, timeout=timeout, cwd='/tmp')
+    d = json.loads(r.stdout)
+    u = d.get('usage', {})
+    st = agent.__dict__.setdefault('_llm_usage', {'in': 0, 'cached': 0, 'cache_write': 0, 'out': 0, 'calls': 0, 'usd': 0.0})
+    st['in'] += u.get('input_tokens', 0); st['cached'] += u.get('cache_read_input_tokens', 0)
+    st['cache_write'] += u.get('cache_creation_input_tokens', 0); st['out'] += u.get('output_tokens', 0)
+    st['calls'] += 1; st['usd'] = st.get('usd', 0.0) + float(d.get('total_cost_usd') or 0)
+    agent.log(f'LLM cli {model} {tag}: in={u.get("input_tokens")} cached={u.get("cache_read_input_tokens")} '
+              f'write={u.get("cache_creation_input_tokens")} out={u.get("output_tokens")} {d.get("duration_ms")}ms '
+              f'list ${float(d.get("total_cost_usd") or 0):.4f} (game ${st["usd"]:.3f})')
+    if d.get('is_error') or d.get('structured_output') is None:
+        agent.log(f'LLM cli error: {str(d.get("result"))[:120]}')
+        return None
+    return d['structured_output']
+
+
 def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     """One LLM call with a JSON response schema (Gemini by default; JF_LLM=haiku|sonnet for Claude). Returns the
     parsed dict or None (logged)."""
@@ -168,9 +199,10 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 30)):   # per-game cap (cost)
         return None
     agent._gemini_calls = n + 1
-    if os.environ.get('JF_LLM') in ('haiku', 'sonnet'):
+    if os.environ.get('JF_LLM') in ('haiku', 'sonnet', 'cli'):
         try:
-            ans = _claude(agent, prompt, schema, tag, timeout=60)
+            ans = (_claude_cli(agent, prompt, schema, tag) if os.environ.get('JF_LLM') == 'cli' else
+                   _claude(agent, prompt, schema, tag, timeout=60))
         except Exception as e:  # noqa: BLE001
             agent.log(f'LLM {tag} failed ({type(e).__name__}: {str(e)[:100]})')
             return None
