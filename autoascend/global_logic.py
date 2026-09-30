@@ -3192,20 +3192,27 @@ class GlobalLogic:
         prev = {here: None}
         q = deque([here])
         goal = None
+        doors = utils.isin(lv.objects, G.DOORS) | getattr(lv, 'intact_doors', np.zeros_like(passable))
+        HH, WW = passable.shape
+        blocked = lambda c: not (0 <= c[0] < HH and 0 <= c[1] < WW) or not passable[c]
         while q:
             c = q.popleft()
             if c in ups:
                 goal = c
                 break
-            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            # (2026-09-30) 8-way like hack.c test_move: a diagonal step never squeezes between two blocked orthogonal
+            # squares (walls/boulders; Sokoban forbids it) and never enters or leaves a doorway (dev64 s10321: '4-way
+            # path' found none, the entry level and with it Sokoban were dropped)
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
                 n = (c[0] + dy, c[1] + dx)
-                if n in prev or not (0 <= n[0] < passable.shape[0] and 0 <= n[1] < passable.shape[1]) or \
-                        not passable[n]:
+                if n in prev or blocked(n):
+                    continue
+                if dy and dx and (doors[c] or doors[n] or (blocked((c[0] + dy, c[1])) and blocked((c[0], c[1] + dx)))):
                     continue
                 prev[n] = c
                 q.append(n)
         if goal is None:
-            agent.log(f'SOKO PIT_WALK no 4-way path to {sorted(ups)}')
+            agent.log(f'SOKO PIT_WALK no path to {sorted(ups)}')
             return None
         c = goal
         while prev[c] != here:
