@@ -1785,6 +1785,14 @@ class GlobalLogic:
         # -- (bug fix 2026-09-29) only while one shows there now: a remembered square (the mold died, the blob or spore
         # drifted off) walled off official floor and 5 dev28map boards were called dead
         mons_now = utils.isin(agent.glyphs, G.MONS)
+        # (2026-09-30) squares blocked by 'unreachable'/'refused'/'pinned' last only for the board state they were found in:
+        # kept for good they piled up and made soko3-1 'deadlocked' (dev39: 5 official squares walled, level dropped)
+        bk = (len(B0), len(holes0))
+        if getattr(lv, 'soko_blocks_key', None) != bk:
+            if getattr(lv, 'soko_blocks', None):
+                agent.log(f'SOKO board changed: forgetting blocked squares {sorted(lv.soko_blocks)}')
+            lv.soko_blocks = set()
+            lv.soko_blocks_key = bk
         # (2026-09-30) a sessile we can melee (molds, blobs, most jellies) is floor for the plan -- the executor kills
         # it when it's in the way (_soko_clear_blocker); only the never-melee ones stay walls. dev33: an acid blob and
         # a green mold on key squares made soko3-2 'deadlocked' and the level was dropped
