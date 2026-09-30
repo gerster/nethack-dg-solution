@@ -47,7 +47,39 @@ def state_text(agent):
             f"Last message: {(agent.message or '')[:160]!r}\nInventory:\n" + '\n'.join(inv))
 
 
-def consult(agent, situation, playbooks, options, tag='stuck'):
+def ref(name):
+    return playbook(f'ref/{name}') if name.endswith('.md') else _read(_PLAYBOOKS / 'ref' / name)
+
+
+def _read(path):
+    k = str(path)
+    if k not in _cache:
+        try:
+            _cache[k] = path.read_text()
+        except OSError:
+            _cache[k] = ''
+    return _cache[k]
+
+
+def des_level(name):
+    """The official level definition (sokoban.des MAZE block) of `name`, e.g. 'soko3-2'."""
+    txt = _read(_PLAYBOOKS / 'ref' / 'sokoban.des')
+    i = txt.find(f'MAZE:"{name}"')
+    if i < 0:
+        return ''
+    j = txt.find('MAZE:"', i + 5)
+    return txt[i:j if j > 0 else None]
+
+
+def screen_text(agent):
+    try:
+        rows = [bytes(r).decode('latin1').rstrip() for r in agent.last_observation['tty_chars']]
+    except Exception:  # noqa: BLE001
+        return ''
+    return '\n'.join(rows)
+
+
+def consult(agent, situation, playbooks, options, tag='stuck', refs=(), extra=''):
     """Ask Gemini to pick one of `options` (list of strings). Returns (option, reason) or (None, why)."""
     if os.environ.get('JF_GEMINI_STUCK') != '1' or not options:
         return None, 'off'
@@ -59,6 +91,11 @@ def consult(agent, situation, playbooks, options, tag='stuck'):
               '(checked in the game source) and the exact inventory. Pick the single action most likely to get '
               'the bot out of this situation without losing the game; prefer actions with a concrete, known effect.\n\n'
               + '\n\n'.join(playbook(p) for p in playbooks) +
+              ''.join(f'\n\n## Reference: {r} (NetHack wiki snapshot; the 3.6.7 facts above win on conflict)\n{ref(r)}'
+                      for r in refs) +
+              (f'\n\n## Extra\n{extra}' if extra else '') +
+              f'\n\n## Current screen (tty, row 0 = messages, bottom 2 = status)\n{screen_text(agent)}' +
+              '\n\n## Recent bot log (oldest first)\n' + '\n'.join(getattr(agent, '_recent_log', [])[-60:]) +
               f'\n\n## Situation\n{situation}\n\n## State\n{state_text(agent)}\n\n## Options\n' +
               '\n'.join(f'- {o}' for o in options))
     try:
@@ -79,5 +116,5 @@ def consult(agent, situation, playbooks, options, tag='stuck'):
         return None, 'error'
     choice = ans.get('action')
     reason = (ans.get('reason') or '')[:200]
-    agent.log(f'GEMINI {tag}: {choice!r} -- {reason}')
+    agent.log(f'GEMINI {tag}: {choice!r} -- {reason} (prompt {len(prompt)} chars)')
     return (choice, reason) if choice in options else (None, 'bad answer')

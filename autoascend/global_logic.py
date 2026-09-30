@@ -2624,7 +2624,14 @@ class GlobalLogic:
                      f"turns. Thrown so far at it: {self.__dict__.get('_bh_thrown', {}).get(tk, 0)} objects; zapped "
                      f"{self.__dict__.get('_bh_zapped', {}).get(tk, 0)} wands. The code's own options are used up; "
                      f"at 300 turns it gives the level up.")
-        choice, _ = gemini_consult.consult(agent, situation, ['items', 'sokoban'], list(opts), tag='pinned')
+        try:
+            oname = self._soko_official_match(agent.current_level())[0]
+        except Exception:  # noqa: BLE001
+            oname = None
+        extra = (f'Official definition of this level ({oname}, sokoban.des; the map as generated, before any push):\n'
+                 + gemini_consult.des_level(oname)) if oname else ''
+        choice, _ = gemini_consult.consult(agent, situation, ['items', 'sokoban'], list(opts), tag='pinned',
+                                           refs=['Sokoban.txt', 'Identification.txt', 'Prayer.txt'], extra=extra)
         if choice is None:
             return None
         verb, item = opts[choice]
