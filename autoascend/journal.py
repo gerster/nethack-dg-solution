@@ -22,8 +22,7 @@ _CAP = {'Prayer and Luck': 25, 'Intrinsics and skills': 20, 'Identification': 40
 
 
 def note(agent, msg, turn):
-    if os.environ.get('JF_GEMINI_STUCK') != '1':
-        return
+    maybe_dump(agent, turn)
     for sec, rx in _RULES:
         if rx.search(msg):
             j = agent.__dict__.setdefault('_journal', {})
@@ -36,6 +35,57 @@ def note(agent, msg, turn):
             if len(lst) > cap:
                 del lst[cap // 3]
             return
+
+
+def level_map(agent, lv, you=None):
+    """The bot's own memory of a level as ASCII (what it BELIEVES, not the screen): background from lv.objects,
+    '0' boulders it believes in (Sokoban), '*' squares with remembered items, ',' walkable but background unknown,
+    '@' us. Legend: # wall, . floor, + closed door, | open door, < > stairs, ^ trap/hole, _ altar, { fountain, } water."""
+    from .glyph import G
+    from . import utils
+    import numpy as np
+    H, W = lv.objects.shape
+    out = np.full((H, W), ' ', dtype='<U1')
+    o = lv.objects
+    for grp, ch in ((G.WALL, '#'), (G.FLOOR, '.'), (G.DOOR_CLOSED, '+'), (G.DOOR_OPENED, '|'), (G.STAIR_UP, '<'),
+                    (G.STAIR_DOWN, '>'), (G.TRAPS, '^'), (G.ALTAR, '_'), (G.FOUNTAIN, '{'),
+                    (getattr(agent, '_wet_glyphs', frozenset()), '}')):
+        out[utils.isin(o, grp)] = ch
+    out[(o == -1) & lv.walkable] = ','
+    try:
+        out[(lv.item_count > 0) & (out != '^')] = '*'
+    except Exception:  # noqa: BLE001
+        pass
+    for q in getattr(lv, 'soko_holes', ()) or ():
+        out[q] = '^'
+    gl = getattr(agent, 'global_logic', None)
+    known = getattr(gl, '_soko_known_b', {}).get(lv.key()) if gl is not None else None
+    if known is not None and known.shape == out.shape:
+        out[known] = '0'
+    if lv.key() == agent.current_level().key():
+        out[utils.isin(agent.glyphs, G.BOULDER)] = '0'
+    for q in getattr(lv, 'soko_blocks', ()) or ():
+        out[q] = 'X'
+    if you is not None:
+        out[you] = '@'
+    rows = [''.join(r).rstrip() for r in out]
+    while rows and not rows[-1]:
+        rows.pop()
+    while rows and not rows[0]:
+        rows.pop(0)
+    return '\n'.join(rows)
+
+
+def maps(agent, only_current=False):
+    cur = agent.current_level()
+    parts = []
+    for key, lv in sorted(agent.levels.items(), key=lambda kv: tuple(int(v) for v in kv[0])):
+        if only_current and lv is not cur:
+            continue
+        you = (int(agent.blstats.y), int(agent.blstats.x)) if lv is cur else None
+        dn, ln = (int(v) for v in key)
+        parts.append(f'### Level {dn}:{ln}{" (current)" if lv is cur else ""}\n```\n{level_map(agent, lv, you)}\n```')
+    return '## The bot\'s map memory (X = square it treats as blocked; 0 = boulder it believes in)\n' + '\n'.join(parts)
 
 
 def render(agent):
@@ -71,6 +121,10 @@ def render(agent):
     for sec, _ in _RULES:
         if j.get(sec):
             out.append(f'## {sec}\n' + '\n'.join(j[sec]))
+    try:
+        out.append(maps(agent, only_current=True))
+    except Exception as e:  # noqa: BLE001
+        out.append(f'(map render failed: {e})')
     return '\n\n'.join(out)
 
 
@@ -80,6 +134,15 @@ def dump(agent):
         return
     try:
         with open(os.path.join(d, f'journal-{os.getpid()}.md'), 'w') as f:
-            f.write(render(agent))
-    except OSError:
+            f.write(render(agent) + '\n\n' + maps(agent))
+    except Exception:  # noqa: BLE001
         pass
+
+
+def maybe_dump(agent, turn):
+    """(2026-09-30, David) the level layouts in the bot's memory, written to JF_LOG_DIR/journal-<pid>.md every 200
+    turns (read-only: never changes play)."""
+    if os.environ.get('JF_JOURNAL') == '0' or turn - getattr(agent, '_journal_dump_t', -999) < 200:
+        return
+    agent._journal_dump_t = turn
+    dump(agent)
