@@ -482,7 +482,7 @@ SOKO_STRIKE_BREAK = True   # (2026-09-30) dig-break (pinned monster behind a bou
 SOKO_TRAVEL_WALK = True   # (2026-09-30) a plan square travel did not reach but our BFS can: walk there (travel stops at every hostile in view)
 SOKO_TERRAIN_HOLES = True   # (2026-09-30) the puzzle-open check reads open holes from #terrain (NetHack memory) every 50 turns
 SOKO_BLOCK_CLEAR = True   # (2026-09-30) a blocked Sokoban square shown as lit empty floor is unblocked
-TERRAIN_BARE = True   # (2026-09-30, David) every #terrain check also reads option a (no monsters/objects/traps): floor, doors and stairs under items
+TERRAIN_BARE = False   # (2026-09-30, David) every #terrain check also reads option a (no monsters/objects/traps): floor, doors and stairs under items
 
 # SACRIFICE_TIMEOUT_SIGNAL (ON, port 2026-09-29): sacrifice messages that mean 'prayer timeout 0' make prayer safe
 SACRIFICE_TIMEOUT_SIGNAL = True
