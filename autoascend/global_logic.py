@@ -343,6 +343,7 @@ class GlobalLogic:
     @Strategy.wrap
     def solve_sokoban_strategy(self):
         # TODO: refactor
+        self._soko_learn_scare(self.agent.current_level())
         if not self._soko_puzzle_open(self.agent.current_level()):   # official holes only (_soko_clear_phantoms)
             yield False
         yield True
@@ -1386,8 +1387,25 @@ class GlobalLogic:
         if hit is None or (hit[1] is None and t - hit[4] >= 50):
             from .soko_maps import official_floor
             name, off, score = official_floor(lv.walkable, utils.isin(lv.objects, G.WALL))
-            hit = cache[lv.key()] = (name, off, score, official_floor.holes if off is not None else None, t)
+            hit = cache[lv.key()] = (name, off, score, official_floor.holes if off is not None else None, t,
+                                     official_floor.places if off is not None else frozenset())
         return hit[:4]
+
+    def _soko_learn_scare(self, lv):
+        """SOKO_SCARE: standing on a top-level prize closet square, a scroll there is the des file's cursed scare
+        monster -- remember its label (power.is_known_scare reads inventory.scare_labels)."""
+        if lv.key() != (Level.SOKOBAN, 1) or not jf_config.SOKO_OFFICIAL_FLOOR:
+            return
+        hit = self.__dict__.get('_soko_official', {}).get(lv.key())
+        agent = self.agent
+        if not hit or (agent.blstats.y, agent.blstats.x) not in hit[5]:
+            return
+        texts = [agent.message or ''] + [i.text for i in (agent.inventory.items_below_me or [])]
+        for m in re.finditer(r'scrolls? labeled ([A-Z0-9 ]+?)(?:[.,]|$| \(| named| called)', ' | '.join(texts)):
+            label = m.group(1).strip()
+            if label and label not in agent.inventory.scare_labels:
+                agent.inventory.scare_labels.add(label)
+                agent.log(f'SOKO scare monster is labeled {label!r} (the scroll on the prize square, sokoban.des)')
 
     def _soko_clear_phantoms(self, lv):
         """(bug fix 2026-09-29) The puzzle's holes are the official ones (sokoban.des; no random traps in Sokoban): a

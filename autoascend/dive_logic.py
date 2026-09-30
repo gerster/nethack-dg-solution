@@ -391,6 +391,11 @@ GEHENNOM_SCARE_UNTIL = 0.9
 # with no known scroll, drop every carried unknown scroll that may be scare monster (a gamble: ~35/1000 of
 # random scrolls; power: a castle arrival carries 6-8 unknown types, ~25% that one is scare monster)
 GEHENNOM_SCARE_GAMBLE = False
+# SOKO_SCARE (2026-09-29, David): the same drop-and-hold in Sokoban, with KNOWN scare monster scrolls only (the label
+# is learned from the prize square, sokoban.des, or a scroll that turned to dust). monmove.c onscary: only Rodney,
+# minions, Angels, Riders and in-shop shopkeepers / in-temple priests ignore it; a scared monster doesn't melee
+# (dochug !scared). Sokoban deaths it answers: leocrotta x2 (dev27), mumak, pony, pit viper (dev28).
+SOKO_SCARE = True
 # Valley camp: first stand on the '<' (1-13 steps from every landing square) and take the wanderers there, one
 # group at a time, with the retreat up the '<' at hand; leave for the doors once no hostile has been in view for
 # VALLEY_CAMP_QUIET turns and HP >= VALLEY_REST_UNTIL, or after VALLEY_CAMP_MAX turns.
@@ -4962,7 +4967,8 @@ class DiveLogic:
         GEHENNOM_SCARE_UNTIL, striking what stays next to us without stepping off."""
         agent = self.agent
         castle = self._castle_scare()
-        if not castle and (not GEHENNOM_SCARE or not self.in_gehennom()):
+        soko = SOKO_SCARE and agent.current_level().dungeon_number == Level.SOKOBAN
+        if not castle and not soko and (not GEHENNOM_SCARE or not self.in_gehennom()):
             yield False
         bl = agent.blstats
         level = agent.current_level()
@@ -4992,7 +4998,7 @@ class DiveLogic:
             yield False   # (on stairs the retreat/descent is the better answer)
         known, candidates = power.scare_scrolls(agent)
         drop = known[:1]
-        if not drop and (GEHENNOM_SCARE_GAMBLE or castle):
+        if not drop and not soko and (GEHENNOM_SCARE_GAMBLE or castle):
             drop = [it for it, p in candidates if p > 0 and agent.inventory._scroll_key(it) not in self._not_scare_keys]
         if not drop:
             yield False
@@ -5057,6 +5063,8 @@ class DiveLogic:
         agent = self.agent
         bl = agent.blstats
         level = agent.current_level()
+        if agent.current_level().dungeon_number == Level.SOKOBAN:   # SOKO_SCARE: hardfloor, just rest on it
+            return 'rest' if bl.hitpoints < GEHENNOM_SCARE_UNTIL * bl.max_hitpoints else None
         tool = self.digging_tool()
         if self._castle_scare() and any(self._ignores_elbereth(m[3]) for m in agent.get_visible_monsters()):
             self._scare_threat_turn = bl.time

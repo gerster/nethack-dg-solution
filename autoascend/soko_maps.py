@@ -144,6 +144,11 @@ HOLES = {
  "soko1-2": [(5, 1), (6, 1), (7, 1), (8, 1), (9, 1), (10, 1), (11, 1), (12, 1), (13, 1), (14, 1), (15, 1), (16, 1), (17, 1), (18, 1), (19, 1), (20, 1), (21, 1), (22, 1)],
 }
 
+# PRIZE_PLACES (2026-09-29): the prize closets of the top levels, (x, y) MAP coordinates (sokoban.des $place). The prize
+# lies on $place[0] with a CURSED scroll of scare monster and a burned Elbereth: a scroll seen on one of these squares
+# names this game's scare monster label (SOKO_SCARE)
+PRIZE_PLACES = {'soko1-1': [(16, 11), (16, 13), (16, 15)], 'soko1-2': [(16, 10), (16, 12), (16, 14)]}
+
 FLOOR_CHARS = set('.+<>{')
 
 
@@ -178,4 +183,5 @@ def official_floor(walkable, walls):
     out = np.zeros((H, W), bool)
     out[y0:y0 + f.shape[0], x0:x0 + f.shape[1]] = f
     official_floor.holes = frozenset((y0 + y, x0 + x) for x, y in HOLES[name])   # (y, x) game squares of the last match
+    official_floor.places = frozenset((y0 + y, x0 + x) for x, y in PRIZE_PLACES.get(name, ()))
     return name, out, score
