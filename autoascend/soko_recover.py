@@ -85,6 +85,12 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
     try:
         r = sokorecover.solve(obs, sokorecover.Limits(seconds=seconds, states=2_000_000, expansions=1_000_000,
                                                       memory_mb=1024))
+        if r.get('status') == 'search_limit':
+            # (2026-09-30) a timeout is 'unknown', not 'unsolvable' -- one longer try before the caller gives the board
+            # up (dev33 s10300: a 20 s timeout on the top level dropped it)
+            log(f'SOKO RECOVER search_limit at {seconds}s: retrying with {3 * seconds}s')
+            r = sokorecover.solve(obs, sokorecover.Limits(seconds=3 * seconds, states=6_000_000, expansions=3_000_000,
+                                                          memory_mb=1536))
     except Exception as e:      # never let the solver take the game down
         log(f'SOKO RECOVER error {type(e).__name__}: {e}')
         return None
