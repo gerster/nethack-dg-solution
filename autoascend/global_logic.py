@@ -1677,11 +1677,23 @@ class GlobalLogic:
                         # dev37 s10295 tried to walk to (13,29) for 7000 turns. After 50 turns re-plan with it blocked.
                         u = self.__dict__.setdefault('_endgame_unreach', {})
                         first = u.setdefault((lv.key(), (py, px), B0, holes0), agent.blstats.time)
-                        if agent.blstats.time - first >= 50:
+                        if agent.blstats.time - first >= 300:
+                            # (2026-09-30) usually a monster in the way: wait 300 turns, then plan afresh; block the
+                            # square only when a fresh plan runs into it again (dev40-42: blocked after 50 turns, the
+                            # board went 'dead' and soko levels were dropped)
                             plan.pop((B0, holes0), None)
-                            lv.__dict__.setdefault('soko_blocks', set()).add((py, px))
-                            agent.log(f'SOKO plan square {(py, px)} unreachable for 50 turns: re-planning without it')
+                            del u[(lv.key(), (py, px), B0, holes0)]
+                            again = self.__dict__.setdefault('_endgame_unreach_again', set())
+                            if (lv.key(), (py, px), B0, holes0) in again:
+                                lv.__dict__.setdefault('soko_blocks', set()).add((py, px))
+                                agent.log(f'SOKO plan square {(py, px)} unreachable again: re-planning without it')
+                            else:
+                                again.add((lv.key(), (py, px), B0, holes0))
+                                self.__dict__.get('_recover_fail', set()).clear()
+                                agent.log(f'SOKO plan square {(py, px)} unreachable for 300 turns: planning afresh')
                             return False
+                        agent.search()
+                        return False
                     agent.go_to(py, px)
                     return False
                 t0 = agent.blstats.time
