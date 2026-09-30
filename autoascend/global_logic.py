@@ -2306,6 +2306,20 @@ class GlobalLogic:
             return None
         if (agent.blstats.x, agent.blstats.y + 1) != (ax, ay):
             return None      # stand where the push starts: the boulder is next to us
+        if jf_config.SOKO_HOLE_CHECK:
+            # (2026-09-30) the boulders that really exist: official boulders - holes filled - boulders destroyed (every
+            # filled hole took one). The model can count a giant mimic as a boulder (soko1-2 has two, sokoban.des): dev34
+            # s10315 broke 'the spare' of 3 model boulders, one was a mimic -> 1 boulder for 2 holes. Keep one real spare.
+            from .soko_maps import BOULDERS, HOLES
+            hit = self._soko_official_match(lv)
+            if hit[1] is not None and hit[0] in BOULDERS and not getattr(lv, 'soko_earth', False):
+                real = BOULDERS[hit[0]] - (len(HOLES[hit[0]]) - holes) - getattr(lv, 'soko_broken', 0)
+                if real - 1 < holes + 1:
+                    if getattr(self, '_digbreak_spare_logged', None) != (lv.key(), real, holes):
+                        self._digbreak_spare_logged = (lv.key(), real, holes)
+                        agent.log(f'SOKO dig-break refused: {real} real boulders (model {boulders}) for {holes} holes -- '
+                                  f'no spare after a break')
+                    return None
         if jf_config.SOKO_RECOVER:
             gone = (int(by - 1), int(bx))
             memo = self.__dict__.setdefault('_digbreak_ok', {})
