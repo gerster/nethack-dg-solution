@@ -1964,6 +1964,35 @@ class GlobalLogic:
                 since = blk.setdefault((key, n, (ax, ay), (bx, by)), t)
                 thrown = self.__dict__.setdefault('_bh_thrown', {})
                 tk = (key, (bx, by))
+                if jf_config.SOKO_SIDE_FIGHT and t - since > 3:
+                    # (2026-09-29) the pinned monster just past the boulder can often be reached from the side: stand
+                    # on a floor square next to it and force-fight ('F' + direction). hack.c domove(): the attack comes
+                    # before the Sokoban diagonal-squeeze test, so a diagonal blow is fine. dev30: 4 of 5 blocked drops
+                    # had 1-3 junk items to throw and nothing else.
+                    my, mx = int(gy), int(gx)
+                    sides = self.__dict__.setdefault('_bh_side', {})
+                    if sides.get(tk, 0) < 60:
+                        dis = agent.bfs()
+                        Hh, Ww = dis.shape
+                        traps = utils.isin(lv.objects, G.TRAPS)
+                        cands = sorted((int(dis[qy, qx]), qy, qx) for qy in (my - 1, my, my + 1) for qx in (mx - 1, mx, mx + 1)
+                                       if (qy, qx) != (my, mx) and 0 <= qy < Hh and 0 <= qx < Ww and dis[qy, qx] >= 0 and
+                                       not traps[qy, qx] and agent.glyphs[qy, qx] not in G.BOULDER)
+                        if cands:
+                            sides[tk] = sides.get(tk, 0) + 1
+                            _, qy, qx = cands[0]
+                            if sides[tk] == 1:
+                                agent.log(f'SOKO BOTHACK {tag}: monster pinned at {(my, mx)}: attacking it from {(qy, qx)}')
+                            try:
+                                if (agent.blstats.y, agent.blstats.x) != (qy, qx):
+                                    agent.go_to(qy, qx)
+                                else:
+                                    with agent.atom_operation():
+                                        agent.step(A.Command.FIGHT)
+                                        agent.direction(agent.calc_direction(qy, qx, my, mx))
+                            except (AgentPanic, AssertionError):
+                                agent.search()
+                            return False
                 tcap = 40 if os.environ.get("JF_SOKO_KILL2") == "1" else 15
                 if os.environ.get("JF_SOKO_THROW") == "1" and t - since > 20 and thrown.get(tk, 0) < tcap:
                     # a monster trapped between the boulder and the holes never leaves (soko30: 300-turn waits did

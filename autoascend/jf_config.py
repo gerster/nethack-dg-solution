@@ -518,6 +518,8 @@ SOKO_OPUS = False
 # sokorecover 0.2 package (soko_recover.py) instead of the 30000-state exact search; Opus is not used
 SOKO_RECOVER = True
 SOKO_RECOVER_SECONDS = 20
+# SOKO_SIDE_FIGHT (2026-09-29): a monster pinned past a boulder is force-fought from a floor square next to it
+SOKO_SIDE_FIGHT = True
 # SOKO_OFFICIAL_FLOOR (2026-09-29): the Sokoban exact search / Opus plan on the official map's floor (soko_maps.py), not
 # only the squares we've seen as walkable
 SOKO_OFFICIAL_FLOOR = True
