@@ -3076,6 +3076,12 @@ class Agent:
             if (self.blstats.y, self.blstats.x) != (y0, x0):
                 self.log(f'UNBOX pushed the boulder at {(y, x)}')
                 return
+        if soko and jf_config.SOKO_RECOVER and len(boulders) > 1:
+            # (2026-09-30) break a boulder whose loss leaves the board solvable, if there is one (dev33 s10315: blind
+            # breaks left 1 boulder for 2 holes); if none, the level is lost either way and getting out comes first
+            ok = [b for b in boulders if self.global_logic._soko_solvable_without(b)]
+            boulders = ok + [b for b in boulders if b not in ok]
+            self.log(f'UNBOX Sokoban: {len(ok)} of {len(boulders)} boulders can go without losing the level')
         pick = next((i for i in self.inventory.items if i.is_unambiguous() and i.status != Item.CURSED and
                      i.object.name in ('pick-axe', 'dwarvish mattock')), None)
         if pick is None or self.hands_welded() or \

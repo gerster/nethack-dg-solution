@@ -2130,6 +2130,40 @@ class GlobalLogic:
         agent.log(f'SOKO BOTHACK {tag}: no more moves for {n} boulders')
         self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
 
+    def _soko_solvable_without(self, gone):
+        """(2026-09-30) Is this Sokoban board still solvable with the boulder at `gone` (y, x) destroyed? The whole-
+        board solver on our model (official floor + holes, visible blockers, doors, stairs). dev33 s10315: dig-break
+        smashed 2 boulders on the top level by a boulder count alone and left 1 boulder for 2 holes (probe: the real
+        level held exactly 1 boulder) -- never break one unless the solver still finds a plan without it."""
+        from . import soko_recover
+        agent = self.agent
+        lv = agent.current_level()
+        bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else utils.isin(agent.glyphs, G.BOULDER)
+        B0 = frozenset((int(y), int(x)) for y, x in zip(*bmap.nonzero())) - {gone}
+        holes0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero())) | \
+            frozenset(getattr(lv, 'soko_holes', ()))
+        oholes = self._soko_clear_phantoms(lv) if jf_config.SOKO_OFFICIAL_FLOOR else None
+        if oholes is not None:
+            holes0 = holes0 & oholes
+        if not holes0:
+            return True
+        floor = lv.walkable.copy()
+        for q in B0 | holes0 | {gone}:
+            floor[q] = True
+        off = self._soko_official_match(lv)[1] if jf_config.SOKO_OFFICIAL_FLOOR else None
+        if off is not None:
+            floor |= off
+        mons_now = utils.isin(agent.glyphs, G.MONS)
+        for q in getattr(lv, 'sessile', {}):
+            if mons_now[q] and q not in B0 and q not in holes0:
+                floor[q] = False
+        cells = lambda gl: set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, gl).nonzero()))
+        doors = utils.isin(lv.objects, G.DOORS) | lv.intact_doors
+        plan = soko_recover.solve(floor, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0,
+                                  (int(agent.blstats.y), int(agent.blstats.x)), cells(G.STAIR_UP), cells(G.STAIR_DOWN),
+                                  lv.key(), jf_config.SOKO_RECOVER_SECONDS, agent.log)
+        return plan is not None
+
     def _soko_dig_break(self, ax, ay, bx, by, tag):
         """(ours) JF_SOKO_DIGBREAK: a monster pinned behind the boulder (pf+junk 432: 24 of 52 top-level prize losses;
         72 of 91 blocked games carried a pick): dig.c -- a pick applied at a boulder fractures it ('The boulder
@@ -2175,6 +2209,16 @@ class GlobalLogic:
             return None
         if (agent.blstats.x, agent.blstats.y + 1) != (ax, ay):
             return None      # stand where the push starts: the boulder is next to us
+        if jf_config.SOKO_RECOVER:
+            gone = (int(by - 1), int(bx))
+            memo = self.__dict__.setdefault('_digbreak_ok', {})
+            mk = (lv.key(), gone, boulders, holes)
+            if mk not in memo:
+                memo[mk] = self._soko_solvable_without(gone)
+                agent.log(f'SOKO dig-break check: board {"still solvable" if memo[mk] else "UNSOLVABLE"} without the '
+                          f'boulder at {gone} ({boulders} boulders, {holes} holes)')
+            if not memo[mk]:
+                return None
         if timed and agent.blstats.time % 600 < 565:
             self._dig_waiting = True
             agent.search()
