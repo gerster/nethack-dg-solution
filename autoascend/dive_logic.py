@@ -2002,6 +2002,121 @@ class DiveLogic:
         agent.zap(wand, agent.calc_direction(bl.y, bl.x, target[1], target[2]))
 
     @Strategy.wrap
+    def gemini_items(self):
+        """(2026-09-30, David: the bot is dumb about item use) JF_GEMINI_ITEMS: on each new level and every 1000 turns,
+        when it is quiet (no hostile within 8, HP >= 70%), Gemini reviews the inventory with the game journal and
+        playbooks and picks up to 3 item actions this code can execute (engrave-test, put on, remove, read, quaff,
+        wear, take off, drop). 'done' ends the review; any failure leaves the normal logic in charge."""
+        agent = self.agent
+        bl = agent.blstats
+        lv = agent.current_level()
+        rev = self.__dict__.setdefault('_gem_item_review', {'levels': set(), 't': -10000})
+        due = lv.key() not in rev['levels'] or bl.time - rev['t'] >= 1000
+        if not due or bl.hitpoints < 0.7 * bl.max_hitpoints or agent.character.prop.polymorph or \
+                agent.character.prop.blind or agent.character.prop.hallu:
+            yield False
+        try:
+            if lv.shop_interior[bl.y, bl.x]:
+                yield False
+        except Exception:  # noqa: BLE001
+            pass
+        hostile = [m for m in agent.get_visible_monsters()
+                   if max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 8 and
+                   not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+        if hostile:
+            yield False
+        rev['levels'].add(lv.key())
+        rev['t'] = bl.time
+        yield True
+        from . import gemini_consult
+        from .glyph import G as _G
+        from .global_logic import Milestone as _MS
+        gl = agent.global_logic
+        soko_done = int(gl.milestone) > int(_MS.SOLVE_SOKOBAN)
+        in_soko = lv.dungeon_number == Level.SOKOBAN
+        etested = self.__dict__.setdefault('_gem_item_etested', set())
+        for step_i in range(3):
+            agent.inventory.items.update(force=True)
+            opts = {'done: nothing more worth doing now': ('done', None)}
+            for i in agent.inventory.items:
+                try:
+                    L = agent.inventory.items.get_letter(i)
+                except Exception:  # noqa: BLE001
+                    continue
+                t = f'{L} ({i.text[:50]})'
+                cat = i.category
+                if cat == nh.WAND_CLASS and not i.is_unambiguous() and i.glyphs[0] not in etested and \
+                        i.glyphs[0] not in agent.inventory.item_manager._already_engraved_glyphs and agent.can_engrave():
+                    opts[f'engrave-test {t}'] = ('etest', i)
+                elif cat in (nh.RING_CLASS, nh.AMULET_CLASS):
+                    opts[f'{"remove" if i.equipped else "put on"} {t}'] = ('remove' if i.equipped else 'puton', i)
+                elif cat == nh.SCROLL_CLASS and not i.is_unambiguous() and soko_done and not in_soko:
+                    opts[f'read {t}'] = ('read', i)
+                elif cat == nh.POTION_CLASS and not i.is_unambiguous():
+                    opts[f'quaff {t}'] = ('quaff', i)
+                elif cat == nh.ARMOR_CLASS:
+                    opts[f'{"take off" if i.equipped else "wear"} {t}'] = ('takeoff' if i.equipped else 'wear', i)
+                if not i.equipped and i.can_be_dropped_from_inventory() and len(opts) < 40:
+                    opts.setdefault(f'drop {t}', ('drop', i))
+            goals = ('Sokoban is not done yet: keep missiles (daggers, darts, knives) and wands for monsters pinned '
+                     'behind boulders; never read-test scrolls before it is done.' if not soko_done else
+                     'Sokoban is done. Next: Mines End, then diving toward Medusa and the Castle.')
+            situation = (f'Quiet moment on level {int(lv.dungeon_number)}:{int(lv.level_number)} (review {step_i + 1} of '
+                         f'at most 3). Decide the single most valuable item action now, or "done". {goals} The code '
+                         f'already wears the best known armour and wields Excalibur; prefer actions that identify or '
+                         f'use items it never uses. Never put on an unknown amulet unless prayer is available.')
+            choice, _ = gemini_consult.consult(agent, situation, ['items', 'danger'], list(opts), tag='items',
+                                               refs=['Identification.txt', 'Prayer.txt'])
+            if choice is None:
+                return
+            verb, item = opts[choice]
+            if verb == 'done':
+                return
+            try:
+                letter = agent.inventory.items.get_letter(item)
+                if verb == 'etest':
+                    etested.add(item.glyphs[0])
+                    im = agent.inventory.item_manager
+                    with agent.atom_operation():
+                        types = agent.inventory._engrave_single_wand(item)
+                    if types is not None:
+                        im._glyph_to_possible_wand_types[item.glyphs[0]] = types
+                        im._already_engraved_glyphs.add(item.glyphs[0])
+                        im.possible_objects_from_glyph(item.glyphs[0])
+                elif verb == 'puton':
+                    def _put():
+                        m = agent.single_message or ''
+                        if 'What do you want to put on' in m:
+                            yield letter
+                        m = agent.single_message or ''
+                        if 'Which ring-finger' in m or 'right or left' in m:
+                            yield 'r'
+                    agent.step(A.Command.PUTON, _put())
+                elif verb == 'remove':
+                    def _rem():
+                        if 'What do you want to remove' in (agent.single_message or ''):
+                            yield letter
+                    agent.step(A.Command.REMOVE, _rem())
+                elif verb == 'read':
+                    with agent.atom_operation():
+                        agent.step(A.Command.READ)
+                        agent.type_text(letter)
+                elif verb == 'quaff':
+                    agent.inventory.quaff(item)
+                elif verb == 'wear':
+                    agent.inventory.wear(item)
+                elif verb == 'takeoff':
+                    agent.inventory.takeoff(item)
+                elif verb == 'drop':
+                    agent.inventory.drop(item)
+                agent.log(f'GEMINI items result: {(agent.message or "")[:120]!r}')
+            except AgentPanic:
+                raise
+            except Exception as e:  # noqa: BLE001
+                agent.log(f'GEMINI items action failed: {type(e).__name__}: {str(e)[:100]}')
+                return
+
+    @Strategy.wrap
     def gemini_danger(self):
         """(ours) JF_GEMINI_DANGER: when turns-to-death < 3 (HP / expected damage per turn of adjacent monsters,
         escalation.their_dpt), ask Gemini to choose from actions this code can execute with what we carry.
@@ -2045,27 +2160,15 @@ class DiveLogic:
                   f"prayed at turn {getattr(agent, 'last_prayer_turn', None)}. Message: {(agent.message or '')[:120]!r}. "
                   f"Pick the single best action. 'code' = let the normal fighting logic continue. Options: {list(opts)}")
         choice = 'code'
-        try:
-            import json as _json
-            import urllib.request
-            key = open(os.path.expanduser("~/.config/gemini/key")).read().strip()
-            body = {"contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "thinkingConfig": {"thinkingBudget": 512},
-                                         "responseSchema": {"type": "OBJECT", "properties": {
-                                             "action": {"type": "STRING", "enum": list(opts)}, "reason": {"type": "STRING"}},
-                                             "required": ["action", "reason"]}}}
-            model = os.environ.get("JF_ADVISOR_MODEL", "gemini-flash-latest")
-            req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                                         data=_json.dumps(body).encode(),
-                                         headers={"Content-Type": "application/json", "x-goog-api-key": key})
-            d = _json.load(urllib.request.urlopen(req, timeout=12))
-            ans = _json.loads("".join(q.get("text", "") for q in d["candidates"][0]["content"]["parts"] if not q.get("thought")))
-            if ans.get("action") in opts:
-                choice = ans["action"]
-            agent.log(f"GEMINI danger {names} ttd={bl.hitpoints / dpt:.1f}: {choice!r} ({ans.get('reason', '')[:100]})")
+        from . import gemini_consult
+        situation = (f"About to die: {bl.hitpoints}/{bl.max_hitpoints} HP, adjacent {names}, expected damage per turn "
+                     f"{dpt:.1f} (~{bl.hitpoints / dpt:.1f} turns to live). Pick the single best action; 'code' = let the "
+                     f"normal fighting logic continue.")
+        ch, _ = gemini_consult.consult(agent, situation, ['danger', 'items'], list(opts), tag='danger',
+                                       refs=['Prayer.txt'])
+        if ch is not None:
+            choice = ch
             jf_log.log(f"GEMINI danger depth={bl.depth} adj={names} choice={choice}")
-        except Exception as e:  # noqa: BLE001
-            agent.log(f"GEMINI danger failed ({type(e).__name__})")
         if choice == 'code':
             yield False
         yield True

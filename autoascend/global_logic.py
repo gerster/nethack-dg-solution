@@ -3842,6 +3842,9 @@ class GlobalLogic:
                 self.dive.gemini_danger().condition(lambda: os.environ.get("JF_GEMINI_DANGER") == "1"),
             ])
             .preempt(self.agent, [
+                self.dive.gemini_items().condition(lambda: os.environ.get("JF_GEMINI_ITEMS") == "1"),
+            ])
+            .preempt(self.agent, [
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
             # a digger with room to dig finishes the hole instead of walking to a fight

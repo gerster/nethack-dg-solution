@@ -83,7 +83,7 @@ def screen_text(agent):
 
 def consult(agent, situation, playbooks, options, tag='stuck', refs=(), extra=''):
     """Ask Gemini to pick one of `options` (list of strings). Returns (option, reason) or (None, why)."""
-    if os.environ.get('JF_GEMINI_STUCK') != '1' or not options:
+    if not options:     # callers are gated by their own flags (JF_GEMINI_STUCK / _ITEMS / _DANGER)
         return None, 'off'
     n = getattr(agent, '_gemini_calls', 0)
     if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 60)):   # runaway-bug cap only

@@ -36,3 +36,19 @@ The hero is a lawful dwarven Valkyrie: cold resistant from birth, stealthy, usua
 - Luck < 0 makes prayer fail. Sokoban penalties (-1 each): breaking a boulder, reading earth, squeezing past
   boulders, polymorphing a boulder. Luck drifts back 1 point every 600 turns (without a luckstone).
 - Prayer is safe about 1000 turns after the last successful prayer, if Luck >= 0 and god not angry.
+
+## Rings, amulets, scrolls, potions (unidentified use) -- 3.6.7
+- Amulet: AMULET OF STRANGULATION kills in 6 turns (do_wear.c Strangled = 6) unless removed -- and a CURSED amulet
+  cannot be removed. Only put on an unknown amulet when it is known uncursed (e.g. dropped on an altar) or you can
+  pray (prayer fixes strangulation). Life saving / reflection / ESP are the prizes.
+- Ring: a cursed ring cannot be removed. Bad ones: teleportitis (random teleports), hunger, aggravate monster,
+  polymorph, levitation (cursed = stuck floating). Unknown rings are safest tried when known uncursed.
+- Scroll (read.c): risky ones are amnesia (forget map and discoveries), fire, punishment (ball and chain), create
+  monster, teleportation (random spot on the level -- not possible in Sokoban), destroy armor, curse items.
+  Good ones: enchant armor/weapon, remove curse, identify (most common scroll), genocide. Never read-test in
+  Sokoban (amnesia wipes the level map; punishment ruins pushing).
+- Potion: unknown potions can be sleeping (helpless for many turns -- never with monsters near), blindness,
+  hallucination, confusion, sickness (lose HP/stats). Good: healing family, gain level, see invisible. Quaff-test
+  only at full HP with no monster in view.
+- Price identification in shops and 'call' names are free information; engrave-testing wands is free.
+- Blessed/uncursed/cursed is shown after an altar drop (the Valkyrie can see B/U/C only this way or by pet test).
