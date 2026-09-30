@@ -1629,8 +1629,11 @@ class GlobalLogic:
                     # holes left). After 30, plan again with that square blocked (2026-09-30), not give the level up.
                     n = self.__dict__.setdefault('_endgame_refused', {})
                     n[fail_key] = n.get(fail_key, 0) + 1
+                    first = self.__dict__.setdefault('_endgame_refused_t', {}).setdefault(fail_key, agent.blstats.time)
                     agent.search()
-                    if n[fail_key] >= 30:
+                    # (2026-09-30) patience in game turns, as BotHack's step (300): dev35 s? counted 30 refusals in 15
+                    # turns while an ogre king fought us from behind the boulder, and the level was dropped
+                    if n[fail_key] >= 30 and agent.blstats.time - first >= 300:
                         plan.pop((B0, holes0), None)
                         blocks = lv.__dict__.setdefault('soko_blocks', set())
                         if beyond in blocks:
