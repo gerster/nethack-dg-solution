@@ -1820,6 +1820,16 @@ class GlobalLogic:
                 if plan:
                     self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = plan
                     return False
+                if getattr(lv, 'soko_blocks', None):
+                    # the temporary blocks may be what makes it unsolvable: drop them and try again next turn (3x per state)
+                    rt = self.__dict__.setdefault('_blocks_retry', {})
+                    rk = (lv.key(), B0, holes0)
+                    rt[rk] = rt.get(rk, 0) + 1
+                    if rt[rk] <= 3:
+                        agent.log(f'SOKO no plan with blocked squares {sorted(lv.soko_blocks)}: retrying without them')
+                        lv.soko_blocks = set()
+                        agent.search()
+                        return False
                 wait_blk = [q for q in blockers if q not in getattr(lv, 'soko_blocks', ())]
                 if wait_blk:
                     # (2026-09-30) no plan with a floating eye / cube / spore on a key square (dev37 s? (23,10) of
