@@ -2490,6 +2490,18 @@ class Agent:
               debug_tiles_args=None, callback=lambda: False, fast=False):
         # STATUS heartbeat: which strategy keeps walking where (stall diagnoses)
         self._hb_gotos[(y, x, sys._getframe(1).f_code.co_name)] += 1
+        lv = self.current_level()
+        if jf_config.SOKO_TERRAIN_HOLES and lv.dungeon_number == Level.SOKOBAN and not self.in_atom_operation and \
+                self.blstats.time - getattr(lv, '_terrain_holes_t', -999) >= 50:
+            # (2026-09-30) every walk in Sokoban knows NetHack's holes (#terrain shows a hole under an item; the screen
+            # doesn't): vision audit a60 s48402 walked into a hole NetHack knew about twice ('There's a gaping hole
+            # under you!') -- the refresh only ran inside the solver
+            lv._terrain_holes_t = self.blstats.time
+            try:
+                self.check_terrain(force=True)
+                lv.soko_holes = set((int(yy), int(xx)) for yy, xx in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
+            except (AgentPanic, AssertionError):
+                pass
         assert not stop_one_before or (self.blstats.y != y or self.blstats.x != x)
         assert max_steps is None or not fast
 
