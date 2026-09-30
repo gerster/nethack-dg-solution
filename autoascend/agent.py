@@ -2514,7 +2514,7 @@ class Agent:
             ok = False
             try:
                 for _ in range(120):
-                    py, px = self.cursor_pos
+                    py, px = (int(v) for v in self.cursor_pos)   # uint8: 15 - 16 wrapped to 255
                     if (py, px) == (y, x):
                         ok = True
                         break
@@ -2547,7 +2547,7 @@ class Agent:
             ok = False
             try:
                 for _ in range(120):
-                    py, px = self.cursor_pos
+                    py, px = (int(v) for v in self.cursor_pos)   # uint8: 15 - 16 wrapped to 255
                     if (py, px) == (y, x):
                         ok = True
                         break
