@@ -1863,6 +1863,8 @@ class DiveLogic:
         if engraving != 'elbereth':
             agent.log(f'FAINT guard ({"Fainting" if fainting else "Weak"}{", idle" if idle else ""}): Elbereth vs '
                       f'{[m[3].mname for m in near]} hp={bl.hitpoints}/{bl.max_hitpoints}')
+            agent.log(f'FAINT food: carried nutrition {agent.inventory.carried_nutrition()}, edible carried '
+                      f'{[x.text for x in (agent.edible_carried_food() or [])][:3]}')
             agent.engrave('Elbereth')
             return
         # one turn at a time while Fainting: a faint interrupting a counted search is read as a longer faint by
