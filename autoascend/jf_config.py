@@ -250,7 +250,7 @@ CLAIM_CORPSES = True
 CLAIM_DIST = 3
 CLAIM_MAX_AGE = 15
 # eat poisonous corpses (not only when Weak) at HP >= max(POISON_EATS_MIN_HP, 60%) during the tour
-POISON_EATS = False
+POISON_EATS = False   # (2026-09-30 q12poison vs q11base: same hunger prayers per 1000 turns, games 30% shorter, median depth 5 -> 3: keep off)
 POISON_EATS_MIN_HP = 40
 # carry up to this many lichen/lizard corpses as a food reserve instead of eating them off the floor while not
 # Weak (0: off)
