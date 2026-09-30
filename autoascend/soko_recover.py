@@ -54,9 +54,10 @@ def observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs
     return obs, (y0, x0)
 
 
-def plan_map(keys, B0, holes0, P0):
-    """Replay the keys on (y, x) sets; returns ({(B, Hs): ((py, px), (dy, dx))}, pushes, holes left)."""
-    B, Hs, pos, plan = set(B0), set(holes0), P0, {}
+def plan_map(keys, B0, holes0, P0, forbid=()):
+    """Replay the keys on (y, x) sets; returns ({(B, Hs): ((py, px), (dy, dx))}, pushes, holes left, a `forbid` square
+    a boulder still stands on at the END of the plan, or None -- crossing one on the way is fine (David)."""
+    B, Hs, pos, plan, bad = set(B0), set(holes0), P0, {}, None
     for k in keys:
         dy, dx = KEY[k]
         n = (pos[0] + dy, pos[1] + dx)
@@ -69,7 +70,8 @@ def plan_map(keys, B0, holes0, P0):
             else:
                 B.add(t)
         pos = n
-    return plan, len(plan), len(Hs)
+    bad = next(iter(sorted(B & set(forbid))), None)
+    return plan, len(plan), len(Hs), bad
 
 
 def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log):
@@ -92,9 +94,14 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         # the exact board it refused, one line, for offline replay (failures are cached: once per board)
         log('SOKO RECOVER obs ' + json.dumps(obs, separators=(',', ':')))
         return None
-    plan, n, left = plan_map(r['commands'], B0, holes0, P0)
+    plan, n, left, bad = plan_map(r['commands'], B0, holes0, P0, forbid=set(stairs_up) - {tuple(P0)})
     if left or not n:
         log(f'SOKO RECOVER plan rejected on our model: {n} pushes, {left} holes left')
+        return None
+    if bad is not None:
+        # (2026-09-29) a boulder LEFT on the up stairs seals the way to the next level (dev30 s10308): never follow
+        # such a plan (crossing the stairs is fine); the caller falls back to its own search
+        log(f'SOKO RECOVER plan rejected: it leaves a boulder on the up stairs at {bad} ({n} pushes)')
         return None
     log(f'SOKO RECOVER solved: {n} pushes, {len(B0)} boulders, {len(holes0)} holes, {dt:.1f}s, '
         f'reference={r.get("reference_used")}')

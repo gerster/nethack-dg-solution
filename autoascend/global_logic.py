@@ -345,6 +345,19 @@ class GlobalLogic:
         # TODO: refactor
         self._soko_learn_scare(self.agent.current_level())
         if not self._soko_puzzle_open(self.agent.current_level()):   # official holes only (_soko_clear_phantoms)
+            lv = self.agent.current_level()
+            ups = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero()))
+            if jf_config.SOKO_RECOVER and lv.key() != (Level.SOKOBAN, 1) and ups and \
+                    all(self.agent.bfs()[q] == -1 for q in ups):
+                # (2026-09-29) solved, but the way up is sealed (a boulder on or before '<': dev30 s10308 wandered 4700
+                # turns and the tour gave the level up) -- the endgame's exit search pushes a path open
+                if getattr(self, '_up_sealed_logged', None) != lv.key():
+                    self._up_sealed_logged = lv.key()
+                    self.agent.log(f'SOKO level solved but the up stairs {sorted(ups)} are cut off: pushing a way open')
+                yield True
+                if self._soko_endgame_push(exit_to=ups) is None:
+                    self.agent.search()
+                return
             yield False
         yield True
 
