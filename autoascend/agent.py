@@ -1329,10 +1329,11 @@ class Agent:
         if new_feat.any():
             self.log(f'TERRAIN bare view: features under items/monsters at '
                      f'{[(int(y), int(x)) for y, x in zip(*new_feat.nonzero())][:8]}')
-        lv.objects[feat | floor] = bare[feat | floor]
-        walk = floor | (feat & ~utils.isin(bare, G.DOOR_CLOSED))
-        lv.walkable[walk] = True
-        lv.seen[feat | floor] = True
+        # features only: an item square's background stays 'unknown' (objects == -1) -- exploration and item checks
+        # key on it (dev63: writing floor there took 2/22 games to Sokoban instead of 12)
+        lv.objects[feat] = bare[feat]
+        lv.walkable[feat & ~utils.isin(bare, G.DOOR_CLOSED)] = True
+        lv.seen[feat] = True
 
     def wield_best_melee_weapon(self):
         # TODO: move to inventory
