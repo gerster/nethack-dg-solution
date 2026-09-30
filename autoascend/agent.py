@@ -565,6 +565,10 @@ class Agent:
             self._soko_top_items = held
             return
         new = [t for t in held if t not in base]
+        if not new and len(held) > len(base):
+            # (bug fix 2026-09-30) same text as a bag/amulet we arrived with ('a bag'): the count went up, that's new
+            # (dev34 s10?: ended holding the prize bag, 'SOKO PRIZE' never fired, the level burned its 8000-turn budget)
+            new = [held[-1]]
         if new:
             self._soko_prize_logged = True
             tag = self.global_logic.__dict__.get('_bh_tags', {}).get(lv.key())

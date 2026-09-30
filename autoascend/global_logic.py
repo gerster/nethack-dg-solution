@@ -1438,7 +1438,18 @@ class GlobalLogic:
         traps = utils.isin(lv.objects, G.TRAPS)
         if oholes is None:
             return bool(traps.any())
-        return any(traps[q] for q in oholes) or bool(set(getattr(lv, 'soko_holes', ())) & oholes)
+        is_open = any(traps[q] for q in oholes) or bool(set(getattr(lv, 'soko_holes', ())) & oholes)
+        if is_open and jf_config.SOKO_HOLE_CHECK:
+            # (2026-09-30) the boulder invariant says no hole can be left (every filled hole took a boulder): the rest of
+            # the memory is stale -- the level is solved. A mimic counted as a boulder only raises the estimate.
+            bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else \
+                utils.isin(self.agent.glyphs, G.BOULDER)
+            if self._soko_expected_holes(lv, int(bmap.sum())) == 0:
+                if getattr(self, '_zero_holes_logged', None) != lv.key():
+                    self._zero_holes_logged = lv.key()
+                    self.agent.log(f'SOKO boulder count says 0 holes left: remembered holes are stale, level solved')
+                return False
+        return is_open
 
     # (2026-09-30) slow monsters safe to melee for a Sokoban plan (passive acid/stun/fire; the Valkyrie resists cold):
     # never a floating eye or gelatinous cube (paralysis), a gas spore (explodes), an ochre jelly (engulfs), the Oracle
