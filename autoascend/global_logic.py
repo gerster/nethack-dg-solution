@@ -2367,8 +2367,12 @@ class GlobalLogic:
                 # (11,32) and (12,33), not one blow, solvable soko3-2 dropped)
                 _, (qy, qx), (my, mx), t0 = sf
                 tg = agent.glyphs[my, mx]
-                present = tg in G.INVISIBLE_MON or MON.is_monster(tg) or \
-                    (nh.glyph_is_object(int(tg)) and tg not in G.BOULDER)
+                seen_mon = tg in G.INVISIBLE_MON or MON.is_monster(tg)
+                if seen_mon:
+                    self._bh_side_revealed = sf
+                # an item glyph counts only until the mimic shows itself: afterwards it is its corpse
+                present = seen_mon or (nh.glyph_is_object(int(tg)) and tg not in G.BOULDER and
+                                       getattr(self, '_bh_side_revealed', None) != sf)
                 if present and agent.blstats.time - t0 < 80:
                     try:
                         if (agent.blstats.y, agent.blstats.x) != (qy, qx):
