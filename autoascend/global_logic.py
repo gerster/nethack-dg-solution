@@ -1545,7 +1545,8 @@ class GlobalLogic:
         # drifted off) walled off official floor and 5 dev28map boards were called dead
         mons_now = utils.isin(agent.glyphs, G.MONS)
         blockers = frozenset((sy, sx) for (sy, sx) in getattr(lv, 'sessile', {})
-                             if 0 <= sy < H and 0 <= sx < W and mons_now[sy, sx])
+                             if 0 <= sy < H and 0 <= sx < W and mons_now[sy, sx]) | \
+            frozenset(getattr(lv, 'soko_blocks', ()))   # squares of pinned monsters (BotHack 'blocked 300 turns')
         for (sy, sx) in blockers:
             if (sy, sx) not in B0 and (sy, sx) not in holes0:
                 floor[sy, sx] = False
@@ -1775,6 +1776,13 @@ class GlobalLogic:
         tag = self._bh_tag()
         if tag is None:
             return None
+        if lv.key() in self.__dict__.get('_soko_recover_mode', ()):
+            # solver mode (a pinned monster made the table's push impossible): the whole-board plan only
+            r = self._soko_endgame_push()
+            if r is not None:
+                return r
+            self._soko_recover_mode.discard(lv.key())
+            agent.log('SOKO solver mode: no plan any more, back to the table')
         key = lv.key()
         t = agent.blstats.time
         if self._BH_PLUG.search(agent.message or ''):
@@ -2075,6 +2083,18 @@ class GlobalLogic:
                     if r is not None:
                         return r
                 if t - since > 300 and not (getattr(self, '_dig_waiting', False) and t - since < 1000):
+                    if jf_config.SOKO_RECOVER:
+                        # (2026-09-29) a monster pinned past the boulder never leaves (makemon.c: it knows the holes):
+                        # plan the whole board around its square before dropping the level (spare boulders, another
+                        # order); the level stays in solver mode (the table would retry this very push)
+                        blk = (int(by + uy - 1), int(bx + ux))
+                        lv.__dict__.setdefault('soko_blocks', set()).add(blk)
+                        self.__dict__.setdefault('_soko_recover_mode', set()).add(lv.key())
+                        agent.log(f'SOKO pinned monster at {blk} for {t - since} turns: whole-board plan around it')
+                        r = self._soko_endgame_push()
+                        if r is not None:
+                            return r
+                        self._soko_recover_mode.discard(lv.key())
                     self._soko_drop(f'BotHack {tag} n={n}: move {(ax, ay)}->{(bx, by)} blocked for 300 turns')
             self._soko_last_push_t = agent.blstats.time
             return False
