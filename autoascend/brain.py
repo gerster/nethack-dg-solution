@@ -119,7 +119,9 @@ def think(agent, why):
     schema = {'type': 'OBJECT', 'properties': {
         'goal': {'type': 'STRING', 'enum': GOALS},
         'rest_below_pct': {'type': 'INTEGER'},
-        'item_actions': {'type': 'ARRAY', 'items': {'type': 'STRING', 'enum': list(menu) or ['none']}},
+        # no enum: the schema is part of the cached prefix, and the menu changes every call (dev89luna cached 6%);
+        # anything not on the menu is dropped below
+        'item_actions': {'type': 'ARRAY', 'items': {'type': 'STRING'}},
         'reason': {'type': 'STRING'}}, 'required': ['goal', 'rest_below_pct', 'item_actions', 'reason']}
     ans = gemini_consult.call(agent, prompt, schema, 'brain', thinking=2048)
     if not ans:
