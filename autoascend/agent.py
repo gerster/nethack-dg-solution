@@ -1334,6 +1334,7 @@ class Agent:
         lv.walkable[walk] = True
         lv.seen[feat | floor] = True
 
+    def wield_best_melee_weapon(self):
         # TODO: move to inventory
         item = self.inventory.get_best_melee_weapon()
         if item != self.inventory.items.main_hand:
