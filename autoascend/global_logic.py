@@ -1687,6 +1687,20 @@ class GlobalLogic:
                         # sessile memory names it.
                         if self._soko_clear_blocker(beyond, known=known):
                             return False
+                        # can't stand next to it: throw over the boulder (zap.c bhit: thrown objects pass boulders;
+                        # a mold has a few HP) -- dev37 s? green mold at soko3-2's (10,34), refused 30x, level dropped
+                        agent.inventory.items.update(force=True)
+                        ammo = agent.inventory.get_best_ranged_set()[1] or agent._feye_junk()
+                        if ammo is not None and not agent.character.prop.polymorph:
+                            if getattr(self, '_blocker_throw_logged', None) != beyond:
+                                self._blocker_throw_logged = beyond
+                                agent.log(f'SOKO throwing {ammo.text!r} over the boulder at the {known or "monster"} '
+                                          f'at {beyond}')
+                            try:
+                                agent.fire(ammo, agent.calc_direction(py, px, py + dy, px + dx))
+                            except (AgentPanic, AssertionError):
+                                agent.inventory.items.update(force=True)
+                            return False
                     # (bug fix 2026-09-29) search on EVERY refusal: it takes a turn, so a monster behind the boulder can
                     # move off (dev26rec s10xxx: a gnome behind the push, 5 instant refusals, soko1-2 dropped with 4
                     # holes left). After 30, plan again with that square blocked (2026-09-30), not give the level up.
