@@ -1729,6 +1729,19 @@ class GlobalLogic:
                             pass
                     unreachable = (agent.blstats.y, agent.blstats.x) != (py, px) if jf_config.SOKO_NETHACK_MEMORY \
                         else agent.bfs()[py, px] == -1
+                    if unreachable and jf_config.SOKO_NETHACK_MEMORY and jf_config.SOKO_TRAVEL_WALK and \
+                            agent.bfs()[py, px] != -1:
+                        # (2026-09-30) '_' travel stops as soon as a hostile comes into view (hack.c lookaround), so
+                        # next to the zoo it rarely arrives -- not 'unreachable': walk our own path instead (probe of
+                        # dev56 s10314: plain floor with a floor path, written off after 300 turns, level dropped)
+                        try:
+                            agent.go_to(py, px)
+                        except (AgentPanic, AssertionError):
+                            pass
+                        if (agent.blstats.y, agent.blstats.x) == (py, px):
+                            self.__dict__.get('_endgame_unreach', {}).pop((lv.key(), (py, px), B0, holes0), None)
+                            return False
+                        unreachable = True
                     if unreachable:
                         if self._soko_clear_blocker((py, px)):
                             return False
