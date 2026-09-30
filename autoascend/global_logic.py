@@ -1429,6 +1429,8 @@ class GlobalLogic:
                 agent.inventory.scare_labels.add(label)
                 agent.log(f'SOKO scare monster is labeled {label!r} (the scroll on the prize square, sokoban.des)')
 
+    _SOKO_FILLABLE = frozenset({SS.S_hole, SS.S_pit, SS.S_spiked_pit, SS.S_trap_door})
+
     def _soko_clear_phantoms(self, lv):
         """(bug fix 2026-09-29) The puzzle's holes are the official ones (sokoban.des; no random traps in Sokoban): a
         remembered trap anywhere else is not a hole to fill. dev27rec s19126: a 'trap door' the fall memory wrote on
@@ -1447,11 +1449,15 @@ class GlobalLogic:
                 self._phantom_refused = (lv.key(), len(extra))
                 self.agent.log(f'SOKO {len(extra)} traps off the official holes: map placement distrusted')
             return None
+        # (2026-09-30) an extra REAL hole/pit is a hole to fill too: s10313's hole on soko3-1's door square is the only
+        # way to the up stairs (dev35: solved level, 7666 turns stuck). The fall memory no longer invents traps in
+        # Sokoban, so a hole/pit glyph off the official list is real; other trap kinds stay ignored.
+        fillable = {q for q in extra if lv.objects[q] in self._SOKO_FILLABLE}
         logged = self.__dict__.setdefault('_extra_traps_logged', {})
         if extra and logged.get(lv.key()) != extra:
             logged[lv.key()] = frozenset(extra)
-            self.agent.log(f'SOKO traps off the official holes (not puzzle holes, still avoided): {sorted(extra)}')
-        return oholes
+            self.agent.log(f'SOKO traps off the official holes: {sorted(extra)}, to fill: {sorted(fillable)}')
+        return frozenset(oholes | fillable)
 
     def _soko_puzzle_open(self, lv):
         """True while a puzzle hole is still open: a trap glyph or a remembered hole on an official hole square (any
@@ -1466,7 +1472,9 @@ class GlobalLogic:
             # the memory is stale -- the level is solved. A mimic counted as a boulder only raises the estimate.
             bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else \
                 utils.isin(self.agent.glyphs, G.BOULDER)
-            if self._soko_expected_holes(lv, int(bmap.sum())) == 0:
+            left = {q for q in oholes if traps[q]} | (set(getattr(lv, 'soko_holes', ())) & oholes)
+            only_official = left <= self._soko_official_match(lv)[3]   # an extra (dug) hole took no boulder
+            if only_official and self._soko_expected_holes(lv, int(bmap.sum())) == 0:
                 if getattr(self, '_zero_holes_logged', None) != lv.key():
                     self._zero_holes_logged = lv.key()
                     self.agent.log(f'SOKO boulder count says 0 holes left: remembered holes are stale, level solved')
@@ -1537,6 +1545,8 @@ class GlobalLogic:
         agent = self.agent
         bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else utils.isin(agent.glyphs, G.BOULDER)
         exp = self._soko_expected_holes(lv, int(bmap.sum()))
+        ohs = self._soko_official_match(lv)[3] or frozenset()
+        holes0 = frozenset(holes0) & ohs          # an extra (dug) hole took no boulder: official ones only
         if exp is None or len(holes0) <= exp:
             return None
         t = agent.blstats.time
