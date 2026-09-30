@@ -7,6 +7,7 @@ The board goes in as a cropped (x, y) grid built from our floor map; the answer 
 own model and turned into the cached push-plan map of _soko_endgame_push: {(boulders, holes): (stand square, push dir)}.
 The bot's own go_to walks between pushes, so a monster or a surprise only means the next (boulders, holes) key misses
 and the board is solved again from the new position."""
+import json
 import time
 
 from .glyph import SS
@@ -83,6 +84,8 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
     dt = time.time() - t
     if r.get('status') != 'solved':
         log(f'SOKO RECOVER {r.get("status")}: {r.get("reason")} ({len(B0)} boulders, {len(holes0)} holes, {dt:.1f}s)')
+        # the exact board it refused, one line, for offline replay (failures are cached: once per board)
+        log('SOKO RECOVER obs ' + json.dumps(obs, separators=(',', ':')))
         return None
     plan, n, left = plan_map(r['commands'], B0, holes0, P0)
     if left or not n:
