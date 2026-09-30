@@ -215,6 +215,29 @@ def _ollama(agent, prompt, schema, tag, timeout=600):
     return json.loads(d['message']['content'])
 
 
+def _openai(agent, prompt, schema, tag, timeout=120):
+    """(2026-09-30) JF_LLM=openai: OpenAI Responses API (JF_LLM_MODEL, default gpt-5.6-luna -- 18/20 on the NetHack
+    quiz), JSON-schema output; the static context goes first so OpenAI's automatic prefix caching applies."""
+    key = open(os.path.expanduser('~/.config/openai/key')).read().strip()
+    static, _, dynamic = prompt.partition(SPLIT)
+    body = {'model': os.environ.get('JF_LLM_MODEL', 'gpt-5.6-luna'),
+            'instructions': (static or 'You advise a NetHack 3.6.7 bot.'), 'input': dynamic or prompt,
+            'text': {'format': {'type': 'json_schema', 'name': 'plan', 'schema': _json_schema(schema), 'strict': True}}}
+    if os.environ.get('JF_LLM_EFFORT'):
+        body['reasoning'] = {'effort': os.environ['JF_LLM_EFFORT']}
+    req = urllib.request.Request('https://api.openai.com/v1/responses', data=json.dumps(body).encode(),
+                                 headers={'Content-Type': 'application/json', 'Authorization': f'Bearer {key}'})
+    d = json.load(urllib.request.urlopen(req, timeout=timeout))
+    u = d.get('usage') or {}
+    cached = (u.get('input_tokens_details') or {}).get('cached_tokens', 0)
+    st = agent.__dict__.setdefault('_llm_usage', {'in': 0, 'cached': 0, 'out': 0, 'calls': 0})
+    st['in'] = st.get('in', 0) + u.get('input_tokens', 0); st['cached'] = st.get('cached', 0) + cached
+    st['out'] = st.get('out', 0) + u.get('output_tokens', 0); st['calls'] = st.get('calls', 0) + 1
+    agent.log(f'LLM openai {body["model"]} {tag}: in={u.get("input_tokens")} cached={cached} out={u.get("output_tokens")}')
+    txt = ''.join(c.get('text', '') for o in d.get('output', []) if o.get('type') == 'message' for c in o.get('content', []))
+    return json.loads(txt)
+
+
 def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     """One LLM call with a JSON response schema (Gemini by default; JF_LLM=haiku|sonnet for Claude). Returns the
     parsed dict or None (logged)."""
@@ -222,11 +245,12 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 30)):   # per-game cap (cost)
         return None
     agent._gemini_calls = n + 1
-    if os.environ.get('JF_LLM') in ('haiku', 'sonnet', 'cli', 'ollama'):
+    if os.environ.get('JF_LLM') in ('haiku', 'sonnet', 'cli', 'ollama', 'openai'):
         try:
             llm = os.environ.get('JF_LLM')
             ans = (_claude_cli(agent, prompt, schema, tag) if llm == 'cli' else
                    _ollama(agent, prompt, schema, tag) if llm == 'ollama' else
+                   _openai(agent, prompt, schema, tag) if llm == 'openai' else
                    _claude(agent, prompt, schema, tag, timeout=60))
         except Exception as e:  # noqa: BLE001
             agent.log(f'LLM {tag} failed ({type(e).__name__}: {str(e)[:100]})')
