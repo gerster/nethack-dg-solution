@@ -1303,9 +1303,37 @@ class Agent:
                              f'traps shown {tr[:12]}')
                 self.update_level()
                 self.step(A.Command.ESC)
+                if shown and jf_config.TERRAIN_BARE:
+                    self._terrain_bare_view()
         return shown
 
-    def wield_best_melee_weapon(self):
+    def _terrain_bare_view(self):
+        """(2026-09-30, David) #terrain option a: the known map with monsters, objects AND traps hidden -- the real
+        floor, doors and stairs under items and monsters (a staircase under a dropped item is invisible on the normal
+        screen). Fills only squares the normal screen covers with an object or monster; never touches trap memory."""
+        lv = self.current_level()
+        before = self.glyphs.copy()
+        covered = (utils.isin(before, G.MONS) | np.vectorize(lambda g: bool(nh.glyph_is_object(int(g))))(before)) & \
+            ~utils.isin(before, G.BOULDER)      # floor under a boulder is not walkable
+        self.type_text('#te')
+        self.step(A.MiscAction.MORE, iter('a'))
+        if 'known terrain' not in bytes(self.last_observation['tty_chars'][0]).decode('latin1'):
+            self.step(A.Command.ESC)
+            return
+        bare = self.glyphs.copy()
+        self.step(A.Command.ESC)
+        keep_trap = utils.isin(lv.objects, G.TRAPS)
+        feat = utils.isin(bare, G.STAIR_UP, G.STAIR_DOWN, G.ALTAR, G.FOUNTAIN, G.DOOR_OPENED, G.DOOR_CLOSED) & covered & ~keep_trap
+        floor = utils.isin(bare, G.FLOOR) & covered & ~keep_trap
+        new_feat = feat & (lv.objects != bare)
+        if new_feat.any():
+            self.log(f'TERRAIN bare view: features under items/monsters at '
+                     f'{[(int(y), int(x)) for y, x in zip(*new_feat.nonzero())][:8]}')
+        lv.objects[feat | floor] = bare[feat | floor]
+        walk = floor | (feat & ~utils.isin(bare, G.DOOR_CLOSED))
+        lv.walkable[walk] = True
+        lv.seen[feat | floor] = True
+
         # TODO: move to inventory
         item = self.inventory.get_best_melee_weapon()
         if item != self.inventory.items.main_hand:
