@@ -4,6 +4,7 @@ import re
 from functools import partial
 from itertools import chain
 
+import collections
 import nle.nethack as nh
 import numpy as np
 from nle.nethack import actions as A
@@ -1992,7 +1993,8 @@ class Inventory:
             si = level.shop_interior
             _trace(f'no food for sale seen/reachable [interior {int(si.sum())} sq, with items '
                    f'{int((si & (level.item_count > 0)).sum())}, reachable {int((si & (dis >= 0)).sum())}, types '
-                   f'{sorted(set(int(t) for t in level.shop_type[si]))}]')
+                   f'{sorted(set(int(t) for t in level.shop_type[si]))}, items '
+                   f'{collections.Counter((int(i.category), bool(i.price), i.shop_status) for y, x in zip(*(si & (level.item_count > 0)).nonzero()) for i in (level.items[y, x] or [])).most_common(4)}]')
             yield False
         _, y, x, name, price = target
         key = (level.dungeon_number, level.level_number, y, x)
