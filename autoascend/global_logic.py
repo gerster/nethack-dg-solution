@@ -1502,11 +1502,14 @@ class GlobalLogic:
             return None
         t = agent.blstats.time
         y0, x0 = agent.blstats.y, agent.blstats.x
-        seen = lv.__dict__.setdefault('soko_hole_seen', {})
+        # looked at once per board state (boulder and hole counts): being next to a hole BEFORE it was filled says
+        # nothing (the replay of s10308 had stood by (7,33) while filling the column)
+        state = (int(bmap.sum()), len(holes0))
+        seen = lv.__dict__.setdefault('soko_hole_seen', set())
         for h in holes0:
             if max(abs(h[0] - y0), abs(h[1] - x0)) <= 1:
-                seen[h] = t
-        todo = [h for h in holes0 if t - seen.get(h, -10 ** 9) > 300]
+                seen.add((h, state))
+        todo = [h for h in holes0 if (h, state) not in seen]
         if not todo:
             return None
         dis = agent.bfs()
@@ -1515,6 +1518,7 @@ class GlobalLogic:
                       ((h[0] + a, h[1] + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b)
                       if 0 <= q[0] < H and 0 <= q[1] < W and dis[q] >= 0)
         if not near:
+            seen.update((h, state) for h in todo)   # none reachable: trust the memory for this state
             return None
         _, q, h = near[0]
         if getattr(self, '_stale_logged', None) != (lv.key(), h):
@@ -1523,7 +1527,7 @@ class GlobalLogic:
         try:
             agent.go_to(*q)
         except (AgentPanic, AssertionError):
-            seen[h] = t      # can't get there: don't insist
+            seen.add((h, state))      # can't get there: don't insist
         return False
 
     def _soko_endgame_push(self, exit_to=None):
