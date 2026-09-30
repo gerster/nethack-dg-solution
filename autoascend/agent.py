@@ -2320,9 +2320,11 @@ class Agent:
             if mon.mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS:
                 walkable[my, mx] = False
         if jf_config.SESSILE_MEMORY and level.sessile:
-            # ...also while out of sight (see _update_level_sessile)
+            # ...also while out of sight (see _update_level_sessile) -- but not in Sokoban (lit throughout: a monster
+            # there would show), where a stale square cut the solver's pushes off (2026-09-29)
+            soko_lit = level.dungeon_number == Level.SOKOBAN
             for (my, mx) in level.sessile:
-                if (my, mx) != (y, x):
+                if (my, mx) != (y, x) and not soko_lit:
                     walkable[my, mx] = False
 
         walkable_diagonally = walkable & ~utils.isin(level.objects, G.DOORS) & (level.objects != -1) \
