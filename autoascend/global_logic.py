@@ -344,6 +344,18 @@ class GlobalLogic:
     def solve_sokoban_strategy(self):
         # TODO: refactor
         self._soko_learn_scare(self.agent.current_level())
+        prize = self._soko_prize_below(self.agent.current_level())
+        if prize:
+            # (2026-09-30) on a prize closet square with a bag / amulet underfoot: take it (dev34/35 s?: stood on the
+            # prize square at T20516, the pile also holds the cursed scare monster, and the prize stayed on the floor)
+            yield True
+            self.agent.log(f'SOKO picking up the prize: {[i.text for i in prize]}')
+            try:
+                self.agent.inventory.pickup(prize)
+            except (AgentPanic, AssertionError) as e:
+                self.agent.log(f'SOKO prize pickup failed: {e}')
+                self._prize_pick_failed = self.agent.blstats.time
+            return
         if not self._soko_puzzle_open(self.agent.current_level()):   # official holes only (_soko_clear_phantoms)
             yield False
         yield True
@@ -1391,6 +1403,16 @@ class GlobalLogic:
                                      official_floor.places if off is not None else frozenset())
         return hit[:4]
 
+    def _soko_prize_below(self, lv):
+        """Bags / amulets on the top level's prize closet square we stand on (sokoban.des $place[0])."""
+        if lv.key() != (Level.SOKOBAN, 1) or self.agent.blstats.time - getattr(self, '_prize_pick_failed', -999) < 50:
+            return []
+        hit = self.__dict__.get('_soko_official', {}).get(lv.key())
+        if not hit or (self.agent.blstats.y, self.agent.blstats.x) not in hit[5]:
+            return []
+        return [i for i in (self.agent.inventory.items_below_me or []) if i.text and
+                (' bag' in i.text or 'amulet' in i.text) and i.shop_status != Item.UNPAID]
+
     def _soko_learn_scare(self, lv):
         """SOKO_SCARE: standing on a top-level prize closet square, a scroll there is the des file's cursed scare
         monster -- remember its label (power.is_known_scare reads inventory.scare_labels)."""
@@ -1595,16 +1617,26 @@ class GlobalLogic:
                 # cached plan replayed it ~90k times (dev5/dev1/boh2 seed games at 18 steps per turn). After 5 refusals
                 # drop the plan and give this position up like the search path does.
                 if agent.blstats.time == t0 and (agent.blstats.y, agent.blstats.x) == (py, px):
+                    beyond = (py + 2 * dy, px + 2 * dx)
+                    gb = agent.glyphs[beyond] if 0 <= beyond[0] < H and 0 <= beyond[1] < W else None
+                    if gb is not None and MON.is_monster(gb) and MON.permonst(gb).mname in self._SOKO_MELEE_OK:
+                        # (2026-09-30) a mold / blob beyond the boulder (dev35 s?: a green mold, 30 refusals, soko3-2
+                        # dropped): go next to it and fight it -- molds never move
+                        if self._soko_clear_blocker(beyond):
+                            return False
                     # (bug fix 2026-09-29) search on EVERY refusal: it takes a turn, so a monster behind the boulder can
                     # move off (dev26rec s10xxx: a gnome behind the push, 5 instant refusals, soko1-2 dropped with 4
-                    # holes left). Give up after 30, like the search path below.
+                    # holes left). After 30, plan again with that square blocked (2026-09-30), not give the level up.
                     n = self.__dict__.setdefault('_endgame_refused', {})
                     n[fail_key] = n.get(fail_key, 0) + 1
                     agent.search()
                     if n[fail_key] >= 30:
                         plan.pop((B0, holes0), None)
-                        self.__dict__.setdefault('_endgame_giveup', set()).add(fail_key)
-                        agent.log(f'SOKO endgame push {(py, px)}+{(dy, dx)} refused 30x: plan dropped')
+                        blocks = lv.__dict__.setdefault('soko_blocks', set())
+                        if beyond in blocks:
+                            self.__dict__.setdefault('_endgame_giveup', set()).add(fail_key)
+                        blocks.add(beyond)
+                        agent.log(f'SOKO endgame push {(py, px)}+{(dy, dx)} refused 30x: plan dropped, {beyond} blocked')
             except (AgentPanic, AssertionError):
                 agent.search()
             return False
