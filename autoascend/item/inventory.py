@@ -1709,11 +1709,14 @@ class Inventory:
                 if item.shop_status != Item.FOR_SALE or not item.is_unambiguous():
                     continue
                 nutrition = self.BUY_FOOD_NUTRITION.get(item.object.name)
-                if nutrition is None or not item.price or item.price > gold:
+                # (2026-09-30) the shown price is for the whole stack ('2 food rations (for sale, 120 zorkmids)'); we
+                # buy one, so compare the unit price with our gold
+                unit = item.price / max(1, item.count or 1) if item.price else None
+                if nutrition is None or not unit or unit > gold:
                     continue
-                score = nutrition / item.price - dis[y, x] / 1000
+                score = nutrition / unit - dis[y, x] / 1000
                 if best is None or score > best[0]:
-                    best = (score, int(y), int(x), item.object.name, item.price)
+                    best = (score, int(y), int(x), item.object.name, unit)
         return best
 
     def pay_or_drop_unpaid(self):
