@@ -2589,7 +2589,8 @@ class GlobalLogic:
                 continue
             if i.category == nh.WAND_CLASS and not agent.inventory.is_known_empty(i):
                 opts[f'zap {letter} ({i.text}) toward the boulder'] = ('zap', i)
-                if not i.is_unambiguous():
+                if not i.is_unambiguous() and i.glyphs[0] not in self.__dict__.setdefault('_gem_etested', set()) and \
+                        i.glyphs[0] not in agent.inventory.item_manager._already_engraved_glyphs:
                     opts[f'engrave-test {letter} ({i.text})'] = ('etest', i)
         for i in items:
             if len(opts) >= 24:
@@ -2623,6 +2624,7 @@ class GlobalLogic:
                 agent.log(f'GEMINI pinned result: {m[:100]!r}')
             elif verb == 'etest':
                 im = agent.inventory.item_manager
+                self._gem_etested.add(item.glyphs[0])
                 with agent.atom_operation():
                     types = agent.inventory._engrave_single_wand(item)
                 if types is not None:
