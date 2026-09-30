@@ -2368,8 +2368,15 @@ class GlobalLogic:
                 _, (qy, qx), (my, mx), t0 = sf
                 tg = agent.glyphs[my, mx]
                 seen_mon = MON.is_monster(tg)
+                if seen_mon:
+                    self._bh_side_revealed = sf
                 present = seen_mon
-                if not seen_mon and (tg in G.INVISIBLE_MON or nh.glyph_is_object(int(tg))):
+                if not seen_mon and nh.glyph_is_object(int(tg)) and tg not in G.BOULDER and \
+                        getattr(self, '_bh_side_revealed', None) != sf:
+                    # not revealed yet: Far Look only reads the disguise ('an iron wand', dbg77) -- an item that
+                    # refuses a boulder IS the mimic; attack it
+                    present = True
+                elif not seen_mon and (tg in G.INVISIBLE_MON or nh.glyph_is_object(int(tg))):
                     # ask the game what is there (Far Look), at most every 5 turns: an 'I' may be stale after the kill
                     # and an 'item' may be a mimic or the corpse
                     lk = getattr(self, '_bh_side_look', (None, -99, ''))
