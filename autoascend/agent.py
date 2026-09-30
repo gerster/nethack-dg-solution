@@ -3391,6 +3391,14 @@ class Agent:
             mask = utils.isin(self.glyphs, G.SWALLOW)
             if not mask.any():
                 break
+            bl = self.blstats
+            if jf_config.ENGULF_PRAY and (bl.hitpoints < bl.max_hitpoints / 7 or bl.hitpoints < 6) and \
+                    self.is_safe_to_pray():
+                # (2026-09-30) pray.c: HP < 1/7 max (or < 6) is major trouble, fixed by prayer even while engulfed --
+                # dev79 s83029 hit the ochre jelly from inside at 12/86 HP and its acid splash killed us
+                self.log(f'ENGULFED at {bl.hitpoints}/{bl.max_hitpoints} HP: praying instead of attacking')
+                self.pray()
+                continue
             assert self.melee_attack(*list(zip(*mask.nonzero()))[0])
 
     _NUT_FINISH = re.compile(r"You finish eating (?:the |a |an )?(.+?)[.!]")
