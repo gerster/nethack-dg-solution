@@ -1821,6 +1821,10 @@ class GlobalLogic:
                         if beyond in blocks:
                             self.__dict__.setdefault('_endgame_giveup', set()).add(fail_key)
                         blocks.add(beyond)
+                        # (2026-09-30) start the count afresh: kept, a re-plan through the same push was refused at once
+                        # and blocked again -- 80 s of solver search per game turn (dev58a: a 20->60 s search loop)
+                        n.pop(fail_key, None)
+                        self._endgame_refused_t.pop(fail_key, None)
                         agent.log(f'SOKO endgame push {(py, px)}+{(dy, dx)} refused 30x: plan dropped, {beyond} blocked')
             except (AgentPanic, AssertionError):
                 agent.search()
