@@ -1502,6 +1502,10 @@ class DiveLogic:
             yield False
         resting = self._elbereth_resting
         threshold = ELBERETH_REST_UNTIL if resting else ELBERETH_REST_BELOW
+        if not resting and jf_config.SOKO_TOP_REST and agent.current_level().key() == (Level.SOKOBAN, 1):
+            # (2026-09-30) the top level's zoo pours out while we fight in its doorway: rest on Elbereth from 60% HP
+            # there, not 40% (dev80 s10290: 38/86 = 44% entering the zoo -> engulfed by an ochre jelly, dead)
+            threshold = max(threshold, jf_config.SOKO_TOP_REST)
         # (2026-09-30) FAST_KILLER_VIGIL: a fast hitter that respects Elbereth (a leocrotta: speed 18, 3 attacks) flees
         # off the rest radius and is back before we can react -- dev64 s10313 walked off its Elbereth at 50/74 HP two
         # turns after 'The leocrotta turns to flee', re-engraved next to it and took 31+19 in one turn (dead). 17 of 44
