@@ -341,6 +341,28 @@ class GlobalLogic:
 
     @utils.debug_log('solving sokoban')
     @Strategy.wrap
+    def _stop_after_soko(self):
+        """(2026-09-30) JF_STOP_AFTER_SOKO=1 (dev runs only): end the game once the tour is past Sokoban -- the funnel
+        runs don't need the dive, and it doubled their length. #quit, then answer the prompts."""
+        if os.environ.get("JF_STOP_AFTER_SOKO") != "1" or self.milestone <= Milestone.SOLVE_SOKOBAN or \
+                getattr(self, '_stopping', False):
+            return
+        self._stopping = True
+        self.agent.log(f'STOP after Sokoban (JF_STOP_AFTER_SOKO): quitting at milestone {self.milestone.name}')
+        try:
+            with self.agent.atom_operation():
+                self.agent.step(A.Command.QUIT)
+                for _ in range(6):
+                    m = (self.agent.single_message or '') + (self.agent.message or '')
+                    if 'Really quit' in m:
+                        self.agent.step('y')
+                    elif 'possessions identified' in m or 'DYWYPI' in m:
+                        self.agent.step('q')
+                    else:
+                        self.agent.step(A.Command.ESC)
+        except Exception as e:  # noqa: BLE001 -- the episode is over
+            self.agent.log(f'STOP: {type(e).__name__}')
+
     def solve_sokoban_strategy(self):
         # TODO: refactor
         self._soko_learn_scare(self.agent.current_level())
@@ -571,6 +593,7 @@ class GlobalLogic:
                 self._soko_drop('sokomap unsolvable')
             self.agent.stats_logger.log_event('sokoban_dropped')
             self.milestone = Milestone(int(self.milestone) + 1)
+            self._stop_after_soko()
             raise AgentPanic('sokomap unsolvable')
 
     @Strategy.wrap
@@ -834,6 +857,7 @@ class GlobalLogic:
             return False
         self.agent.log(f'SOKO budget spent ({self.agent.blstats.time - since} turns): on to Mines\' End')
         self.milestone = Milestone.FIND_MINES_END
+        self._stop_after_soko()
         return True
 
     @utils.debug_log('go_to_sokoban')
@@ -2913,6 +2937,7 @@ class GlobalLogic:
         self.__dict__.setdefault('_soko_dropped', set()).add(lv)
         self.agent.stats_logger.log_event('sokoban_dropped')
         self.milestone = Milestone(int(self.milestone) + 1)
+        self._stop_after_soko()
         raise AgentPanic(f'sokoban level dropped: {reason}')
 
     _BT_PRIZE = {'soko-4a': [(42, 15), (42, 17), (42, 19)], 'soko-4b': [(42, 14), (42, 16), (42, 18)]}  # (x, tty row)
@@ -3325,12 +3350,14 @@ class GlobalLogic:
                     if self.milestone == Milestone.FIND_GNOMISH_MINES:
                         self.mines_not_found = True
                     self.milestone = skip
+                    self._stop_after_soko()
                     self._stall_anchor = None
                     continue
                 if self.milestone == Milestone.FIND_SOKOBAN and \
                         self.agent.current_level().dungeon_number != Level.SOKOBAN:
                     self.agent.log('TOUR no Sokoban entrance within the search budget: on to Mines\' End')
                     self.milestone = Milestone.FIND_MINES_END
+                    self._stop_after_soko()
                     continue
                 if self.milestone == Milestone.FIND_GNOMISH_MINES and \
                         self.agent.current_level().dungeon_number != Level.GNOMISH_MINES:
@@ -3341,6 +3368,7 @@ class GlobalLogic:
                     continue
                 was = self.milestone
                 self.milestone = Milestone(int(self.milestone) + 1)
+                self._stop_after_soko()
                 if os.environ.get("JF_SOKO_FIRST") == "1" and was == Milestone.BE_ON_FIRST_LEVEL:
                     # (ours) Sokoban first: its entrance is on the way down the main dungeon; the Mines -> Minetown ->
                     # back out -> Oracle trip killed or stalled ~half the games at XL8-10. Mines' End (via Minetown)
@@ -3350,6 +3378,7 @@ class GlobalLogic:
                 if jf_config.SKIP_SOKOBAN and self.milestone in (Milestone.FIND_SOKOBAN, Milestone.SOLVE_SOKOBAN) \
                         and self.agent.character.race in (Character.DWARF, Character.GNOME):
                     self.milestone = Milestone.FIND_MINES_END
+                    self._stop_after_soko()
                 continue
 
 
