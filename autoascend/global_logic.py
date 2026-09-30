@@ -1522,16 +1522,20 @@ class GlobalLogic:
     _SOKO_MELEE_OK = frozenset({'acid blob', 'yellow mold', 'green mold', 'red mold', 'brown mold', 'blue jelly',
                                 'spotted jelly', 'lichen'})
 
-    def _soko_clear_blocker(self, target):
+    def _soko_clear_blocker(self, target, known=None):
         """A melee-safe slow monster keeps us from the plan's next square `target`: walk next to it and force-fight it
-        (at >= 60% HP; else wait a turn). True: acted."""
+        (at >= 60% HP; else wait a turn). `known`: its name from the sessile memory when it sits out of sight (behind a
+        boulder: dev36 s? green mold, the glyph there wasn't a monster). True: acted."""
         agent = self.agent
         bl = agent.blstats
-        mons = [(max(abs(y - target[0]), abs(x - target[1])), y, x, m.mname)
-                for (_, y, x, m, _) in agent.get_visible_monsters() if m.mname in self._SOKO_MELEE_OK]
-        if not mons:
-            return False
-        _, my, mx, name = min(mons)
+        if known is not None:
+            my, mx, name = target[0], target[1], known
+        else:
+            mons = [(max(abs(y - target[0]), abs(x - target[1])), y, x, m.mname)
+                    for (_, y, x, m, _) in agent.get_visible_monsters() if m.mname in self._SOKO_MELEE_OK]
+            if not mons:
+                return False
+            _, my, mx, name = min(mons)
         if bl.hitpoints < 0.6 * bl.max_hitpoints or \
                 (name in ('brown mold', 'blue jelly') and agent.character.role != Character.VALKYRIE):
             agent.search()   # heal first (brown mold / blue jelly: cold, safe only for the cold-resistant Valkyrie)
@@ -1665,10 +1669,13 @@ class GlobalLogic:
                 if agent.blstats.time == t0 and (agent.blstats.y, agent.blstats.x) == (py, px):
                     beyond = (py + 2 * dy, px + 2 * dx)
                     gb = agent.glyphs[beyond] if 0 <= beyond[0] < H and 0 <= beyond[1] < W else None
-                    if gb is not None and MON.is_monster(gb) and MON.permonst(gb).mname in self._SOKO_MELEE_OK:
-                        # (2026-09-30) a mold / blob beyond the boulder (dev35 s?: a green mold, 30 refusals, soko3-2
-                        # dropped): go next to it and fight it -- molds never move
-                        if self._soko_clear_blocker(beyond):
+                    ses = getattr(lv, 'sessile', {}).get(beyond)
+                    known = ses[2] if ses and len(ses) > 2 and ses[2] in self._SOKO_MELEE_OK else None
+                    if (gb is not None and MON.is_monster(gb) and MON.permonst(gb).mname in self._SOKO_MELEE_OK) or known:
+                        # (2026-09-30) a mold / blob beyond the boulder (dev35/36: a green mold, 30 refusals, soko3-2
+                        # dropped): go next to it and fight it -- molds never move. Out of sight behind the boulder, the
+                        # sessile memory names it.
+                        if self._soko_clear_blocker(beyond, known=known):
                             return False
                     # (bug fix 2026-09-29) search on EVERY refusal: it takes a turn, so a monster behind the boulder can
                     # move off (dev26rec s10xxx: a gnome behind the push, 5 instant refusals, soko1-2 dropped with 4
