@@ -3054,6 +3054,17 @@ class Agent:
             yield False
         yield True
         self._unbox_since = (here, self.blstats.time)   # one round per 100 turns
+        if soko and jf_config.SOKO_RECOVER:
+            # (bug fix 2026-09-29) boxed in on a Sokoban level is just a board position: the whole-board solver plans
+            # from here. dev27rec s10283: UNBOX pushed one boulder blind and broke another (Luck -1), the level was
+            # never touched again and the game sat 10000 turns on it until a leocrotta killed it.
+            try:
+                r = self.global_logic._soko_endgame_push()
+            except (AgentPanic, AssertionError):
+                r = None
+            if r is not None:
+                self.log(f'UNBOX boxed in on a Sokoban level at {(y0, x0)}: following the solver plan instead')
+                return
         self.log(f'UNBOX boxed in by {len(boulders)} boulder(s) at {(y0, x0)}: pushing')
         for y, x in boulders:
             try:
