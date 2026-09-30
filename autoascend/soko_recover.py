@@ -124,7 +124,18 @@ def legal_on_obs(obs, keys):
         x, y = nx, ny
     return None
 
-def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log):
+_LONG_PENDING = set()   # boards whose long search runs on the next call, alone in its step
+_LONG_DONE = set()
+
+
+def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log,
+          allow_retry=False):
+    key_ = (level_id, frozenset(B0), frozenset(holes0))
+    if key_ in _LONG_PENDING:
+        _LONG_PENDING.discard(key_)
+        _LONG_DONE.add(key_)
+        seconds = min(3 * seconds, max(5, float(os.environ.get('JF_HANG_TIMEOUT', 70)) - 15))
+        log(f'SOKO RECOVER long search now: {seconds:.0f}s')
     """Returns the plan map, or None (unsolved / refused input; the reason is logged)."""
     holes0 = frozenset(holes0) - frozenset(B0)     # as in observation(): the boulder wins
     built = observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id)
@@ -142,6 +153,13 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
             # restarted mid-Sokoban and lost its plan/level memory -> 'sokomap unsolvable', level dropped (dev93 s8336)
             budget = float(os.environ.get('JF_HANG_TIMEOUT', 70)) - (time.time() - t) - 15
             retry = min(3 * seconds, budget)
+            key = (level_id, frozenset(B0), frozenset(holes0))
+            if allow_retry and retry < 3 * seconds and key not in _LONG_DONE:
+                # not enough watchdog time left in this step: ask the caller to take a turn, then run the long search
+                # on its own (the watchdog restarts with every game action)
+                _LONG_PENDING.add(key)
+                log(f'SOKO RECOVER search_limit at {seconds}s: long search deferred to the next step')
+                return 'RETRY'
             if retry < 5:
                 log(f'SOKO RECOVER search_limit at {seconds}s: no time left for a retry (hang watchdog)')
             else:
