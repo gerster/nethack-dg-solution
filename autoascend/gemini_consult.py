@@ -25,6 +25,10 @@ def playbook(name):
 
 
 def state_text(agent):
+    try:
+        agent.inventory.items.update(force=True)     # a fresh inventory for every Gemini prompt
+    except Exception:  # noqa: BLE001
+        pass
     bl = agent.blstats
     inv = []
     for i in agent.inventory.items:

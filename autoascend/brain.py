@@ -92,6 +92,11 @@ def do_item(agent, verb, item):
 def think(agent, why):
     """Ask for a plan; store it on agent._brain_plan. Returns the plan or None."""
     from .global_logic import Milestone
+    # (2026-09-30, David) Gemini must see the real inventory: re-read it from the game first (no game time)
+    try:
+        agent.inventory.items.update(force=True)
+    except (AgentPanic, AssertionError) as e:
+        agent.log(f'BRAIN inventory refresh failed: {e}'[:120])
     gl = agent.global_logic
     lv = agent.current_level()
     soko_done = int(gl.milestone) > int(Milestone.SOLVE_SOKOBAN)
