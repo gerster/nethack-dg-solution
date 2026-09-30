@@ -74,6 +74,55 @@ def plan_map(keys, B0, holes0, P0, forbid=()):
     return plan, len(plan), len(Hs), bad
 
 
+
+def legal_on_obs(obs, keys):
+    """(2026-09-30) Replay the keys on the observation under hack.c's Sokoban movement rules (test_move: no diagonal
+    squeeze between two wall-or-boulder squares, cant_squeeze_thru() is 3 in Sokoban; no diagonal into or out of an
+    intact doorway; no walking into a hole; pushes orthogonal onto floor or a hole). Returns None when legal, else the
+    index and reason of the first illegal key. dev39/replay s10295: a plan's stand square was reachable only by a
+    diagonal squeeze past a boulder, and go_to never got there."""
+    T = obs['terrain']
+    H, W = len(T), len(T[0])
+    doors = {tuple(d['position']): d['state'] for d in obs['doors']}
+    B = {tuple(b) for b in obs['boulders']}
+    Hs = {tuple(t['position']) for t in obs['traps']}
+    x, y = obs['player']
+
+    def floor(qx, qy):
+        if not (0 <= qx < W and 0 <= qy < H):
+            return False
+        c = T[qy][qx]
+        return c in '.<>' or (c == '+' and doors.get((qx, qy)) not in ('closed', 'locked'))
+
+    intact = lambda qx, qy: T[qy][qx] == '+' and doors.get((qx, qy)) in ('open', 'closed', 'locked')
+    solid = lambda qx, qy: not floor(qx, qy) or (qx, qy) in B
+    D = {'h': (-1, 0), 'l': (1, 0), 'k': (0, -1), 'j': (0, 1), 'y': (-1, -1), 'u': (1, -1), 'b': (-1, 1), 'n': (1, 1)}
+    for i, k in enumerate(keys):
+        dx, dy = D[k]
+        nx, ny = x + dx, y + dy
+        if not floor(nx, ny):
+            return i, f'{k} into rock at {(nx, ny)}'
+        if dx and dy:
+            if (nx, ny) in B:
+                return i, f'{k} diagonal push at {(nx, ny)}'
+            if intact(x, y) or intact(nx, ny):
+                return i, f'{k} diagonal through a doorway at {(x, y)}->{(nx, ny)}'
+            if solid(x + dx, y) and solid(x, y + dy):
+                return i, f'{k} squeeze between {(x + dx, y)} and {(x, y + dy)}'
+        if (nx, ny) in Hs:
+            return i, f'{k} walks into the hole at {(nx, ny)}'
+        if (nx, ny) in B:
+            tx, ty = nx + dx, ny + dy
+            if not floor(tx, ty) or (tx, ty) in B:
+                return i, f'{k} push blocked at {(tx, ty)}'
+            B.discard((nx, ny))
+            if (tx, ty) in Hs:
+                Hs.discard((tx, ty))
+            else:
+                B.add((tx, ty))
+        x, y = nx, ny
+    return None
+
 def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log):
     """Returns the plan map, or None (unsolved / refused input; the reason is logged)."""
     holes0 = frozenset(holes0) - frozenset(B0)     # as in observation(): the boulder wins
@@ -99,6 +148,10 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         log(f'SOKO RECOVER {r.get("status")}: {r.get("reason")} ({len(B0)} boulders, {len(holes0)} holes, {dt:.1f}s)')
         # the exact board it refused, one line, for offline replay (failures are cached: once per board)
         log('SOKO RECOVER obs ' + json.dumps(obs, separators=(',', ':')))
+        return None
+    ill = legal_on_obs(obs, r['commands'])
+    if ill is not None:
+        log(f'SOKO RECOVER plan rejected: key {ill[0]} of {len(r["commands"])} is illegal on our board ({ill[1]})')
         return None
     plan, n, left, bad = plan_map(r['commands'], B0, holes0, P0, forbid=set(stairs_up) - {tuple(P0)})
     if left or not n:
