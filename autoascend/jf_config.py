@@ -485,6 +485,7 @@ SOKO_BLOCK_CLEAR = True   # (2026-09-30) a blocked Sokoban square shown as lit e
 TERRAIN_BARE = False   # (2026-09-30, David) every #terrain check also reads option a (no monsters/objects/traps): floor, doors and stairs under items
 FAST_KILLER_VIGIL = True   # (2026-09-30) stay on Elbereth while a fast deadly Elbereth-respecting monster was seen within 20 turns
 SOKO_MIMIC_FIGHT = True   # (2026-09-30) a refused Sokoban push onto an item = a mimic: walk next to it and fight it
+SOKO_SIDE_HOLD = True   # (2026-09-30) B20: a Sokoban side fight holds the position until the pinned monster is gone (80 turns max)
 
 # SACRIFICE_TIMEOUT_SIGNAL (ON, port 2026-09-29): sacrifice messages that mean 'prayer timeout 0' make prayer safe
 SACRIFICE_TIMEOUT_SIGNAL = True

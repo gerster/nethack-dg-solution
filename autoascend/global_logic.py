@@ -2360,6 +2360,29 @@ class GlobalLogic:
                           f'reach={agent.bfs()[ay - 1, ax] != -1} boulder_b={boulder(bx, by)} lf={lf} '
                           f'pa={pushed.get((ax, ay))} pb={pushed.get((bx, by))} ps={pushed.get((sx, sy))} '
                           f'pd={pushed.get((dx_, dy_))} past={boulder(dx_ + ux, dy_ + uy)}')
+            sf = getattr(self, '_bh_side_fight', None)
+            if jf_config.SOKO_SIDE_HOLD and sf is not None and sf[0] == key:
+                # (2026-09-30) B20: a side fight in progress owns the position until the pinned monster is gone --
+                # the walk back to the push square below undid every approach (dev66-68 s10308: ~650 steps between
+                # (11,32) and (12,33), not one blow, solvable soko3-2 dropped)
+                _, (qy, qx), (my, mx), t0 = sf
+                tg = agent.glyphs[my, mx]
+                present = tg in G.INVISIBLE_MON or MON.is_monster(tg) or \
+                    (nh.glyph_is_object(int(tg)) and tg not in G.BOULDER)
+                if present and agent.blstats.time - t0 < 80:
+                    try:
+                        if (agent.blstats.y, agent.blstats.x) != (qy, qx):
+                            agent.go_to(qy, qx)
+                        else:
+                            with agent.atom_operation():
+                                agent.step(A.Command.FIGHT)
+                                agent.direction(agent.calc_direction(qy, qx, my, mx))
+                    except (AgentPanic, AssertionError):
+                        agent.search()
+                    return False
+                agent.log(f'SOKO BOTHACK {tag}: side fight at {(my, mx)} over '
+                          f'({"gone" if not present else "80 turns"})')
+                self._bh_side_fight = None
             if me != (ax, ay):
                 try:
                     agent.go_to(ay - 1, ax)
@@ -2410,6 +2433,8 @@ class GlobalLogic:
                             _, qy, qx = cands[0]
                             if sides[tk] == 1:
                                 agent.log(f'SOKO BOTHACK {tag}: monster pinned at {(my, mx)}: attacking it from {(qy, qx)}')
+                            if jf_config.SOKO_SIDE_HOLD and getattr(self, '_bh_side_fight', None) is None:
+                                self._bh_side_fight = (key, (qy, qx), (my, mx), agent.blstats.time)
                             try:
                                 if (agent.blstats.y, agent.blstats.x) != (qy, qx):
                                     agent.go_to(qy, qx)
