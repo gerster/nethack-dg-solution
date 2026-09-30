@@ -1966,6 +1966,28 @@ class Inventory:
             yield False
         dis = agent.bfs()
         target = self._food_for_sale(dis)
+        if target is None and jf_config.SHOP_FOOD_LOOK and self.carried_nutrition() < 1500 and bl.gold >= 20:
+            # (2026-09-30) hunger loop: prices are only known after stepping on an item ('for sale, N zorkmids'), and
+            # the bot never walked over a shop's food (q02shop: 92 of 242 no-purchase reasons 'no food for sale seen').
+            # Walk onto the nearest unpriced food item in a food-selling shop (30 squares per level at most)
+            looked = level.__dict__.setdefault('shop_food_looked', set())
+            cands = []
+            for y, x in zip(*(level.shop_interior & (level.item_count > 0)).nonzero()):
+                if (y, x) in looked or dis[y, x] == -1 or int(level.shop_type[y, x]) not in self._FOOD_SHOPS:
+                    continue
+                if any(i.category == nh.FOOD_CLASS and not i.price for i in (level.items[y, x] or [])):
+                    cands.append((int(dis[y, x]), int(y), int(x)))
+            if cands and len(looked) < 30:
+                _, y, x = min(cands)
+                looked.add((y, x))
+                yield True
+                if len(looked) == 1:
+                    agent.log(f'SHOP looking at the food for sale ({len(cands)} unpriced food squares, gold {bl.gold})')
+                try:
+                    agent.go_to(y, x)
+                except (AgentPanic, AssertionError):
+                    pass
+                return
         if target is None:
             _trace('no food for sale seen/reachable')
             yield False
