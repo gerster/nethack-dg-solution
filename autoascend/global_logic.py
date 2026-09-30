@@ -2367,12 +2367,19 @@ class GlobalLogic:
                 # (11,32) and (12,33), not one blow, solvable soko3-2 dropped)
                 _, (qy, qx), (my, mx), t0 = sf
                 tg = agent.glyphs[my, mx]
-                seen_mon = tg in G.INVISIBLE_MON or MON.is_monster(tg)
-                if seen_mon:
-                    self._bh_side_revealed = sf
-                # an item glyph counts only until the mimic shows itself: afterwards it is its corpse
-                present = seen_mon or (nh.glyph_is_object(int(tg)) and tg not in G.BOULDER and
-                                       getattr(self, '_bh_side_revealed', None) != sf)
+                seen_mon = MON.is_monster(tg)
+                present = seen_mon
+                if not seen_mon and (tg in G.INVISIBLE_MON or nh.glyph_is_object(int(tg))):
+                    # ask the game what is there (Far Look), at most every 5 turns: an 'I' may be stale after the kill
+                    # and an 'item' may be a mimic or the corpse
+                    lk = getattr(self, '_bh_side_look', (None, -99, ''))
+                    if lk[0] != sf or agent.blstats.time - lk[1] >= 5:
+                        txt = agent.farlook(my, mx)
+                        lk = (sf, agent.blstats.time, txt)
+                        self._bh_side_look = lk
+                    txt = lk[2].lower()
+                    present = 'mimic' in txt and 'corpse' not in txt or \
+                        ('remembered' in txt and agent.blstats.time - t0 < 10)
                 if present and agent.blstats.time - t0 < 80:
                     try:
                         if (agent.blstats.y, agent.blstats.x) != (qy, qx):

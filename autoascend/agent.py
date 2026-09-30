@@ -2504,6 +2504,32 @@ class Agent:
 
     ######## NON-TRIVIAL ACTIONS
 
+    def farlook(self, y, x):
+        """(2026-09-30, David: 'just have the bot look') NetHack's own Far Look (';') at (y, x): the game's description
+        of that square ('small mimic', 'small mimic corpse', 'remembered, unseen, creature', 'boulder', ...). No game
+        time. Returns the text or '' when the cursor could not be placed."""
+        text = ''
+        with self.atom_operation():
+            self.step(A.Command.GLANCE)
+            ok = False
+            try:
+                for _ in range(120):
+                    py, px = self.cursor_pos
+                    if (py, px) == (y, x):
+                        ok = True
+                        break
+                    dy, dx = int(np.sign(y - py)), int(np.sign(x - px))
+                    self.direction(self.calc_direction(py, px, py + dy, px + dx))
+                if ok:
+                    self.direction('.')
+                    text = ' '.join(filter(None, [self.single_message or '', self.message or '']))[:200]
+            finally:
+                top = bytes(self.last_observation['tty_chars'][0]).decode('latin1')
+                if not ok or 'Pick an object' in top:
+                    self.step(A.Command.ESC)
+        self.log(f'FARLOOK {(y, x)}: {text[:120]!r}')
+        return text
+
     def soko_travel(self, y, x):
         """(2026-09-30) '_' travel to (y, x) (NetHack's own findtravelpath). Re-reads the cursor after every key and
         always closes the prompt: _fast_go_to's cursor assert left 'Where do you want to travel to?' open when it
