@@ -343,7 +343,7 @@ class GlobalLogic:
     @Strategy.wrap
     def solve_sokoban_strategy(self):
         # TODO: refactor
-        if not utils.isin(self.agent.current_level().objects, G.TRAPS).any():
+        if not self._soko_puzzle_open(self.agent.current_level()):   # official holes only (_soko_clear_phantoms)
             yield False
         yield True
 
@@ -487,7 +487,7 @@ class GlobalLogic:
                     possible_mimics = set()
                     last_resort_move = None
 
-                    if not utils.isin(self.agent.current_level().objects, G.TRAPS).any():
+                    if not self._soko_puzzle_open(self.agent.current_level()):
                         return
 
                 else:
@@ -1390,30 +1390,37 @@ class GlobalLogic:
         return hit[:4]
 
     def _soko_clear_phantoms(self, lv):
-        """(bug fix 2026-09-29) Sokoban has no traps but its official holes (no random traps; the floor can't be dug),
-        so a remembered trap anywhere else is a phantom: dev27rec s19126 had a 'trap door' written on the square
-        BEFORE a fall (DIVE fall memory), a finished soko3-1 looked one hole short and was dropped; BotHack's
-        'no trap glyph left = solved' check could never pass either. Clears such squares from the map and from
-        SOKO_HOLE_MEMORY; returns the official hole squares (None when the map isn't placed)."""
+        """(bug fix 2026-09-29) The puzzle's holes are the official ones (sokoban.des; no random traps in Sokoban): a
+        remembered trap anywhere else is not a hole to fill. dev27rec s19126: a 'trap door' the fall memory wrote on
+        the square BEFORE a fall made a finished soko3-1 look one hole short (dropped). But such a trap can be real
+        (probe of seed 10313: a HOLE at soko3-1's door square, under a corpse; the bot fell through it twice), so the
+        map is left alone -- walking keeps avoiding it -- and only the puzzle logic ignores it. Returns the official
+        hole squares (None when the map isn't placed)."""
         oholes = self._soko_official_match(lv)[3]
         if oholes is None:
             return None
         traps = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
-        phantom = (traps | set(getattr(lv, 'soko_holes', ()))) - oholes
-        if len(phantom) > 2:
-            # more than a stray memory: rather a misplaced official map -- trust what we saw
-            if getattr(self, '_phantom_refused', None) != (lv.key(), len(phantom)):
-                self._phantom_refused = (lv.key(), len(phantom))
-                self.agent.log(f'SOKO {len(phantom)} traps off the official holes: map placement distrusted')
+        extra = (traps | set(getattr(lv, 'soko_holes', ()))) - oholes
+        if len(extra) > 2:
+            # more than a stray trap or two: rather a misplaced official map -- trust what we saw
+            if getattr(self, '_phantom_refused', None) != (lv.key(), len(extra)):
+                self._phantom_refused = (lv.key(), len(extra))
+                self.agent.log(f'SOKO {len(extra)} traps off the official holes: map placement distrusted')
             return None
-        if phantom:
-            self.agent.log(f'SOKO phantom holes cleared (not on the official map): {sorted(phantom)}')
-            for q in phantom:
-                if q in traps:
-                    lv.objects[q] = SS.S_room
-            if hasattr(lv, 'soko_holes'):
-                lv.soko_holes -= phantom
+        logged = self.__dict__.setdefault('_extra_traps_logged', {})
+        if extra and logged.get(lv.key()) != extra:
+            logged[lv.key()] = frozenset(extra)
+            self.agent.log(f'SOKO traps off the official holes (not puzzle holes, still avoided): {sorted(extra)}')
         return oholes
+
+    def _soko_puzzle_open(self, lv):
+        """True while a puzzle hole is still open: a trap glyph or a remembered hole on an official hole square (any
+        trap at all when the official map isn't placed)."""
+        oholes = self._soko_clear_phantoms(lv) if jf_config.SOKO_OFFICIAL_FLOOR else None
+        traps = utils.isin(lv.objects, G.TRAPS)
+        if oholes is None:
+            return bool(traps.any())
+        return any(traps[q] for q in oholes) or bool(set(getattr(lv, 'soko_holes', ())) & oholes)
 
     def _soko_endgame_push(self, exit_to=None):
         """(ours) JF_SOKO_ENDGAME: the boulder count fell off BotHack's table (one below its last entry in all 14
@@ -1716,9 +1723,7 @@ class GlobalLogic:
         from .bothack_soko_data import DATA
         agent = self.agent
         lv = agent.current_level()
-        if jf_config.SOKO_OFFICIAL_FLOOR:
-            self._soko_clear_phantoms(lv)
-        if not utils.isin(lv.objects, G.TRAPS).any():
+        if not self._soko_puzzle_open(lv):
             # BotHack do-soko: on the top level walk onto each of the prize squares (the item is on one of them)
             prize = {'soko-4a': [(42, 15), (42, 17), (42, 19)], 'soko-4b': [(42, 14), (42, 16), (42, 18)]}.get(
                 self.__dict__.get('_bh_tags', {}).get(lv.key()))
@@ -2326,7 +2331,7 @@ class GlobalLogic:
         True when solved."""
         agent = self.agent
         lv = agent.current_level()
-        if not utils.isin(lv.objects, G.TRAPS).any():
+        if not self._soko_puzzle_open(lv):
             ident = self.__dict__.get('_soko_ident', {}).get(lv.key())
             if ident and self._soko_clear_upstairs(ident, push_bolder):
                 return False   # pushed a leftover boulder out of the way; look again
