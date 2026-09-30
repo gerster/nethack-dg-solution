@@ -1516,15 +1516,20 @@ class GlobalLogic:
             return seen
 
         # (2026-09-29) stationary monsters (a floating eye parked in soko-2b's gap: disc8 s10104) are walls for the plan
-        for (sy, sx) in getattr(lv, 'sessile', {}):
-            if (sy, sx) not in B0 and (sy, sx) not in holes0 and 0 <= sy < H and 0 <= sx < W:
+        # -- (bug fix 2026-09-29) only while one shows there now: a remembered square (the mold died, the blob or spore
+        # drifted off) walled off official floor and 5 dev28map boards were called dead
+        mons_now = utils.isin(agent.glyphs, G.MONS)
+        blockers = frozenset((sy, sx) for (sy, sx) in getattr(lv, 'sessile', {})
+                             if 0 <= sy < H and 0 <= sx < W and mons_now[sy, sx])
+        for (sy, sx) in blockers:
+            if (sy, sx) not in B0 and (sy, sx) not in holes0:
                 floor[sy, sx] = False
         P0 = (int(agent.blstats.y), int(agent.blstats.x))
         recover_tried = False
         if exit_to is None and jf_config.SOKO_RECOVER:
             # SOKO_RECOVER: whole-board solve by the vendored sokorecover package (soko_recover.py); its plan becomes
             # the cached plan map above. A board it can't solve is not retried (the greedy fill-one search below still is).
-            rkey = (lv.key(), B0, holes0)
+            rkey = (lv.key(), B0, holes0, blockers)    # a blocker gone = a new board
             tried = self.__dict__.setdefault('_recover_fail', set())
             if rkey not in tried:
                 recover_tried = True
