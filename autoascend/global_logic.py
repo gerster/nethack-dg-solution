@@ -1415,13 +1415,16 @@ class GlobalLogic:
                 # cached plan replayed it ~90k times (dev5/dev1/boh2 seed games at 18 steps per turn). After 5 refusals
                 # drop the plan and give this position up like the search path does.
                 if agent.blstats.time == t0 and (agent.blstats.y, agent.blstats.x) == (py, px):
+                    # (bug fix 2026-09-29) search on EVERY refusal: it takes a turn, so a monster behind the boulder can
+                    # move off (dev26rec s10xxx: a gnome behind the push, 5 instant refusals, soko1-2 dropped with 4
+                    # holes left). Give up after 30, like the search path below.
                     n = self.__dict__.setdefault('_endgame_refused', {})
                     n[fail_key] = n.get(fail_key, 0) + 1
-                    if n[fail_key] >= 5:
+                    agent.search()
+                    if n[fail_key] >= 30:
                         plan.pop((B0, holes0), None)
                         self.__dict__.setdefault('_endgame_giveup', set()).add(fail_key)
-                        agent.log(f'SOKO endgame push {(py, px)}+{(dy, dx)} refused 5x: plan dropped')
-                        agent.search()
+                        agent.log(f'SOKO endgame push {(py, px)}+{(dy, dx)} refused 30x: plan dropped')
             except (AgentPanic, AssertionError):
                 agent.search()
             return False
