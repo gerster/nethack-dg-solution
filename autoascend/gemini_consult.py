@@ -81,6 +81,42 @@ def screen_text(agent):
     return '\n'.join(rows)
 
 
+def context(agent, playbooks, refs=(), extra=''):
+    """The shared context block: playbooks, wiki refs, extra, journal + map, screen, recent log, state."""
+    return ('\n\n'.join(playbook(p) for p in playbooks) +
+            ''.join(f'\n\n## Reference: {r} (NetHack wiki snapshot; the 3.6.7 facts above win on conflict)\n{ref(r)}'
+                    for r in refs) +
+            (f'\n\n## Extra\n{extra}' if extra else '') +
+            f'\n\n{journal.render(agent)}' +
+            f'\n\n## Current screen (tty, row 0 = messages, bottom 2 = status)\n{screen_text(agent)}' +
+            '\n\n## Recent bot log (oldest first)\n' + '\n'.join(getattr(agent, '_recent_log', [])[-60:]) +
+            f'\n\n## State\n{state_text(agent)}')
+
+
+def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
+    """One Gemini call with a JSON response schema. Returns the parsed dict or None (logged)."""
+    n = getattr(agent, '_gemini_calls', 0)
+    if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 200)):   # runaway-bug cap only
+        return None
+    agent._gemini_calls = n + 1
+    try:
+        key = open(os.path.expanduser('~/.config/gemini/key')).read().strip()
+        body = {'contents': [{'parts': [{'text': prompt}]}],
+                'generationConfig': {'responseMimeType': 'application/json',
+                                     'thinkingConfig': {'thinkingBudget': thinking}, 'responseSchema': schema}}
+        model = os.environ.get('JF_ADVISOR_MODEL', 'gemini-flash-latest')
+        req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                                     data=json.dumps(body).encode(),
+                                     headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+        d = json.load(urllib.request.urlopen(req, timeout=timeout))
+        ans = json.loads(''.join(q.get('text', '') for q in d['candidates'][0]['content']['parts'] if not q.get('thought')))
+    except Exception as e:  # noqa: BLE001
+        agent.log(f'GEMINI {tag} failed ({type(e).__name__}: {str(e)[:80]})')
+        return None
+    journal.dump(agent)
+    return ans
+
+
 def consult(agent, situation, playbooks, options, tag='stuck', refs=(), extra=''):
     """Ask Gemini to pick one of `options` (list of strings). Returns (option, reason) or (None, why)."""
     if not options:     # callers are gated by their own flags (JF_GEMINI_STUCK / _ITEMS / _DANGER)

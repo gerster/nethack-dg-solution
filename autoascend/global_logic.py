@@ -3739,6 +3739,37 @@ class GlobalLogic:
                 .until(self.agent, lambda: condition() or restart())
             ).run()
 
+    @Strategy.wrap
+    def brain_strategy(self):
+        """JF_BRAIN (2026-09-30, David): Gemini plans the next segment (brain.py); this carries the plan out."""
+        from . import brain
+        agent = self.agent
+        bl = agent.blstats
+        quiet = not any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 3 and
+                        not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                        for m in agent.get_visible_monsters())
+        why = brain.triggers(agent) if quiet else None
+        if why is not None:
+            yield True
+            plan = brain.think(agent, why)
+            if plan:
+                for a in plan['items']:
+                    verb, item = plan['menu'][a]
+                    try:
+                        agent.inventory.items.update(force=True)
+                        brain.do_item(agent, verb, item)
+                    except AgentPanic:
+                        raise
+                    except Exception as e:  # noqa: BLE001
+                        agent.log(f'BRAIN item action failed: {type(e).__name__}: {str(e)[:100]}')
+            return
+        plan = getattr(agent, '_brain_plan', None)
+        if plan and plan['goal'] != 'continue':
+            yield True
+            brain.execute_goal(agent)
+            return
+        yield False
+
     def global_strategy(self):
         return (
             self.current_strategy().repeat()
@@ -3760,6 +3791,9 @@ class GlobalLogic:
                 self.go_to_sokoban().condition(lambda: os.environ.get("JF_SOKO_NAV") == "1"),
                 self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
+            ])
+            .preempt(self.agent, [
+                self.brain_strategy().condition(lambda: os.environ.get("JF_BRAIN") == "1"),
             ])
             .preempt(self.agent, [
                 self.offer_corpses().preempt(self.agent, [
