@@ -2069,6 +2069,9 @@ class Agent:
     def _soko_terrain_refresh(self, lv):
         """(2026-09-30) Sokoban holes from NetHack's own memory (#terrain, no game time). The timer only counts a view
         NetHack actually showed ('You are too disoriented for this.' left s10313's new hole unknown -> fell twice)."""
+        if self.blstats.time - getattr(lv, '_terrain_try_t', -999) < 5:
+            return          # refused just now (confused/stunned): not again every step
+        lv._terrain_try_t = self.blstats.time
         try:
             if self.check_terrain(force=True):
                 lv._terrain_holes_t = self.blstats.time
