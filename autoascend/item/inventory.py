@@ -1994,7 +1994,7 @@ class Inventory:
             _trace(f'no food for sale seen/reachable [interior {int(si.sum())} sq, with items '
                    f'{int((si & (level.item_count > 0)).sum())}, reachable {int((si & (dis >= 0)).sum())}, types '
                    f'{sorted(set(int(t) for t in level.shop_type[si]))}, items '
-                   f'{collections.Counter((int(i.category), bool(i.price), i.shop_status) for y, x in zip(*(si & (level.item_count > 0)).nonzero()) for i in (level.items[y, x] or [])).most_common(4)}]')
+                   f'{[(i.text[:30], i.price, int(dis[y, x]), i.is_unambiguous()) for y, x in zip(*(si & (level.item_count > 0)).nonzero()) for i in (level.items[y, x] or []) if i.category == nh.FOOD_CLASS][:5]}]')
             yield False
         _, y, x, name, price = target
         key = (level.dungeon_number, level.level_number, y, x)
