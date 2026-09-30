@@ -1851,6 +1851,13 @@ class DiveLogic:
             # (monster level >= 2) also held against lone iguanas and kobold lords, which a faint survives.
             threat = any(difficulty(m) >= 4 or (difficulty(m) >= 2 and getattr(m[3], 'mmove', 0) > 12)
                          for m in near) or sum(1 for m in near if not trivial(m)) >= 2
+            fx = jf_config.FAINT_GUARD_FIGHT_XL
+            if threat and fx and bl.experience_level >= fx and bl.hitpoints >= 0.7 * bl.max_hitpoints and \
+                    all(difficulty(m) <= bl.experience_level - 3 for m in near):
+                # (2026-09-30) hunger loop q11base s97704: Weak at 73/75 HP, XL8, it hid on Elbereth from a rothe, an
+                # ape and a raven (all edible, all far below its level) until it fainted -- and died fainted. A strong
+                # Weak hero kills its next meal instead of hiding from it
+                threat = False
         if not threat:
             yield False
         engraving = (agent.inventory.engraving_below_me or '').lower()
