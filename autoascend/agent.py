@@ -2440,9 +2440,13 @@ class Agent:
         always closes the prompt: _fast_go_to's cursor assert left 'Where do you want to travel to?' open when it
         failed, every later key went into it ('Can't find dungeon feature', 'Unknown direction') and 5 dev45 games
         ended on the inactivity guard. True: we stand at (y, x)."""
+        top = lambda: bytes(self.last_observation['tty_chars'][0]).decode('latin1')
         with self.atom_operation():
             self.step(A.Command.TRAVEL)
-            if 'travel to' not in (self.single_message or self.message or ''):
+            # the prompt is on the tty's top line (single_message/message didn't carry it: every travel was ESCed at
+            # once -- dev46: 580 TRAVEL + 600 ESC per 500 turns and no progress)
+            if 'travel to' not in top() and 'travel to' not in (self.single_message or '') + (self.message or ''):
+                self.log(f'TRAVEL no prompt: top={top().strip()[:70]!r}')
                 self.step(A.Command.ESC)
                 return (self.blstats.y, self.blstats.x) == (y, x)
             ok = False
@@ -2457,7 +2461,7 @@ class Agent:
                 if ok:
                     self.direction('.')
             finally:
-                if not ok or 'travel to' in (self.single_message or ''):
+                if not ok or 'travel to' in top():
                     self.step(A.Command.ESC)
         return (self.blstats.y, self.blstats.x) == (y, x)
 
