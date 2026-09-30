@@ -1,0 +1,83 @@
+"""(ours, 2026-09-30, David) JF_GEMINI_STUCK: Gemini as a consultant for the rare situations the scripted bot has no
+good rule for (a monster pinned behind a Sokoban boulder, ...). The prompt is the game state + playbooks/*.md
+(source-checked NetHack 3.6.7 facts) + a menu of actions this code can execute; Gemini picks one. None on any
+failure -- the caller then does what it did before."""
+import json
+import os
+import urllib.request
+from pathlib import Path
+
+import nle.nethack as nh
+
+_PLAYBOOKS = Path(__file__).parent / 'playbooks'
+_cache = {}
+
+
+def playbook(name):
+    if name not in _cache:
+        try:
+            _cache[name] = (_PLAYBOOKS / f'{name}.md').read_text()
+        except OSError:
+            _cache[name] = ''
+    return _cache[name]
+
+
+def state_text(agent):
+    bl = agent.blstats
+    inv = []
+    for i in agent.inventory.items:
+        try:
+            letter = agent.inventory.items.get_letter(i)
+        except Exception:  # noqa: BLE001
+            letter = '?'
+        tags = []
+        if i.equipped:
+            tags.append('in use')
+        if i.category == nh.WAND_CLASS and agent.inventory.is_known_empty(i):
+            tags.append('KNOWN EMPTY')
+        if not i.is_unambiguous() and i.objs and len(i.objs) <= 6:
+            tags.append('could be: ' + '/'.join(o.name for o in i.objs))
+        inv.append(f'{letter} - {i.text}' + (f' [{"; ".join(tags)}]' if tags else ''))
+    ch = agent.character
+    return (f"Hero: lawful dwarven Valkyrie, XL {bl.experience_level}, HP {bl.hitpoints}/{bl.max_hitpoints}, "
+            f"AC {bl.armor_class}, Dlvl {bl.depth}, turn {bl.time}, hunger state {bl.hunger_state} (0 = not hungry). "
+            f"Telepathic: {bool(getattr(ch, 'telepathic', False))}. Blind: {bool(ch.prop.blind)}. "
+            f"Last prayer turn: {getattr(agent, 'last_prayer_turn', None)}. "
+            f"Luck penalty (no prayer) until turn: {getattr(agent, '_luck_penalty_until', None)}.\n"
+            f"Last message: {(agent.message or '')[:160]!r}\nInventory:\n" + '\n'.join(inv))
+
+
+def consult(agent, situation, playbooks, options, tag='stuck'):
+    """Ask Gemini to pick one of `options` (list of strings). Returns (option, reason) or (None, why)."""
+    if os.environ.get('JF_GEMINI_STUCK') != '1' or not options:
+        return None, 'off'
+    n = getattr(agent, '_gemini_calls', 0)
+    if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 60)):   # runaway-bug cap only
+        return None, 'cap'
+    agent._gemini_calls = n + 1
+    prompt = ('You advise a NetHack 3.6.7 bot in a situation its code handles badly. Use the facts below '
+              '(checked in the game source) and the exact inventory. Pick the single action most likely to get '
+              'the bot out of this situation without losing the game; prefer actions with a concrete, known effect.\n\n'
+              + '\n\n'.join(playbook(p) for p in playbooks) +
+              f'\n\n## Situation\n{situation}\n\n## State\n{state_text(agent)}\n\n## Options\n' +
+              '\n'.join(f'- {o}' for o in options))
+    try:
+        key = open(os.path.expanduser('~/.config/gemini/key')).read().strip()
+        body = {'contents': [{'parts': [{'text': prompt}]}],
+                'generationConfig': {'responseMimeType': 'application/json', 'thinkingConfig': {'thinkingBudget': 1024},
+                                     'responseSchema': {'type': 'OBJECT', 'properties': {
+                                         'action': {'type': 'STRING', 'enum': list(options)},
+                                         'reason': {'type': 'STRING'}}, 'required': ['action', 'reason']}}}
+        model = os.environ.get('JF_ADVISOR_MODEL', 'gemini-flash-latest')
+        req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                                     data=json.dumps(body).encode(),
+                                     headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+        d = json.load(urllib.request.urlopen(req, timeout=20))
+        ans = json.loads(''.join(q.get('text', '') for q in d['candidates'][0]['content']['parts'] if not q.get('thought')))
+    except Exception as e:  # noqa: BLE001
+        agent.log(f'GEMINI {tag} failed ({type(e).__name__}: {str(e)[:80]})')
+        return None, 'error'
+    choice = ans.get('action')
+    reason = (ans.get('reason') or '')[:200]
+    agent.log(f'GEMINI {tag}: {choice!r} -- {reason}')
+    return (choice, reason) if choice in options else (None, 'bad answer')

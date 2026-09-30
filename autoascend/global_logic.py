@@ -2503,6 +2503,10 @@ class GlobalLogic:
                             agent.inventory.items.update(force=True)
                         self._bh_trace('throw', ax, ay, bx, by, ux, uy)
                         return False
+                if os.environ.get("JF_GEMINI_STUCK") == "1" and t - since > 40:
+                    r = self._gemini_pinned(tag, tk, ax, ay, bx, by, ux, uy, t, since)
+                    if r is not None:
+                        return r
                 self._bh_trace('wait', ax, ay, bx, by, ux, uy)
                 if os.environ.get("JF_SOKO_DIGBREAK") == "1" and t - since > 60 and \
                         (thrown.get(tk, 0) >= tcap or not (agent.inventory.get_best_ranged_set()[1] or
@@ -2510,7 +2514,8 @@ class GlobalLogic:
                     r = self._soko_dig_break(ax, ay, bx, by, tag)
                     if r is not None:
                         return r
-                if t - since > 300 and not (getattr(self, '_dig_waiting', False) and t - since < 1000):
+                if t - since > 300 and not (getattr(self, '_dig_waiting', False) and t - since < 1000) and \
+                        t >= getattr(self, '_gem_wait_until', -1):
                     if jf_config.SOKO_RECOVER:
                         # (2026-09-29) a monster pinned past the boulder never leaves (makemon.c: it knows the holes):
                         # plan the whole board around its square before dropping the level (spare boulders, another
@@ -2563,6 +2568,84 @@ class GlobalLogic:
                                   (int(agent.blstats.y), int(agent.blstats.x)), cells(G.STAIR_UP), cells(G.STAIR_DOWN),
                                   lv.key(), jf_config.SOKO_RECOVER_SECONDS, agent.log)
         return plan is not None
+
+    def _gemini_pinned(self, tag, tk, ax, ay, bx, by, ux, uy, t, since):
+        """JF_GEMINI_STUCK (2026-09-30, David): a monster pinned behind the boulder and the code has nothing left to try
+        -> Gemini picks from what we carry (playbooks items.md + sokoban.md). None: nothing done (the code waits/drops)."""
+        from . import gemini_consult
+        agent = self.agent
+        memo = self.__dict__.setdefault('_gem_pinned', {})
+        last, n = memo.get(tk, (-999, 0))
+        if t - last < 100 or n >= 4 or t < getattr(self, '_gem_wait_until', -1):
+            return None
+        memo[tk] = (t, n + 1)
+        d = agent.calc_direction(ay - 1, ax, by - 1, bx)
+        opts = {}
+        items = list(agent.inventory.items)
+        for i in items:
+            try:
+                letter = agent.inventory.items.get_letter(i)
+            except Exception:  # noqa: BLE001
+                continue
+            if i.category == nh.WAND_CLASS and not agent.inventory.is_known_empty(i):
+                opts[f'zap {letter} ({i.text}) toward the boulder'] = ('zap', i)
+                if not i.is_unambiguous():
+                    opts[f'engrave-test {letter} ({i.text})'] = ('etest', i)
+        for i in items:
+            if len(opts) >= 24:
+                break
+            try:
+                letter = agent.inventory.items.get_letter(i)
+            except Exception:  # noqa: BLE001
+                continue
+            if not i.equipped and i.category not in (nh.WAND_CLASS, nh.COIN_CLASS, nh.AMULET_CLASS) and \
+                    i.shop_status != Item.UNPAID and i.unit_weight() <= 120:
+                opts[f'throw {letter} ({i.text}) over the boulder'] = ('throw', i)
+        opts['wait 100 more turns for the monster to move'] = ('wait', None)
+        opts['give up this Sokoban level'] = ('drop', None)
+        mon = self._soko_peek(by - 1 + uy, bx + ux) if n == 0 else None
+        situation = (f"Sokoban level {agent.current_level().key()[1]} ({'top level, the prize level' if agent.current_level().key()[1] == 1 else 'not the top'}). "
+                     f"The bot must push a boulder {d} but the game says a monster is behind it (on the square "
+                     f"beyond the boulder{', farlook there: ' + repr(mon) if mon else ''}). It has waited {t - since} "
+                     f"turns. Thrown so far at it: {self.__dict__.get('_bh_thrown', {}).get(tk, 0)} objects; zapped "
+                     f"{self.__dict__.get('_bh_zapped', {}).get(tk, 0)} wands. The code's own options are used up; "
+                     f"at 300 turns it gives the level up.")
+        choice, _ = gemini_consult.consult(agent, situation, ['items', 'sokoban'], list(opts), tag='pinned')
+        if choice is None:
+            return None
+        verb, item = opts[choice]
+        try:
+            if verb == 'zap':
+                agent.zap(item, d)
+                m = agent.message or ''
+                if 'Nothing happens' in m or 'You wrest' in m:
+                    agent.inventory.mark_empty(item)
+                agent.log(f'GEMINI pinned result: {m[:100]!r}')
+            elif verb == 'etest':
+                im = agent.inventory.item_manager
+                with agent.atom_operation():
+                    types = agent.inventory._engrave_single_wand(item)
+                if types is not None:
+                    im._glyph_to_possible_wand_types[item.glyphs[0]] = types
+                    im._already_engraved_glyphs.add(item.glyphs[0])
+                    im.possible_objects_from_glyph(item.glyphs[0])
+                agent.log(f'GEMINI pinned engrave-test: {None if types is None else [o.name for o in types]}')
+                memo[tk] = (t - 100, n + 1)    # ask again right away with the new knowledge
+            elif verb == 'throw':
+                agent.fire(item, d)
+                agent.log(f'GEMINI pinned result: {(agent.message or "")[:100]!r}')
+                memo[tk] = (t - 100, n + 1) if n < 3 else memo[tk]
+            elif verb == 'wait':
+                self._gem_wait_until = t + 100
+                agent.search()
+            elif verb == 'drop':
+                self._soko_drop(f'BotHack {tag}: Gemini gave the pinned level up')
+        except AgentPanic:
+            raise
+        except AssertionError as e:
+            agent.log(f'GEMINI pinned action failed: {e}'[:200])
+        agent.inventory.items.update(force=True)
+        return False
 
     def _soko_dig_break(self, ax, ay, bx, by, tag):
         """(ours) JF_SOKO_DIGBREAK: a monster pinned behind the boulder (pf+junk 432: 24 of 52 top-level prize losses;
