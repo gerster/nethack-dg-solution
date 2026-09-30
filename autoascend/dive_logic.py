@@ -1529,11 +1529,15 @@ class DiveLogic:
                 getattr(near[0][3], 'mname', '') not in _only_ranged_monsters():
             self._elbereth_resting = False
             yield False
+        # (2026-09-30) blind is fine on our own BURNED Elbereth (lightning blinds; monsters still see the engraving)
+        burned_here = getattr(agent, '_burned_elbereth', None) == (agent.current_level().key(), bl.y, bl.x)
         if not near or any(self._ignores_elbereth(m[3]) for m in near) or \
-                agent.character.prop.blind or agent.character.prop.polymorph:
+                (agent.character.prop.blind and not burned_here) or agent.character.prop.polymorph:
             self._elbereth_resting = False
             yield False
         engraving = (agent.inventory.engraving_below_me or '').lower()
+        if burned_here and agent.character.prop.blind:
+            engraving = 'elbereth'   # can't read it blind (engrave.c: sensed only by touch), but we burned it
         if engraving != 'elbereth' and not agent.can_engrave():
             self._elbereth_resting = False
             yield False

@@ -464,6 +464,9 @@ UNSTICK_BLINDFOLD = True
 # ELBERETH_DIG_WAND (test 2026-09-29): engrave Elbereth with a wand of digging (True, current) or keep its charges
 # for escapes (False). b22: 34/116 games engraved with it 120 times; deaths at 5 HP found it empty.
 ELBERETH_DIG_WAND = True
+# ELBERETH_LIGHTNING (2026-09-30, David): below 50% HP a wand of lightning may burn Elbereth too (it blinds; the rest
+# continues blind on our own burned square)
+ELBERETH_LIGHTNING = True
 
 # REST_STALEMATE (ON, bug fix 2026-09-29): stop an Elbereth rest held 100 turns at >= 90% HP (150 turns off)
 REST_STALEMATE = True

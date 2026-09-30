@@ -2171,7 +2171,12 @@ class Agent:
         if os.environ.get("JF_ELBERETH_BURN") != "1" or self.character.prop.blind:
             return None
         # ELBERETH_DIG_WAND (test): False keeps the digging wand's charges for the last resort's dig-down escape
-        for name in (('digging', 'fire') if jf_config.ELBERETH_DIG_WAND else ('fire',)):
+        names = ('digging', 'fire') if jf_config.ELBERETH_DIG_WAND else ('fire',)
+        if jf_config.ELBERETH_LIGHTNING and self.blstats.hitpoints < 0.5 * self.blstats.max_hitpoints:
+            # (2026-09-30, David) lightning burns too (engrave.c), but blinds for up to 50 turns: only in an emergency;
+            # the rest keeps going blind on our own burned square (dive_logic elbereth_rest, _burned_elbereth)
+            names = names + ('lightning',)
+        for name in names:
             for i in self.inventory.items:
                 if i.is_wand() and i.is_unambiguous() and i.object.name == name and \
                         not self.inventory.is_known_empty(i) and i.comment != 'EMPT' and \
@@ -2216,6 +2221,8 @@ class Agent:
                 self.inventory.get_items_below_me()
             self.log(f'ELBERETH engraved with {wand.text!r}: ok={ret} msg={(self.message or "")[:80]!r}')
             if ret:
+                if wand.object.name in ('fire', 'lightning'):
+                    self._burned_elbereth = (self.current_level().key(), self.blstats.y, self.blstats.x)
                 self.stats_logger.log_event('elbereth_write')
                 return ret
             # fall back to the fingers
