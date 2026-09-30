@@ -1916,7 +1916,7 @@ class Agent:
             if not jf_config.LATE_FIXES or 'In what direction?' in self.message:
                 self.direction(direction)
             elif 'Nothing happens' in self.message or 'You wrest' in self.message:
-                self.inventory.empty_wands.add(item.text)
+                self.inventory.mark_empty(item)
         return True
 
     def fire(self, item, direction):
@@ -2217,7 +2217,7 @@ class Agent:
             with self.atom_operation():
                 self.step(A.Command.ENGRAVE, wgen())
                 if 'Nothing happens' in (self.message or '') or 'too worn out' in (self.message or ''):
-                    self.inventory.empty_wands.add(wand.text)
+                    self.inventory.mark_empty(wand)
                 self.inventory.get_items_below_me()
             self.log(f'ELBERETH engraved with {wand.text!r}: ok={ret} msg={(self.message or "")[:80]!r}')
             if ret:

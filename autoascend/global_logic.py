@@ -2472,6 +2472,12 @@ class GlobalLogic:
                                 agent.log(f'SOKO BOTHACK {tag}: engrave test of {w.text!r} failed: {e}')
                             return False
                     zcap = 12 if kill2 else 4
+                    if wand is None and (tk, 'wlog') not in zapped:
+                        zapped[(tk, 'wlog')] = 1
+                        agent.log(f'SOKO BOTHACK {tag}: no wand to zap over the boulder: ' + '; '.join(
+                            f'{i.text} objs={[o.name for o in i.objs][:3]} ray={i.is_offensive_usable_wand()} '
+                            f'empty={agent.inventory.is_known_empty(i)} c={i.comment!r}'
+                            for i in agent.inventory.items if i.is_wand()) + f' ok={ok_names} thrown={thrown.get(tk, 0)}')
                     if wand is not None and zapped.get(tk, 0) < zcap and thrown.get(tk, 0) < 99:
                         zapped[tk] = zapped.get(tk, 0) + 1
                         agent.log(f'SOKO BOTHACK {tag}: monster behind the boulder at {(bx + ux, by + uy)}: zapping '

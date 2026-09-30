@@ -486,7 +486,7 @@ class CastlePassage:
         self._log(f'wish: {agent.message!r}')
         if jf_config.WISH_LEARN and ('Nothing happens' in agent.message or 'You wrest' in agent.message):
             # (x:0): zappable() refuses 120 times in 121; the drill zapped it every turn (pwc-dp10 jf14-s14)
-            agent.inventory.empty_wands.add(wand.text)
+            agent.inventory.mark_empty(wand)
         agent.inventory.items.update(force=True)
 
     def _stop_levitating(self):

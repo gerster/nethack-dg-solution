@@ -81,7 +81,7 @@ def _zap_self(passage, wand):
     agent.zap(wand, '.')
     passage._log(f'power: polymorph zap -> {agent.message!r}')
     if 'Nothing happens' in agent.message or 'You wrest' in agent.message:
-        agent.inventory.empty_wands.add(wand.text)
+        agent.inventory.mark_empty(wand)
     agent.inventory.items.update(force=True)
     p = current_form(agent)
     if p is not None:
@@ -282,7 +282,7 @@ def deep_poly_escape_strategy(dive):
                   f'{[getattr(m[3], "mname", "?") for m in adjacent]}')
         agent.zap(wand, '.')
         if 'Nothing happens' in agent.message or 'You wrest' in agent.message:
-            agent.inventory.empty_wands.add(wand.text)
+            agent.inventory.mark_empty(wand)
         agent.inventory.items.update(force=True)
         p = current_form(agent)
         agent.log(f'POWER deep escape: {agent.message[:100]!r} -> form {getattr(p, "mname", None)}')

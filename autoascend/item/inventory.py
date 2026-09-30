@@ -62,8 +62,20 @@ class Inventory:
         self._dig_stash = None                # SHOP_DROPDIG: (dungeon, level, y, x, turn dropped)
         self._buy_food_blocked = {}           # (dungeon, level, y, x) -> (failed walks, skip until turn): BUY_FOOD_GIVEUP
 
+    def wand_key(self, item):
+        """(2026-09-30) empty wands are remembered per wand: (inventory letter, text). By text alone, one empty
+        'wand of magic missile' marked a second, charged one empty too (probe replay s10324: two identified magic
+        missile wands, never zapped over a boulder at a pinned rock piercer; Sokoban top level dropped)."""
+        try:
+            return (self.items.get_letter(item), item.text)
+        except Exception:
+            return item.text
+
+    def mark_empty(self, item):
+        self.empty_wands.add(self.wand_key(item))
+
     def is_known_empty(self, item):
-        return item.text in self.empty_wands
+        return self.wand_key(item) in self.empty_wands
 
     # ---- scare monster (jf_config.SCARE_KEEP, power.py): picked up a second time it turns to dust
 
@@ -1405,7 +1417,7 @@ class Inventory:
         self.agent.log(f'POWER zapping {wand.text!r} for {power.wish_text(self.agent)!r}')
         self.agent.zap(wand, None)
         if 'Nothing happens' in self.agent.message:
-            self.empty_wands.add(wand.text)
+            self.mark_empty(wand)
         self.items.update(force=True)
 
     @utils.debug_log('inventory.wear_life_saving')
