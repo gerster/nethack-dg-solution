@@ -1791,8 +1791,19 @@ class Inventory:
         out.sort(key=lambda i: (i.category != nh.POTION_CLASS, i.category != nh.RING_CLASS))
         return out
 
-    def _sell_test(self, item):
-        """Drop one unit, decline the shopkeeper's offer. Returns the offer prompts seen."""
+    def _spare_for_gold(self):
+        """Unused weapons (not missiles, not the best melee weapon) and unworn armor we could sell, heaviest first."""
+        best = self.get_best_melee_weapon()
+        keep = ('dagger', 'dart', 'knife', 'shuriken', 'arrow', 'crossbow bolt')
+        out = [i for i in self.items if not i.equipped and i is not best and i.shop_status == Item.NOT_SHOP and
+               i.is_unambiguous() and i.status != Item.CURSED and
+               ((i.category == nh.WEAPON_CLASS and not any(k in i.object.name for k in keep)) or
+                i.category == nh.ARMOR_CLASS)]
+        return sorted(out, key=lambda i: -i.unit_weight())
+
+    def _sell_test(self, item, accept=False):
+        """Drop one unit, decline the shopkeeper's offer (accept=True: take it -- SELL_FOR_FOOD). Returns the
+        offer prompts seen."""
         letter = self.items.get_letter(item)
         prompts = []
 
@@ -1811,7 +1822,7 @@ class Inventory:
                     yield A.MiscAction.MORE
                 elif obs['misc'][0] and ('Sell ' in top or ' credit ' in top or '[ynaq]' in top or '[yn]' in top):
                     prompts.append(top)       # the sale offer, or credit instead of gold: decline
-                    yield 'n'
+                    yield 'y' if accept and 'Sell ' in top and ' credit ' not in top else 'n'
                 elif obs['misc'][2]:
                     yield A.MiscAction.MORE
                 else:
@@ -1864,14 +1875,15 @@ class Inventory:
     @Strategy.wrap
     def sell_price_identify(self):
         agent = self.agent
-        if not jf_config.SELL_PRICE_ID or agent.character.prop.hallu or agent.character.prop.blind or \
+        if not (jf_config.SELL_PRICE_ID or jf_config.SELL_FOR_FOOD) or agent.character.prop.hallu or agent.character.prop.blind or \
                 agent.character.prop.polymorph or agent.hands_welded():
             yield False
             return
         level = agent.current_level()
         bl = agent.blstats
         if not level.shop_interior[bl.y, bl.x] or bl.hunger_state >= Hunger.WEAK or \
-                bl.hitpoints < 0.5 * bl.max_hitpoints or agent.get_visible_monsters() or \
+                bl.hitpoints < 0.5 * bl.max_hitpoints or \
+                (agent.hostile_near() if jf_config.BUY_FOOD_PEACEFUL_OK else agent.get_visible_monsters()) or \
                 not utils.isin(agent.glyphs, G.SHOPKEEPER).any():
             yield False
             return
@@ -1881,7 +1893,15 @@ class Inventory:
                 (items.shirt is not None and items.suit is None and items.cloak is None):
             yield False
             return
-        candidates = self._sell_candidates(int(level.shop_type[bl.y, bl.x]))
+        candidates = self._sell_candidates(int(level.shop_type[bl.y, bl.x])) if jf_config.SELL_PRICE_ID else []
+        sell_gold = False
+        if not candidates and jf_config.SELL_FOR_FOOD and bl.gold < 60 and self.carried_nutrition() < 800 and \
+                int(level.shop_type[bl.y, bl.x]) in (1, 6) and \
+                (level.key(), 'sold') not in self._sell_tested:
+            # (2026-09-30) hunger loop q08food: the bot stood next to 60-zm food rations with 27-44 gold. Sell one
+            # spare item (a general store / deli buys it) to afford food; never what we wear or wield, never missiles
+            candidates = self._spare_for_gold()
+            sell_gold = bool(candidates)
         if not candidates:
             yield False
             return
@@ -1897,6 +1917,14 @@ class Inventory:
             agent.go_to(ty, tx)
             return
         item = candidates[0]
+        if sell_gold:
+            g0 = bl.gold
+            self._sell_test(item, accept=True)
+            self.items.update(force=True)
+            agent.log(f'SHOP sold {item.text!r} for food money: gold {g0} -> {agent.blstats.gold}')
+            if agent.blstats.gold >= 60 or not self._spare_for_gold():
+                self._sell_tested.add((level.key(), 'sold'))
+            return
         self._sell_tested.add((level.key(), item.glyphs[0]))
         prompts = self._sell_test(item)
         self._sell_record(item, prompts)

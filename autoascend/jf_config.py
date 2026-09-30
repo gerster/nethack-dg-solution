@@ -491,6 +491,7 @@ SOKO_TOP_REST = 0.6   # (2026-09-30) Sokoban top level (treasure zoo) below 60% 
 SOKO_TOP_REST_UNTIL = 0.9   # ... until 90% before going on
 BUY_FOOD_PEACEFUL_OK = True   # (2026-09-30) peaceful monsters in view (Minetown) no longer block buying food
 SHOP_FOOD_LOOK = True   # (2026-09-30) walk onto unpriced food in food-selling shops to learn prices (then buy_food buys)
+SELL_FOR_FOOD = True   # (2026-09-30) in a general store/deli with < 60 gold and < 800 food: sell a spare weapon/armor for food money
 
 
 # SACRIFICE_TIMEOUT_SIGNAL (ON, port 2026-09-29): sacrifice messages that mean 'prayer timeout 0' make prayer safe

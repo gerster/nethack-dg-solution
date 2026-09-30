@@ -2516,6 +2516,13 @@ class Agent:
 
     ######## NON-TRIVIAL ACTIONS
 
+    def hostile_near(self, radius=6):
+        """(2026-09-30) a non-peaceful monster within `radius`. The old 'get_visible_monsters()' checks counted the
+        shopkeeper, the watch and peaceful gnomes -- shopping, the pick-axe drop and price identification never ran."""
+        bl = self.blstats
+        return any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= radius and
+                   not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] for m in self.get_visible_monsters())
+
     def farlook(self, y, x):
         """(2026-09-30, David: 'just have the bot look') NetHack's own Far Look (';') at (y, x): the game's description
         of that square ('small mimic', 'small mimic corpse', 'remembered, unseen, creature', 'boulder', ...). No game
