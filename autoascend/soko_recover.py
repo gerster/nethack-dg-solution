@@ -19,6 +19,10 @@ PITS = frozenset({SS.S_pit, SS.S_spiked_pit})
 
 def observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id):
     """floor/doors/closed: HxW bool arrays (y, x); B0/holes0: sets of (y, x). Returns (obs, (y0, x0)) or None."""
+    # (bug fix 2026-09-29) a boulder and a hole on one square can't both be real (hack.c: the boulder fills it): a stale
+    # hole memory under a boulder, or a mimic 'boulder' on a hole. Keep the boulder -- a mimic shows itself when pushed
+    # and the board is solved again (dev29throw s22644: 'invalid_state: ... boulder/trap overlap', top level dropped)
+    holes0 = set(holes0) - set(B0)
     ys, xs = floor.nonzero()
     if not len(ys):
         return None
@@ -70,6 +74,7 @@ def plan_map(keys, B0, holes0, P0):
 
 def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log):
     """Returns the plan map, or None (unsolved / refused input; the reason is logged)."""
+    holes0 = frozenset(holes0) - frozenset(B0)     # as in observation(): the boulder wins
     built = observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id)
     if built is None:
         return None
