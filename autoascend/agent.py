@@ -1289,13 +1289,21 @@ class Agent:
     ######## TRIVIAL ACTIONS
 
     def check_terrain(self, force):
+        """True when NetHack showed the terrain view (it refuses while confused/stunned: 'too disoriented')."""
+        shown = False
         if force or self._last_terrain_check is None or self.blstats.time - self._last_terrain_check > 50:
             self._last_terrain_check = self.blstats.time
             with self.atom_operation():
                 self.type_text('#te')
                 self.step(A.MiscAction.MORE, iter('b'))
+                shown = 'known terrain' in bytes(self.last_observation['tty_chars'][0]).decode('latin1')
+                if os.environ.get('JF_TERRAIN_DEBUG') == '1':
+                    tr = [(int(y), int(x)) for y, x in zip(*utils.isin(self.glyphs, G.TRAPS).nonzero())]
+                    self.log(f'TERRAIN view: top={bytes(self.last_observation["tty_chars"][0]).decode("latin1").strip()[:60]!r} '
+                             f'traps shown {tr[:12]}')
                 self.update_level()
                 self.step(A.Command.ESC)
+        return shown
 
     def wield_best_melee_weapon(self):
         # TODO: move to inventory
@@ -2058,6 +2066,16 @@ class Agent:
         self.step(action)
         return True
 
+    def _soko_terrain_refresh(self, lv):
+        """(2026-09-30) Sokoban holes from NetHack's own memory (#terrain, no game time). The timer only counts a view
+        NetHack actually showed ('You are too disoriented for this.' left s10313's new hole unknown -> fell twice)."""
+        try:
+            if self.check_terrain(force=True):
+                lv._terrain_holes_t = self.blstats.time
+                lv.soko_holes = set((int(yy), int(xx)) for yy, xx in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
+        except (AgentPanic, AssertionError):
+            pass
+
     def move(self, y, x=None):
         if x is not None:
             dir = self.calc_direction(self.blstats.y, self.blstats.x, y, x)
@@ -2066,6 +2084,18 @@ class Agent:
 
         expected_y = self.blstats.y + ('s' in dir) - ('n' in dir)
         expected_x = self.blstats.x + ('e' in dir) - ('w' in dir)
+
+        lv = self.current_level()
+        if jf_config.SOKO_TERRAIN_HOLES and lv.dungeon_number == Level.SOKOBAN and \
+                (expected_y, expected_x) != (self.blstats.y, self.blstats.x) and \
+                nh.glyph_is_object(int(self.glyphs[expected_y, expected_x])) and \
+                self.blstats.time - getattr(lv, '_terrain_holes_t', -999) >= 20:
+            # (2026-09-30) an item on the square can hide a hole on screen -- and a monster's wand of digging makes new
+            # holes on a solved level (muse.c; s10313 fell through one twice): ask NetHack's memory before stepping
+            self._soko_terrain_refresh(lv)
+            if lv.objects[expected_y, expected_x] in G.TRAPS:
+                self.log(f'SOKO hole under an item at {(expected_y, expected_x)} (#terrain): not stepping there')
+                raise AgentPanic('sokoban: hole under an item')
 
         if (expected_y != self.blstats.y or expected_x != self.blstats.x) \
                 and self.monster_tracker.monster_mask[expected_y, expected_x]:
@@ -2496,12 +2526,7 @@ class Agent:
             # (2026-09-30) every walk in Sokoban knows NetHack's holes (#terrain shows a hole under an item; the screen
             # doesn't): vision audit a60 s48402 walked into a hole NetHack knew about twice ('There's a gaping hole
             # under you!') -- the refresh only ran inside the solver
-            lv._terrain_holes_t = self.blstats.time
-            try:
-                self.check_terrain(force=True)
-                lv.soko_holes = set((int(yy), int(xx)) for yy, xx in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
-            except (AgentPanic, AssertionError):
-                pass
+            self._soko_terrain_refresh(lv)
         assert not stop_one_before or (self.blstats.y != y or self.blstats.x != x)
         assert max_steps is None or not fast
 

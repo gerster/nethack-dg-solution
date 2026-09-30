@@ -1557,12 +1557,7 @@ class GlobalLogic:
             # (2026-09-30, David: tie the bot to what the UI shows) NetHack's own trap memory (#terrain, no game time)
             # decides which holes are open. The endgame solver refreshed it, but outside it a filled hole stayed 'open'
             # (vision audit a59: (4,48) on the top level, 2400-3300 turns in 3 games -- the prize never walked to)
-            lv._terrain_holes_t = agent.blstats.time
-            try:
-                agent.check_terrain(force=True)
-                lv.soko_holes = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
-            except (AgentPanic, AssertionError):
-                pass
+            agent._soko_terrain_refresh(lv)
         oholes = self._soko_clear_phantoms(lv) if jf_config.SOKO_OFFICIAL_FLOOR else None
         traps = utils.isin(lv.objects, G.TRAPS)
         if oholes is None:
