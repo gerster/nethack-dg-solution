@@ -1935,8 +1935,17 @@ class Inventory:
             yield True
             self.pay_or_drop_unpaid()
             return
-        if self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or agent._carries_digging_tool() or \
-                agent.get_visible_monsters():
+        if jf_config.BUY_FOOD_PEACEFUL_OK:
+            # (2026-09-30) only hostiles nearby stop a purchase: Minetown always shows peacefuls (watchmen, gnomes, the
+            # shopkeeper himself), so 'any monster visible' meant the bot never bought food there (dev84: 0 purchases,
+            # prayer every ~1600 turns was its food supply, faint deaths)
+            bl_ = agent.blstats
+            busy = any(max(abs(m[1] - bl_.y), abs(m[2] - bl_.x)) <= 6 and
+                       not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                       for m in agent.get_visible_monsters())
+        else:
+            busy = bool(agent.get_visible_monsters())
+        if self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or agent._carries_digging_tool() or busy:
             yield False
         if jf_config.SHOP_GUARD and agent.character.teleportitis and not agent.character.teleport_control:
             # a random teleport between the pickup and the payment takes the goods out unpaid: Kops and an
