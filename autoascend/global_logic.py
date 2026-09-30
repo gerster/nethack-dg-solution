@@ -357,6 +357,21 @@ class GlobalLogic:
                 self._prize_pick_failed = self.agent.blstats.time
             return
         if not self._soko_puzzle_open(self.agent.current_level()):   # official holes only (_soko_clear_phantoms)
+            door = self._soko_door_to_stairs(self.agent.current_level())
+            if door is not None:
+                # (2026-09-30) solved, but the up stairs are behind a closed/locked door we never opened (dev35 s10285:
+                # soko2's stair room, 2400 turns of wandering, the tour gave up, sealed in until it starved). Kick it.
+                yield True
+                (dy, dx), stand = door
+                agent = self.agent
+                try:
+                    if (agent.blstats.y, agent.blstats.x) != stand:
+                        agent.go_to(*stand)
+                    else:
+                        agent.kick(dy, dx)
+                except (AgentPanic, AssertionError):
+                    agent.search()
+                return
             yield False
         yield True
 
@@ -1412,6 +1427,27 @@ class GlobalLogic:
             return []
         return [i for i in (self.agent.inventory.items_below_me or []) if i.text and
                 (' bag' in i.text or 'amulet' in i.text) and i.shop_status != Item.UNPAID]
+
+    def _soko_door_to_stairs(self, lv):
+        """A solved Sokoban level whose up stairs we can't reach: ((door y, x), stand square) of a closed door we can
+        stand orthogonally next to, nearest first; None otherwise (top level: no up stairs)."""
+        agent = self.agent
+        if lv.key() == (Level.SOKOBAN, 1):
+            return None
+        ups = [(int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero())]
+        dis = agent.bfs()
+        if not ups or any(dis[q] != -1 for q in ups):
+            return None
+        H, W = dis.shape
+        best = None
+        for dy, dx in zip(*utils.isin(lv.objects, G.DOOR_CLOSED).nonzero()):
+            for sy, sx in ((dy - 1, dx), (dy + 1, dx), (dy, dx - 1), (dy, dx + 1)):
+                if 0 <= sy < H and 0 <= sx < W and dis[sy, sx] >= 0 and (best is None or dis[sy, sx] < best[0]):
+                    best = (int(dis[sy, sx]), ((int(dy), int(dx)), (int(sy), int(sx))))
+        if best is not None and getattr(self, '_door_logged', None) != (lv.key(), best[1][0]):
+            self._door_logged = (lv.key(), best[1][0])
+            agent.log(f'SOKO solved, up stairs {ups} cut off: kicking the door at {best[1][0]}')
+        return best[1] if best else None
 
     def _soko_learn_scare(self, lv):
         """SOKO_SCARE: standing on a top-level prize closet square, a scroll there is the des file's cursed scare
