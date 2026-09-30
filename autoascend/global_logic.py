@@ -1815,6 +1815,7 @@ class GlobalLogic:
                 floor = (bw | (lv.walkable & utils.isin(agent.glyphs, G.MONS))).copy()
         for (y, x) in B0 | holes0:
             floor[y, x] = True          # boulder squares and holes are floor under them
+        excl_sq = []
         if jf_config.SOKO_OFFICIAL_FLOOR:
             # SOKO_OFFICIAL_FLOOR: our walkable map misses floor we haven't been near (dev23opus: Opus found soko4-1's
             # (1,6) drawn as a wall, and the search called such boards unsolvable). Sokoban walls can't change (no
@@ -1828,7 +1829,9 @@ class GlobalLogic:
                 # (2026-09-30) only floor we haven't seen: a SEEN official square our map calls unwalkable stays so --
                 # the solver planned stand squares go_to could never reach (dev39: 'plan square unreachable' x6)
                 unseen = off & (lv.objects == -1)
-                excl = int((off & ~unseen & ~floor).sum())
+                excl_m = off & ~unseen & ~floor
+                excl = int(excl_m.sum())
+                excl_sq = [(int(y), int(x)) for y, x in zip(*excl_m.nonzero())]
                 if excl and getattr(self, '_off_excl_logged', None) != (lv.key(), excl):
                     self._off_excl_logged = (lv.key(), excl)
                     agent.log(f'SOKO official floor: {excl} seen squares we can\'t walk stay walls for the plan')
@@ -1928,6 +1931,24 @@ class GlobalLogic:
                                 agent.log(f'SOKO waiting for the monster(s) at {wait_blk} to move (board solvable without)')
                             agent.search()
                             return False
+                excl_sq = [q for q in excl_sq if q not in blockers and q not in B0 and q not in holes0]
+                if excl_sq and jf_config.SOKO_EXCL_FALLBACK:
+                    # (2026-09-30) dev49: 5 of 7 'no solution' drops had seen official floor our walk mask excludes
+                    # (walls for the plan since dev39). Before dropping the level, solve with it as floor -- the '_'
+                    # travel executor lets NetHack decide whether those squares are reachable
+                    free = floor.copy()
+                    for q in excl_sq:
+                        free[q] = True
+                    plan = soko_recover.solve(free, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0,
+                                              P0, cells(G.STAIR_UP), cells(G.STAIR_DOWN), lv.key(),
+                                              jf_config.SOKO_RECOVER_SECONDS, agent.log)
+                    what = [(q, int(agent.glyphs[q]), int(lv.objects[q])) for q in excl_sq]
+                    agent.log(f'SOKO EXCL_FALLBACK {"solved" if plan else "still no plan"} with the excluded official '
+                              f'floor as floor: (square, glyph, object) {what}')
+                    if plan:
+                        tried.add(rkey)
+                        self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = plan
+                        return False
                 tried.add(rkey)
         R0 = reach(P0, B0, holes0)
         import heapq, time as _time
