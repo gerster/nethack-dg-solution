@@ -2005,7 +2005,10 @@ class Inventory:
         level = agent.current_level()
         if bl.gold < 30 or bl.hunger_state >= Hunger.WEAK or not level.refused_doors or \
                 level.dig_tool_refused is None or bl.time - level.dig_tool_refused > 5000 or \
-                self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or agent.get_visible_monsters() or \
+                self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or \
+                (any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6 and
+                     not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]] for m in agent.get_visible_monsters())
+                 if jf_config.BUY_FOOD_PEACEFUL_OK else agent.get_visible_monsters()) or \
                 getattr(level, 'dig_stash_done', False) or \
                 level.key() in self.__dict__.get('_stash_failed_levels', ()):
             return None
