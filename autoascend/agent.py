@@ -2155,7 +2155,11 @@ class Agent:
                 n, t0 = 0, self.blstats.time
             cnt[key] = (n + 1, t0)
             g = self.glyphs[expected_y, expected_x]
-            if n + 1 >= 20 and MON.is_monster(g) and MON.permonst(g).mname in self._FIGHT_PASSIVE:
+            # (2026-09-30) a floating eye we can hit safely (blindfold / something to throw): after 3 blocks, not 20
+            # (dbg129 s10307: an eye drifting in soko1's top corridor, 9 blocks, 1500 turns, 3 elven daggers unused)
+            eye_safe = MON.is_monster(g) and MON.permonst(g).mname == 'floating eye' and self._feye_can_safe_attack()
+            if (n + 1 >= 20 or (eye_safe and n + 1 >= 3)) and MON.is_monster(g) and \
+                    MON.permonst(g).mname in self._FIGHT_PASSIVE:
                 # (2026-09-29) a passive blocker (a spotted jelly on Sokoban's top level, sok1 s10033: 6300 turns): attack it
                 self._attack_blocker = (*self.current_level().key(), expected_y, expected_x, self.blstats.time)
                 cnt.pop(key, None)

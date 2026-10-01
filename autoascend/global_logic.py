@@ -454,9 +454,44 @@ class GlobalLogic:
                                 agent.current_level().objects[dy, dx] not in G.DOOR_CLOSED:
                             break
                         agent.kick(dy, dx)
-                except (AgentPanic, AssertionError):
+                except (AgentPanic, AssertionError) as e:
+                    # (2026-09-30) say why (dev122 s10307: 1800 turns, never at the door, nothing logged)
+                    n = self.__dict__.setdefault('_door_fail', {})
+                    n[door] = n.get(door, 0) + 1
+                    if n[door] in (1, 5, 20, 100):
+                        agent.log(f'SOKO door kick at {(dy, dx)} from {stand} failed x{n[door]}: {str(e)[:120]}')
                     agent.search()
                 return
+            # (bug fix 2026-09-30) SOKO_GO_UP: solved and the up stairs in reach -- take them here instead of leaving it to
+            # the tour's stair exploration (dev118/122 s10307: soko2 solved at T16894, 1800 turns wandering and fighting
+            # a leprechaun beside a reachable '<', the tour stalled, the prize lost)
+            lv = self.agent.current_level()
+            if jf_config.SOKO_GO_UP and lv.key() != (Level.SOKOBAN, 1):
+                agent = self.agent
+                ups = [(int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero())]
+                dis = agent.bfs()
+                reach = [q for q in ups if dis[q] >= 0]
+                if reach:
+                    yield True
+                    q = min(reach, key=lambda c: dis[c])
+                    if getattr(self, '_go_up_logged', None) != lv.key():
+                        self._go_up_logged = lv.key()
+                        agent.log(f'SOKO_GO_UP level solved: walking to the up stairs at {q}')
+                    try:
+                        if (agent.blstats.y, agent.blstats.x) != q:
+                            agent.go_to(*q)
+                        if (agent.blstats.y, agent.blstats.x) == q:
+                            agent.move('<')
+                    except (AgentPanic, AssertionError) as e:
+                        n = self.__dict__.setdefault('_go_up_fail', {})
+                        n[lv.key()] = n.get(lv.key(), 0) + 1
+                        if n[lv.key()] in (1, 10, 100):
+                            agent.log(f'SOKO_GO_UP to {q} failed x{n[lv.key()]}: {str(e)[:120]}')
+                        agent.search()
+                    return
+                elif ups and getattr(self, '_go_up_unreach', None) != (lv.key(), agent.blstats.time // 500):
+                    self._go_up_unreach = (lv.key(), agent.blstats.time // 500)
+                    agent.log(f'SOKO_GO_UP up stairs {ups} unreachable by BFS from {(agent.blstats.y, agent.blstats.x)}')
             yield False
         yield True
 

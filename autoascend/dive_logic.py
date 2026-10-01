@@ -1519,6 +1519,10 @@ class DiveLogic:
                     pm = m[3]
                     if getattr(pm, 'mmove', 0) > 12 and not self._ignores_elbereth(pm) and \
                             max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 8 and \
+                            not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]:
+                        self._fast_hostile_seen = (bl.time, getattr(pm, 'mname', '?'))   # for wipe_hold_elbereth
+                    if getattr(pm, 'mmove', 0) > 12 and not self._ignores_elbereth(pm) and \
+                            max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 8 and \
                             2 * escalation.their_dpt(getattr(pm, 'mname', ''), bl.armor_class) >= bl.hitpoints:
                         self._fast_killer_seen = (bl.time, getattr(pm, 'mname', '?'))
             except Exception:  # noqa: BLE001
@@ -1921,6 +1925,11 @@ class DiveLogic:
         if agent.hostile_near(3):
             # (2026-09-30) Luna autopsy q19 s10306: wiped with a gray unicorn, large cat, vampire bat and gnome mummy
             # around -- the shelter is still needed while they are here
+            yield False
+        fk = getattr(self, '_fast_hostile_seen', None)
+        if fk is not None and bl.time - fk[0] <= 40 and fk[1] in jf_config.WIPE_FAST_NAMES:
+            # (bug fix 2026-09-30) not with a fast killer about (dbg127 s10307: wiped at 80/89 = 90%, the vigil's cap,
+            # 11 turns later the leocrotta took 71 -> 0 in two turns)
             yield False
         yield True
         self._hold_squares.discard(here)
