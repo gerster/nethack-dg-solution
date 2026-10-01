@@ -126,6 +126,7 @@ def legal_on_obs(obs, keys):
 
 _LONG_PENDING = set()   # boards whose long search runs on the next call, alone in its step
 _LONG_DONE = set()
+_TIMED_OUT = {}   # (level_id, boulders, holes) -> number of search_limit results
 
 
 def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log,
@@ -137,6 +138,13 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         seconds = min(3 * seconds, max(5, float(os.environ.get('JF_HANG_TIMEOUT', 70)) - 15))
         log(f'SOKO RECOVER long search now: {seconds:.0f}s')
     """Returns the plan map, or None (unsolved / refused input; the reason is logged)."""
+    tk = (level_id, frozenset(B0), frozenset(holes0))
+    if _TIMED_OUT.get(tk, 0) >= 2:
+        # this board ran out of time twice already (any blocked set): don't spend another 55 s of the step on it
+        if _TIMED_OUT[tk] == 2:
+            _TIMED_OUT[tk] = 3
+            log(f'SOKO RECOVER board timed out twice ({len(B0)} boulders, {len(holes0)} holes): not searching it again')
+        return None
     holes0 = frozenset(holes0) - frozenset(B0)     # as in observation(): the boulder wins
     built = observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id)
     if built is None:
@@ -170,6 +178,12 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         log(f'SOKO RECOVER error {type(e).__name__}: {e}')
         return None
     dt = time.time() - t
+    if r.get('status') == 'search_limit':
+        # (2026-09-30) remember a timeout per board (boulders + holes, whatever the blocked squares): the caller skips
+        # this board's search for a while -- dev154 s? re-ran a 55 s search EVERY turn while a pinned monster toggled
+        # the blocked set (one game turn per minute)
+        k_ = (level_id, frozenset(B0), frozenset(holes0))
+        _TIMED_OUT[k_] = _TIMED_OUT.get(k_, 0) + 1
     if r.get('status') != 'solved':
         log(f'SOKO RECOVER {r.get("status")}: {r.get("reason")} ({len(B0)} boulders, {len(holes0)} holes, {dt:.1f}s)')
         # the exact board it refused, one line, for offline replay (failures are cached: once per board)
