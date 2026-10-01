@@ -4204,6 +4204,14 @@ class Agent:
                         item.object.name == 'polymorph')]
         if not to_drop:
             yield False
+        # (bug fix 2026-09-30) a drop the game refuses (dev103 s21162: 'dropping 1 items' 7861x in 370 turns, 107k
+        # steps): the same pack size after the last try -> leave it for 100 turns
+        n_inv, t = len(self.inventory.items.all_items), self.blstats.time
+        last = getattr(self, '_were_drop_last', None)
+        if last is not None and last[0] == n_inv and t - last[1] < 100 and last[2] >= 2:
+            yield False
+        self._were_drop_last = (n_inv, t if last is None or last[0] != n_inv or t - last[1] >= 100 else last[1],
+                                1 if last is None or last[0] != n_inv or t - last[1] >= 100 else last[2] + 1)
         yield True
         self.log(f'LYCAN were form Overloaded (hunger {self.blstats.hunger_state}): dropping {len(to_drop)} items')
         self.inventory.drop(to_drop, smart=False)

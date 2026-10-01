@@ -498,7 +498,7 @@ FAINT_GUARD_FIGHT_XL = 0   # (2026-09-30, A/B) Weak (not fainting) at XL >= this
 EAT_OVER_FIGHT = True   # (2026-09-30) Weak+ with no mobile hostile adjacent: eating from the pack outranks the fight strategy
 ELBERETH_RETRY_CAP = True   # (2026-09-30) 2 failed Elbereth tries on one square under attack within 10 turns: no more there for 20 turns
 SOKO_NAV_RECOVER = True   # (2026-09-30) the Sokoban route takes no stairs below 60% HP or within 100 turns of a retreat
-SOKO_GATHER = True   # (2026-09-30) pick up items (food first) in Sokoban when no hostile is within 5
+SOKO_GATHER = os.environ.get("JF_SOKO_GATHER", "1") == "1"   # (2026-09-30) pick up items (food first) in Sokoban when no hostile is within 5
 
 
 
@@ -606,3 +606,7 @@ if TOUR_FIXES is not None:
     EARLY_FIXES = LATE_FIXES = bool(TOUR_FIXES)
 if LATE_FIXES:
     HAZARD_FIXES = True
+
+# SOKO_EYE_KILL (ON, bug fix 2026-09-30): a floating eye on a square the Sokoban plan needs -> walk next to it and kill it
+# (it never moves in the 300-turn wait; dev103 s21145)
+SOKO_EYE_KILL = True

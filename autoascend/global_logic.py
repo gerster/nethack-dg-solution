@@ -362,6 +362,41 @@ class GlobalLogic:
         except Exception as e:  # noqa: BLE001 -- the episode is over
             self.agent.log(f'STOP: {type(e).__name__}')
 
+    @utils.debug_log('soko_food')
+    @Strategy.wrap
+    def soko_food(self):
+        """SOKO_GATHER: walk to and pick up non-corpse food lying in Sokoban (David: 'there's usually food in sok').
+        Food only: the full gather_items (dev103) ping-ponged with the solver on soko1 for 1500 turns (s10324: off ->
+        prize, on -> stall). Each square is tried at most twice."""
+        agent = self.agent
+        lv = agent.current_level()
+        tries = self.__dict__.setdefault('_soko_food_tries', {})
+        dis = agent.bfs()
+        here = (int(agent.blstats.y), int(agent.blstats.x))
+        holes = set(getattr(lv, 'soko_holes', ()) or ())
+        cand = []
+        for y, x in zip(*((lv.item_count != 0) & (dis >= 0) & ~lv.shop_interior).nonzero()):
+            q = (int(y), int(x))
+            if q in holes or tries.get((lv.key(), q), 0) >= 2 or int(agent.glyphs[q]) in G.BOULDER:
+                continue
+            if any(i.category == nh.FOOD_CLASS and i.objs and 'corpse' not in i.objs[0].name and
+                   not agent.inventory.dropped_here(i, q) for i in lv.items[q]):
+                cand.append(q)
+        if not cand:
+            yield False
+        yield True
+        q = min(cand, key=lambda c: dis[c])
+        tries[(lv.key(), q)] = tries.get((lv.key(), q), 0) + 1
+        if q != here:
+            agent.go_to(*q)
+        if (int(agent.blstats.y), int(agent.blstats.x)) == q:
+            food = [i for i in agent.inventory.items_below_me if i.category == nh.FOOD_CLASS and i.objs and
+                    'corpse' not in i.objs[0].name]
+            if food:
+                agent.log(f'SOKO_GATHER picking up {[i.text for i in food]}')
+                agent.inventory.pickup(food)
+                tries[(lv.key(), q)] = 2
+
     @utils.debug_log('solving sokoban')
     @Strategy.wrap
     def solve_sokoban_strategy(self):
@@ -2012,9 +2047,33 @@ class GlobalLogic:
                         free = floor.copy()
                         for q in wait_blk:
                             free[q] = True
-                        if soko_recover.solve(free, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0,
-                                              P0, cells(G.STAIR_UP), cells(G.STAIR_DOWN), lv.key(),
-                                              jf_config.SOKO_RECOVER_SECONDS, agent.log):
+                        # (2026-09-30) the verdict is cached per board: dev103 s21145 re-solved it (10 s) every turn
+                        ok = self.__dict__.setdefault('_blocker_wait_ok', {})
+                        if wk not in ok:
+                            ok[wk] = bool(soko_recover.solve(
+                                free, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0, P0,
+                                cells(G.STAIR_UP), cells(G.STAIR_DOWN), lv.key(), jf_config.SOKO_RECOVER_SECONDS,
+                                agent.log))
+                        # SOKO_EYE_KILL: a floating eye (speed 1) won't move off the square in 300 turns (s21145 waited
+                        # there with full HP): go next to it and kill it (blindfold / throw first, else F-melee)
+                        eyes = [q for q in wait_blk if agent._is_floating_eye_at(*q)]
+                        if ok[wk] and eyes and jf_config.SOKO_EYE_KILL and not agent._mobile_hostile_adjacent():   # (the eye itself is "near")
+                            ey, ex = eyes[0]
+                            if utils.adjacent((agent.blstats.y, agent.blstats.x), (ey, ex)):
+                                agent.log(f'SOKO_EYE_KILL attacking the floating eye on {(ey, ex)}')
+                                if not agent._feye_safe_attack(ey, ex):
+                                    with agent.atom_operation():
+                                        agent.step(A.Command.FIGHT)
+                                        agent.direction(ey, ex)
+                                return False
+                            dis = agent.bfs()
+                            adj = [(ey + dy, ex + dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx]
+                            adj = [q for q in adj if 0 <= q[0] < dis.shape[0] and 0 <= q[1] < dis.shape[1] and
+                                   dis[q] >= 0 and q not in holes0]
+                            if adj:
+                                agent.go_to(*min(adj, key=lambda q: dis[q]))
+                                return False
+                        if ok[wk]:
                             if getattr(self, '_blocker_wait_logged', None) != wk:
                                 self._blocker_wait_logged = wk
                                 agent.log(f'SOKO waiting for the monster(s) at {wait_blk} to move (board solvable without)')
@@ -3871,7 +3930,7 @@ class GlobalLogic:
             # and a wand) on every level, ~16 per game; item gathering only ran inside the tour's exploration, never
             # while the solver drove, and the bot entered/left Sokoban starving past them. Gather when it is quiet.
             .preempt(self.agent, [
-                self.agent.inventory.gather_items()
+                self.soko_food()
                 .condition(lambda: jf_config.SOKO_GATHER and
                                    self.agent.current_level().dungeon_number == Level.SOKOBAN and
                                    not self.agent.hostile_near(5))
