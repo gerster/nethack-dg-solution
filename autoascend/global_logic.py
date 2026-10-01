@@ -2878,6 +2878,10 @@ class GlobalLogic:
         next moves % 600 == 0), and only with a spare boulder left (boulders - 1 >= holes). False: acted."""
         agent = self.agent
         lv = agent.current_level()
+        if getattr(self, '_digbreak_called', None) != lv.key():
+            self._digbreak_called = lv.key()
+            agent.log(f'SOKO dig-break considered (luck until {getattr(agent, "_luck_penalty_until", -1)}, '
+                      f'pick unusable {getattr(agent, "_pick_unusable", False)})')
         if agent.blstats.time < getattr(agent, '_luck_penalty_until', -1) and \
                 (os.environ.get("JF_SOKO_DIGBREAK_RETRY") != "1" or getattr(self, '_dig_fractured', True)):
             return None      # one penalty at a time (RETRY: unless the last dig never broke anything)
@@ -2915,13 +2919,19 @@ class GlobalLogic:
                i.category == nh.GEM_CLASS and not (i.is_unambiguous() and i.object.name in ('touchstone', 'flint'))
                for i in agent.inventory.items):
             return None      # timeout.c: a carried luckstone stops bad Luck from timing out -- never with a gray stone
-        if (pick is None and strike is None) or est is None or est < min_est or \
-                agent.blstats.hunger_state >= (Hunger.WEAK if timed else Hunger.HUNGRY) or \
-                agent.hands_welded() or \
-                boulders - 1 < holes or agent.character.prop.polymorph:
+        why = ('no pick/striking' if pick is None and strike is None else
+               f'nutrition est {est} < {min_est}' if est is None or est < min_est else
+               f'hunger {agent.blstats.hunger_state}' if agent.blstats.hunger_state >= (Hunger.WEAK if timed else Hunger.HUNGRY)
+               else 'hands welded' if agent.hands_welded() else
+               f'{boulders} boulders for {holes} holes' if boulders - 1 < holes else
+               'polymorphed' if agent.character.prop.polymorph else
+               'not at the push square' if (agent.blstats.x, agent.blstats.y + 1) != (ax, ay) else None)
+        if why is not None:
+            # (2026-09-30) say why once per reason: dbg111 s10315 carried a pick-axe and never broke the boulder
+            if getattr(self, '_digbreak_why', None) != (lv.key(), why.split(' ')[0]):
+                self._digbreak_why = (lv.key(), why.split(' ')[0])
+                agent.log(f'SOKO dig-break not now: {why}')
             return None
-        if (agent.blstats.x, agent.blstats.y + 1) != (ax, ay):
-            return None      # stand where the push starts: the boulder is next to us
         if jf_config.SOKO_HOLE_CHECK:
             # (2026-09-30) the boulders that really exist: official boulders - holes filled - boulders destroyed (every
             # filled hole took one). The model can count a giant mimic as a boulder (soko1-2 has two, sokoban.des): dev34

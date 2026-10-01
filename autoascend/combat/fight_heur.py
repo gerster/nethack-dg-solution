@@ -76,6 +76,15 @@ def melee_monster_priority(agent, monsters, monster):
     if mon.mname == 'gas spore':
         if spore_blast_hits_friend(agent, y, x):
             return ret - 200
+        # (bug fix 2026-09-30) SPORE_MELEE_HP: its blast is 4d6 (explode.c, max 24): with HP to spare just kill it.
+        # dbg113 s10317: a spore beside the only way to the '>' -- 500 N/S steps away from it and back, 7000 turns
+        # starving on Dlvl 1 (the 'trapped' case below needs it to be the only monster in view)
+        from .. import jf_config
+        bl = agent.blstats
+        if jf_config.SPORE_MELEE_HP and bl.hitpoints >= jf_config.SPORE_MELEE_HP and \
+                bl.hitpoints >= 0.7 * bl.max_hitpoints:
+            agent.stats_logger.log_event('melee_gas_spore')
+            return 1
         # handle a specific case when you are trapped by a gas spore
         if len(agent.get_visible_monsters()) == 1 \
                 and agent.blstats.hitpoints / agent.blstats.max_hitpoints:

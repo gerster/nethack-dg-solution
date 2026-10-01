@@ -614,3 +614,6 @@ SOKO_EYE_KILL = True
 # SOKO_THROW_BLOCKER (ON, bug fix 2026-09-30): a monster blocking a Sokoban push from behind a boulder, no square next to
 # it reachable -> throw ammo/junk over the boulder at it (dbg107 s10324)
 SOKO_THROW_BLOCKER = True
+
+# SPORE_MELEE_HP (bug fix 2026-09-30): melee an adjacent gas spore at >= this HP (and >= 70% of max); blast max 24
+SPORE_MELEE_HP = 40

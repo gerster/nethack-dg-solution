@@ -3159,6 +3159,14 @@ class Agent:
         if not eyes or any(m[3].mname not in self._FIGHT_PASSIVE and utils.adjacent((bl.y, bl.x), (m[1], m[2]))
                            for m in mons):
             yield False
+        # (bug fix 2026-09-30) not while resting/fainting next to it (that isn't 'pinned'), and only with HP to spare and
+        # no mobile hostile within 7 that can walk up while we're frozen: dev103 s10317 (39/78 HP, bats + homunculus +
+        # rock mole about) and s10284 (fainting, kitten + rock mole) were killed during the paralysis
+        if bl.hunger_state >= Hunger.WEAK or bl.hitpoints < 0.75 * bl.max_hitpoints or \
+                any(m[3].mname not in self._FIGHT_PASSIVE and getattr(m[3], 'mmove', 12) > 3 and
+                    not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] and
+                    max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons):
+            yield False
         # (not deferring to _feye_can_safe_attack(): disc5 s10093 still starved -- the 'safe' way existed on paper for 9500
         # turns and never happened; after 300 turns pinned it has had its chance)
         yield True
