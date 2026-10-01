@@ -3136,8 +3136,21 @@ class Agent:
         mons = self.get_visible_monsters()
         if forced:
             g = self.glyphs[blk[2], blk[3]]
+            eye = MON.is_monster(g) and MON.permonst(g).mname == 'floating eye'
+            # (bug fix 2026-09-30) an eye: blind/throw first, and the unsafe melee only with no mobile hostile within 7
+            # (dev115 s? top level: forced melee of an eye at full HP, paralysed and killed)
+            busy = any(m[3].mname not in self._FIGHT_PASSIVE and getattr(m[3], 'mmove', 12) > 3 and
+                       not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] and
+                       max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons)
+            if eye and self._feye_can_safe_attack():
+                yield True
+                self.log(f'PASSIVE_BLOCKER floating eye at {(blk[2], blk[3])}: safe attack')
+                if not self._feye_safe_attack(blk[2], blk[3]):
+                    self.search()
+                return
             if MON.is_monster(g) and MON.permonst(g).mname in self._FIGHT_PASSIVE and \
-                    (MON.permonst(g).mname == 'floating eye' or bl.hitpoints >= 40):
+                    ((eye and not busy and bl.hunger_state < Hunger.WEAK and bl.hitpoints >= 0.75 * bl.max_hitpoints)
+                     or (not eye and bl.hitpoints >= 40)):
                 yield True
                 self.log(f'PASSIVE_BLOCKER {MON.permonst(g).mname} at {(blk[2], blk[3])} blocked us 20 times: attacking it')
                 with self.atom_operation():

@@ -1674,7 +1674,7 @@ class GlobalLogic:
         dis = agent.bfs()
         near = sorted((int(dis[qy, qx]), qy, qx) for qy in (my - 1, my, my + 1) for qx in (mx - 1, mx, mx + 1)
                       if (qy, qx) != (my, mx) and 0 <= qy < dis.shape[0] and 0 <= qx < dis.shape[1] and dis[qy, qx] >= 0)
-        ddy, ddx = my - bl.y, mx - bl.x
+        ddy, ddx = int(my) - int(bl.y), int(mx) - int(bl.x)
         if jf_config.SOKO_THROW_BLOCKER and (not near or near[0][0] > 8) and (ddy == 0 or ddx == 0 or
                                                                              abs(ddy) == abs(ddx)) and \
                 max(abs(ddy), abs(ddx)) <= 6 and not agent.character.prop.polymorph:
@@ -1683,7 +1683,7 @@ class GlobalLogic:
             # iron ball stops at a boulder -- a thrown dagger/dart/rock flies over it
             ammo = agent.inventory.get_best_ranged_set()[1] or agent._feye_junk()
             if ammo is not None:
-                sy, sx = (ddy > 0) - (ddy < 0), (ddx > 0) - (ddx < 0)
+                sy, sx = int(np.sign(int(ddy))), int(np.sign(int(ddx)))
                 agent.log(f'SOKO throwing {ammo.text!r} over the boulder at the {name} on {(my, mx)}')
                 agent.fire(ammo, agent.calc_direction(bl.y, bl.x, bl.y + sy, bl.x + sx))
                 return True
