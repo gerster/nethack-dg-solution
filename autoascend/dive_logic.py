@@ -1571,7 +1571,7 @@ class DiveLogic:
         engraving = (agent.inventory.engraving_below_me or '').lower()
         if burned_here and agent.character.prop.blind:
             engraving = 'elbereth'   # can't read it blind (engrave.c: sensed only by touch), but we burned it
-        if engraving != 'elbereth' and (not agent.can_engrave() or agent.elbereth_blocked()):
+        if agent.elbereth_blocked() or (engraving != 'elbereth' and not agent.can_engrave()):
             self._elbereth_resting = False
             yield False
         # (bug fix 2026-09-29) Elbereth stalemate: a crowd that respects it waits around us while we're at full HP, and
@@ -1601,6 +1601,25 @@ class DiveLogic:
                                     ('blind', nh.BL_MASK_BLIND)) if cond & m]
             agent.log(f'REST step: cond={flags} hp={bl.hitpoints}/{bl.max_hitpoints} engr={engraving!r} '
                       f'near={[(m[3].mname, int(m[0])) for m in near]} msg={(agent.message or "")[:90]!r}')
+        if jf_config.ELBERETH_RETRY_CAP:
+            # (2026-09-30) hit in melee while resting on Elbereth = it isn't protecting us (smudged every turn, or a
+            # cornered monster): two hits within 10 turns -> leave the rest to the fight / escape logic for 20 turns
+            # (dbg97 s10300: 84 -> 13 HP 'resting' next to one fire ant, re-engraving between its bites)
+            prev = getattr(self, '_rest_hp_prev', None)
+            adj_h = [m for m in near if max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 1]
+            if prev is not None and prev[0] == (agent.current_level().key(), bl.y, bl.x) and \
+                    bl.hitpoints < prev[1] and adj_h and bl.time - prev[2] <= 3:
+                hits = [t for t in self.__dict__.setdefault('_rest_hits', []) if bl.time - t <= 10] + [bl.time]
+                self._rest_hits = hits
+                if len(hits) >= 2:
+                    agent._elbereth_block = ((agent.current_level().key(), bl.y, bl.x), bl.time + 20)
+                    self._rest_hits = []
+                    self._elbereth_resting = False
+                    self._rest_hp_prev = None
+                    agent.log(f'ELBERETH not protecting us ({len(hits)} hits in 10 turns at {bl.hitpoints}/'
+                              f'{bl.max_hitpoints} HP, {[m[3].mname for m in adj_h]}): fighting instead')
+                    yield False
+            self._rest_hp_prev = ((agent.current_level().key(), bl.y, bl.x), bl.hitpoints, bl.time)
         if not self._elbereth_resting:
             agent.log(f'ELBERETH rest start: {[m[3].mname for m in near]}')
         self._elbereth_resting = True
