@@ -9,6 +9,10 @@ if jf_config.HAZARD_FIXES:
 if jf_config.LATE_FIXES:
     # passive stun / acid / fire molds: common from Dlvl 1, so this one reshuffles early games
     ONLY_RANGED_SLOW_MONSTERS += ['yellow mold', 'green mold', 'red mold']
+if jf_config.PUDDING_AVOID:
+    # (2026-09-30) uhitm.c: an iron weapon splits a pudding (Excalibur is iron) -- dev135/143/148 s10347 died on the
+    # Sokoban top level to 'It divides as you hit it!'. Speed 3: just walk away
+    ONLY_RANGED_SLOW_MONSTERS += ['black pudding', 'brown pudding']
 EXPLODING_MONSTERS = ['yellow light', 'gas spore', 'flaming sphere', 'freezing sphere', 'shocking sphere']
 INSECTS = ['giant ant', 'killer bee', 'soldier ant', 'fire ant', 'giant beetle', 'queen bee']
 WEAK_MONSTERS = ['lichen', 'newt', 'shrieker', 'grid bug']

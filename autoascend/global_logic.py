@@ -397,6 +397,36 @@ class GlobalLogic:
                 agent.inventory.pickup(food)
                 tries[(lv.key(), q)] = 2
 
+    @utils.debug_log('soko_blind_wait')
+    @Strategy.wrap
+    def soko_blind_wait(self):
+        """SOKO_BLIND_WAIT (2026-09-30): blinded in Sokoban (not by our own blindfold) -- engrave Elbereth once on this
+        square (engraving works blind; we just can't read it back) and wait the blindness out instead of fighting
+        what we can't see. dbg149 s10347: a yellow light blinded it in the top-level zoo, it hit an unseen black
+        pudding ('It divides as you hit it!') and fell 83 -> 34 HP in ten turns, then died."""
+        agent = self.agent
+        bl = agent.blstats
+        if not jf_config.SOKO_BLIND_WAIT or not agent.character.prop.blind or \
+                agent.current_level().dungeon_number != Level.SOKOBAN or \
+                any(i.equipped and i.objs and i.objs[0].name in ('blindfold', 'towel') for i in agent.inventory.items):
+            yield False
+        # only while nothing is hurting us: under attack (or below half HP) the fight / prayer / last resort decide --
+        # dbg150 s10336 searched at 3 HP while a giant rat and a large kobold killed it
+        hurt = agent._hurt_recently(2) if hasattr(agent, '_hurt_recently') else False
+        if hurt or bl.hitpoints < 0.5 * bl.max_hitpoints or agent.hostile_near(1):
+            yield False
+        yield True
+        here = (agent.current_level().key(), int(bl.y), int(bl.x))
+        if getattr(self, '_blind_engraved', None) != here and agent.can_engrave():
+            agent.log(f'SOKO_BLIND_WAIT blind at {here[1:]}, hp {bl.hitpoints}/{bl.max_hitpoints}: Elbereth, then waiting')
+            self._blind_engraved = here
+            try:
+                agent.engrave('Elbereth')
+            except (AgentPanic, AssertionError):
+                agent.search()
+            return
+        agent.search(3)
+
     @utils.debug_log('soko_top_retreat')
     @Strategy.wrap
     def soko_top_retreat(self):
@@ -4281,6 +4311,7 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.dive.retreat_upstairs().condition(lambda: self.dive.diving or jf_config.SURVIVAL_IN_TOUR),
                 self.soko_top_retreat(),
+                self.soko_blind_wait(),
                 # the Valley of the Dead only (GEHENNOM_DIVE): up its '<' to heal on the castle level
                 self.dive.valley_retreat(),
             ])

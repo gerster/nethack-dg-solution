@@ -16,6 +16,8 @@ LATE_FIXES = True
 # the rarest-hazard subset of LATE_FIXES (gas spore next to the pet, cockatrice-family corpse
 # squares, spotted/ochre jelly and gelatinous cube melee): these first fire close to the deaths
 # they prevent, so they barely perturb the elite's public trajectories
+# PUDDING_AVOID (2026-09-30): never melee black/brown puddings (iron splits them); they're speed 3
+PUDDING_AVOID = True
 HAZARD_FIXES = False
 # master switch kept for older experiment configs: sets both
 TOUR_FIXES = None
@@ -637,3 +639,6 @@ SOKO_TOP_RETREAT = False   # off: dbg138 fired 2x in 4 games, the stairs are mos
 
 # SOKO_CLEAR_SLEEPERS (2026-09-30): solved top level -> attack monsters that haven't moved for 50 turns (zoo sleepers)
 SOKO_CLEAR_SLEEPERS = True
+
+# SOKO_BLIND_WAIT (2026-09-30): blinded in Sokoban -> Elbereth once, then wait it out (dbg149 s10347)
+SOKO_BLIND_WAIT = False   # off: dbg150/151 -- 10336 died on L3 both times (reached the top without it), 10347 mixed

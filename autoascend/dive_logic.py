@@ -1473,6 +1473,11 @@ class DiveLogic:
         (monmove.c: a scared monster doesn't melee, but m_move then 'shoot on same turn'), so a hold that
         keeps standing on its square just takes the volleys: base6-public s5 rested on Elbereth at 11/59 HP
         while hill orcs threw daggers and zapped a wand of striking at it until it died (T8806)."""
+        # (2026-09-30) not with a fast Elbereth-respecting hitter about: leaving the engraving to it is worse than the
+        # volleys (dev148 s10336: shot at 14/88 HP on the Sokoban top level, Elbereth left, the tiger killed it)
+        fk = getattr(self, '_fast_hostile_seen', None)
+        if fk is not None and self.agent.blstats.time - fk[0] <= 10 and fk[1] in jf_config.WIPE_FAST_NAMES:
+            return False
         return jf_config.RANGED_ON_ELB and \
             self.agent.blstats.time - self._ranged_hit_turn <= jf_config.RANGED_BREAK_TURNS
 
