@@ -660,14 +660,15 @@ class Agent:
                                                                   'You are released' in self.message):
             self._punished = False
         if self.message and getattr(self, 'blstats', None) is not None and \
-                ('boulder falls apart' in self.message or 'ceiling rumbles' in self.message):
+                ('boulder falls apart' in self.message or 'ceiling rumbles' in self.message or
+                 'a crumbling sound' in self.message):   # zap.c: an unseen boulder hit by force bolt/striking
             # (2026-09-30) Sokoban boulder bookkeeping for the holes-vs-boulders check (_soko_expected_holes): a boulder
             # destroyed ('The boulder falls apart.' zap.c/dig.c), or a scroll of earth ('The ceiling rumbles ... you!', read.c) -> check off
             try:
                 lv = self.current_level()
                 if lv.dungeon_number == Level.SOKOBAN and getattr(self, '_boulder_msg_t', None) != self.blstats.time:
                     self._boulder_msg_t = self.blstats.time
-                    if 'falls apart' in self.message:
+                    if 'falls apart' in self.message or 'crumbling sound' in self.message:
                         lv.soko_broken = getattr(lv, 'soko_broken', 0) + 1
                     else:
                         lv.soko_earth = True

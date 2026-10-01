@@ -1905,6 +1905,25 @@ class GlobalLogic:
                                 plan.pop((B0, holes0), None)
                                 return False
                         agent.inventory.items.update(force=True)
+                        # an attack ray passes over the boulder (zap.c buzz) -- cold first (a Valkyrie resists its bounce),
+                        # fire/lightning only with HP for a bounce (dbg123 s10287: a tengu behind it, a wand of fire unused)
+                        prefs = ['cold', 'magic missile', 'sleep'] + \
+                            (['fire', 'lightning'] if agent.blstats.hitpoints >= 60 else [])
+                        wands = [i for i in agent.inventory.items if i.is_wand() and i.is_unambiguous() and
+                                 i.object.name in prefs and not agent.inventory.is_known_empty(i)]
+                        zc = self.__dict__.setdefault('_soko_blocker_zaps', {})
+                        if wands and zc.get(fail_key, 0) < 6:
+                            w = min(wands, key=lambda i: prefs.index(i.object.name))
+                            zc[fail_key] = zc.get(fail_key, 0) + 1
+                            agent.log(f'SOKO_THROW_BLOCKER zapping {w.text!r} over the boulder at the monster at {beyond} '
+                                      f'({zc[fail_key]})')
+                            try:
+                                agent.zap(w, agent.calc_direction(py, px, py + dy, px + dx))
+                            except (AgentPanic, AssertionError):
+                                agent.inventory.items.update(force=True)
+                            if 'Nothing happens' in (agent.message or '') or 'You wrest' in (agent.message or ''):
+                                agent.inventory.mark_empty(w)
+                            return False
                         ammo = agent.inventory.get_best_ranged_set()[1] or agent._feye_junk()
                         if ammo is not None:
                             agent.log(f'SOKO_THROW_BLOCKER throwing {ammo.text!r} over the boulder at the monster at '
@@ -2981,13 +3000,19 @@ class GlobalLogic:
                 agent.zap(strike, d)
             except (AgentPanic, AssertionError) as e:
                 agent.log(f'SOKO strike-break failed: {e}')
-            m = agent.message or ''
+            finally:
+                # (bug fix 2026-09-30) count the break even when the zap is cut short by another exception (dev122
+                # s10287: neither 'result' nor 'failed' logged, the break went uncounted, a 2nd break passed the
+                # real-boulder check and left 2 boulders for 3 holes). Once per turn: agent.update's message hook
+                # counts 'falls apart' too (_boulder_msg_t)
+                m = agent.message or ''
+                self._dig_fractured = 'falls apart' in m or 'crumbling sound' in m or \
+                    not utils.isin(agent.glyphs[by - 1:by, bx:bx + 1], G.BOULDER).any()
+                if self._dig_fractured and getattr(agent, '_boulder_msg_t', None) != agent.blstats.time:
+                    agent._boulder_msg_t = agent.blstats.time
+                    lv.soko_broken = getattr(lv, 'soko_broken', 0) + 1
             if 'Nothing happens' in m or 'You wrest' in m:
                 agent.inventory.mark_empty(strike)
-            self._dig_fractured = 'falls apart' in m or \
-                not utils.isin(agent.glyphs[by - 1:by, bx:bx + 1], G.BOULDER).any()
-            if self._dig_fractured:
-                lv.soko_broken = getattr(lv, 'soko_broken', 0) + 1
             agent.log(f'SOKO strike-break result: {m[:100]!r}')
             agent.inventory.items.update(force=True)
             return False
