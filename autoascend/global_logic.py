@@ -2603,8 +2603,13 @@ class GlobalLogic:
             self._bh_just_pushed = True
             if had:
                 self._bh_pending = (key, (ax, ay), (bx, by), t, holes_now)   # before the move: it may raise
+            t_push = agent.blstats.time
             with agent.atom_operation():
                 agent.direction(agent.calc_direction(ay - 1, ax, by - 1, bx))
+            if (agent.blstats.x, agent.blstats.y + 1) != (bx, by) and agent.blstats.time == t_push:
+                # (bug fix 2026-09-30) a refused push takes no game time; retried every step it tripped the turn-inactivity
+                # guard (dev131 s10281: 'You try to move the boulder, but in vain.' 11k steps in 50 turns, panic walks)
+                agent.search()
             if (agent.blstats.x, agent.blstats.y + 1) == (bx, by):
                 if self._BH_PLUG.search(agent.message or ''):
                     self._bh_last_fill[key] = agent.blstats.time + 0.5
@@ -2678,7 +2683,9 @@ class GlobalLogic:
                             ammo = next((i for i in horns if not i.equipped), None)
                         ammo = ammo or next((i for i in agent.inventory.items if not i.equipped and i.objs and
                                      i.shop_status != Item.UNPAID and i.is_unambiguous() and
-                                     ((i.category == nh.ARMOR_CLASS and i.status != Item.CURSED) or
+                                     ((i.category == nh.ARMOR_CLASS and i.status != Item.CURSED and
+                                       # (2026-09-30) never our own good gear: dev131 s10295 threw its +3 small shield
+                                       'shield' not in i.text and not re.search(r'\+[1-9]', i.text)) or
                                       (i.category == nh.TOOL_CLASS and i.object.name in junk_tools)) and
                                      # dothrow.c: range = Str/2 - weight/40 (min 1): heavy armour lands on the
                                      # boulder's square, so only what flies 3+ squares
