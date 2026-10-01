@@ -397,6 +397,42 @@ class GlobalLogic:
                 agent.inventory.pickup(food)
                 tries[(lv.key(), q)] = 2
 
+    @utils.debug_log('soko_top_retreat')
+    @Strategy.wrap
+    def soko_top_retreat(self):
+        """SOKO_TOP_RETREAT (see solve_sokoban_strategy): on the top level at low HP, down the stairs to the solved
+        level below. A survival preempt beside retreat_upstairs: the fight logic runs before the solver at low HP
+        (dbg137: the solver-side version never fired)."""
+        agent = self.agent
+        bl = agent.blstats
+        lv0 = agent.current_level()
+        if not jf_config.SOKO_TOP_RETREAT or self.milestone != Milestone.SOLVE_SOKOBAN or \
+                lv0.key() != (Level.SOKOBAN, 1):
+            yield False
+        no_pray = agent.last_prayer_turn is not None and bl.time - agent.last_prayer_turn < 1000
+        if lv0.key() == (Level.SOKOBAN, 1) and \
+                (bl.hitpoints < 0.4 * bl.max_hitpoints or (no_pray and bl.hitpoints < 0.55 * bl.max_hitpoints)):
+            dis = agent.bfs()
+            downs = [(int(y), int(x)) for y, x in zip(*utils.isin(lv0.objects, G.STAIR_DOWN).nonzero())
+                     if 0 <= dis[y, x] <= 25]
+            if downs:
+                yield True
+                q = min(downs, key=lambda c: dis[c])
+                if getattr(self, '_top_retreat_logged', None) != bl.time // 100:
+                    self._top_retreat_logged = bl.time // 100
+                    agent.log(f'SOKO_TOP_RETREAT hp {bl.hitpoints}/{bl.max_hitpoints} (prayer used: {no_pray}): '
+                              f'down to the solved level to heal')
+                try:
+                    if (bl.y, bl.x) != q:
+                        agent.go_to(*q)
+                    if (agent.blstats.y, agent.blstats.x) == q:
+                        agent.move('>')
+                        self._soko_heal_below = agent.blstats.time
+                except (AgentPanic, AssertionError):
+                    agent.search()
+                return
+        yield False
+
     @utils.debug_log('solving sokoban')
     @Strategy.wrap
     def solve_sokoban_strategy(self):
@@ -423,6 +459,28 @@ class GlobalLogic:
                 yield True
                 agent.search(5)
                 return
+        # (2026-09-30) SOKO_TOP_RETREAT: the top level's zoo kills at low HP (dev135 fresh seeds: 4 of 6 top-level games
+        # died there -- tiger, centaur, pit viper, black pudding -- three with the prayer already used). The level below
+        # is solved and quiet: go back down, heal to 90% there (on Elbereth), then come back up
+        lv0 = agent.current_level()
+        if jf_config.SOKO_TOP_RETREAT:
+            heal = getattr(self, '_soko_heal_below', None)
+            if heal is not None and lv0.key() == (Level.SOKOBAN, 2):
+                if bl.hitpoints >= 0.9 * bl.max_hitpoints or bl.time - heal > 1500 or bl.hunger_state >= Hunger.HUNGRY:
+                    agent.log(f'SOKO_TOP_RETREAT healed to {bl.hitpoints}/{bl.max_hitpoints}: back up')
+                    self._soko_heal_below = None
+                else:
+                    yield True
+                    try:
+                        if (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and agent.can_engrave():
+                            agent.engrave('Elbereth')
+                        else:
+                            agent.search(5)
+                    except (AgentPanic, AssertionError):
+                        agent.search()
+                    return
+            elif heal is not None and lv0.dungeon_number != Level.SOKOBAN:
+                self._soko_heal_below = None
         self._soko_learn_scare(self.agent.current_level())
         prize = self._soko_prize_below(self.agent.current_level())
         if prize:
@@ -4176,6 +4234,7 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.dive.retreat_upstairs().condition(lambda: self.dive.diving or jf_config.SURVIVAL_IN_TOUR),
+                self.soko_top_retreat(),
                 # the Valley of the Dead only (GEHENNOM_DIVE): up its '<' to heal on the castle level
                 self.dive.valley_retreat(),
             ])

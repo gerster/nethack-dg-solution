@@ -250,7 +250,7 @@ CORPSE_TRACK = True
 # ON (train 3.2, grind-food A047/A058/t32): 90 games 0.4025 vs 0.3964; in-lane losses 6 vs 10, failed prayers 3 vs 7 (was: False)
 CLAIM_CORPSES = True
 CLAIM_DIST = 3
-CLAIM_MAX_AGE = 15
+CLAIM_MAX_AGE = 25   # 2026-09-30: 15 -> 25 (dev135: 77 edible corpses rotted within 3 squares, quiet)
 # eat poisonous corpses (not only when Weak) at HP >= max(POISON_EATS_MIN_HP, 60%) during the tour
 POISON_EATS = False   # (2026-09-30 q12poison vs q11base: same hunger prayers per 1000 turns, games 30% shorter, median depth 5 -> 3: keep off)
 POISON_EATS_MIN_HP = 40
@@ -631,3 +631,6 @@ WIPE_FAST_NAMES = frozenset({'leocrotta', 'jaguar', 'winter wolf', 'warg', 'hell
 
 # SOKO_TABLE_RESYNC (2026-09-30): a BotHack table walk with no boulder on it = table out of sync -> exact search at once
 SOKO_TABLE_RESYNC = True
+
+# SOKO_TOP_RETREAT (2026-09-30): Sokoban top level below 40% HP (55% with the prayer used) -> heal on the solved level below
+SOKO_TOP_RETREAT = False   # off: dbg138 fired 2x in 4 games, the stairs are mostly too far from the zoo; 10337 died sooner
