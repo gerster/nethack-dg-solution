@@ -2205,6 +2205,13 @@ class Agent:
                     self.current_level().intact_doors[from_y, from_x] = True
                 elif 'diagonally into an intact doorway' in self.message:
                     self.current_level().intact_doors[expected_y, expected_x] = True
+                elif 'This door is locked' in (self.message or '') and \
+                        (self.blstats.time < self._no_kick_until or
+                         int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV):
+                    # (bug fix 2026-09-30) levitating (or legs wounded) we can't kick it open, and bumping it takes no
+                    # time: dev103 s10293 walked N into it 8271 times (turn-inactivity panics). Path around it a while
+                    self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 50
+                    self.log(f'GOTO locked door at {(expected_y, expected_x)} and no kick: avoiding it for 50 turns')
                 raise AgentPanic(f'agent position do not match after "move": '
                                  f'expected ({expected_y}, {expected_x}), got ({self.blstats.y}, {self.blstats.x}) '
                                  f'msg={(self.message or "")[:70]!r}')

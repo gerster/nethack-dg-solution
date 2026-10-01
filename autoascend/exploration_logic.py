@@ -345,8 +345,10 @@ class ExplorationLogic:
             y0, x0 = self.agent.blstats.y, self.agent.blstats.x
             closed_shop = closed_shop or level.shop[y0, x0] or level.shop_interior[y0, x0]
             for py, px in self.agent.neighbors(self.agent.blstats.y, self.agent.blstats.x, diagonal=False):
+                # (bug fix 2026-09-30) the kick branch only while a kick is possible: levitating, the bump into a locked
+                # door takes no time and this re-tried it every step (dev103 s10293: 8271 bumps, turn-inactivity panics)
                 if (self.agent.current_level().door_open_count[py, px] < door_open_count or
-                        (kick_doors and not closed_shop)) and \
+                        (kick_doors and not closed_shop and self.agent.blstats.time >= self.agent._no_kick_until)) and \
                         self.agent.glyphs[py, px] in G.DOOR_CLOSED:
                     if not yielded:
                         yielded = True

@@ -610,3 +610,7 @@ if LATE_FIXES:
 # SOKO_EYE_KILL (ON, bug fix 2026-09-30): a floating eye on a square the Sokoban plan needs -> walk next to it and kill it
 # (it never moves in the 300-turn wait; dev103 s21145)
 SOKO_EYE_KILL = True
+
+# SOKO_THROW_BLOCKER (ON, bug fix 2026-09-30): a monster blocking a Sokoban push from behind a boulder, no square next to
+# it reachable -> throw ammo/junk over the boulder at it (dbg107 s10324)
+SOKO_THROW_BLOCKER = True
