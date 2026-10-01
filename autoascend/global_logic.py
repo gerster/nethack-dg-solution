@@ -1897,6 +1897,13 @@ class GlobalLogic:
                     if jf_config.SOKO_THROW_BLOCKER and n_ref >= 10 and agent.blstats.time - t_ref >= 100 and \
                             'monster behind the boulder' in (agent.message or '') and \
                             not agent.character.prop.polymorph and not agent.hostile_near(1):
+                        # a pick-axe / wand of striking breaks the boulder (dig-break, Luck -1) -- the solver path never
+                        # tried it (dbg116 s10281: a mimic behind the top level's boulder, a pick carried, level dropped)
+                        if os.environ.get("JF_SOKO_DIGBREAK") == "1":
+                            r = self._soko_dig_break(px, py + 1, px + dx, py + dy + 1, 'endgame')
+                            if r is not None:
+                                plan.pop((B0, holes0), None)
+                                return False
                         agent.inventory.items.update(force=True)
                         ammo = agent.inventory.get_best_ranged_set()[1] or agent._feye_junk()
                         if ammo is not None:
