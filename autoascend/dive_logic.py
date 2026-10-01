@@ -1918,6 +1918,10 @@ class DiveLogic:
         if bl.hunger_state >= Hunger.WEAK or bl.hitpoints < ELBERETH_REST_UNTIL * bl.max_hitpoints or \
                 agent.character.prop.blind or not agent.can_engrave():
             yield False
+        if agent.hostile_near(3):
+            # (2026-09-30) Luna autopsy q19 s10306: wiped with a gray unicorn, large cat, vampire bat and gnome mummy
+            # around -- the shelter is still needed while they are here
+            yield False
         yield True
         self._hold_squares.discard(here)
         agent.log(f'HOLD over: wiping our Elbereth at {here[1:]}')
