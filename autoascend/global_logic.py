@@ -4150,13 +4150,8 @@ class GlobalLogic:
                                                    max_age=jf_config.CLAIM_MAX_AGE)
                 .condition(lambda: jf_config.CLAIM_CORPSES and not self.dive.diving and
                            self.agent.corpse_appetite()),
-                self.agent.eat_corpses_from_ground(only_below_me=True).every(5)
+                self.agent.eat_corpses_from_ground(only_below_me=not jf_config.EAT_NEARBY_CORPSES).every(5)
                 .condition(lambda: self.agent.corpse_appetite()),
-                # EAT_NEARBY_CORPSES (2026-09-30, David: eat to Satiated / a food reserve): any edible corpse within 8
-                # while nothing hostile is within 5 -- bank nutrition while it's safe
-                self.agent.eat_corpses_from_ground(only_below_me=False, max_dist=8).every(5)
-                .condition(lambda: jf_config.EAT_NEARBY_CORPSES and self.agent.corpse_appetite() and
-                           not self.agent.hostile_near(5)),
                 # after a failed prayer corpses are the only food left: walk to the ones nearby
                 self.agent.eat_corpses_from_ground(only_below_me=False).every(3)
                 .condition(lambda: self.agent.prayer_failed and self.agent.blstats.hunger_state >= Hunger.HUNGRY),
