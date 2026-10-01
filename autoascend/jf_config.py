@@ -628,3 +628,6 @@ SOKO_GO_UP = True
 # fast heavy hitters that respect Elbereth: never wipe our Elbereth within 40 turns of seeing one (dbg127/128 s10307)
 WIPE_FAST_NAMES = frozenset({'leocrotta', 'jaguar', 'winter wolf', 'warg', 'hell hound', 'owlbear', 'soldier ant',
                              'wumpus', 'jabberwock', 'tiger', 'large cat', 'warhorse', 'ki-rin'})
+
+# SOKO_TABLE_RESYNC (2026-09-30): a BotHack table walk with no boulder on it = table out of sync -> exact search at once
+SOKO_TABLE_RESYNC = True

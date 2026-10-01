@@ -2521,6 +2521,16 @@ class GlobalLogic:
             if pair is None:
                 continue
             (ax, ay), (bx, by) = pair
+            if jf_config.SOKO_TABLE_RESYNC and not any(boulder(*w) for w in walk[1:]):
+                # (2026-09-30, David: 'force a refresh of the bot's understanding of the map') the table's next walk has
+                # no boulder anywhere on it in what we see: the table is out of sync with the board. Go to the exact
+                # search on the current board now, not after 40 walks back and forth (dbg134 s10287: 76 of them)
+                self.__dict__.setdefault('_bh_offtable', {})[key] = n
+                agent.log(f'SOKO BOTHACK {tag}: no boulder on the walk {(sx, sy)}->{(dx_, dy_)} at n={n}: table out '
+                          f'of sync with the board, searching')
+                rows = [bytes(r).decode(errors='replace').replace('\0', ' ') for r in agent.last_observation['tty_chars']]
+                agent.log('RESYNC board\n' + '\n'.join(f'{y:2d} {rows[y][20:60]}' for y in range(2, 22)))
+                return False
             me = (agent.blstats.x, agent.blstats.y + 1)
             rep = self.__dict__.setdefault('_bh_rep', {})
             rep[(key, n, pair)] = rep.get((key, n, pair), 0) + 1
