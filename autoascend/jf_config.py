@@ -498,6 +498,8 @@ FAINT_GUARD_FIGHT_XL = 0   # (2026-09-30, A/B) Weak (not fainting) at XL >= this
 EAT_OVER_FIGHT = True   # (2026-09-30) Weak+ with no mobile hostile adjacent: eating from the pack outranks the fight strategy
 ELBERETH_RETRY_CAP = True   # (2026-09-30) 2 failed Elbereth tries on one square under attack within 10 turns: no more there for 20 turns
 SOKO_NAV_RECOVER = True   # (2026-09-30) the Sokoban route takes no stairs below 60% HP or within 100 turns of a retreat
+SOKO_GATHER = True   # (2026-09-30) pick up items (food first) in Sokoban when no hostile is within 5
+
 
 
 

@@ -3867,6 +3867,16 @@ class GlobalLogic:
                                    self.agent.current_level().dungeon_number == Level.SOKOBAN and
                                    not self._soko_over_budget())
             ])
+            # (2026-09-30, David: 'there's usually food in Sokoban') sokoban.des places 4 random food items (plus a ring
+            # and a wand) on every level, ~16 per game; item gathering only ran inside the tour's exploration, never
+            # while the solver drove, and the bot entered/left Sokoban starving past them. Gather when it is quiet.
+            .preempt(self.agent, [
+                self.agent.inventory.gather_items()
+                .condition(lambda: jf_config.SOKO_GATHER and
+                                   self.agent.current_level().dungeon_number == Level.SOKOBAN and
+                                   not self.agent.hostile_near(5))
+                .every(5)
+            ])
             # (ours) route hooks at the top of the chain: checked whatever the tour is doing (travel included)
             .preempt(self.agent, [
                 self.go_to_sokoban().condition(lambda: os.environ.get("JF_SOKO_NAV") == "1"),
