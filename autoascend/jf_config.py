@@ -642,3 +642,6 @@ SOKO_CLEAR_SLEEPERS = True
 
 # SOKO_BLIND_WAIT (2026-09-30): blinded in Sokoban -> Elbereth once, then wait it out (dbg149 s10347)
 SOKO_BLIND_WAIT = False   # off: dbg150/151 -- 10336 died on L3 both times (reached the top without it), 10347 mixed
+
+# SOKO_OFFTABLE_MAX_BOULDERS (2026-09-30): leave the BotHack table for the exact search only at or below this many boulders
+SOKO_OFFTABLE_MAX_BOULDERS = 10

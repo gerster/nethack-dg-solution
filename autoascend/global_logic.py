@@ -2671,7 +2671,13 @@ class GlobalLogic:
             back = self.__dict__.setdefault('_bh_back', {})
             if me != (ax, ay):
                 back[(key, n, pair)] = back.get((key, n, pair), 0) + 1
-            if os.environ.get("JF_SOKO_REP_ESCAPE") == "1" and back.get((key, n, pair), 0) > 40:
+            # (2026-09-30) not on a board too big for the exact search (dev160: 5 top levels with 13-21 boulders went
+            # off the table here, the 55 s search timed out and the level was dropped) -- stay on the table and let its
+            # wait / throw / dig handling deal with the blocker
+            big = n > jf_config.SOKO_OFFTABLE_MAX_BOULDERS
+            if big and back.get((key, n, pair), 0) == 41:
+                agent.log(f'SOKO BOTHACK {tag}: walked back 41x at n={n}: staying on the table (board too big to search)')
+            if os.environ.get("JF_SOKO_REP_ESCAPE") == "1" and back.get((key, n, pair), 0) > 40 and not big:
                 # (ours) dgb: 9/216 games walked one pair back and forth 300+ times per 500 turns (a boulder the
                 # table expects is gone -- dug by a dwarf, or never tracked): the table can't be finished from
                 # here, so the exact search (JF_SOKO_ENDGAME) takes over at this boulder count
@@ -2702,8 +2708,11 @@ class GlobalLogic:
                 # (bug fix 2026-09-30) killed: its corpse now shows there (an object, so the 'unrevealed item = the mimic'
                 # rule below kept the hold attacking empty air for 80 turns -- dbg161 s10369, then 41 walk-backs, the
                 # table abandoned, a 55 s search timed out and the untouched top level was dropped; 5 games in dev160)
-                killed = int(tg) in G.BODIES or 'You kill' in (agent.message or '') or \
-                    getattr(self, '_bh_side_killed', None) == sf
+                # (2026-09-30, David: read the game's messages, not the floor) the hold is over when the game said we
+                # killed something since this fight began ('You kill/destroy ...', 'It is killed!' -> agent.log EV KILL
+                # sets _last_kill_t) -- we were hitting that square. A corpse lying there proves nothing (dbg164 s10348:
+                # an older corpse ended every fight at once, 41 walk-backs, level dropped)
+                killed = getattr(agent, '_last_kill_t', -10 ** 9) >= t0 or getattr(self, '_bh_side_killed', None) == sf
                 if killed:
                     self._bh_side_killed = sf
                 if not seen_mon and not killed and nh.glyph_is_object(int(tg)) and tg not in G.BOULDER and \
