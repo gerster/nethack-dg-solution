@@ -41,7 +41,7 @@ FAINT_PRAYER_GAP = 1100
 # AutoAscend's periodic 'eat corpses' preempt was meant to walk to edible corpses on the level, but
 # only_below_me defaults to True, so it only ever eats what lies underfoot; the kills' corpses beside
 # us go to the pet (it ate ~40% of the grind's corpses)
-EAT_NEARBY_CORPSES = False
+EAT_NEARBY_CORPSES = os.environ.get("JF_EAT_NEARBY", "0") == "1"
 # Weak/Fainting with nothing to eat and no safe prayer yet: wait on Elbereth instead of wandering (many
 # grind deaths came while fainted: rats, bats, ants; nearly everything on Dlvl 1 respects Elbereth).
 # OFF: calibrated against the frozen s13 on the same 60 games (jf14/jf16/jf25/jf26) the shelter +
