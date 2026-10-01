@@ -911,6 +911,12 @@ class GlobalLogic:
         if self.milestone != Milestone.FIND_SOKOBAN or level.dungeon_number == Level.SOKOBAN or \
                 agent.character.prop.polymorph:
             yield False
+        bl_ = agent.blstats
+        if jf_config.SOKO_NAV_RECOVER and (bl_.hitpoints < 0.6 * bl_.max_hitpoints or
+                                           bl_.time - getattr(agent, '_last_retreat_t', -999) < 100):
+            # (2026-09-30) Luna autopsy q18esc s10302: retreat up at 19/79 HP, then this route took '>' straight back
+            # down into the same monster -- 4 times, dead at 7 HP. Hurt or just retreated: no stairs, recover first
+            yield False
         overshot = os.environ.get("JF_SOKO_OVERSHOOT") == "1" and self.oracle_level is not None and \
             level.dungeon_number == Level.DUNGEONS_OF_DOOM and level.level_number > self.oracle_level[1] + 1
         if agent.blstats.experience_level < int(os.environ.get("JF_SOKO_MIN_XL", 0)) and \
