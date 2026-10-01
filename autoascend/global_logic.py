@@ -1889,6 +1889,26 @@ class GlobalLogic:
                             except (AgentPanic, AssertionError):
                                 agent.inventory.items.update(force=True)
                             return False
+                    # (2026-09-30) SOKO_THROW_BLOCKER, any monster: it stayed behind the boulder 100+ turns and 10+
+                    # refusals (it isn't moving off) -- throw over the boulder at it (dbg107 s10315: unseen, 1500 turns
+                    # of refusals on soko4, top level dropped; s10324 a mimic). Peacefuls are rare in Sokoban.
+                    n_ref = self.__dict__.get('_endgame_refused', {}).get(fail_key, 0)
+                    t_ref = self.__dict__.get('_endgame_refused_t', {}).get(fail_key, agent.blstats.time)
+                    if jf_config.SOKO_THROW_BLOCKER and n_ref >= 10 and agent.blstats.time - t_ref >= 100 and \
+                            'monster behind the boulder' in (agent.message or '') and \
+                            not agent.character.prop.polymorph and not agent.hostile_near(1):
+                        agent.inventory.items.update(force=True)
+                        ammo = agent.inventory.get_best_ranged_set()[1] or agent._feye_junk()
+                        if ammo is not None:
+                            agent.log(f'SOKO_THROW_BLOCKER throwing {ammo.text!r} over the boulder at the monster at '
+                                      f'{beyond} ({n_ref} refusals)')
+                            try:
+                                agent.fire(ammo, agent.calc_direction(py, px, py + dy, px + dx))
+                            except (AgentPanic, AssertionError):
+                                agent.inventory.items.update(force=True)
+                            n = self.__dict__.setdefault('_endgame_refused', {})
+                            n[fail_key] = n_ref + 1
+                            return False
                     # (bug fix 2026-09-29) search on EVERY refusal: it takes a turn, so a monster behind the boulder can
                     # move off (dev26rec s10xxx: a gnome behind the push, 5 instant refusals, soko1-2 dropped with 4
                     # holes left). After 30, plan again with that square blocked (2026-09-30), not give the level up.
