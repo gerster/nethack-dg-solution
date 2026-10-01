@@ -2377,6 +2377,7 @@ class DiveLogic:
         y, x = min(ups, key=lambda p: dis[p])
         agent.log(f'RETREAT upstairs at hp {bl.hitpoints}/{bl.max_hitpoints}' + (' (post-prayer escape)' if escape else ''))
         agent._last_retreat_t = bl.time
+        agent._last_retreat_lv = level.key()
         # don't come straight back down the same staircase into the same fight
         if self._arrived is not None and self._arrived[0] == level.key():
             self._avoid_stairs_until[self._arrived[2]] = bl.time + ARRIVAL_RETREAT_REST

@@ -78,7 +78,7 @@ PICK_TRIP_END_XL = 0
 # a tour headed for a shallower main-dungeon level (the grind, after a trip) explores for up staircases
 # only: after its trip, pt6-public seed 9 fell through a trap door to Dlvl 4, took that level's unexplored
 # '>' to Dlvl 5 and met soldier ants at XL 7 (the old rule takes any unexplored staircase, 50/50)
-UPWARD_RETURN = False
+UPWARD_RETURN = True   # ON 2026-09-30: dbg120 s10295 scroll-teleported Dlvl 3 -> 6 at XL6, explored down to 7, died
 # from this XL the Dlvl 1 grind moves to Dlvl GRIND_DEEP_LEVEL (0: never)
 GRIND_DEEP_XL = 0
 GRIND_DEEP_LEVEL = 3
@@ -617,3 +617,7 @@ SOKO_THROW_BLOCKER = True
 
 # SPORE_MELEE_HP (bug fix 2026-09-30): melee an adjacent gas spore at >= this HP (and >= 70% of max); blast max 24
 SPORE_MELEE_HP = 40
+
+# RETREAT_REST (bug fix 2026-09-30): for this many turns after a retreat upstairs, the '>' back to that level waits for
+# HP >= 95% (0: off)
+RETREAT_REST = 500

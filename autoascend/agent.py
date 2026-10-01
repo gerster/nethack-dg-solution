@@ -2175,6 +2175,20 @@ class Agent:
             self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 1
             raise AgentPanic(f'SOKO GUARD: no boulder pushes outside the solver ({expected_y},{expected_x})')
 
+        # (bug fix 2026-09-30) RETREAT_REST: not back down into the level we just fled until HP is (nearly) full --
+        # dev118 s10295 fled a black unicorn at 38/57, went back down at 47/57 47 turns later, and died there
+        if dir == '>' and jf_config.RETREAT_REST and \
+                self.blstats.time - getattr(self, '_last_retreat_t', -10**6) < jf_config.RETREAT_REST and \
+                self.blstats.hitpoints < 0.95 * self.blstats.max_hitpoints and not self.hostile_near(3) and \
+                (self.current_level().stair_destination.get((expected_y, expected_x)) or (None,))[0] == \
+                getattr(self, '_last_retreat_lv', None):
+            if getattr(self, '_retreat_rest_logged', None) != self._last_retreat_t:
+                self._retreat_rest_logged = self._last_retreat_t
+                self.log(f'RETREAT_REST: resting before going back down (hp {self.blstats.hitpoints}/'
+                         f'{self.blstats.max_hitpoints})')
+            self.search(5)
+            raise AgentPanic('resting before going back down to the level we fled')
+
         # TODO: portals
         if dir in ['<', '>']:
             level = self.current_level()

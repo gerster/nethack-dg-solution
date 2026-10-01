@@ -1894,8 +1894,8 @@ class GlobalLogic:
                     # of refusals on soko4, top level dropped; s10324 a mimic). Peacefuls are rare in Sokoban.
                     n_ref = self.__dict__.get('_endgame_refused', {}).get(fail_key, 0)
                     t_ref = self.__dict__.get('_endgame_refused_t', {}).get(fail_key, agent.blstats.time)
+                    # (any refused push that lasts: a hidden mimic gives no 'monster behind' message -- dev118 s10324)
                     if jf_config.SOKO_THROW_BLOCKER and n_ref >= 10 and agent.blstats.time - t_ref >= 100 and \
-                            'monster behind the boulder' in (agent.message or '') and \
                             not agent.character.prop.polymorph and not agent.hostile_near(1):
                         # a pick-axe / wand of striking breaks the boulder (dig-break, Luck -1) -- the solver path never
                         # tried it (dbg116 s10281: a mimic behind the top level's boulder, a pick carried, level dropped)
