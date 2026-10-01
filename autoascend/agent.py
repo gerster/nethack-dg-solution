@@ -2267,6 +2267,30 @@ class Agent:
         return None
 
     def engrave(self, text):
+        """(2026-09-30) wrapper: an Elbereth that doesn't come out right under attack is not retried forever -- Luna
+        autopsies q18esc s10289/10294/10296/10300: re-engraving next to attacking monsters (gargoyle, shark, fire
+        ants), each try garbled ('El??'), a free turn of hits every time, dead."""
+        ret = self._engrave_impl(text)
+        if text == 'Elbereth' and jf_config.ELBERETH_RETRY_CAP:
+            ok = (self.inventory.engraving_below_me or '').lower() == 'elbereth'
+            if not ok:
+                adj = any(max(abs(m[1] - self.blstats.y), abs(m[2] - self.blstats.x)) <= 1 and
+                          not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] for m in self.get_visible_monsters())
+                key = (self.current_level().key(), self.blstats.y, self.blstats.x)
+                fails = [t for t in self.__dict__.setdefault('_elb_fails', {}).get(key, []) if self.blstats.time - t <= 10]
+                fails.append(self.blstats.time)
+                self._elb_fails[key] = fails
+                if adj and len(fails) >= 2:
+                    self._elbereth_block = (key, self.blstats.time + 20)
+                    self.log(f'ELBERETH failed {len(fails)}x here under attack: no more engraving here for 20 turns')
+        return ret
+
+    def elbereth_blocked(self):
+        b = getattr(self, '_elbereth_block', None)
+        return b is not None and b[0] == (self.current_level().key(), self.blstats.y, self.blstats.x) and \
+            self.blstats.time < b[1]
+
+    def _engrave_impl(self, text):
         assert '\r' not in text
         ret = False
         wand = self._elbereth_wand() if text == 'Elbereth' else None

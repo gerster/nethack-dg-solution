@@ -1571,7 +1571,7 @@ class DiveLogic:
         engraving = (agent.inventory.engraving_below_me or '').lower()
         if burned_here and agent.character.prop.blind:
             engraving = 'elbereth'   # can't read it blind (engrave.c: sensed only by touch), but we burned it
-        if engraving != 'elbereth' and not agent.can_engrave():
+        if engraving != 'elbereth' and (not agent.can_engrave() or agent.elbereth_blocked()):
             self._elbereth_resting = False
             yield False
         # (bug fix 2026-09-29) Elbereth stalemate: a crowd that respects it waits around us while we're at full HP, and
@@ -1861,7 +1861,7 @@ class DiveLogic:
         if not threat:
             yield False
         engraving = (agent.inventory.engraving_below_me or '').lower()
-        if engraving != 'elbereth' and not agent.can_engrave():
+        if engraving != 'elbereth' and (not agent.can_engrave() or agent.elbereth_blocked()):
             yield False
         yield True
         if near:
