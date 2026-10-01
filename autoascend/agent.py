@@ -4013,7 +4013,7 @@ class Agent:
                 close = dive._near_hostiles(radius=3)
                 engraving = (self.inventory.engraving_below_me or '').lower()
                 if not any(dive._ignores_elbereth(m[3]) for m in close) and not self.character.prop.blind and \
-                        (engraving == 'elbereth' or self.can_engrave()):
+                        (engraving == 'elbereth' or self.can_engrave()) and not self.elbereth_blocked():
                     adjacent = []
             if adjacent:
                 level = self.current_level()
@@ -4065,7 +4065,7 @@ class Agent:
                 # (hurt while standing on Elbereth counts too: wands and breath ignore it -- base2-jf14 s12 read
                 # five unknown scrolls at 4 HP while a bugbear zapped magic missiles, 364 turns after a prayer)
                 elbereth_futile = any(dive._ignores_elbereth(m[3]) for m in adjacent) or \
-                    self.character.prop.blind or not self.can_engrave() or \
+                    self.character.prop.blind or not self.can_engrave() or self.elbereth_blocked() or \
                     ((self.inventory.engraving_below_me or '').lower() == 'elbereth' and self._hurt_recently(2))
                 # LR_TELEPORT (bug fix 2026-09-29): a known scroll of teleportation (read.c: a random spot on the level,
                 # a level teleport if confused) or wand of teleportation zapped at ourselves (zap.c) leaves the crowd
