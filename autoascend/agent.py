@@ -1011,31 +1011,6 @@ class Agent:
                     self.log(f'CORPSE kill {mname} recorded={recorded} was_at={was} bodies_now={body} '
                              f'me={(self.blstats.y, self.blstats.x)}')
 
-        # (2026-09-30) CORPSE_APPEAR: any monster we saw on a square last step whose corpse lies there now died this
-        # step -- a pet's kill, a trap's, another monster's. Only our own kills were dated: dev140 had 244 edible
-        # corpses rot because their age was unknown (refused as possibly tainted)
-        if jf_config.CORPSE_APPEAR and getattr(self, '_previous_glyphs', None) is not None and \
-                self._previous_glyphs.shape == self.glyphs.shape:
-            prev = self._previous_glyphs
-            msg = ' '.join(self._message_history[-3:] + [self.message or ''])
-            # a death this step (pet.c/mon.c: 'kills', 'is killed', 'dies', 'destroys') -- else a monster that stood on an
-            # OLD corpse of its kind and walked off would date a possibly tainted corpse as fresh
-            if re.search(r'\bkills?\b|is killed|\bdies\b|destroy', msg):
-                changed = (prev != self.glyphs) & utils.isin(self.glyphs, G.BODIES)
-                H, W = self.glyphs.shape
-                for y, x in zip(*changed.nonzero()):
-                    mid = int(self.glyphs[y, x]) - nh.GLYPH_BODY_OFF
-                    mon_g = mid + nh.GLYPH_MON_OFF
-                    if int(prev[y, x]) != mon_g or mid in level.corpses_to_eat[y, x]:
-                        continue
-                    if any(it.is_corpse() and it.monster_id == mid for it in level.items[y, x]):
-                        continue      # a corpse of that kind was already there
-                    if (self.glyphs[max(0, y - 2):y + 3, max(0, x - 2):x + 3] == mon_g).any():
-                        continue      # one of its kind is still about: it may just have stepped off
-                    level.corpses_to_eat[y, x][mid] = self.blstats.time
-                    if jf_config.CORPSE_DEBUG:
-                        self.log(f'CORPSE_APPEAR {MON.permonst(mon_g).mname} died at {(int(y), int(x))}')
-
         old_possible_corpses = level.corpses_to_eat[self.blstats.y, self.blstats.x].copy()
         del level.corpses_to_eat[self.blstats.y, self.blstats.x]
 
