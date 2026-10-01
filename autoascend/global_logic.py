@@ -3541,6 +3541,18 @@ class GlobalLogic:
         """(ours) drop the current Sokoban level: log why (JF_SOKO_MB drop diagnosis), remember it for the return
         trip (JF_SOKO_RETURN), move the tour on."""
         lv = self.agent.current_level().key()
+        # (2026-09-30) JF_LUNA_STUCK: before giving the level up, Luna looks at the whole situation and acts (luna_stuck.py)
+        if os.environ.get('JF_LUNA_STUCK') == '1':
+            hold = self.__dict__.setdefault('_luna_hold', {})
+            if self.agent.blstats.time < hold.get(lv, -1):
+                self.agent.search()
+                raise AgentPanic('luna hold')
+            from . import luna_stuck
+            if luna_stuck.consult(self.agent, reason):
+                hold[lv] = self.agent.blstats.time + int(os.environ.get('JF_LUNA_HOLD', 20))
+                for d in ('_bh_block', '_endgame_refused', '_endgame_refused_t', '_bh_back', '_bh_offtable'):
+                    self.__dict__.pop(d, None)     # try the blocked push afresh after its action
+                raise AgentPanic('luna acted')
         # (bug fix 2026-09-29) SOKO_BREAKTHROUGH: on the top level, one or two boulders from the prize, don't walk away --
         # b22_0: 11 games reached it, 2 got the prize; 8 dropped it (4 pinned monsters incl. a stationary giant mimic,
         # 4 'no solution' positions). dig.c: a pick fractures a Sokoban boulder (Luck -1 each, trap.c sokoban_guilt).
