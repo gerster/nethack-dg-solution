@@ -426,6 +426,20 @@ class Agent:
         if isinstance(action, str):
             assert len(action) == 1
             action = A.ACTIONS[A.ACTIONS.index(ord(action))]
+        tr = os.environ.get("JF_STEP_TRACE")   # (2026-09-30) 'T0-T1': every action in that turn window, with its callers
+        if tr and getattr(self, 'blstats', None) is not None:
+            t0, t1 = (int(v) for v in tr.split('-'))
+            if t0 <= self.blstats.time <= t1:
+                names = []
+                for i in range(2, 14):
+                    try:
+                        n = sys._getframe(i).f_code.co_name
+                    except ValueError:
+                        break
+                    if n not in ('f', 'f2', 'wrapper', 'strategy', '<lambda>', 'run', 'preempt', 'step', 'direction',
+                                 'move', 'go_to', 'atom_operation', '__enter__', '__exit__') and n not in names:
+                        names.append(n)
+                self.log(f'STEPTRACE {action!r} at {(int(self.blstats.y), int(self.blstats.x))} by {"/".join(names[:5])}')
         # (port 2026-09-29) uhitm.c attack_checks(): no 'Really attack?' while Confused, Stunned or Hallucinating, and
         # hack.c domove(): a stunned step (a confused one 1 in 5) goes in a random direction -- smoke2 s10053 stepped into
         # Yawolloh while disoriented by a barrow wight's spell ('Yawolloh gets angry!', then the Watch: 2x 'You murderer!').

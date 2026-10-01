@@ -524,6 +524,52 @@ class GlobalLogic:
             # the tour's stair exploration (dev118/122 s10307: soko2 solved at T16894, 1800 turns wandering and fighting
             # a leprechaun beside a reachable '<', the tour stalled, the prize lost)
             lv = self.agent.current_level()
+            if jf_config.SOKO_CLEAR_SLEEPERS and lv.key() == (Level.SOKOBAN, 1):
+                # (2026-09-30) SOKO_CLEAR_SLEEPERS: the top level is solved, but monsters that never move (the zoo's
+                # sleepers, a line of killer bees in the 1-wide corridor) block the way to the prize. fight2 let them go
+                # as 'unreached' and the bot paced N/S for 2500 turns (dev143 s10347, probe: all asleep). Walk up to
+                # the nearest one and attack it -- in a corridor only one can reach us at a time
+                agent = self.agent
+                bl = agent.blstats
+                still = self.__dict__.setdefault('_soko_still', {})
+                mons = [m for m in agent.get_visible_monsters()
+                        if not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]] and
+                        m[3].mname not in agent._FIGHT_PASSIVE and
+                        m[3].mname not in ('black pudding', 'brown pudding', 'cockatrice', 'chickatrice',
+                                           'green slime', 'gelatinous cube')]
+                now = {}
+                for m in mons:
+                    k = (m[3].mname, int(m[1]), int(m[2]))
+                    now[k] = still.get(k, bl.time)
+                self._soko_still = now
+                sleepers = [(k, t0) for k, t0 in now.items() if bl.time - t0 >= 50]
+                if sleepers and bl.hitpoints >= 0.7 * bl.max_hitpoints:
+                    dis = agent.bfs()
+                    H, W = dis.shape
+                    best = None
+                    for (name, my, mx), _ in sleepers:
+                        for qy in (my - 1, my, my + 1):
+                            for qx in (mx - 1, mx, mx + 1):
+                                if (qy, qx) != (my, mx) and 0 <= qy < H and 0 <= qx < W and dis[qy, qx] >= 0 and \
+                                        (best is None or dis[qy, qx] < best[0]):
+                                    best = (int(dis[qy, qx]), (qy, qx), (my, mx), name)
+                    if best is not None:
+                        yield True
+                        _, stand, (my, mx), name = best
+                        if getattr(self, '_sleeper_logged', None) != (my, mx):
+                            self._sleeper_logged = (my, mx)
+                            agent.log(f'SOKO_CLEAR_SLEEPERS solved top level: attacking the still {name} at {(my, mx)} '
+                                      f'from {stand}')
+                        try:
+                            if (bl.y, bl.x) != stand:
+                                agent.go_to(*stand)
+                            else:
+                                with agent.atom_operation():
+                                    agent.step(A.Command.FIGHT)
+                                    agent.direction(agent.calc_direction(bl.y, bl.x, my, mx))
+                        except (AgentPanic, AssertionError):
+                            agent.search()
+                        return
             if jf_config.SOKO_GO_UP and lv.key() != (Level.SOKOBAN, 1):
                 agent = self.agent
                 ups = [(int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero())]
