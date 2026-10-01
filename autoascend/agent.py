@@ -512,6 +512,7 @@ class Agent:
         self._corpse_fates()
         for m in self._EV_KILL.finditer(msg):
             self.log(f'EV KILL {m.group(1).strip()}')
+            self._last_kill_t = self.blstats.time   # (2026-09-30) progress marker for the Sokoban zoo stall guard
         for m in self._EV_MEAL.finditer(msg):
             self.log(f'EV MEAL {m.group(1).strip()[:70]} (hunger {self.blstats.hunger_state})')
 

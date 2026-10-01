@@ -2699,7 +2699,14 @@ class GlobalLogic:
                 if seen_mon:
                     self._bh_side_revealed = sf
                 present = seen_mon
-                if not seen_mon and nh.glyph_is_object(int(tg)) and tg not in G.BOULDER and \
+                # (bug fix 2026-09-30) killed: its corpse now shows there (an object, so the 'unrevealed item = the mimic'
+                # rule below kept the hold attacking empty air for 80 turns -- dbg161 s10369, then 41 walk-backs, the
+                # table abandoned, a 55 s search timed out and the untouched top level was dropped; 5 games in dev160)
+                killed = int(tg) in G.BODIES or 'You kill' in (agent.message or '') or \
+                    getattr(self, '_bh_side_killed', None) == sf
+                if killed:
+                    self._bh_side_killed = sf
+                if not seen_mon and not killed and nh.glyph_is_object(int(tg)) and tg not in G.BOULDER and \
                         getattr(self, '_bh_side_revealed', None) != sf:
                     # not revealed yet: Far Look only reads the disguise ('an iron wand', dbg77) -- an item that
                     # refuses a boulder IS the mimic; attack it
@@ -2713,8 +2720,8 @@ class GlobalLogic:
                         lk = (sf, agent.blstats.time, txt)
                         self._bh_side_look = lk
                     txt = lk[2].lower()
-                    present = 'mimic' in txt and 'corpse' not in txt or \
-                        ('remembered' in txt and agent.blstats.time - t0 < 10)
+                    present = ('mimic' in txt and 'corpse' not in txt or
+                               ('remembered' in txt and agent.blstats.time - t0 < 10)) and not killed
                 if present and agent.blstats.time - t0 < 80:
                     try:
                         if (agent.blstats.y, agent.blstats.x) != (qy, qx):
@@ -3860,6 +3867,12 @@ class GlobalLogic:
                 bl.time - getattr(self, '_soko_last_push_t', -10 ** 9) < 300:
             # (ours) JF_SOKO_STRICT progress: a Sokoban level is ~13 squares wide and its solution 150-500 pushes,
             # so solving it stays within 8 squares for 1500+ turns -- the guard dropped a level being solved (s10013)
+            self._stall_anchor = None
+            return False
+        if self.milestone == Milestone.SOLVE_SOKOBAN and self.agent.current_level().key() == (Level.SOKOBAN, 1) and \
+                bl.time - getattr(self.agent, '_last_kill_t', -10 ** 9) < 200:
+            # (2026-09-30) clearing the top level's zoo from its corridor is progress too: dbg162 s10369 solved the
+            # puzzle, killed ~15 zoo monsters in 1500 turns at the corridor mouth, and the guard ended it -- no prize
             self._stall_anchor = None
             return False
         key = self.agent.current_level().key()
