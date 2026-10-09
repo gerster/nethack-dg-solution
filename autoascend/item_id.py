@@ -43,6 +43,13 @@ SCROLL_MSGS = [
     (r'Your hands twitch', ('enchant weapon',)),
 ]
 
+# nethackwiki Price identification (3.6) scroll groups
+SCROLL_SAFE = frozenset({'identify', 'light', 'enchant weapon', 'blank paper', 'enchant armor', 'remove curse', 'mail'})
+SCROLL_MEDIUM = frozenset({'confuse monster', 'destroy armor', 'fire', 'food detection', 'gold detection', 'magic mapping',
+                           'scare monster', 'teleportation'})
+SCROLL_DANGER = frozenset({'amnesia', 'create monster', 'earth', 'taming', 'charging', 'genocide', 'punishment',
+                           'stinking cloud'})
+
 _TABLES = {nh.POTION_CLASS: POTION_MSGS, nh.SCROLL_CLASS: SCROLL_MSGS}
 
 

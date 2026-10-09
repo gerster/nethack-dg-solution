@@ -734,6 +734,9 @@ ELBERETH_RETRY_LOSING = False
 # (2026-10-09) ITEM_ID_MSGS: narrow appearances from quaff/read-test messages that don't formally identify (item_id.py)
 ITEM_ID_MSGS = False
 
+# (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
+READ_BY_PRICE = False
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

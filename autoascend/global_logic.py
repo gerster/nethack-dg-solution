@@ -1362,11 +1362,24 @@ class GlobalLogic:
         # (2026-10-09) READ_IN_GRIND: disc80 (no gate) read 2.5x more, enchant armor 9 -> 15, but Sokoban prizes 23 -> 18;
         # the grind on Dlvl 1-3 is far from Sokoban -- read there, keep the gate from the grind's end to the prize
         risky = ('punishment', 'amnesia')
+        def _ok_by_price(i):
+            # (2026-10-09) READ_BY_PRICE, the wiki's scroll doctrine (nethackwiki Scroll / Price identification): price
+            # groups 20-80 (identify, light, enchant weapon, blank, enchant armor, remove curse) are safe to read; the 100
+            # group (fire, destroy armor, teleport...) only after Sokoban; never one that may be in the 200/300 groups
+            # (amnesia, create monster, earth, taming, punishment, genocide, charging, stinking cloud).
+            names = {o.name for o in (i.objs or ())}
+            if not names or names & item_id.SCROLL_DANGER:
+                return False
+            if names <= item_id.SCROLL_SAFE:
+                return True
+            return not pre_soko
+        from . import item_id
         scroll = next((i for i in flatten_items(agent.inventory.items)
                        if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')
                        and 'unlabeled' not in (i.text or '') and i.status != Item.CURSED and
                        i.text.split(' labeled ')[-1].split(' (')[0] not in done and
-                       not (pre_soko and any(o.name in risky for o in (i.objs or ())))), None)
+                       (_ok_by_price(i) if jf_config.READ_BY_PRICE else
+                        not (pre_soko and any(o.name in risky for o in (i.objs or ()))))), None)
         if scroll is None:
             yield False
         yield True
