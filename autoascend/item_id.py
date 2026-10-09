@@ -74,6 +74,9 @@ SINK_MSGS = [
     (r'sink seems to blend into the floor', ('stealth',)),
     (r'looks nothing like a fountain', ('protection from shape changers',)),
     (r'vanishes from the sink', ('hunger',)),
+    # no effect message at all, straight to the naming prompt: hunger on an empty sink (do.c: hunger prints only when
+    # other objects lie there). disc97: 4 of 70 sink tests ended 'down the drain. Call a steel ring:'
+    (r'down the drain\.\s+Call an? ', ('hunger',)),
 ]
 SINK_MSGS.insert(0, (r'sink glows white for a moment', ('warning',)))
 
