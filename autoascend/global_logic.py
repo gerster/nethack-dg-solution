@@ -14,7 +14,7 @@ from . import power
 from . import castle_power
 from .character import Character
 from .dive_logic import DiveLogic
-from .exceptions import AgentPanic
+from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
 from .glyph import Hunger, G, MON, SS
 from .item import Item, flatten_items
 from .item.item_priority_base import ItemPriorityBase
@@ -890,6 +890,23 @@ class GlobalLogic:
         self.agent.log(f'ALTAR BUC-testing {len(items_to_drop)} items: {[i.text for i in items_to_drop][:6]}')
         tested.update(key(i) for i in items_to_drop)
         self.agent.inventory.drop(items_to_drop)
+        # (2026-10-09) take them straight back: disc75 (altar testing on) had 35 hunger deaths vs 28 without -- dropped
+        # food (a food ration, lichens) may have stayed on the altar when other strategies took over
+        if jf_config.ALTAR_PICKUP_BACK:
+            try:
+                self.agent.inventory.items.update(force=True)
+                norm = lambda t: re.sub(r'^(?:a|an|the|\d+) (?:(?:cursed|uncursed|blessed) )?', '',
+                                        re.sub(r' \(.*\)$', '', t)).split(' named ')[0]
+                texts = {norm(i.text) for i in items_to_drop}
+                below = [i for i in self.agent.inventory.items_below_me
+                         if norm(i.text) in texts or i.category == nh.FOOD_CLASS]
+                if below:
+                    self.agent.inventory.pickup(below)
+                self.agent.log(f'ALTAR picked back {len(below)} of {len(items_to_drop)}: {(self.agent.message or "")[:80]!r}')
+            except (AgentPanic, AgentChangeStrategy, AgentFinished):
+                raise
+            except Exception as e:  # noqa: BLE001
+                self.agent.log(f'ALTAR pickup back failed: {type(e).__name__}: {str(e)[:80]}')
 
     @utils.debug_log('unpunish')
     @Strategy.wrap
