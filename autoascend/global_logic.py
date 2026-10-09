@@ -908,6 +908,116 @@ class GlobalLogic:
             except Exception as e:  # noqa: BLE001
                 self.agent.log(f'ALTAR pickup back failed: {type(e).__name__}: {str(e)[:80]}')
 
+    @utils.debug_log('pet_buc_test')
+    @Strategy.wrap
+    def pet_buc_test(self):
+        """(2026-10-09) PET_BUC_TEST (docs/id_techniques.md 1b, dogmove.c:1075-1099/1207-1217): a tame pet won't step on
+        a square holding a cursed object unless it has no other choice, and when it does the game prints 'The <pet>
+        steps reluctantly over <obj>.' Drop one unknown-BUC ring/amulet on our square, step orthogonally aside (udist 1:
+        the pet rarely picks things up next to us, dog_invent), wait up to 15 turns: 'reluctantly' -> cursed, the pet
+        standing on it silently -> not cursed. Unlocks the ring/amulet wear-tests, which need 'not cursed'."""
+        agent = self.agent
+        bl = agent.blstats
+        level = agent.current_level()
+        if agent.character.prop.hallu or agent.character.prop.blind or agent.character.prop.polymorph or \
+                agent.get_visible_monsters() or bl.hitpoints < 0.8 * bl.max_hitpoints or \
+                bl.hunger_state >= Hunger.WEAK or level.dungeon_number == Level.SOKOBAN or \
+                level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]:
+            yield False
+        pets = list(zip(*utils.isin(agent.glyphs, G.PETS).nonzero()))
+        if len(pets) != 1:
+            yield False
+        py, px = pets[0]
+        if max(abs(py - bl.y), abs(px - bl.x)) > 4:
+            yield False
+        ok, bad = agent.__dict__.setdefault('_pet_ok', set()), agent.__dict__.setdefault('_pet_cursed', set())
+        tried = self.__dict__.setdefault('_pet_tried', {})
+
+        def key(i):
+            return (i.glyphs[0] if i.glyphs else None, agent.inventory.items.get_letter(i))
+
+        cand = next((i for i in agent.inventory.items if i.category in (nh.RING_CLASS, nh.AMULET_CLASS) and
+                     not i.equipped and not getattr(i, 'buc_seen', True) and key(i) not in ok and
+                     key(i) not in bad and tried.get(key(i), 0) < 2), None)
+        if cand is None:
+            yield False
+        # our square: plain floor, nothing on it (food there silences the message); an orthogonal free neighbour
+        if level.objects[bl.y, bl.x] not in G.FLOOR or (agent.inventory.items_below_me or []):   # cached: no steps before yield
+            yield False
+        y0, x0 = int(bl.y), int(bl.x)
+        side = [(y0 + dy, x0 + dx) for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))
+                if 0 <= y0 + dy < level.walkable.shape[0] and 0 <= x0 + dx < level.walkable.shape[1] and
+                level.walkable[y0 + dy, x0 + dx] and level.objects[y0 + dy, x0 + dx] in G.FLOOR and
+                (y0 + dy, x0 + dx) != (py, px)]
+        if not side:
+            yield False
+        yield True
+        k = key(cand)
+        tried[k] = tried.get(k, 0) + 1
+        letter = k[1]
+
+        def gen():
+            if 'What do you want to drop?' in (agent.single_message or agent.message or ''):
+                yield letter
+
+        with agent.atom_operation():
+            agent.step(A.Command.DROP, gen())
+        agent.inventory.items.update(force=True)
+        # step aside on the side away from the pet
+        sy, sx = max(side, key=lambda p: abs(p[0] - py) + abs(p[1] - px))
+        verdict = None
+        try:
+            agent.move(sy, sx)
+            for _ in range(15):
+                agent.search()
+                m = agent.message or ''
+                if 'reluctantly over' in m:
+                    verdict = 'cursed'
+                    break
+                if 'picks up' in m and cand.text.split(' (')[0].split(' ', 1)[-1] in m:
+                    verdict = 'not cursed (pet took it)'
+                    # dog_invent: the pet drops what it carries near us soon after ('<pet> drops <obj>.'); wait for it
+                    # and fetch it from the pet's square (idsm9: 2 of 3 tests ended with the ring in the pet's mouth)
+                    for _ in range(40):
+                        agent.search()
+                        m2 = agent.message or ''
+                        if ' drops ' in m2 and 'ring' in m2 or ' drops ' in m2 and 'amulet' in m2:
+                            pp = list(zip(*utils.isin(agent.glyphs, G.PETS).nonzero()))
+                            if pp:
+                                fy, fx = pp[0]
+                                agent.go_to(fy, fx)
+                                got = [i for i in agent.inventory.get_items_below_me() if i.category == cand.category]
+                                if got:
+                                    agent.inventory.pickup(got[:1])
+                            break
+                        if agent.get_visible_monsters():
+                            break
+                    break
+                if agent.glyphs[y0, x0] in G.PETS:
+                    verdict = 'not cursed'
+                    break
+                if agent.get_visible_monsters():
+                    break
+        finally:
+            # go back for it either way
+            if (agent.blstats.y, agent.blstats.x) != (y0, x0):
+                try:
+                    agent.go_to(y0, x0)
+                except (AgentChangeStrategy, AgentFinished):
+                    raise
+                except AgentPanic:
+                    pass
+            below = [i for i in agent.inventory.get_items_below_me() if i.category == cand.category] \
+                if (agent.blstats.y, agent.blstats.x) == (y0, x0) else []
+            if below:
+                agent.inventory.pickup(below[:1])
+        agent.inventory.items.update(force=True)
+        back = next((i for i in agent.inventory.items if i.category == cand.category and i.glyphs and
+                     i.glyphs[0] == k[0] and not i.equipped), None)
+        if verdict is not None and back is not None:
+            (bad if verdict == 'cursed' else ok).add(key(back))
+        agent.log(f'PETBUC {cand.text!r}: {verdict} (back={back.text if back else None!r})')
+
     @utils.debug_log('sink_ring_test')
     @Strategy.wrap
     def sink_ring_test(self):
@@ -1019,6 +1129,7 @@ class GlobalLogic:
         cand = next((i for i in items if i.category == nh.AMULET_CLASS and not i.is_unambiguous() and
                      i.status != Item.CURSED and i.glyphs[0] not in tested and
                      ((i.status in (Item.UNCURSED, Item.BLESSED) and getattr(i, 'buc_seen', True)) or
+                      (i.glyphs[0], agent.inventory.items.get_letter(i)) in getattr(agent, '_pet_ok', ()) or
                       agent.is_safe_to_pray())), None)
         # (2026-10-09) buc_seen: item_manager rewrites unknown BUC to UNCURSED, so every unknown amulet passed the
         # 'uncursed' test -- disc94 s10449 put one on 76 turns after a prayer: cursed strangulation, dead at Dlvl 3
@@ -1100,7 +1211,8 @@ class GlobalLogic:
             for i in rings:
                 t = i.text
                 if i.equipped or i.is_unambiguous() or i.glyphs[0] in self._ring_rejected or \
-                        not (' uncursed ' in f' {t} ' or ' blessed ' in f' {t} ') or \
+                        not (' uncursed ' in f' {t} ' or ' blessed ' in f' {t} ' or
+                             (i.glyphs[0], agent.inventory.items.get_letter(i)) in getattr(agent, '_pet_ok', ())) or \
                         not {o.name for o in i.objs} <= self._TRIAL_RINGS:
                     continue
                 cands.append((99, i))
@@ -4487,6 +4599,7 @@ class GlobalLogic:
                            self.dive.edible_corpse_within(jf_config.DIVE_EAT_RADIUS)),
                 self.agent.eat_from_inventory().every(5),
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
+                self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),
                 # (2026-10-09) READ_EVERYWHERE: scroll reading lived only in exploration/tour, never the dive -- disc96
                 # ground truth: unread identify in 35/132 games, enchant armor 26, remove curse 26 at the end
                 self.read_unknown_scrolls().condition(lambda: jf_config.READ_EVERYWHERE and jf_config.READ_SCROLLS and
