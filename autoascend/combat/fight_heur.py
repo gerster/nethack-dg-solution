@@ -499,18 +499,32 @@ def get_priorities(agent):
     priority = np.zeros(walkable.shape, dtype=float)
     # without the monsters a stalled fight let go of (jf_config.FIGHT_STALL_TURNS)
     monsters = agent.fight_monsters()
+    # (2026-10-09, priority redesign step 2) OUTLOOK_POSITION: when the group within 3 would beat us (agent.fight_outlook
+    # on all of them at once), don't walk up to it and prefer corridor squares, so they come one at a time
+    losing_group = False
+    if jf_config.OUTLOOK_POSITION and jf_config.FIGHT_OUTLOOK_BELOW is not None:
+        near = [m for m in monsters if max(abs(m[1] - agent.blstats.y), abs(m[2] - agent.blstats.x)) <= 3]
+        if len(near) >= 2:
+            o = agent.fight_outlook(near)
+            losing_group = o is not None and o < jf_config.FIGHT_OUTLOOK_BELOW
+            if losing_group and getattr(agent, '_outlook_pos_logged', None) != agent.blstats.time // 20:
+                agent._outlook_pos_logged = agent.blstats.time // 20
+                agent.log(f'OUTLOOK_POSITION group of {len(near)} predicted end HP {o:.2f}: holding, corridors preferred')
     for m in monsters:
-        draw_monster_priority_positive(agent, m, priority, walkable)
+        if not losing_group:
+            draw_monster_priority_positive(agent, m, priority, walkable)
     for m in monsters:
         draw_monster_priority_negative(agent, m, priority, walkable)
     priority[~walkable] = float('nan')
+    if losing_group:
+        priority += 3.0 * get_corridors_priority_map(walkable)
 
     # TODO: figure out how to use corridors priority so that it improves the score
     # if len([m for m in monsters if m[3].mname not in chain(ONLY_RANGED_SLOW_MONSTERS, WEAK_MONSTERS)]) >= 4:
     #     priority += get_corridors_priority_map(walkable)
     # for _, _, _, mon, _ in monsters:
     #     if ord(mon.mlet) == MON.S_ANT:
-    #         priority += get_corridors_priority_map(walkable)
+    #         priority += 3.0 * get_corridors_priority_map(walkable)
     #         break
 
     # use relative priority to te current position

@@ -698,6 +698,11 @@ UNLOAD_TO_EAT = True
 FIGHT_OUTLOOK_BELOW = 0.2    # elbereth_rest / retreat_upstairs also trigger when the predicted end HP < this (None: off)
 FIGHT_OUTLOOK_CAL = 0.6      # their_dpt calibration: observed / predicted damage ~0.5-0.6 over 2723 turns
 
+# (2026-10-09) priority redesign step 2 (off until tested): more consumers of agent.losing_fight()
+OUTLOOK_ESCAPE = False   # EARLY_ESCAPE's teleport/dig also when the fight is predicted lost
+OUTLOOK_HEAL = False     # quaff known healing when predicted lost and HP < 60%
+OUTLOOK_POSITION = False # fight2: a losing group within 3 -> don't approach, prefer corridors
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

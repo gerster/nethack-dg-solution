@@ -1498,6 +1498,27 @@ class DiveLogic:
         return dpt > 0 and bl.hitpoints / dpt < below
 
     @Strategy.wrap
+    def outlook_heal(self):
+        """(2026-10-09, priority redesign step 2) OUTLOOK_HEAL: the fight is predicted lost (agent.losing_fight) and HP is
+        below 60%: quaff a known healing potion now instead of waiting for the critical-HP rules."""
+        agent = self.agent
+        bl = agent.blstats
+        if not jf_config.OUTLOOK_HEAL or agent.character.prop.polymorph or bl.hitpoints >= 0.6 * bl.max_hitpoints or \
+                not agent.losing_fight():
+            yield False
+        pot = None
+        for name in ('full healing', 'extra healing', 'healing'):
+            pot = next((i for i in agent.inventory.items if i.category == nh.POTION_CLASS and i.is_unambiguous() and
+                        i.object.name == name), None)
+            if pot is not None:
+                break
+        if pot is None:
+            yield False
+        yield True
+        agent.log(f'OUTLOOK_HEAL quaffing {pot.text!r} at {bl.hitpoints}/{bl.max_hitpoints}')
+        agent.inventory.quaff(pot)
+
+    @Strategy.wrap
     @_hold_loop
     def elbereth_rest(self):
         agent = self.agent

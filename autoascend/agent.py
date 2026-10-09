@@ -2625,7 +2625,7 @@ class Agent:
 
     ######## NON-TRIVIAL ACTIONS
 
-    def fight_outlook(self):
+    def fight_outlook(self, monsters=None):
         """(2026-10-09, priority redesign step 1) Predicted HP fraction at the end of the current melee: kill the adjacent
         hostiles in order of time-to-kill (their HP ~ 4.5/level, our hits from character.get_melee_bonus with the
         wielded weapon vs their AC), taking escalation.their_dpt x FIGHT_OUTLOOK_CAL from the ones still alive.
@@ -2633,13 +2633,14 @@ class Agent:
         None when no hostile is adjacent. Cached per turn; one shared model for the survival layers."""
         bl = self.blstats
         cache = getattr(self, '_outlook_cache', None)
-        if cache is not None and cache[0] == bl.time:
+        if monsters is None and cache is not None and cache[0] == bl.time:
             return cache[1]
         out = None
         try:
             import escalation
-            adj = [m for m in self.get_visible_monsters()
-                   if utils.adjacent((m[1], m[2]), (bl.y, bl.x)) and not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+            adj = [m for m in (self.get_visible_monsters() if monsters is None else monsters)
+                   if (monsters is not None or utils.adjacent((m[1], m[2]), (bl.y, bl.x))) and
+                   not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
             mons = [(m[3], escalation.their_dpt(m[3].mname, bl.armor_class)) for m in adj]
             mons = [(pm, d) for pm, d in mons if d > 0]
             if mons:
@@ -2664,7 +2665,8 @@ class Agent:
                 self._outlook_err = bl.time // 1000
                 self.log(f'OUTLOOK failed: {type(e).__name__}: {str(e)[:80]}')
             out = None
-        self._outlook_cache = (bl.time, out)
+        if monsters is None:
+            self._outlook_cache = (bl.time, out)
         return out
 
     def losing_fight(self):
@@ -4147,7 +4149,8 @@ class Agent:
                         dpt += {'striking': 13, 'magic missile': 7, 'fire': 21, 'cold': 21, 'lightning': 21,
                                 'sleep': 40, 'death': 999}[zp[1]]
                         adj = adj or near
-            if adj and dpt > 0 and (fainting or self.blstats.hitpoints < jf_config.EARLY_ESCAPE_TTD * dpt) and \
+            if adj and dpt > 0 and (fainting or self.blstats.hitpoints < jf_config.EARLY_ESCAPE_TTD * dpt or
+                                    (jf_config.OUTLOOK_ESCAPE and self.losing_fight())) and \
                     not self.current_level().shop[y, x] and self._instant_escape_ok():
                 items = list(self.inventory.items)
                 dig = next((i for i in items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
