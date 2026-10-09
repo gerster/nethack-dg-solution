@@ -1353,7 +1353,11 @@ class GlobalLogic:
         # one before Sokoban, dragged a ball and chain there, and travel/pushes couldn't reach the plan's squares
         # (amnesia would wipe the level maps). Price ID narrowing i.objs lets the safe ones through.
         pre_soko = jf_config.READ_SAFE_BEFORE_SOKO and self.milestone <= Milestone.SOLVE_SOKOBAN and \
-            not getattr(agent, '_soko_prize_logged', False)
+            not getattr(agent, '_soko_prize_logged', False) and \
+            not (jf_config.READ_IN_GRIND and self.milestone == Milestone.BE_ON_FIRST_LEVEL and
+                 level.dungeon_number == Level.DUNGEONS_OF_DOOM)
+        # (2026-10-09) READ_IN_GRIND: disc80 (no gate) read 2.5x more, enchant armor 9 -> 15, but Sokoban prizes 23 -> 18;
+        # the grind on Dlvl 1-3 is far from Sokoban -- read there, keep the gate from the grind's end to the prize
         risky = ('punishment', 'amnesia')
         scroll = next((i for i in flatten_items(agent.inventory.items)
                        if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')

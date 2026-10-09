@@ -725,6 +725,9 @@ KEEP_ARMOR_FOOCUBUS = False
 # (2026-10-09) ALTAR_PICKUP_BACK: pick the altar-tested items straight back up
 ALTAR_PICKUP_BACK = True
 
+# (2026-10-09) READ_IN_GRIND: read-test scrolls during the Dlvl 1-3 grind despite READ_SAFE_BEFORE_SOKO (off until tested)
+READ_IN_GRIND = False
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:
