@@ -706,6 +706,9 @@ OUTLOOK_POSITION = False # fight2: a losing group within 3 -> don't approach, pr
 # (2026-10-09) EXCAL_SEEK_MAX_TRIPS: departures per fountain level (disc71: 2145 trips for 83 arrivals)
 EXCAL_SEEK_MAX_TRIPS = 4
 
+# (2026-10-09) ALTAR_BUC_SEEN: altar BUC-testing keyed on item.buc_seen (it never ran: unknown BUC was rewritten to uncursed)
+ALTAR_BUC_SEEN = True
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

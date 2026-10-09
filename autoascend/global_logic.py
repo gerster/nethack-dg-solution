@@ -866,13 +866,21 @@ class GlobalLogic:
         if not mask.any():
             yield False
 
-        yield any((item.status == Item.UNKNOWN for item in flatten_items(self.agent.inventory.items)
-                   if item.can_be_dropped_from_inventory()))
+        # (2026-10-09) item_manager turns every unknown BUC into UNCURSED ('FIXME: it gives a better score'), so
+        # 'status == UNKNOWN' was never true and this never ran (0 ALTAR lines in 132 games). item.buc_seen is the truth.
+        # options implicit_uncursed: an altar-tested uncursed food ration still reads 'a food ration' (xa8 re-tested it
+        # every visit) -- remember what was tested (by its text without count/BUC words)
+        tested = self.__dict__.setdefault('_altar_tested', set())
+        key = lambda item: item.glyphs[0] if item.glyphs else item.text   # 'a food ration' / '2 food rations': same type
+        unknown = lambda item: ((not getattr(item, 'buc_seen', True)) and key(item) not in tested) \
+            if jf_config.ALTAR_BUC_SEEN else item.status == Item.UNKNOWN
+        yield any((unknown(item) for item in flatten_items(self.agent.inventory.items)
+                   if item.can_be_dropped_from_inventory() and item.category != nh.COIN_CLASS))
 
         (ty, tx), *_ = zip(*(mask & (dis == dis[mask].min())).nonzero())
         self.agent.go_to(ty, tx)
         items_to_drop = [item for item in flatten_items(self.agent.inventory.items)
-                         if item.can_be_dropped_from_inventory() and item.status == Item.UNKNOWN]
+                         if item.can_be_dropped_from_inventory() and unknown(item) and item.category != nh.COIN_CLASS]
         if not items_to_drop:
             raise AgentPanic('items to drop on altar vanished')
 
@@ -880,6 +888,7 @@ class GlobalLogic:
         items_to_drop = items_to_drop[:self.agent.inventory.items.free_slots()]
 
         self.agent.log(f'ALTAR BUC-testing {len(items_to_drop)} items: {[i.text for i in items_to_drop][:6]}')
+        tested.update(key(i) for i in items_to_drop)
         self.agent.inventory.drop(items_to_drop)
 
     @utils.debug_log('unpunish')
