@@ -4274,7 +4274,10 @@ class Agent:
         # (a dive fainted at Dlvl 6 and died fighting); the tour keeps DT6A's hoard-and-pray policy
         # (ours) JF_EAT_WHEN_HUNGRY: the long Sokoban route fainted mid-fight carrying food rations (up to 9) under the
         # tour's hoard-and-pray policy: eat what we carry as soon as Hungry, like the dive
-        diving = self.global_logic.dive.diving or os.environ.get("JF_EAT_WHEN_HUNGRY") == "1"
+        # (2026-10-09) GRIND_HOARD: not in the Dlvl 1-3 grind -- it lives on hunger prayers, and eating the rations at the
+        # first 'Hungry' left every one of 1170 disc36 Fainting checks with nothing carried ('carried nutrition 0')
+        grind = jf_config.GRIND_HOARD and self.global_logic.milestone == self.global_logic.milestone.__class__.BE_ON_FIRST_LEVEL
+        diving = self.global_logic.dive.diving or (os.environ.get("JF_EAT_WHEN_HUNGRY") == "1" and not grind)
         if os.environ.get("JF_EAT_DEBUG") == "1" and self.blstats.hunger_state >= Hunger.WEAK:
             self.log(f'EATDBG hunger={self.blstats.hunger_state} diving={diving} '
                      f'food={[str(i) for i in self.edible_carried_food()]}')

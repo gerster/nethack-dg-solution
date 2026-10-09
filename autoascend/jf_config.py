@@ -661,3 +661,6 @@ STRANGLE_REMOVE = True
 
 # (2026-10-09) TURN_ACCOUNT: log which strategy owns the game turns ('TURNS t=...' every 1000 turns, agent._turn_account)
 TURN_ACCOUNT = True
+
+# (2026-10-09) GRIND_HOARD: during the grind keep carried food for when a hunger prayer is unsafe (JF_EAT_WHEN_HUNGRY elsewhere)
+GRIND_HOARD = True
