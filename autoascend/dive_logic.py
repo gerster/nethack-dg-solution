@@ -29,7 +29,7 @@ from . import objects as O
 from . import jf_config, jf_log, power, utils, valley
 from .castle_logic import CastlePassage
 from .character import Character
-from .exceptions import AgentPanic
+from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
 from .glyph import C, G, MON, SS, Hunger
 from .level import Level
 from .item import Item, flatten_items
@@ -2168,7 +2168,7 @@ class DiveLogic:
                     dropped.add(item.text)
                     agent.inventory.drop(item)
                 agent.log(f'GEMINI items result: {(agent.message or "")[:120]!r}')
-            except AgentPanic:
+            except (AgentPanic, AgentChangeStrategy, AgentFinished):
                 raise
             except Exception as e:  # noqa: BLE001
                 agent.log(f'GEMINI items action failed: {type(e).__name__}: {str(e)[:100]}')
@@ -2412,8 +2412,8 @@ class DiveLogic:
                 tgt = adj_now[0]
                 agent.zap(item, agent.calc_direction(bl.y, bl.x, tgt[1], tgt[2]))
             agent.log(f'TACTICS result: {(agent.message or "")[:120]!r}')
-        except AgentPanic:
-            raise
+        except (AgentPanic, AgentChangeStrategy, AgentFinished):
+            raise   # disc32: catching these broke strategy switches and game end
         except Exception as e:  # noqa: BLE001
             agent.log(f'TACTICS action failed: {type(e).__name__}: {str(e)[:100]}')
 
