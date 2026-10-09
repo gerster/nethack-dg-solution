@@ -164,7 +164,7 @@ class Item:
         # TODO: boomerang
         # TODO: aklys, Mjollnir
         return self.object.name in \
-               ['dagger', 'orcish dagger', 'dagger silver', 'athame dagger', 'elven dagger',
+               ['dagger', 'orcish dagger', 'silver dagger', 'athame', 'elven dagger',   # (audit: real object names)
                 'worm tooth', 'knife', 'stiletto', 'scalpel', 'crysknife',
                 'dart', 'shuriken']
 

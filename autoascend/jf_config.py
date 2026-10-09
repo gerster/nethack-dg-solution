@@ -740,6 +740,10 @@ ID_MENU_PICK = True
 # (2026-10-09) READ_KNOWN_IDENTIFY: read known identify scrolls while unknown rings/wands/amulets/potions/scrolls are carried
 READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a potion/ring
 # (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
+KEEP_LIZARD = True   # always carry one lizard corpse (stoning cure); never eat the last one unless Fainting
+SLEEPY_AMULET = True   # remove an unknown worn amulet after an unexplained 'You fall asleep'
+GENOCIDE_TARGETS = True   # genocide 'c' (blessed) / soldier ant / minotaur instead of ravens
+PEACEFUL_NO = True   # answer 'n' to 'Really attack?' (except the dwarf hunt)
 REGEN_RING = True   # identify regeneration by off-cycle healing; wear it only when wounded / in a losing fight
 TRIAL_RING_TIMEOUT = 300   # take off a trial ring that stayed silent this long (regeneration/hunger eat food)
 BUC_ODDS = True   # mkobj.c curse likelihoods: a not-cursed unknown ring is a safe trial (item_id.posterior)

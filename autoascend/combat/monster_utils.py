@@ -16,7 +16,7 @@ if jf_config.PUDDING_AVOID:
 EXPLODING_MONSTERS = ['yellow light', 'gas spore', 'flaming sphere', 'freezing sphere', 'shocking sphere']
 INSECTS = ['giant ant', 'killer bee', 'soldier ant', 'fire ant', 'giant beetle', 'queen bee']
 WEAK_MONSTERS = ['lichen', 'newt', 'shrieker', 'grid bug']
-WEIRD_MONSTERS = ['leprechaun', 'nymph']
+WEIRD_MONSTERS = ['leprechaun', 'nymph', 'water nymph', 'wood nymph', 'mountain nymph']   # (audit C6: no monster is just 'nymph')
 
 
 def is_monster_faster(agent, monster):

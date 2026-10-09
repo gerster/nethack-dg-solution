@@ -1177,6 +1177,29 @@ class GlobalLogic:
         bl = agent.blstats
         tested = self.__dict__.setdefault('_amulet_bad', set())
         items = list(agent.inventory.items)
+        # (2026-10-09, doctrine audit gap 9) an unknown amulet worn when 'You fall asleep' comes out of nowhere is restful
+        # sleep (timeout.c: falls asleep every 1-100 turns for up to 20) -- take it off (only possible if not cursed)
+        worn_am = next((i for i in items if i.category == nh.AMULET_CLASS and i.equipped and not i.is_unambiguous()), None)
+        if jf_config.SLEEPY_AMULET and worn_am is not None and \
+                getattr(agent, '_fell_asleep_t', -1) > getattr(self, '_amulet_on_t', 10 ** 9) and \
+                not agent.get_visible_monsters():
+            yield True
+            tested.add(worn_am.glyphs[0])
+            let = agent.inventory.items.get_letter(worn_am)
+
+            def gen_rm():
+                if 'What do you want to remove?' in agent.single_message:
+                    yield let
+
+            with agent.atom_operation():
+                agent.step(A.Command.REMOVE, gen_rm())
+            agent.log(f'AMULET fell asleep while wearing {worn_am.text!r}: removing -> {(agent.message or "")[:70]!r}')
+            from . import item_id
+            if 'You were wearing' in (agent.message or ''):
+                item_id.learn_names(agent, worn_am, ('amulet of restful sleep',), 'fell asleep while wearing it')
+            self._amulet_on_t = 10 ** 9
+            agent.inventory.items.update(force=True)
+            return
         if agent.character.prop.polymorph or any(i.category == nh.AMULET_CLASS and i.equipped for i in items) or \
                 agent.get_visible_monsters() or bl.hitpoints < 0.8 * bl.max_hitpoints:
             yield False
@@ -1199,6 +1222,7 @@ class GlobalLogic:
         with agent.atom_operation():
             agent.step(A.Command.PUTON, gen())
         msg = agent.message or ''
+        self._amulet_on_t = int(agent.blstats.time) + 1
         agent.log(f'AMULET test {cand.text!r}: {msg[:90]!r}')
         if 'constricts your throat' in msg:
             tested.add(cand.glyphs[0])
@@ -1702,9 +1726,16 @@ class GlobalLogic:
                 msg = agent.message or ''
                 scr = screen()
                 if 'genocide' in msg and ('What monster' in msg or 'What class' in msg):
-                    agent.type_text('raven' if 'What monster' in msg else 'B')
+                    # (2026-10-09, doctrine audit S1) the top killers, not ravens: blessed (class) -> 'c' (cockatrice,
+                    # chickatrice, pyrolisk: 31 of 396 deaths); uncursed (one species) -> soldier ant, minotaur when deep
+                    if jf_config.GENOCIDE_TARGETS:
+                        tgt = 'c' if 'What class' in msg else \
+                            ('soldier ant' if agent.blstats.depth <= 12 else 'minotaur')
+                    else:
+                        tgt = 'raven' if 'What monster' in msg else 'B'
+                    agent.type_text(tgt)
                     agent.step(A.MiscAction.MORE)
-                    agent.log('READ genocide: ravens')
+                    agent.log(f'READ genocide: {tgt}')
                     continue
                 if 'identify' in msg and 'Choose an item' in msg or 'What would you like to identify' in scr:
                     # pick the most valuable unknown: ring > wand > amulet > potion > scroll

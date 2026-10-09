@@ -762,6 +762,8 @@ class Agent:
                 self.log('IDSTATE ' + json.dumps(st, sort_keys=True))
             except Exception:  # noqa: BLE001
                 pass
+        if 'You fall asleep' in (self.single_message or '') and getattr(self, 'blstats', None) is not None:
+            self._fell_asleep_t = int(self.blstats.time)   # SLEEPY_AMULET (amulet of restful sleep, audit gap 9)
         if jf_config.REGEN_RING and getattr(self, 'blstats', None) is not None and \
                 getattr(self, 'inventory', None) is not None:
             try:
@@ -945,6 +947,13 @@ class Agent:
             # an opened tin: 'It smells like dwarves. Eat it?' was answered 'y' -- 'You consume pureed
             # dwarf. You cannibal! You will regret this!' (Luck -2..-5, and prayers fail with Luck < 0)
             if 'Eat it?' in self.single_message and self._bad_tin(self.message):
+                self.type_text('n')
+                return
+            # (2026-10-09, doctrine audit PR7) mon.c: killing a peaceful costs -5 alignment and maybe Luck (prayer is our
+            # food source). Only the pick-axe hunt of dwarves says yes on purpose
+            if jf_config.PEACEFUL_NO and 'Really attack' in self.single_message and \
+                    not ('dwarf' in self.single_message and jf_config.DWARF_HUNT_PEACEFUL):
+                self.log(f'PEACEFUL: declined {self.single_message[:70]!r}')
                 self.type_text('n')
                 return
             self.type_text('y')
@@ -3997,6 +4006,11 @@ class Agent:
         when Weak before a safe prayer gap -- the starved cycles (31% of the base grinds' prayer cycles turned
         Weak 800-899 turns after the last prayer, 26% fainted, and all 9 fainting deaths came in cycles that
         had eaten 0-100 nutrition). We ate ~9 lichen corpses per grind (~1800 nutrition)."""
+        # (2026-10-09, doctrine audit gap 2) always carry one lizard corpse -- the stoning cure (eat.c fix_petrification),
+        # in the dive too (15 of 396 recent deaths were petrifications)
+        if jf_config.KEEP_LIZARD and monster_id == MON.from_name('lizard') - nh.GLYPH_MON_OFF and \
+                not any(i.is_corpse() and i.monster_id == monster_id for i in flatten_items(self.inventory.items)):
+            return True
         if not (jf_config.LICHEN_RESERVE and monster_id in self.RESERVE_CORPSE_IDS and
                 self.blstats.hunger_state < Hunger.WEAK and not self.global_logic.dive.diving and
                 self.carried_reserve_corpses() < jf_config.LICHEN_RESERVE):
@@ -4690,10 +4704,15 @@ class Agent:
 
     def edible_carried_food(self):
         """What eat_from_inventory eats: food, but not wolfsbane or corpses other than lizard/lichen."""
+        lizard = MON.from_name('lizard') - nh.GLYPH_MON_OFF
+        # (2026-10-09, doctrine audit gap 2) the last lizard corpse is the stoning cure, not food -- unless Fainting
+        keep_lizard = jf_config.KEEP_LIZARD and self.blstats.hunger_state < Hunger.FAINTING and \
+            sum(i.count for i in flatten_items(self.inventory.items) if i.is_corpse() and i.monster_id == lizard) <= 1
         return [item for item in flatten_items(self.inventory.items)
                 if item.category == nh.FOOD_CLASS and item.objs[0].name != 'sprig of wolfsbane' and
                 (not item.is_corpse() or
-                 item.monster_id in [MON.from_name(n) - nh.GLYPH_MON_OFF for n in ['lizard', 'lichen']])]
+                 item.monster_id in [MON.from_name(n) - nh.GLYPH_MON_OFF for n in ['lizard', 'lichen']]) and
+                not (keep_lizard and item.is_corpse() and item.monster_id == lizard)]
 
     @utils.debug_log('cure_disease')
     @Strategy.wrap
