@@ -908,6 +908,59 @@ class GlobalLogic:
             except Exception as e:  # noqa: BLE001
                 self.agent.log(f'ALTAR pickup back failed: {type(e).__name__}: {str(e)[:80]}')
 
+    @utils.debug_log('regen_ring_manage')
+    @Strategy.wrap
+    def regen_ring_manage(self):
+        """(2026-10-09, David: 'a whole separate strategy for regeneration ... taking it off and putting it on before
+        battles') REGEN_RING: a known ring of regeneration heals 1 HP every turn (allmain.c) but costs 1 nutrition every
+        other turn (eat.c gethungry) -- wear it only while it pays: on when HP < 60% or a fight is going badly / hostiles
+        are close with HP < 85%; off again at full HP with nothing hostile in view. Never touched while cursed/stuck."""
+        agent = self.agent
+        bl = agent.blstats
+        if agent.character.prop.polymorph:
+            yield False
+        regen = [i for i in agent.inventory.items if i.category == nh.RING_CLASS and i.is_unambiguous() and
+                 i.object.name == 'regeneration' and 'cursed' not in i.text.replace('uncursed', '')]
+        if not regen:
+            yield False
+        worn = next((i for i in regen if i.equipped), None)
+        rings_worn = [i for i in agent.inventory.items if i.category == nh.RING_CLASS and i.equipped]
+        hostile = agent.get_visible_monsters()
+        frac = bl.hitpoints / max(1, bl.max_hitpoints)
+        hungry = bl.hunger_state >= Hunger.HUNGRY
+        if worn is None:
+            losing = False
+            try:
+                losing = bool(hostile) and agent.losing_fight()
+            except Exception:  # noqa: BLE001
+                pass
+            want = not hungry and len(rings_worn) < 2 and \
+                (frac < 0.6 or losing or (hostile and frac < 0.85))
+            if not want or agent.hands_welded():
+                yield False
+            yield True
+            ring = regen[0]
+            letter = agent.inventory.items.get_letter(ring)
+
+            def gen():
+                if 'What do you want to put on?' not in agent.single_message:
+                    return
+                yield letter
+                if 'Which ring-finger' in agent.single_message:
+                    yield 'l' if any('right' in (i.text or '') for i in rings_worn) else 'r'
+
+            with agent.atom_operation():
+                agent.step(A.Command.PUTON, gen())
+            agent.log(f'REGEN on at hp {bl.hitpoints}/{bl.max_hitpoints} (hostiles {len(hostile)}): '
+                      f'{(agent.message or "")[-60:]!r}')
+            agent.inventory.items.update(force=True)
+            return
+        # worn: take it off when it no longer pays
+        if not (bl.hitpoints >= bl.max_hitpoints and not hostile) and not (hungry and frac >= 0.6 and not hostile):
+            yield False
+        yield True
+        self._remove_ring(worn, f'regeneration not needed (hp {bl.hitpoints}/{bl.max_hitpoints}, hunger {bl.hunger_state})')
+
     @utils.debug_log('pet_buc_test')
     @Strategy.wrap
     def pet_buc_test(self):
@@ -4639,6 +4692,7 @@ class GlobalLogic:
                            self.dive.edible_corpse_within(jf_config.DIVE_EAT_RADIUS)),
                 self.agent.eat_from_inventory().every(5),
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
+                self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
                 self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),
                 # (2026-10-09) READ_EVERYWHERE: scroll reading lived only in exploration/tour, never the dive -- disc96
                 # ground truth: unread identify in 35/132 games, enchant armor 26, remove curse 26 at the end

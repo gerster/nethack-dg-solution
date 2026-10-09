@@ -665,6 +665,36 @@ class Agent:
         self._luck_penalty_until = (t // 600 + owed + n) * 600 + 2
         self.log(f'LUCK -{n} ({why}): no prayer until t{self._luck_penalty_until}')
 
+    def _regen_watch(self):
+        """(2026-10-09, David: 'regeneration is easy to identify') allmain.c moveloop: without Regeneration a hero at XL
+        <= 9 heals only on turns divisible by 42/(XL+2)+1, at XL >= 10 only every 3rd turn; with it, every turn. Three
+        heals on turns where natural healing can't happen, while exactly one unidentified ring is worn -> that ring is
+        regeneration (narrowed through item_id like the use-test messages)."""
+        bl = self.blstats
+        t, hp, xl = int(bl.time), int(bl.hitpoints), int(bl.experience_level)
+        prev = getattr(self, '_rw_prev', None)
+        self._rw_prev = (t, hp)
+        if prev is None or t != prev[0] + 1 or hp <= prev[1] or prev[1] >= bl.max_hitpoints:
+            return
+        m = self.message or ''
+        if 'feel better' in m or 'pray' in m or 'experience level' in m or 'You feel much better' in m:
+            return
+        interval = (30 + 12) // (xl + 2) + 1 if xl <= 9 else 3
+        if t % interval == 0:
+            return                          # a natural heal was possible this turn
+        rings = [i for i in self.inventory.items if i.category == nh.RING_CLASS and i.equipped]
+        unknown = [i for i in rings if not i.is_unambiguous()]
+        if len(unknown) != 1 or any(i.is_unambiguous() and i.object.name == 'regeneration' for i in rings):
+            self._rw_hits = 0
+            return
+        g = unknown[0].glyphs[0]
+        hits = getattr(self, '_rw_hits_g', {})
+        self._rw_hits_g = hits
+        hits[g] = hits.get(g, 0) + 1
+        if hits[g] >= 3:
+            from . import item_id
+            item_id.learn_names(self, unknown[0], ('regeneration',), f'healed off-cycle {hits[g]} times')
+
     _id_menu_picks = 0
 
     def _identify_menu_choice(self, scr):
@@ -712,6 +742,31 @@ class Agent:
             try:
                 self._weight_audit()
             except Exception:  # noqa: BLE001
+                pass
+        # (2026-10-09) IDSTATE: the bot's belief per carried appearance every 500 turns (idtruth.py scores it against
+        # game memory: belief narrowed to exactly the true type = identified)
+        if getattr(self, 'blstats', None) is not None and getattr(self, 'inventory', None) is not None and \
+                int(self.blstats.time) // 500 != getattr(self, '_idstate_mark', -1):
+            self._idstate_mark = int(self.blstats.time) // 500
+            try:
+                import json
+                import nle.nethack as _nh
+                cls = (_nh.POTION_CLASS, _nh.SCROLL_CLASS, _nh.RING_CLASS, _nh.WAND_CLASS, _nh.AMULET_CLASS,
+                       _nh.TOOL_CLASS, _nh.ARMOR_CLASS, _nh.SPBOOK_CLASS)
+                st = {}
+                for it in self.inventory.items:
+                    if it.category in cls and it.glyphs:
+                        o = O.objects[it.glyphs[0] - _nh.GLYPH_OBJ_OFF]
+                        if getattr(o, 'desc', None):
+                            st[f"{int(it.category)}|{o.desc}"] = sorted({x.name for x in it.objs})
+                self.log('IDSTATE ' + json.dumps(st, sort_keys=True))
+            except Exception:  # noqa: BLE001
+                pass
+        if jf_config.REGEN_RING and getattr(self, 'blstats', None) is not None and \
+                getattr(self, 'inventory', None) is not None:
+            try:
+                self._regen_watch()
+            except Exception:  # noqa: BLE001 -- observation only
                 pass
         # SHOP_RULES (shk.c): usage fees and gold picked up in a shop are debt (eshk->debit); leaving with it is robbery
         if jf_config.SHOP_RULES and self.message:

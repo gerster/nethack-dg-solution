@@ -90,6 +90,28 @@ SCROLL_DANGER = frozenset({'amnesia', 'create monster', 'earth', 'taming', 'char
 _TABLES = {nh.POTION_CLASS: POTION_MSGS, nh.SCROLL_CLASS: SCROLL_MSGS, nh.RING_CLASS: SINK_MSGS}
 
 
+def learn_names(agent, item, names, why):
+    """Constrain item's appearance to `names` (evidence other than a message table). Returns the names left or None."""
+    im = agent.inventory.item_manager
+    glyph = item.glyphs[0]
+    prev = im._glyph_to_allowed_names.get(glyph)
+    allowed = frozenset(names) if prev is None else frozenset(names) & prev
+    if not allowed:
+        return None
+    im._glyph_to_allowed_names[glyph] = allowed
+    try:
+        left = [o.name for o in im.possible_objects_from_glyph(glyph)]
+    except AssertionError:
+        if prev is None:
+            del im._glyph_to_allowed_names[glyph]
+        else:
+            im._glyph_to_allowed_names[glyph] = prev
+        agent.log(f'ITEMID {item.text!r}: {sorted(allowed)} contradicts other evidence, ignored ({why})')
+        return None
+    agent.log(f'ITEMID {item.text!r} -> {left} ({why})')
+    return left
+
+
 def learn(agent, item, message):
     """Narrow item's appearance by a use-test message. Returns the allowed names, or None."""
     table = _TABLES.get(getattr(item, 'category', None))
