@@ -1449,6 +1449,58 @@ class GlobalLogic:
                     "You don't have anything to dip " in self.agent.message:
                 raise AgentPanic('no fountain here')
 
+    @utils.debug_log('excal_seek')
+    @Strategy.wrap
+    def excal_seek(self):
+        """(2026-10-09, David: 'no meaningful awareness of item strategy') EXCAL_SEEK: dip_for_excalibur only uses a
+        fountain on the current level. disc45: of 32 games alive past T15000 without Excalibur, 6 had seen a fountain
+        and never dipped. Lawful, XL 5+, a plain long sword, no fountain here: travel to the nearest visited main-dungeon
+        level with a known fountain; dip_for_excalibur fires on arrival. Two tries per target level."""
+        agent = self.agent
+        if not jf_config.EXCAL_SEEK or agent.character.alignment != Character.LAWFUL or \
+                agent.blstats.experience_level < 5 or agent.character.prop.polymorph or not self._safe_to_dip() or \
+                agent.hostile_near(6):
+            yield False
+        cur = agent.current_level()
+        if cur.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES):
+            yield False
+        swords = [i for i in flatten_items(agent.inventory.items)
+                  if i.is_unambiguous() and i.object == O.from_name('long sword')]
+        if not swords or any(i.dmg_bonus is not None for i in swords):
+            yield False
+        if (utils.isin(cur.objects, G.FOUNTAIN) & (agent.bfs() != -1)).any():
+            yield False
+        tries = self.__dict__.setdefault('_excal_seek_tries', {})
+        targets = [k for k, lv in agent.levels.items() if k[0] == Level.DUNGEONS_OF_DOOM and k != cur.key() and
+                   tries.get(k, 0) < 2 and utils.isin(lv.objects, G.FOUNTAIN).any()]
+        if not targets:
+            yield False
+        target = min(targets, key=lambda k: abs(k[1] - agent.blstats.depth))
+        path = agent.exploration.get_path_to_level(*target)
+        if path is None:
+            yield False
+        yield True
+        agent.log(f'EXCAL_SEEK going to the fountain level {target} (arrivals so far {tries.get(target, 0)})')
+        try:
+            agent.exploration.follow_level_path_strategy(path, agent.exploration.go_to_strategy).run()
+        finally:
+            # a trip cut short by a fight doesn't count (xs10354: two interrupted trips used up both tries)
+            if agent.current_level().key() == target:
+                tries[target] = tries.get(target, 0) + 1
+        # xt10354: arrived on Dlvl 1 and the grind (XL 7 -> Dlvl 2) walked straight back down before dip_for_excalibur
+        # got its turn -- dip now
+        # fountain.c dipfountain: Excalibur 1 time in 6 per dip at XL 5+, so keep dipping (up to 8) while it is safe
+        for n in range(8):
+            if agent.current_level().key() != target or agent.hostile_near(6):
+                break
+            r = self.dip_for_excalibur().condition(self._safe_to_dip).run(return_condition=True)
+            agent.log(f'EXCAL_SEEK at {target}: dip {n + 1} {"tried" if r else "not possible"} -> '
+                      f'{(agent.message or "")[:80]!r}')
+            if not r or 'Excalibur' in (agent.message or '') or \
+                    any(i.dmg_bonus is not None for i in flatten_items(agent.inventory.items)
+                        if i.is_unambiguous() and i.object == O.from_name('long sword')):
+                break
+
     def can_sacrify(self, item):
         if not item.is_corpse() or item.comment == 'old':
             return False
@@ -4311,6 +4363,7 @@ class GlobalLogic:
                 # 2. disc36: 5 of 6 AC-10 deaths carried unworn armour (an incubus' 'Take off your ...' on Sokoban's top
                 # level, mhitu.c mayberem); wear_best_stuff only ran inside exploration's gather_items, never in the
                 # solver or a fight.
+                self.excal_seek().every(50),
                 self.agent.inventory.wear_best_stuff().condition(
                     lambda: jf_config.REWEAR and not self.agent.character.prop.polymorph and
                     not self.agent._mobile_hostile_adjacent(radius=2)).every(5),

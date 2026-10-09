@@ -670,3 +670,6 @@ REWEAR = True
 
 # (2026-10-09) FROZEN_PET_AVOID: 'X doesn't seem to move!' (paralysed pet won't swap) -> avoid its square 20 turns
 FROZEN_PET_AVOID = True
+
+# (2026-10-09) EXCAL_SEEK: travel to a visited main-dungeon level with a known fountain to dip for Excalibur
+EXCAL_SEEK = True
