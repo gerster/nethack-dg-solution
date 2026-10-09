@@ -584,7 +584,7 @@ QUAFF_TEST = True
 # WEAR_GOOD_RINGS (ON 2026-09-29): put on identified slow digestion / free action / poison res / protection / +dmg rings
 WEAR_GOOD_RINGS = True
 # (2026-09-29) put on unidentified amulets (life saving / reflection / ESP) when non-cursed or a prayer is safe
-WEAR_UNKNOWN_AMULETS = False   # 2026-10-09: unknown BUC was read as uncursed (item_manager FIXME); cursed strangulation killed s10360 in disc30/33/35
+WEAR_UNKNOWN_AMULETS = True   # off was worse: disc38 vs disc36 shorter 13 / longer 5, prizes 5 -> 1
 
 # SOKO_TOP_EXTRA (2026-09-29): extra Sokoban turns on the top level while pushes still happen
 SOKO_TOP_EXTRA = 4000

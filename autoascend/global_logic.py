@@ -930,8 +930,7 @@ class GlobalLogic:
             yield False
         cand = next((i for i in items if i.category == nh.AMULET_CLASS and not i.is_unambiguous() and
                      i.status != Item.CURSED and i.glyphs[0] not in tested and
-                     ((getattr(i, 'buc_seen', False) and i.status in (Item.UNCURSED, Item.BLESSED)) or
-                      (agent.is_safe_to_pray() and self._amulet_prayer_gap_ok()))), None)
+                     (i.status in (Item.UNCURSED, Item.BLESSED) or agent.is_safe_to_pray())), None)
         if cand is None:
             yield False
         yield True
