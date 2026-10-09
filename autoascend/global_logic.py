@@ -1375,7 +1375,12 @@ class GlobalLogic:
             # post-Sokoban behaviour and only ADD price-safe reads before Sokoban
             if not pre_soko:
                 return True
-            return bool(names) and names <= item_id.SCROLL_SAFE
+            if bool(names) and names <= item_id.SCROLL_SAFE:
+                return True
+            # (2026-10-09) READ_STACKS: a stack of 2+ of one label is most likely identify (objects.c 18%, P ~ p^2:
+            # identify ~45% of pairs, light ~11%; punishment+amnesia ~2%) -- read it before Sokoban unless its price says it's risky
+            return jf_config.READ_STACKS and getattr(i, 'count', 1) >= 2 and \
+                not (names and names <= (item_id.SCROLL_MEDIUM | item_id.SCROLL_DANGER))
         from . import item_id
         scroll = next((i for i in flatten_items(agent.inventory.items)
                        if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')

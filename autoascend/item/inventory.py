@@ -1902,7 +1902,14 @@ class Inventory:
         if tries.get(level.key(), 0) >= 30:
             yield False
             return
-        candidates = self._sell_candidates(int(level.shop_type[bl.y, bl.x])) if jf_config.SELL_PRICE_ID else []
+        # (2026-10-09) SELL_AFTER_SOKO: selling for price-ID cost Sokoban prizes (disc87/92: 16 vs 21-23) -- keep the ID,
+        # move it after Sokoban (prize taken or Sokoban milestone passed)
+        from ..global_logic import Milestone
+        gl = getattr(agent, 'global_logic', None)
+        soko_pending = gl is not None and gl.milestone <= Milestone.SOLVE_SOKOBAN and \
+            not getattr(agent, '_soko_prize_logged', False)
+        candidates = self._sell_candidates(int(level.shop_type[bl.y, bl.x])) \
+            if jf_config.SELL_PRICE_ID and not (jf_config.SELL_AFTER_SOKO and soko_pending) else []
         sell_gold = False
         if not candidates and jf_config.SELL_FOR_FOOD and bl.gold < 60 and self.carried_nutrition() < 800 and \
                 int(level.shop_type[bl.y, bl.x]) in (1, 6) and \

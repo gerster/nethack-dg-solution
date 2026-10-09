@@ -186,7 +186,8 @@ KEEP_POTIONS = False
 # (base/2, or 3/8 of it) and decline: the price group narrows levitation to 1 of 5 potions / 1 of 7 rings.
 # PROTOTYPE, keep off: in power-sell1-jf16 a ring's offer worked (100 -> the 200 zm group) but no potion
 # offer was captured, and one game (s13) looped with 4114 tracebacks before dying.
-SELL_PRICE_ID = False
+SELL_PRICE_ID = True   # (2026-10-09, David: ID is a priority) on; SELL_AFTER_SOKO keeps it out of the Sokoban run
+SELL_AFTER_SOKO = True
 # B17: price-test every unknown ring/potion/amulet in a buying shop (not only levitation candidates)
 PRICE_ID_ALL = True
 # B17: put on an uncursed/blessed unknown ring narrowed to the 200 zm group (see wear_good_rings)
@@ -739,7 +740,8 @@ ID_MENU_PICK = True
 # (2026-10-09) READ_KNOWN_IDENTIFY: read known identify scrolls while unknown rings/wands/amulets/potions/scrolls are carried
 READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a potion/ring
 # (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
-READ_BY_PRICE = False
+READ_STACKS = True   # pre-Sokoban: read a label held 2+ (most likely identify)
+READ_BY_PRICE = True   # disc93 neutral; ID doctrine -> on
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
