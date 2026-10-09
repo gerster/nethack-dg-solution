@@ -686,7 +686,7 @@ EXCAL_ORACLE = False   # WIP: explore1 returns at once on the Oracle level, the 
 RETREAT_BELOW = 0.5   # disc66 vs disc53 (132 seeds): depth +0.61 +- 0.35, turns +0% +- 2%, 40/132 games changed
 
 # (2026-10-09) DET_SOKO: Sokoban solver budgets in expansions/states, not seconds (run-to-run noise; soko_recover)
-DET_SOKO = False
+DET_SOKO = True   # disc71 vs disc72 (same config twice): 5/132 games differ (was 35 without); vs time budgets -1% +- 0.7%
 DET_SOKO_EXP = 40_000
 DET_SOKO_EXP_LONG = 80_000
 DET_SOKO_SAFETY_S = 60
