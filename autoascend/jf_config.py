@@ -718,6 +718,10 @@ WET_UNKNOWN = True
 # (2026-10-09) SOKO_PRE_ELBERETH: in Sokoban engrave Elbereth before a monster we'd lose to reaches us (review #1)
 SOKO_PRE_ELBERETH = False
 
+# (2026-10-09) review #3 (AC): donate 400 x XL to a temple priest for protection; refuse a foocubus' 'Shall I remove'
+BUY_PROTECTION = False
+KEEP_ARMOR_FOOCUBUS = False
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

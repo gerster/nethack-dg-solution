@@ -791,6 +791,13 @@ class Agent:
             return
 
         if observation['misc'][1] and self._text_prompt_escapes < 5:  # entering text
+            # (2026-10-09) BUY_PROTECTION: priest.c bribe() 'How much will you offer?'
+            amt = getattr(self, '_offer_amount', None)
+            if amt and 'How much will you offer?' in self.single_message:
+                self._offer_amount = None
+                txt = str(int(amt))
+                self.step(txt[0], iter(txt[1:] + '\r'))
+                return
             if "You may wish for an object." in self.message:
                 # TODO: assume wished item as blessed
                 # SPARE_WISHES / castle_logic (agent.wish_purpose): GDSM first, then the Castle passage
@@ -822,6 +829,11 @@ class Agent:
         if b'[yn]' in bytes(observation['tty_chars'].reshape(-1)):
             # a foocubus: don't let it put a (maybe cursed: levitation strands a dive) ring on us
             if 'Would you wear it for me?' in self.single_message:
+                self.type_text('n')
+                return
+            # (2026-10-09) mhitu.c mayberem: with enough Charisma a foocubus asks first -- keep the armour on
+            # (disc36: 5/6 AC-10 deaths had lost their armour to an incubus)
+            if 'Shall I remove your' in self.single_message and jf_config.KEEP_ARMOR_FOOCUBUS:
                 self.type_text('n')
                 return
             # Dlvl 1's up stairs leave the dungeon and end the game (a jf11 agent that took over mid-game
@@ -2655,6 +2667,44 @@ class Agent:
         self.log(f'UNIHORN applied for condition {trouble:#x} -> {(self.message or "")[:80]!r}')
         if 'You feel' in (self.message or '') and any(w in self.message for w in ('worse', 'sicker', 'more confused')):
             horn.status = Item.CURSED     # a cursed horn: don't use it again
+
+    @utils.debug_log('buy_protection')
+    @Strategy.wrap
+    def buy_protection(self):
+        """(2026-10-09, review #3 AC programme) BUY_PROTECTION: priest.c priest_talk -- an offer of 400..600 x XL gold to a
+        temple priest grants intrinsic protection (first time 2-4 AC, then +1 while < 9). Deep games died with up to 6000
+        gold. When an aligned priest is in view, no hostile within 6, and gold >= 400 x XL: walk next to it, #chat, offer
+        exactly 400 x XL. At most 8 donations a game."""
+        bl = self.blstats
+        n = getattr(self, '_protection_bought', 0)
+        need = 400 * bl.experience_level
+        if not jf_config.BUY_PROTECTION or n >= 8 or bl.gold < need or self.character.prop.polymorph or \
+                self.hostile_near(6) or self.blstats.time < getattr(self, '_protection_wait', -1):
+            yield False
+        pri = [m for m in self.get_visible_monsters() if getattr(m[3], 'mname', '') in ('aligned priest', 'high priest')
+               and self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+        if not pri:
+            yield False
+        dis = self.bfs()
+        pri = [m for m in pri if any(dis[y, x] != -1 for y, x in self.neighbors(m[1], m[2], shuffle=False))]
+        if not pri:
+            yield False
+        yield True
+        m = pri[0]
+        self._protection_wait = self.blstats.time + 30
+        if not utils.adjacent((bl.y, bl.x), (m[1], m[2])):
+            self.go_to(m[1], m[2], stop_one_before=True)
+            return
+        self._offer_amount = need
+        ac0 = bl.armor_class
+        with self.atom_operation():
+            self.step(A.Command.CHAT)
+            self.direction(m[1], m[2])
+        msg = self.message or ''
+        self._offer_amount = None
+        if 'rewarded for thy devotion' in msg:
+            self._protection_bought = n + 1
+        self.log(f'PROTECTION offered {need} (gold was {bl.gold}, AC {ac0} -> {self.blstats.armor_class}): {msg[:90]!r}')
 
     def fight_outlook(self, monsters=None):
         """(2026-10-09, priority redesign step 1) Predicted HP fraction at the end of the current melee: kill the adjacent

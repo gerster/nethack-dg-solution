@@ -4392,6 +4392,7 @@ class GlobalLogic:
                 # level, mhitu.c mayberem); wear_best_stuff only ran inside exploration's gather_items, never in the
                 # solver or a fight.
                 self.excal_seek().every(50),
+                self.agent.buy_protection(),
                 self.agent.inventory.wear_best_stuff().condition(
                     lambda: jf_config.REWEAR and not self.agent.character.prop.polymorph and
                     not self.agent._mobile_hostile_adjacent(radius=2)).every(5),
