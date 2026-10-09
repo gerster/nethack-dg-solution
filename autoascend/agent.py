@@ -672,6 +672,16 @@ class Agent:
         regeneration (narrowed through item_id like the use-test messages)."""
         bl = self.blstats
         t, hp, xl = int(bl.time), int(bl.hitpoints), int(bl.experience_level)
+        rings = [i for i in self.inventory.items if i.category == nh.RING_CLASS and i.equipped]
+        unknown = [i for i in rings if not i.is_unambiguous()]
+        # a polymorph while wearing one unknown ring: that ring is polymorph (disc101: 2 polymorph rings turned the bot
+        # into animals, whose HP regenerates differently -- they were misread as regeneration)
+        if 'You turn into' in (self.single_message or '') and len(unknown) == 1:
+            from . import item_id
+            item_id.learn_names(self, unknown[0], ('polymorph',), 'polymorphed while wearing it')
+        if self.character.prop.polymorph or 'You turn into' in (self.single_message or ''):
+            self._rw_prev = None
+            return
         prev = getattr(self, '_rw_prev', None)
         self._rw_prev = (t, hp)
         if prev is None or t != prev[0] + 1 or hp <= prev[1] or prev[1] >= bl.max_hitpoints:
@@ -682,8 +692,6 @@ class Agent:
         interval = (30 + 12) // (xl + 2) + 1 if xl <= 9 else 3
         if t % interval == 0:
             return                          # a natural heal was possible this turn
-        rings = [i for i in self.inventory.items if i.category == nh.RING_CLASS and i.equipped]
-        unknown = [i for i in rings if not i.is_unambiguous()]
         if len(unknown) != 1 or any(i.is_unambiguous() and i.object.name == 'regeneration' for i in rings):
             self._rw_hits = 0
             return
