@@ -1766,7 +1766,10 @@ class Inventory:
     # levitation, enlightenment, full healing, polymorph): castle_logic then quaffs one or two potions instead
     # of six, most of them paralysis/sleeping/blindness risks next to the moat. 21 of 90 base games entered a
     # general store or liquor emporium after the dive started, carrying 6-9 potion types.
-    _SELL_BUYERS = {nh.POTION_CLASS: (1, 4), nh.RING_CLASS: (1, 7), nh.ARMOR_CLASS: (1, 2), nh.AMULET_CLASS: (1, 7)}
+    _SELL_BUYERS = {nh.POTION_CLASS: (1, 4), nh.RING_CLASS: (1, 7), nh.ARMOR_CLASS: (1, 2), nh.AMULET_CLASS: (1, 7),
+                    # (2026-10-09) scrolls (89% unidentified at death) and wands: shk.c shtypes -- bookstore 3, quality
+                    # apparel 8 (sells wands), general store 1
+                    nh.SCROLL_CLASS: (1, 3), nh.WAND_CLASS: (1, 8)}
     _SELL_OFFER = re.compile(r'offers( only)? (\d+) gold pieces? for (?:your|the) ')
 
     @staticmethod
@@ -1894,6 +1897,11 @@ class Inventory:
                 (items.shirt is not None and items.suit is None and items.cloak is None):
             yield False
             return
+        # (2026-10-09) loop guard (the prototype once looped 4114 times): at most 30 entries per level
+        tries = self.__dict__.setdefault('_sell_entries', {})
+        if tries.get(level.key(), 0) >= 30:
+            yield False
+            return
         candidates = self._sell_candidates(int(level.shop_type[bl.y, bl.x])) if jf_config.SELL_PRICE_ID else []
         sell_gold = False
         if not candidates and jf_config.SELL_FOR_FOOD and bl.gold < 60 and self.carried_nutrition() < 800 and \
@@ -1921,6 +1929,7 @@ class Inventory:
             yield False
             return
         yield True
+        tries[level.key()] = tries.get(level.key(), 0) + 1
         if not free[bl.y, bl.x]:
             ty, tx = min(zip(*free.nonzero()), key=lambda p: dis[p])
             agent.go_to(ty, tx)
