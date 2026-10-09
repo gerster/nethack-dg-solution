@@ -13,6 +13,7 @@ import time
 
 from .glyph import SS
 from . import sokorecover
+from . import jf_config
 
 KEY = {'h': (0, -1), 'l': (0, 1), 'k': (-1, 0), 'j': (1, 0), 'y': (-1, -1), 'u': (-1, 1), 'b': (1, -1), 'n': (1, 1)}
 PITS = frozenset({SS.S_pit, SS.S_spiked_pit})
@@ -129,9 +130,14 @@ _LONG_DONE = set()
 _TIMED_OUT = {}   # (level_id, boulders, holes) -> number of search_limit results
 
 
+class _DetDone(Exception):
+    pass
+
+
 def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log,
           allow_retry=False):
     key_ = (level_id, frozenset(B0), frozenset(holes0))
+    was_pending = key_ in _LONG_PENDING
     if key_ in _LONG_PENDING:
         _LONG_PENDING.discard(key_)
         _LONG_DONE.add(key_)
@@ -151,7 +157,28 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         return None
     obs, _ = built
     t = time.time()
+    if jf_config.DET_SOKO:
+        # (2026-10-09) deterministic budgets: the same config run twice gave 35/132 different games, diverging when
+        # Sokoban began -- wall-clock budgets depend on machine load. Expansions bind (~4300/s idle, measured), the
+        # seconds stay only as a hang-watchdog safety net. A first search that runs out is always deferred to the next
+        # step and retried once with the long budget.
+        long_ = was_pending
+        lim = sokorecover.Limits(seconds=jf_config.DET_SOKO_SAFETY_S,
+                                 states=6_000_000 if long_ else 2_000_000,
+                                 expansions=jf_config.DET_SOKO_EXP_LONG if long_ else jf_config.DET_SOKO_EXP,
+                                 memory_mb=1536 if long_ else 1024)
+        try:
+            r = sokorecover.solve(obs, lim)
+        except Exception as e:      # never let the solver take the game down
+            log(f'SOKO RECOVER error {type(e).__name__}: {e}')
+            return None
+        if r.get('status') == 'search_limit' and not long_ and allow_retry and key_ not in _LONG_DONE:
+            _LONG_PENDING.add(key_)
+            log(f'SOKO RECOVER search_limit at {lim.expansions} expansions: long search deferred to the next step')
+            return 'RETRY'
     try:
+        if jf_config.DET_SOKO:
+            raise _DetDone
         r = sokorecover.solve(obs, sokorecover.Limits(seconds=seconds, states=2_000_000, expansions=1_000_000,
                                                       memory_mb=1024))
         if r.get('status') == 'search_limit':
@@ -174,6 +201,8 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
                 log(f'SOKO RECOVER search_limit at {seconds}s: retrying with {retry:.0f}s')
                 r = sokorecover.solve(obs, sokorecover.Limits(seconds=retry, states=6_000_000, expansions=3_000_000,
                                                               memory_mb=1536))
+    except _DetDone:
+        pass
     except Exception as e:      # never let the solver take the game down
         log(f'SOKO RECOVER error {type(e).__name__}: {e}')
         return None

@@ -4353,6 +4353,39 @@ class Agent:
         self.__dict__.setdefault('_were_piles', []).append(
             (*self.current_level().key(), self.blstats.y, self.blstats.x, self.blstats.time))
 
+    @utils.debug_log('unload_to_eat')
+    @Strategy.wrap
+    def unload_to_eat(self):
+        """(2026-10-09) UNLOAD_TO_EAT: eat.c refuses to eat above Burdened ('You can't do that while carrying so much
+        stuff'). disc65/67: ~800 turn-inactivity panics per batch were eat attempts at Stressed+ -- the bot starved with
+        food in the pack. Hungry or worse and Stressed+: drop the heaviest items that aren't worn/wielded, food, gold,
+        containers or the digging tool, until Burdened or lighter."""
+        bl = self.blstats
+        if os.environ.get('JF_UNLOAD_DEBUG') and bl.carrying_capacity >= 2 and bl.hunger_state >= Hunger.HUNGRY:
+            self.log(f'UNLOADDBG cap={bl.carrying_capacity} hunger={bl.hunger_state} food={len(self.edible_carried_food())} '
+                     f'items={[(i.text[:20], i.equipped, i.can_be_dropped_from_inventory()) for i in self.inventory.items][:8]}')
+        # (not in a were form: xy10456 dropped its gold and food as a rat and the game was aborted at T9633 -- were_unload's job)
+        if not jf_config.UNLOAD_TO_EAT or self.character.prop.polymorph or bl.carrying_capacity < 2 or \
+                bl.hunger_state < Hunger.HUNGRY or not self.edible_carried_food():
+            yield False
+        dig = self.global_logic.dive.digging_tool()
+        cand = [i for i in self.inventory.items
+                if not i.equipped and i.can_be_dropped_from_inventory() and i.category not in (nh.FOOD_CLASS, nh.COIN_CLASS)
+                and not i.is_container() and i is not dig]
+        if not cand:
+            # xx10456: a were form whose pack is already only gold + food (3 food rations, pears...) is still Overloaded:
+            # drop the gold, then the heaviest food, keeping the lightest edible item to eat
+            food = sorted(self.edible_carried_food(), key=lambda i: i.weight())
+            cand = [i for i in self.inventory.items if i.category == nh.COIN_CLASS and i.can_be_dropped_from_inventory()]
+            if not cand:
+                cand = [i for i in food[1:] if not i.equipped and i.can_be_dropped_from_inventory()]
+        if not cand:
+            yield False
+        yield True
+        cand.sort(key=lambda i: -i.weight())
+        self.log(f'UNLOAD_TO_EAT capacity {bl.carrying_capacity}: dropping {cand[0].text!r} ({cand[0].weight()})')
+        self.inventory.drop([cand[0]], smart=False)
+
     @utils.debug_log('were_refetch')
     @Strategy.wrap
     def were_refetch(self):

@@ -2437,7 +2437,7 @@ class GlobalLogic:
 
         def search(full, cap, seconds):
             prev = {(B0, holes0, min(R0)): None}
-            t_end = _time.time() + seconds
+            t_end = _time.time() + (max(seconds, 60) if jf_config.DET_SOKO else seconds)   # DET_SOKO: the state cap binds
             ctr = 0
             q = [(h(B0, holes0), ctr, B0, holes0, P0, 0)]
             while q and len(prev) < cap and _time.time() < t_end:
@@ -4397,6 +4397,7 @@ class GlobalLogic:
             # an Overloaded were form can neither fight nor eat: drop its load first (LYCAN_FIXES)
             .preempt(self.agent, [
                 self.agent.were_unload().condition(lambda: jf_config.LYCAN_FIXES),
+                self.agent.unload_to_eat(),
                 self.agent.were_refetch().condition(lambda: jf_config.LYCAN_FIXES),
                 # a hold that is over must not leave us standing on its Elbereth (see wipe_hold_elbereth)
                 self.dive.wipe_hold_elbereth().condition(lambda: jf_config.HOLD_LOOP),

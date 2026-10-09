@@ -685,6 +685,15 @@ EXCAL_ORACLE = False   # WIP: explore1 returns at once on the Oracle level, the 
 # (2026-10-09) RETREAT_BELOW: override for dive_logic.RETREAT_BELOW (retreat_upstairs HP fraction; None = 0.35)
 RETREAT_BELOW = 0.5   # disc66 vs disc53 (132 seeds): depth +0.61 +- 0.35, turns +0% +- 2%, 40/132 games changed
 
+# (2026-10-09) DET_SOKO: Sokoban solver budgets in expansions/states, not seconds (run-to-run noise; soko_recover)
+DET_SOKO = False
+DET_SOKO_EXP = 40_000
+DET_SOKO_EXP_LONG = 80_000
+DET_SOKO_SAFETY_S = 60
+
+# (2026-10-09) UNLOAD_TO_EAT: Hungry+ and Stressed+ with food carried -> drop heavy junk so eat.c lets us eat
+UNLOAD_TO_EAT = True
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

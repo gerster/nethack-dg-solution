@@ -316,6 +316,10 @@ class ItemManager:
             r'$',
             text)
         assert len(matches) <= 1, text
+        if not matches and len(text) >= 78 and '(' in text and not text.endswith(')'):
+            # (2026-10-09) NLE cuts inventory lines at 80 chars: '... war hammer named Mjollnir (weap' failed the regex on
+            # every step (486 panics in one game, ~34/132 games hit parse asserts). Drop the cut-off parenthesis.
+            return ItemManager.parse_text(re.sub(r' \([^)]*$', '', text), category, glyph)
         assert len(matches), (text, len(text))
 
         (
