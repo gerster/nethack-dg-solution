@@ -4602,6 +4602,14 @@ class DiveLogic:
                 return True
             if not wet:
                 return False
+            if jf_config.NO_WET_DIG:
+                # (2026-10-09) disc33 s10356/s10362 (Dlvl 24/21, the dive's best games): dug at the least-wet square
+                # anyway, 'As you dig, the hole fills with water!' (dig.c fillholetyp: any pool/moat/lava in the 3x3),
+                # 'You sink like a rock', drowned (trap.c drown: no crawl while overloaded or unable to move)
+                if not getattr(self, '_wet_dig_logged', None) == key:
+                    self._wet_dig_logged = key
+                    agent.log(f'DIVE dig: every reachable floor square borders water (min {min(wet)} wet), not digging')
+                return False
             max_wet = min(wet)
         # DIG_ESCAPE: the staircase we just came down by shows us, not the stairs (see _dig_escape_action)
         on_stairs = DIG_ESCAPE and (y, x) in level.stair_destination
