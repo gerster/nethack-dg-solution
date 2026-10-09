@@ -368,6 +368,12 @@ class Character:
             # the last HP seen before the change (this step already shows the new form's HP)
             self.hp_before_poly = getattr(self, '_last_normal_hp', None)
             self.agent.log(f'POLY changed form; HP before: {self.hp_before_poly} now {bl.hitpoints}/{bl.max_hitpoints}')
+            # (2026-10-09) polyself.c break_armor/drop_weapon: a small or handless form (were jackal/rat/wolf) drops
+            # body armour, cloak, shield, helmet, gloves, boots and the wielded weapon right here (dropp). 6 of 44
+            # disc30 deaths were at AC 10 with no armour or weapon left after a form change; WERE_REFETCH only knew
+            # the piles our own unloading made. Remember this square too.
+            self.agent.__dict__.setdefault('_were_piles', []).append(
+                (*self.agent.current_level().key(), bl.y, bl.x, bl.time))
         if not polymorphed:
             bl = self.agent.blstats
             self._last_normal_hp = (bl.hitpoints, bl.max_hitpoints)

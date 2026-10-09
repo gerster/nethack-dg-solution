@@ -4279,25 +4279,29 @@ class Agent:
         self.inventory.drop(to_drop, smart=False)
         # WERE_REFETCH: remember the pile; were_refetch walks back for it once we are ourselves again (the t35 loss of
         # LYCAN_UNLOAD_ALWAYS: a were form dropped all 20 items and never went back for them)
-        self._were_pile = (*self.current_level().key(), self.blstats.y, self.blstats.x, self.blstats.time)
+        self.__dict__.setdefault('_were_piles', []).append(
+            (*self.current_level().key(), self.blstats.y, self.blstats.x, self.blstats.time))
 
     @utils.debug_log('were_refetch')
     @Strategy.wrap
     def were_refetch(self):
-        pile = getattr(self, '_were_pile', None)
-        if not jf_config.WERE_REFETCH or pile is None or self.character.prop.polymorph:
+        piles = getattr(self, '_were_piles', [])
+        if not jf_config.WERE_REFETCH or not piles or self.character.prop.polymorph:
             yield False
-        dn, ln, y, x, t0 = pile
-        if self.current_level().key() != (dn, ln):
-            yield False
-        if self.bfs()[y, x] == -1:
+        key = self.current_level().key()
+        dis = self.bfs()
+        here = [p for p in piles if (p[0], p[1]) == key and dis[p[2], p[3]] != -1]
+        if not here:
             yield False
         yield True
+        pile = min(here, key=lambda p: dis[p[2], p[3]])
+        dn, ln, y, x, t0 = pile
+        self.log(f'WERE refetch: back to the pile at ({y}, {x}) dropped T{t0}')
         if (self.blstats.y, self.blstats.x) != (y, x):
             self.go_to(y, x)
             if (self.blstats.y, self.blstats.x) != (y, x):
                 return
-        self._were_pile = None
+        piles.remove(pile)
         self.inventory.unreachable_items_until.pop((dn, ln, y, x), None)
         self.inventory.get_items_below_me()
         items = [i for i in self.inventory.items_below_me if not i.is_corpse()]
