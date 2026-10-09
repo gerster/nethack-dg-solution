@@ -99,19 +99,26 @@ def context(agent, playbooks, refs=(), extra=''):
             f'\n\n## State\n{state_text(agent)}')
 
 
-def _json_schema(g):
-    """Gemini-style schema (OBJECT/STRING, no additionalProperties) -> JSON Schema for Claude structured outputs."""
+def _json_schema(g, enums=None, path=''):
+    """Gemini-style schema (OBJECT/STRING, no additionalProperties) -> JSON Schema for Claude structured outputs.
+    With `enums` (a dict) the enum lists are left out of the schema and collected there instead: the schema sits
+    ahead of the system prompt in Claude's cache prefix, so per-call enums (inventory options) broke the cache
+    (2026-10-08, dev171: 9 of 10 calls wrote 11.7k tokens, 1 hit)."""
     t = g.get('type', '').lower()
     out = {'type': {'object': 'object', 'string': 'string', 'integer': 'integer', 'array': 'array',
                     'boolean': 'boolean', 'number': 'number'}.get(t, t)}
     if 'enum' in g:
-        out['enum'] = g['enum']
+        if enums is None:
+            out['enum'] = g['enum']
+        else:
+            enums[path or 'value'] = g['enum']
     if t == 'object':
-        out['properties'] = {k: _json_schema(v) for k, v in g.get('properties', {}).items()}
+        out['properties'] = {k: _json_schema(v, enums, f'{path}.{k}' if path else k)
+                             for k, v in g.get('properties', {}).items()}
         out['required'] = g.get('required', list(out['properties']))
         out['additionalProperties'] = False
     if t == 'array':
-        out['items'] = _json_schema(g['items'])
+        out['items'] = _json_schema(g['items'], enums, f'{path}[]')
     return out
 
 
@@ -130,19 +137,30 @@ def _claude(agent, prompt, schema, tag, timeout):
                 key = open(os.path.expanduser('~/.config/anthropic/key')).read().strip()
             except OSError:
                 key = None
+        if not key:   # (2026-10-08, David) personal-org key in the macOS Keychain
+            import subprocess
+            try:
+                key = subprocess.run(['security', 'find-generic-password', '-s', 'anthropic-personal', '-w'],
+                                     capture_output=True, text=True, timeout=10).stdout.strip() or None
+            except Exception:  # noqa: BLE001
+                key = None
         _client = anthropic.Anthropic(api_key=key, timeout=timeout, max_retries=3)
     static, _, dynamic = prompt.partition(SPLIT)
     if not dynamic:
         static, dynamic = '', prompt
     llm = os.environ.get('JF_LLM')
+    enums = {}
+    fmt = {'type': 'json_schema', 'schema': _json_schema(schema, enums)}
+    if enums:
+        dynamic += ''.join(f'\n\nThe "{k}" field must be exactly one of these strings, copied verbatim:\n' +
+                           '\n'.join(f'- {v}' for v in vals) for k, vals in enums.items())
     kw = {}
-    if llm == 'sonnet':
-        model = 'claude-sonnet-5-5'
-        kw['output_config'] = {'effort': os.environ.get('JF_LLM_EFFORT', 'medium'),
-                               'format': {'type': 'json_schema', 'schema': _json_schema(schema)}}
+    if llm in ('sonnet', 'opus'):
+        model = os.environ.get('JF_LLM_MODEL', f'claude-{llm}-5-5')
+        kw['output_config'] = {'effort': os.environ.get('JF_LLM_EFFORT', 'medium'), 'format': fmt}
     else:
-        model = 'claude-haiku-4-5'
-        kw['output_config'] = {'format': {'type': 'json_schema', 'schema': _json_schema(schema)}}
+        model = os.environ.get('JF_LLM_MODEL', 'claude-haiku-5-5')
+        kw['output_config'] = {'format': fmt}
     system = [{'type': 'text', 'text': static or 'You advise a NetHack 3.6.7 bot.', 'cache_control': {'type': 'ephemeral'}}]
     r = _client.messages.create(model=model, max_tokens=4000, system=system,
                                 messages=[{'role': 'user', 'content': dynamic}], **kw)
@@ -253,7 +271,7 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 30)):   # per-game cap (cost)
         return None
     agent._gemini_calls = n + 1
-    if os.environ.get('JF_LLM') in ('haiku', 'sonnet', 'cli', 'ollama', 'openai'):
+    if os.environ.get('JF_LLM') in ('haiku', 'sonnet', 'opus', 'cli', 'ollama', 'openai'):
         try:
             llm = os.environ.get('JF_LLM')
             ans = (_claude_cli(agent, prompt, schema, tag) if llm == 'cli' else
