@@ -956,7 +956,10 @@ class GlobalLogic:
             yield False
         cand = next((i for i in items if i.category == nh.AMULET_CLASS and not i.is_unambiguous() and
                      i.status != Item.CURSED and i.glyphs[0] not in tested and
-                     (i.status in (Item.UNCURSED, Item.BLESSED) or agent.is_safe_to_pray())), None)
+                     ((i.status in (Item.UNCURSED, Item.BLESSED) and getattr(i, 'buc_seen', True)) or
+                      agent.is_safe_to_pray())), None)
+        # (2026-10-09) buc_seen: item_manager rewrites unknown BUC to UNCURSED, so every unknown amulet passed the
+        # 'uncursed' test -- disc94 s10449 put one on 76 turns after a prayer: cursed strangulation, dead at Dlvl 3
         if cand is None:
             yield False
         yield True
