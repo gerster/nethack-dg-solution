@@ -596,10 +596,12 @@ SOKO_TOP_EXTRA = 4000
 BAG_OF_HOLDING = True
 
 _raw = os.environ.get('JF_CFG')
+_applied = set()
 if _raw:
     for _name, _value in json.loads(_raw).items():
         if _name in globals() and not _name.startswith('_'):
             globals()[_name] = _value
+            _applied.add(_name)
 
 # JSON object keys are strings
 GRIND_LEVELS = {int(_k): int(_v) for _k, _v in (GRIND_LEVELS or {}).items()}
@@ -679,3 +681,10 @@ DWARF_HUNT_PEACEFUL = True
 
 # (2026-10-09) EXCAL_ORACLE: with no fountain known, EXCAL_SEEK goes to the Oracle level (four fountains at its centre)
 EXCAL_ORACLE = False   # WIP: explore1 returns at once on the Oracle level, the centre is never reached (xp10422)
+
+# (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
+# disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
+if _raw:
+    for _name, _value in json.loads(_raw).items():
+        if _name not in _applied and _name in globals() and not _name.startswith('_'):
+            globals()[_name] = _value
