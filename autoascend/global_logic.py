@@ -1368,11 +1368,11 @@ class GlobalLogic:
             # group (fire, destroy armor, teleport...) only after Sokoban; never one that may be in the 200/300 groups
             # (amnesia, create monster, earth, taming, punishment, genocide, charging, stinking cloud).
             names = {o.name for o in (i.objs or ())}
-            if not names or names & item_id.SCROLL_DANGER:
-                return False
-            if names <= item_id.SCROLL_SAFE:
+            # disc90: forbidding unpriced scrolls after Sokoban cut reads 311 -> 37 and the identified share; keep the old
+            # post-Sokoban behaviour and only ADD price-safe reads before Sokoban
+            if not pre_soko:
                 return True
-            return not pre_soko
+            return bool(names) and names <= item_id.SCROLL_SAFE
         from . import item_id
         scroll = next((i for i in flatten_items(agent.inventory.items)
                        if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')
