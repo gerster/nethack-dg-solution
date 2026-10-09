@@ -63,6 +63,11 @@ def melee_monster_priority(agent, monsters, monster):
         ret -= 17
     if 'were' in mon.mname:
         ret += 1
+    # (2026-10-09, doctrine audit gap 4) kill the pyrolisk first: its gaze burns every turn from anywhere in view and
+    # ignores Elbereth, and it has no melee attack and speed 6
+    from .. import jf_config as _jc
+    if _jc.GAZE_OUTLOOK and mon.mname == 'pyrolisk':
+        ret += 12
     # if not wielding_melee_weapon(agent):
     #     ret -= 5
     if mon.mname in ONLY_RANGED_SLOW_MONSTERS:

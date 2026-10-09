@@ -2852,6 +2852,14 @@ class Agent:
                 for pm, d in order:
                     taken += ttk(pm) * sum(dd for _, dd in alive) * jf_config.FIGHT_OUTLOOK_CAL
                     alive.remove((pm, d))
+                # (2026-10-09, doctrine audit gap 4) a pyrolisk's gaze (mhitu.c gazemu AD_FIRE 2d6, speed 6 vs our 12:
+                # ~3.5 HP a turn) reaches us anywhere in view and through Elbereth: it burns for the whole fight plus
+                # the walk to it and its own kill time
+                if jf_config.GAZE_OUTLOOK and monsters is None:
+                    for m in self.get_visible_monsters():
+                        if m[3].mname == 'pyrolisk' and not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]:
+                            dist = max(abs(m[1] - bl.y), abs(m[2] - bl.x))
+                            taken += 3.5 * (sum(ttk(pm) for pm, _ in order) + dist + ttk(m[3]))
                 out = (bl.hitpoints - taken) / max(1, bl.max_hitpoints)
         except Exception as e:  # noqa: BLE001
             if getattr(self, '_outlook_err', None) != bl.time // 1000:
