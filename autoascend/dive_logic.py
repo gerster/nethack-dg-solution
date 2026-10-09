@@ -1546,7 +1546,7 @@ class DiveLogic:
             return
         # a fast hitter (a leocrotta took a dive from 100 to 14 HP in 6 turns) can't be outrun: hide
         # behind Elbereth as soon as HP falls fast, not only below 40%
-        falling = not resting and (self._fast_hp_loss() or self._ttd_low()) and \
+        falling = not resting and (self._fast_hp_loss() or self._ttd_low() or agent.losing_fight()) and \
             bl.time >= getattr(self, '_rest_off_until', -1)
         if (bl.hitpoints >= threshold * bl.max_hitpoints and not falling) or \
                 agent.current_level().dungeon_number == GEHENNOM:
@@ -2526,7 +2526,8 @@ class DiveLogic:
             yield False   # (also after the castle mode gave up: pwc-dp3 jf27-s0 retreated onto Medusa's level)
         crowd = self._crowded_arrival()
         rb = jf_config.RETREAT_BELOW if jf_config.RETREAT_BELOW is not None else RETREAT_BELOW
-        in_trouble = bl.hitpoints < rb * bl.max_hitpoints or self._fast_hp_loss() or self._ttd_low(4.0)
+        in_trouble = bl.hitpoints < rb * bl.max_hitpoints or self._fast_hp_loss() or self._ttd_low(4.0) or \
+            self.agent.losing_fight()
         escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and bl.time < getattr(agent, '_escape_until', 0) and \
             any(m[3].mname in getattr(agent, '_escape_threats', ()) for m in self._near_hostiles(radius=3))
         in_trouble = in_trouble or escape

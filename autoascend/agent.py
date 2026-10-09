@@ -2625,6 +2625,61 @@ class Agent:
 
     ######## NON-TRIVIAL ACTIONS
 
+    def fight_outlook(self):
+        """(2026-10-09, priority redesign step 1) Predicted HP fraction at the end of the current melee: kill the adjacent
+        hostiles in order of time-to-kill (their HP ~ 4.5/level, our hits from character.get_melee_bonus with the
+        wielded weapon vs their AC), taking escalation.their_dpt x FIGHT_OUTLOOK_CAL from the ones still alive.
+        Offline on disc63/67 tails: '< 0.2' at a fight's start flags 54% of fatal fights and 18% of survived ones.
+        None when no hostile is adjacent. Cached per turn; one shared model for the survival layers."""
+        bl = self.blstats
+        cache = getattr(self, '_outlook_cache', None)
+        if cache is not None and cache[0] == bl.time:
+            return cache[1]
+        out = None
+        try:
+            import escalation
+            adj = [m for m in self.get_visible_monsters()
+                   if utils.adjacent((m[1], m[2]), (bl.y, bl.x)) and not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+            mons = [(m[3], escalation.their_dpt(m[3].mname, bl.armor_class)) for m in adj]
+            mons = [(pm, d) for pm, d in mons if d > 0]
+            if mons:
+                weapon = self.inventory.items.main_hand
+                try:
+                    roll, dmg = self.character.get_melee_bonus(weapon)
+                except AssertionError:      # an unidentified weapon (xo1 T17763): judge it as bare hands + XL
+                    roll, dmg = self.character.get_melee_bonus(None)
+                    dmg = max(dmg, 5)
+                def ttk(pm):
+                    ours = utils.calc_dps(roll + getattr(pm, 'ac', 5), max(dmg, 1))
+                    return max(2.5, getattr(pm, 'mlevel', 1) * 4.5) / max(ours, 0.1)
+                order = sorted(mons, key=lambda md: ttk(md[0]))
+                alive = list(order)
+                taken = 0.0
+                for pm, d in order:
+                    taken += ttk(pm) * sum(dd for _, dd in alive) * jf_config.FIGHT_OUTLOOK_CAL
+                    alive.remove((pm, d))
+                out = (bl.hitpoints - taken) / max(1, bl.max_hitpoints)
+        except Exception as e:  # noqa: BLE001
+            if getattr(self, '_outlook_err', None) != bl.time // 1000:
+                self._outlook_err = bl.time // 1000
+                self.log(f'OUTLOOK failed: {type(e).__name__}: {str(e)[:80]}')
+            out = None
+        self._outlook_cache = (bl.time, out)
+        return out
+
+    def losing_fight(self):
+        """FIGHT_OUTLOOK_BELOW: the shared 'disengage now' signal for elbereth_rest and retreat_upstairs."""
+        thr = jf_config.FIGHT_OUTLOOK_BELOW
+        if thr is None:
+            return False
+        o = self.fight_outlook()
+        if o is not None and o < thr:
+            if getattr(self, '_outlook_logged', None) != self.blstats.time:
+                self._outlook_logged = self.blstats.time
+                self.log(f'OUTLOOK losing: predicted end HP {o:.2f} of max (hp {self.blstats.hitpoints}/{self.blstats.max_hitpoints})')
+            return True
+        return False
+
     def _mobile_hostile_adjacent(self, radius=1):
         """A non-peaceful monster within `radius` (default: next to us) that can move (mmove > 3: not a mold, jelly or
         floating eye)."""
