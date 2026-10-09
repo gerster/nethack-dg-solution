@@ -2368,6 +2368,16 @@ class Agent:
         autopsies q18esc s10289/10294/10296/10300: re-engraving next to attacking monsters (gargoyle, shark, fire
         ants), each try garbled ('El??'), a free turn of hits every time, dead."""
         ret = self._engrave_impl(text)
+        # (2026-10-09) engrave.c:1055 -- each dust character has a 1/25 typo chance: (24/25)^8 = 72% come out right
+        # ('El<ereth', 'ElberPth' in the disc83 Sokoban deaths, then the bot meleed from the useless square). When the
+        # fight is predicted lost (losing_fight), rewrite at once, up to 3 tries in all (~98%).
+        if text == 'Elbereth' and jf_config.ELBERETH_RETRY_LOSING:
+            for k in range(2):
+                if (self.inventory.engraving_below_me or '').lower() == 'elbereth' or not self.losing_fight() or \
+                        self.character.prop.blind:
+                    break
+                self.log(f'ELBERETH garbled {self.inventory.engraving_below_me!r} while losing: rewriting (try {k + 2})')
+                ret = self._engrave_impl(text)
         if text == 'Elbereth' and jf_config.ELBERETH_RETRY_CAP:
             ok = (self.inventory.engraving_below_me or '').lower() == 'elbereth'
             if not ok:
