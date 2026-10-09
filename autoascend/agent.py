@@ -2625,6 +2625,37 @@ class Agent:
 
     ######## NON-TRIVIAL ACTIONS
 
+    @utils.debug_log('unihorn')
+    @Strategy.wrap
+    def unihorn(self):
+        """(2026-10-09, item strategy) UNIHORN: apply a non-cursed unicorn horn for confusion, stun, hallucination,
+        blindness (not our own blindfold/towel) or sickness (apply.c use_unicorn_horn; a cursed one makes it worse).
+        14/132 disc71 games died carrying one -- it was only ever thrown as a spare. Before the emergency prayer, so
+        food poisoning / illness no longer costs the prayer when a horn is carried."""
+        if not jf_config.UNIHORN or self.character.prop.polymorph:
+            yield False
+        cond = int(self.last_observation['blstats'][nh.NLE_BL_CONDITION])
+        own_blind = any(i.equipped and i.objs and i.objs[0].name in self._FEYE_TOOLS for i in self.inventory.items)
+        trouble = cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_FOODPOIS | nh.BL_MASK_TERMILL)
+        if (cond & nh.BL_MASK_BLIND) and not own_blind:
+            trouble |= nh.BL_MASK_BLIND
+        if not trouble or self.blstats.time - getattr(self, '_unihorn_turn', -9) < 1:
+            yield False
+        horn = next((i for i in self.inventory.items if i.objs and i.is_unambiguous() and
+                     i.object.name == 'unicorn horn' and i.status != Item.CURSED), None)
+        if horn is None:
+            yield False
+        yield True
+        self._unihorn_turn = self.blstats.time
+        letter = self.inventory.items.get_letter(horn)
+        with self.atom_operation():
+            self.step(A.Command.APPLY)
+            if 'What do you want to use or apply' in (self.single_message or self.message or ''):
+                self.type_text(letter)
+        self.log(f'UNIHORN applied for condition {trouble:#x} -> {(self.message or "")[:80]!r}')
+        if 'You feel' in (self.message or '') and any(w in self.message for w in ('worse', 'sicker', 'more confused')):
+            horn.status = Item.CURSED     # a cursed horn: don't use it again
+
     def fight_outlook(self, monsters=None):
         """(2026-10-09, priority redesign step 1) Predicted HP fraction at the end of the current melee: kill the adjacent
         hostiles in order of time-to-kill (their HP ~ 4.5/level, our hits from character.get_melee_bonus with the
