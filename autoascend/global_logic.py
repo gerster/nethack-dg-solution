@@ -259,6 +259,7 @@ class GlobalLogic:
         self.mines_not_found = False
 
         self.dive = DiveLogic(agent)
+        self._ring_rejected = set()   # per game (the class-level set leaked rejections between games in a worker)
 
     def _soko_budget_expired(self, since):
         """(ours) JF_SOKO_IDLE_BUDGET: the solve budget counts idle turns only -- while boulders still move, keep
@@ -1300,6 +1301,13 @@ class GlobalLogic:
             agent.step(A.Command.PUTON, gen())
         agent.log(f'RING put on {ring.text!r}{" (trial)" if trial_ring else ""}: {(agent.message or "")[:80]!r}')
         agent.inventory.items.update(force=True)
+        # (2026-10-09) the put-on can fail ('You cannot remove your gloves...', cursed gloves, no free hand): disc100
+        # s12542 retried it 2517 times. Not worn afterwards -> never try this ring again
+        if not any(i.category == nh.RING_CLASS and i.equipped and i.glyphs and i.glyphs[0] == ring.glyphs[0]
+                   for i in agent.inventory.items):
+            self._ring_rejected.add(ring.glyphs[0])
+            agent.log(f'RING put-on failed, giving up on {ring.text!r}: {(agent.message or "")[-80:]!r}')
+            return
         if trial_ring:
             self._ring_trial = ring.glyphs[0]
             self._ring_trial_t = agent.blstats.time
