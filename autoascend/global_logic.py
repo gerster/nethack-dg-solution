@@ -1553,7 +1553,11 @@ class GlobalLogic:
                 return True
             # (2026-10-09) READ_STACKS: a stack of 2+ of one label is most likely identify (objects.c 18%, P ~ p^2:
             # identify ~45% of pairs, light ~11%; punishment+amnesia ~2%) -- read it before Sokoban unless its price says it's risky
-            return jf_config.READ_STACKS and getattr(i, 'count', 1) >= 2 and \
+            # count every copy of the label: copies of different BUC don't merge (disc97 s10462: 3 single GARVEN DEH
+            # = identify, never read)
+            same = sum(getattr(j, 'count', 1) for j in flatten_items(agent.inventory.items)
+                       if j.category == nh.SCROLL_CLASS and j.glyphs and i.glyphs and j.glyphs[0] == i.glyphs[0])
+            return jf_config.READ_STACKS and same >= 2 and \
                 not (names and names <= (item_id.SCROLL_MEDIUM | item_id.SCROLL_DANGER))
         from . import item_id
         scroll = next((i for i in flatten_items(agent.inventory.items)
