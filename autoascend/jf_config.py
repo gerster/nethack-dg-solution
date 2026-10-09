@@ -682,6 +682,9 @@ DWARF_HUNT_PEACEFUL = True
 # (2026-10-09) EXCAL_ORACLE: with no fountain known, EXCAL_SEEK goes to the Oracle level (four fountains at its centre)
 EXCAL_ORACLE = False   # WIP: explore1 returns at once on the Oracle level, the centre is never reached (xp10422)
 
+# (2026-10-09) RETREAT_BELOW: override for dive_logic.RETREAT_BELOW (retreat_upstairs HP fraction; None = 0.35)
+RETREAT_BELOW = None
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

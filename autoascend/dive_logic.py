@@ -2525,11 +2525,12 @@ class DiveLogic:
                 agent.current_level().key() == self.castle.castle_key:
             yield False   # (also after the castle mode gave up: pwc-dp3 jf27-s0 retreated onto Medusa's level)
         crowd = self._crowded_arrival()
-        in_trouble = bl.hitpoints < RETREAT_BELOW * bl.max_hitpoints or self._fast_hp_loss() or self._ttd_low(4.0)
+        rb = jf_config.RETREAT_BELOW if jf_config.RETREAT_BELOW is not None else RETREAT_BELOW
+        in_trouble = bl.hitpoints < rb * bl.max_hitpoints or self._fast_hp_loss() or self._ttd_low(4.0)
         escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and bl.time < getattr(agent, '_escape_until', 0) and \
             any(m[3].mname in getattr(agent, '_escape_threats', ()) for m in self._near_hostiles(radius=3))
         in_trouble = in_trouble or escape
-        if crowd is None and (RETREAT_BELOW <= 0 or not in_trouble or not self._near_hostiles(radius=3)):
+        if crowd is None and (rb <= 0 or not in_trouble or not self._near_hostiles(radius=3)):
             yield False
         if DIG_ESCAPE and crowd is None and self._dig_escape_action() is not None:
             # digging out under Elbereth beats walking to a '<' with the monsters following (base-jf14 s3 ping-
