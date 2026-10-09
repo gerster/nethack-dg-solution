@@ -908,6 +908,68 @@ class GlobalLogic:
             except Exception as e:  # noqa: BLE001
                 self.agent.log(f'ALTAR pickup back failed: {type(e).__name__}: {str(e)[:80]}')
 
+    @utils.debug_log('sink_ring_test')
+    @Strategy.wrap
+    def sink_ring_test(self):
+        """(2026-10-09, David: 'wouldn't it be great to find a ring of slow digestion? identifying rings using sinks')
+        SINK_RING_ID: drop each unidentified, unworn ring down a sink on this level (do.c dosinkring). Every message
+        names the ring type (item_id.SINK_MSGS); slow digestion and searching always come back, others 1/20. An unknown
+        ring is worth ~nothing to the bot (it only wears known good rings), the ID covers every later ring of that look."""
+        agent = self.agent
+        if agent.character.prop.hallu or agent.character.prop.blind or agent.character.prop.polymorph or \
+                agent.get_visible_monsters():
+            yield False
+        cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
+        if cond & (nh.BL_MASK_LEV | nh.BL_MASK_HALLU | nh.BL_MASK_BLIND | nh.BL_MASK_CONF | nh.BL_MASK_STUN):
+            yield False
+        tested = self.__dict__.setdefault('_sink_tested', set())
+        ring = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and not i.equipped and
+                     not i.is_unambiguous() and i.glyphs and i.glyphs[0] not in tested), None)
+        if ring is None:
+            yield False
+        level = agent.current_level()
+        mask = utils.isin(level.objects, G.SINK)
+        if not mask.any():
+            yield False
+        dis = agent.bfs()
+        mask &= dis != -1
+        if not mask.any() or dis[mask].min() > 60:
+            yield False
+        yield True
+        (ty, tx), *_ = zip(*(mask & (dis == dis[mask].min())).nonzero())
+        agent.go_to(ty, tx)
+        ring = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and not i.equipped and
+                     not i.is_unambiguous() and i.glyphs and i.glyphs[0] not in tested), None)
+        if ring is None:
+            return
+        tested.add(ring.glyphs[0])
+        text = ring.text
+        letter = agent.inventory.items.get_letter(ring)
+
+        def gen():
+            if 'What do you want to drop?' in (agent.single_message or agent.message or ''):
+                yield letter
+
+        # a plain 'd' (inventory.drop re-looks at the floor afterwards and the drain message was lost: idsm6)
+        with agent.atom_operation():
+            agent.step(A.Command.DROP, gen())
+        msg = agent.message or ''
+        agent.inventory.items.update(force=True)
+        from . import item_id
+        left = item_id.learn(agent, ring, msg)
+        agent.log(f'SINK ring {text!r} -> {left} ({msg[:120]!r})')
+        if 'regurgitated' in msg or 'there it is' in msg or 'sink backs up' in msg:
+            try:
+                agent.inventory.items.update(force=True)
+                below = [i for i in agent.inventory.get_items_below_me() if i.category == nh.RING_CLASS]
+                if below:
+                    agent.inventory.pickup(below)
+                    agent.log(f'SINK ring back: {(agent.message or "")[:80]!r}')
+            except (AgentPanic, AgentChangeStrategy, AgentFinished):
+                raise
+            except Exception as e:  # noqa: BLE001
+                agent.log(f'SINK pickup failed: {type(e).__name__}: {str(e)[:80]}')
+
     @utils.debug_log('unpunish')
     @Strategy.wrap
     def unpunish(self):
@@ -4424,6 +4486,11 @@ class GlobalLogic:
                            self.agent.blstats.hunger_state >= Hunger.HUNGRY and
                            self.dive.edible_corpse_within(jf_config.DIVE_EAT_RADIUS)),
                 self.agent.eat_from_inventory().every(5),
+                self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
+                # (2026-10-09) READ_EVERYWHERE: scroll reading lived only in exploration/tour, never the dive -- disc96
+                # ground truth: unread identify in 35/132 games, enchant armor 26, remove curse 26 at the end
+                self.read_unknown_scrolls().condition(lambda: jf_config.READ_EVERYWHERE and jf_config.READ_SCROLLS and
+                                                      self.dive.diving).every(50),
                 self.agent.inventory.buy_food().every(3),
                 # power (SELL_PRICE_ID): offer unknown potions/rings/boots to a shopkeeper for their price group
                 self.agent.inventory.sell_price_identify().every(3),

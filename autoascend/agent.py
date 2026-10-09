@@ -1289,8 +1289,9 @@ class Agent:
 
         level = self.current_level()
 
+        # (2026-10-09) sinks were never mapped (not walkable, absent from level.objects): SINK_RING_ID never saw one
         mask = utils.isin(self.glyphs, G.FLOOR, G.STAIR_UP, G.STAIR_DOWN, G.DOOR_OPENED, G.TRAPS,
-                          G.ALTAR, G.FOUNTAIN)
+                          G.ALTAR, G.FOUNTAIN, *((G.SINK,) if jf_config.SINK_RING_ID else ()))
         level.walkable[mask] = True
         level.seen[mask] = True
         level.objects[mask] = self.glyphs[mask]

@@ -43,6 +43,40 @@ SCROLL_MSGS = [
     (r'Your hands twitch', ('enchant weapon',)),
 ]
 
+# do.c dosinkring(): the message after 'You drop <ring> down the drain.' (docs/id_techniques.md section 2). Searching
+# and slow digestion always come back; others 1/20 ('The sink backs up, leaving ...').
+SINK_MSGS = [
+    (r'The ring is regurgitated', ('slow digestion',)),
+    (r'got lost in the sink, but there it is', ('searching',)),
+    (r'sink quivers upward', ('levitation',)),
+    (r'hot water faucet flashes brightly', ('fire resistance',)),
+    (r'see the ring slide right down the drain', ('free action',)),
+    (r'sink looks as good as new', ('regeneration',)),
+    (r'sink momentarily vanishes', ('teleportation',)),
+    (r'sink transforms into a', ('polymorph',)),
+    (r'The sink vanishes', ('teleportation', 'polymorph')),
+    (r'You smell rotten', ('poison resistance',)),
+    (r'flies buzz angrily around the sink', ('aggravate monster',)),
+    (r'Static electricity surrounds the sink', ('shock resistance',)),
+    (r'cold water faucet flashes brightly', ('cold resistance',)),
+    (r'water flow seems (stronger|weaker) now', ('gain strength',)),
+    (r'water flow seems (greater|lesser) now', ('gain constitution',)),
+    (r'water flow (hits|misses) the drain', ('increase accuracy',)),
+    (r"water's force seems (greater|smaller) now", ('increase damage',)),
+    (r"don't see anything happen to the sink", ('invisibility',)),
+    (r'see some air in the sink', ('see invisible',)),
+    (r'hear loud noises coming from the drain', ('conflict',)),
+    (r'being beamed aboard somewhere', ('teleport control',)),
+    (r'regularly erupting geyser', ('polymorph control',)),
+    (r'water flow seems fixed', ('sustain ability',)),
+    (r'faucets flash brightly for a moment', ('adornment',)),
+    (r'sink glows [a-z]+ for a moment', ('protection',)),     # silver / black (hcolor); 'white' is warning -- checked first
+    (r'sink seems to blend into the floor', ('stealth',)),
+    (r'looks nothing like a fountain', ('protection from shape changers',)),
+    (r'vanishes from the sink', ('hunger',)),
+]
+SINK_MSGS.insert(0, (r'sink glows white for a moment', ('warning',)))
+
 # nethackwiki Price identification (3.6) scroll groups
 SCROLL_SAFE = frozenset({'identify', 'light', 'enchant weapon', 'blank paper', 'enchant armor', 'remove curse', 'mail'})
 SCROLL_MEDIUM = frozenset({'confuse monster', 'destroy armor', 'fire', 'food detection', 'gold detection', 'magic mapping',
@@ -50,7 +84,7 @@ SCROLL_MEDIUM = frozenset({'confuse monster', 'destroy armor', 'fire', 'food det
 SCROLL_DANGER = frozenset({'amnesia', 'create monster', 'earth', 'taming', 'charging', 'genocide', 'punishment',
                            'stinking cloud'})
 
-_TABLES = {nh.POTION_CLASS: POTION_MSGS, nh.SCROLL_CLASS: SCROLL_MSGS}
+_TABLES = {nh.POTION_CLASS: POTION_MSGS, nh.SCROLL_CLASS: SCROLL_MSGS, nh.RING_CLASS: SINK_MSGS}
 
 
 def learn(agent, item, message):
