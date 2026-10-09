@@ -1498,6 +1498,35 @@ class DiveLogic:
         return dpt > 0 and bl.hitpoints / dpt < below
 
     @Strategy.wrap
+    def soko_pre_elbereth(self):
+        """(2026-10-09, review #1) SOKO_PRE_ELBERETH: 19/132 disc73 deaths were inside Sokoban -- XL 10, AC -1, trolls,
+        leocrottas, mumaks, fire ants; the final fight lasted a median of 3 turns from 62% HP, too fast to react once in
+        contact. All of these respect Elbereth. In Sokoban, when a monster we'd lose to alone (agent.fight_outlook)
+        comes within 6, engrave Elbereth before contact and let elbereth_rest hold the square."""
+        agent = self.agent
+        bl = agent.blstats
+        lv = agent.current_level()
+        if not jf_config.SOKO_PRE_ELBERETH or lv.dungeon_number != Level.SOKOBAN or agent.character.prop.polymorph or \
+                not agent.can_engrave() or (agent.inventory.engraving_below_me or '').lower() == 'elbereth' or \
+                bl.time - getattr(self, '_soko_pre_e_t', -99) < 10:
+            yield False
+        pm = agent.monster_tracker.peaceful_monster_mask
+        threats = []
+        for m in agent.get_visible_monsters():
+            d = max(abs(m[1] - bl.y), abs(m[2] - bl.x))
+            if 2 <= d <= 6 and not pm[m[1], m[2]] and getattr(m[3], 'mmove', 12) > 3 and not self._ignores_elbereth(m[3]):
+                o = agent.fight_outlook([m])
+                if o is not None and o < jf_config.FIGHT_OUTLOOK_BELOW:
+                    threats.append((d, m[3].mname, o))
+        if not threats:
+            yield False
+        yield True
+        self._soko_pre_e_t = bl.time
+        agent.log(f'SOKO_PRE_ELBERETH {threats[:3]}: engraving before contact')
+        agent.engrave('Elbereth')
+        self._elbereth_resting = True
+
+    @Strategy.wrap
     def outlook_heal(self):
         """(2026-10-09, priority redesign step 2) OUTLOOK_HEAL: the fight is predicted lost (agent.losing_fight) and HP is
         below 60%: quaff a known healing potion now instead of waiting for the critical-HP rules."""

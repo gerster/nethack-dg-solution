@@ -4444,6 +4444,7 @@ class GlobalLogic:
             ])
             # astra's survival layer, only once diving (the tour keeps the elite's proven behaviour)
             .preempt(self.agent, [
+                self.dive.soko_pre_elbereth(),
                 self.dive.outlook_heal(),
                 self.dive.elbereth_rest().condition(lambda: self.dive.diving or jf_config.SURVIVAL_IN_TOUR),
             ])

@@ -715,6 +715,9 @@ UNIHORN = True
 # (2026-10-09) WET_UNKNOWN: on a level with water, unseen neighbours count as wet for digging down (review: drownings)
 WET_UNKNOWN = True
 
+# (2026-10-09) SOKO_PRE_ELBERETH: in Sokoban engrave Elbereth before a monster we'd lose to reaches us (review #1)
+SOKO_PRE_ELBERETH = False
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:
