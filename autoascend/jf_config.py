@@ -647,7 +647,7 @@ SOKO_BLIND_WAIT = False   # off: dbg150/151 -- 10336 died on L3 both times (reac
 SOKO_OFFTABLE_MAX_BOULDERS = 10
 
 # (2026-10-09) STALL_EAT: fresh floor corpses within STALL_EAT_DIST outrank fight2 while no mobile hostile is within 3
-STALL_EAT = True
+STALL_EAT = False   # disc34 vs disc33: turns 21140 -> 17111, hunger deaths 12 -> 17, Sokoban entries 20 -> 11 -- reverted
 STALL_EAT_DIST = 5
 
 # (2026-10-09) NO_WET_DIG: never dig down beside water when all reachable floor borders it (2/44 disc33 deaths drowned)
