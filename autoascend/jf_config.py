@@ -663,7 +663,7 @@ STRANGLE_REMOVE = True
 TURN_ACCOUNT = True
 
 # (2026-10-09) GRIND_HOARD: during the grind keep carried food for when a hunger prayer is unsafe (JF_EAT_WHEN_HUNGRY elsewhere)
-GRIND_HOARD = True
+GRIND_HOARD = False   # disc40 vs disc36: shorter 30 / longer 14 (pending the disc42 noise check)
 
 # (2026-10-09) REWEAR: wear_best_stuff above fight2 when no mobile hostile is within 2 (unworn armour after a seduction)
 REWEAR = True
