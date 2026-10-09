@@ -4300,6 +4300,13 @@ class GlobalLogic:
                 self.agent.eat_from_inventory().condition(
                     lambda: jf_config.EAT_OVER_FIGHT and self.agent.blstats.hunger_state >= Hunger.WEAK and
                     not self.agent._mobile_hostile_adjacent()),
+                # (2026-10-09) STALL_EAT: fresh floor corpses within STALL_EAT_DIST outrank the fight too while no mobile
+                # hostile is within 3. disc30: 13/44 deaths were Weak/Fainting; dev180 s10375 sat 24-81-turn fight2 stalls
+                # beside an acid blob / red mold it won't touch while lichen and newt corpses rotted 1-5 squares away
+                # (EV CORPSE expired ... nearby_eat_calls=0): fight2 preempts every eat_corpses_from_ground below it.
+                self.agent.eat_corpses_from_ground(only_below_me=False, max_dist=jf_config.STALL_EAT_DIST)
+                .condition(lambda: jf_config.STALL_EAT and self.agent.corpse_appetite() and
+                           not self.agent._mobile_hostile_adjacent(radius=3)),
             ])
             # the Valley of the Dead only (GEHENNOM_DIVE): walk past the graveyards' sleeping undead
             .preempt(self.agent, [

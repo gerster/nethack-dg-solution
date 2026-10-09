@@ -2581,10 +2581,11 @@ class Agent:
 
     ######## NON-TRIVIAL ACTIONS
 
-    def _mobile_hostile_adjacent(self):
-        """A non-peaceful monster next to us that can move (mmove > 3: not a mold, jelly or floating eye)."""
+    def _mobile_hostile_adjacent(self, radius=1):
+        """A non-peaceful monster within `radius` (default: next to us) that can move (mmove > 3: not a mold, jelly or
+        floating eye)."""
         bl = self.blstats
-        return any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 1 and getattr(m[3], 'mmove', 12) > 3 and
+        return any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= radius and getattr(m[3], 'mmove', 12) > 3 and
                    not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] for m in self.get_visible_monsters())
 
     def hostile_near(self, radius=6):
