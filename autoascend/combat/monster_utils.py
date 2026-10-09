@@ -16,7 +16,9 @@ if jf_config.PUDDING_AVOID:
 EXPLODING_MONSTERS = ['yellow light', 'gas spore', 'flaming sphere', 'freezing sphere', 'shocking sphere']
 INSECTS = ['giant ant', 'killer bee', 'soldier ant', 'fire ant', 'giant beetle', 'queen bee']
 WEAK_MONSTERS = ['lichen', 'newt', 'shrieker', 'grid bug']
-WEIRD_MONSTERS = ['leprechaun', 'nymph', 'water nymph', 'wood nymph', 'mountain nymph']   # (audit C6: no monster is just 'nymph')
+# (2026-10-09) the audit's nymph-name 'fix' (C6) switched this special case on for real nymphs and cost ~4.5k turns a game on
+# 16 seeds (aud bisect) -- the movement code behind it isn't fit for nymphs; left matching nothing until it is redone
+WEIRD_MONSTERS = ['leprechaun', 'nymph']
 
 
 def is_monster_faster(agent, monster):

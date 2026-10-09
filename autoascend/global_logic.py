@@ -179,6 +179,12 @@ class ItemPriority(ItemPriorityBase):
                            key=lambda x: -x.nutrition_per_weight() - 1000 * (x.objs[0].name == 'sprig of wolfsbane')):
             add_item(item)
 
+        if jf_config.KEEP_LIZARD:
+            # (2026-10-09, doctrine audit gap 2) one lizard corpse is always kept: the stoning cure
+            liz = next((i for i in items if i.is_corpse() and i.monster_id == MON.from_name('lizard') - nh.GLYPH_MON_OFF), None)
+            if liz is not None:
+                add_item(liz, count=1)
+
         if jf_config.LICHEN_RESERVE:
             # a never-rotting food reserve (lichen, lizard corpses) for the Weak spells before a safe prayer
             # (agent.reserve_corpse): eaten by eat_from_inventory, like found rations
