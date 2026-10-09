@@ -2278,6 +2278,13 @@ class Agent:
                     # time: dev103 s10293 walked N into it 8271 times (turn-inactivity panics). Path around it a while
                     self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 50
                     self.log(f'GOTO locked door at {(expected_y, expected_x)} and no kick: avoiding it for 50 turns')
+                elif "doesn't seem to move" in (self.message or '') and jf_config.FROZEN_PET_AVOID:
+                    # (2026-10-09) uhitm.c: a frozen / paralysed pet (a floating eye's gaze) refuses the swap 5 times in 6.
+                    # dev193 s10386 walked into its large dog 976 times over T8801-11653. Path around it a while.
+                    self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 20
+                    if getattr(self, '_frozen_pet_logged', None) != self.blstats.time:
+                        self._frozen_pet_logged = self.blstats.time
+                        self.log(f'GOTO frozen pet at {(expected_y, expected_x)}: avoiding it for 20 turns')
                 raise AgentPanic(f'agent position do not match after "move": '
                                  f'expected ({expected_y}, {expected_x}), got ({self.blstats.y}, {self.blstats.x}) '
                                  f'msg={(self.message or "")[:70]!r}')

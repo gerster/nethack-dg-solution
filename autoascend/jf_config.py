@@ -664,3 +664,9 @@ TURN_ACCOUNT = True
 
 # (2026-10-09) GRIND_HOARD: during the grind keep carried food for when a hunger prayer is unsafe (JF_EAT_WHEN_HUNGRY elsewhere)
 GRIND_HOARD = True
+
+# (2026-10-09) REWEAR: wear_best_stuff above fight2 when no mobile hostile is within 2 (unworn armour after a seduction)
+REWEAR = True
+
+# (2026-10-09) FROZEN_PET_AVOID: 'X doesn't seem to move!' (paralysed pet won't swap) -> avoid its square 20 turns
+FROZEN_PET_AVOID = True
