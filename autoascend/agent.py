@@ -419,6 +419,36 @@ class Agent:
                 self._faint_msg_turn = None
         return done
 
+    _TA_SKIP = frozenset(('f', 'f2', 'wrapper', 'strategy', '<lambda>', 'run', 'preempt', 'step', 'direction', 'move',
+                          'go_to', 'atom_operation', '__enter__', '__exit__', '_turn_account', 'type_text', 'search',
+                          'update', 'update_state', 'gen', 'gen2'))
+
+    def _turn_account(self, action):
+        """(2026-10-09, David: 'the bot is pretty stupid about priorities') TURN_ACCOUNT: credit the game turns that pass
+        between two actions to the strategy that issued the earlier one (nearest named caller), and log the cumulative
+        table every 1000 turns as 'TURNS t=...'. Shows where the time goes (dances, stalls, wandering) for the
+        priority redesign."""
+        t = int(self.blstats.time)
+        prev = getattr(self, '_ta_prev', None)
+        acc = self.__dict__.setdefault('_ta', {})
+        if prev is not None and t > prev[0]:
+            acc[prev[1]] = acc.get(prev[1], 0) + (t - prev[0])
+        owner = '?'
+        for k in range(3, 16):
+            try:
+                n = sys._getframe(k).f_code.co_name
+            except ValueError:
+                break
+            if n not in self._TA_SKIP:
+                owner = n
+                break
+        self._ta_prev = (t, owner)
+        mark = t // 1000
+        if mark != getattr(self, '_ta_mark', 0) and acc:
+            self._ta_mark = mark
+            top = sorted(acc.items(), key=lambda kv: -kv[1])[:12]
+            self.log(f'TURNS t={t} ' + ' '.join(f'{k}:{v}' for k, v in top))
+
     def step(self, action, additional_action_iterator=None):
         if self._no_step_calls:
             raise ValueError("Shouldn't call step now")
@@ -426,6 +456,8 @@ class Agent:
         if isinstance(action, str):
             assert len(action) == 1
             action = A.ACTIONS[A.ACTIONS.index(ord(action))]
+        if jf_config.TURN_ACCOUNT and getattr(self, 'blstats', None) is not None:
+            self._turn_account(action)
         tr = os.environ.get("JF_STEP_TRACE")   # (2026-09-30) 'T0-T1': every action in that turn window, with its callers
         if tr and getattr(self, 'blstats', None) is not None:
             t0, t1 = (int(v) for v in tr.split('-'))

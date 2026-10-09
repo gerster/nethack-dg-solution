@@ -658,3 +658,6 @@ PASSIVE_MELEE = True
 
 # (2026-10-09) STRANGLE_REMOVE: on the Strngl status take off a worn non-cursed amulet before praying (agent.emergency_strategy)
 STRANGLE_REMOVE = True
+
+# (2026-10-09) TURN_ACCOUNT: log which strategy owns the game turns ('TURNS t=...' every 1000 turns, agent._turn_account)
+TURN_ACCOUNT = True
