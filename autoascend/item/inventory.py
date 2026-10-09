@@ -1583,6 +1583,7 @@ class Inventory:
                         self.takeoff(getattr(self.items, name))
                         break
                     assert best_armorset[slot] is not None
+                    self.agent.log(f'WEAR putting on {best_armorset[slot].text!r} (slot {slot}, AC {self.agent.blstats.armor_class})')
                     self.wear(best_armorset[slot])
                     break
             else:

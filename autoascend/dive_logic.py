@@ -4513,7 +4513,15 @@ class DiveLogic:
         level = agent.current_level()
         around = agent.glyphs[max(py - 1, 0):py + 2, max(px - 1, 0):px + 2]
         around_known = level.objects[max(py - 1, 0):py + 2, max(px - 1, 0):px + 2]
-        return int((utils.isin(around, WET) | utils.isin(around_known, WET)).sum())
+        wet = utils.isin(around, WET) | utils.isin(around_known, WET)
+        if jf_config.WET_UNKNOWN and utils.isin(level.objects, WET).any():
+            # (2026-10-09, review) disc73: the escape dig ('DIVE digging out') on Dlvl 25 still drowned -- dig.c fillholetyp
+            # looks at the real 3x3, and an unseen neighbour on a level with water may be water: count it as wet
+            unk = around_known == -1
+            cy, cx = py - max(py - 1, 0), px - max(px - 1, 0)
+            unk[cy, cx] = False    # our own square reads -1 under the '@'
+            wet |= unk
+        return int(wet.sum())
 
     def _diggable_spot(self, py, px, max_wet=0):
         agent = self.agent

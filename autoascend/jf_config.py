@@ -712,6 +712,9 @@ ALTAR_BUC_SEEN = True
 # (2026-10-09) UNIHORN: apply a non-cursed unicorn horn for conf/stun/hallu/blind/sick (before the emergency prayer)
 UNIHORN = True
 
+# (2026-10-09) WET_UNKNOWN: on a level with water, unseen neighbours count as wet for digging down (review: drownings)
+WET_UNKNOWN = True
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:
