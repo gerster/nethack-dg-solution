@@ -86,9 +86,24 @@ def screen_text(agent):
     return '\n'.join(rows)
 
 
+PRE = '\n<<<PREAMBLE>>>\n'   # caller's own instructions above, its static context below
+_ALL_PLAYBOOKS = ('strategy', 'items', 'danger', 'sokoban')
+_ALL_REFS = ('Identification.txt', 'Prayer.txt', 'Sokoban.txt', 'Valkyrie.txt')
+
+
+def canonical_static():
+    """(2026-10-08, David: 'optimize for cache') ONE static prefix for every Claude call -- all playbooks and refs
+    in a fixed order -- so every call site, every game and every parallel worker shares one cache entry. Before,
+    each call site sent its own subset and order behind its own preamble: five prefixes, mostly cold."""
+    return ('You advise a NetHack 3.6.7 bot. The facts below were checked in the game source; the request after '
+            'them says what is needed now.\n\n' + '\n\n'.join(playbook(p) for p in _ALL_PLAYBOOKS) +
+            ''.join(f'\n\n## Reference: {r} (NetHack wiki snapshot; the 3.6.7 facts above win on conflict)\n{ref(r)}'
+                    for r in _ALL_REFS))
+
+
 def context(agent, playbooks, refs=(), extra=''):
     """The shared context block: playbooks, wiki refs, extra, journal + map, screen, recent log, state."""
-    return ('\n\n'.join(playbook(p) for p in playbooks) +
+    return (PRE + '\n\n'.join(playbook(p) for p in playbooks) +
             ''.join(f'\n\n## Reference: {r} (NetHack wiki snapshot; the 3.6.7 facts above win on conflict)\n{ref(r)}'
                     for r in refs) +
             SPLIT +
@@ -145,23 +160,26 @@ def _claude(agent, prompt, schema, tag, timeout):
             except Exception:  # noqa: BLE001
                 key = None
         _client = anthropic.Anthropic(api_key=key, timeout=timeout, max_retries=3)
-    static, _, dynamic = prompt.partition(SPLIT)
+    preamble, _, rest = prompt.rpartition(PRE)
+    static, _, dynamic = rest.partition(SPLIT)
     if not dynamic:
-        static, dynamic = '', prompt
+        dynamic = rest
+    # the caller's own static subset is dropped: canonical_static() holds all of it
+    dynamic = (preamble.strip() + '\n\n' + dynamic.lstrip()) if preamble.strip() else dynamic
+    static = canonical_static()
     llm = os.environ.get('JF_LLM')
     enums = {}
     fmt = {'type': 'json_schema', 'schema': _json_schema(schema, enums)}
     if enums:
         dynamic += ''.join(f'\n\nThe "{k}" field must be exactly one of these strings, copied verbatim:\n' +
                            '\n'.join(f'- {v}' for v in vals) for k, vals in enums.items())
-    kw = {}
-    if llm in ('sonnet', 'opus'):
-        model = os.environ.get('JF_LLM_MODEL', f'claude-{llm}-5-5')
-        kw['output_config'] = {'effort': os.environ.get('JF_LLM_EFFORT', 'medium'), 'format': fmt}
-    else:
-        model = os.environ.get('JF_LLM_MODEL', 'claude-haiku-5-5')
-        kw['output_config'] = {'format': fmt}
+    model = os.environ.get('JF_LLM_MODEL', f'claude-{llm if llm in ("sonnet", "opus") else "haiku"}-5-5')
+    kw = {'output_config': {'format': fmt}}
+    if llm in ('sonnet', 'opus') or os.environ.get('JF_LLM_EFFORT'):
+        kw['output_config']['effort'] = os.environ.get('JF_LLM_EFFORT', 'medium')
     system = [{'type': 'text', 'text': static or 'You advise a NetHack 3.6.7 bot.', 'cache_control': {'type': 'ephemeral'}}]
+    import time
+    t0 = time.time()
     r = _client.messages.create(model=model, max_tokens=4000, system=system,
                                 messages=[{'role': 'user', 'content': dynamic}], **kw)
     u = r.usage
@@ -171,8 +189,15 @@ def _claude(agent, prompt, schema, tag, timeout):
     st['cache_write'] += getattr(u, 'cache_creation_input_tokens', 0) or 0
     st['out'] += u.output_tokens
     st['calls'] += 1
-    agent.log(f'LLM {model} {tag}: in={u.input_tokens} cached={getattr(u, "cache_read_input_tokens", 0)} '
-              f'write={getattr(u, "cache_creation_input_tokens", 0)} out={u.output_tokens} stop={r.stop_reason}')
+    # $/MTok (input, output); cache read 0.1x (Opus 5.5: 0.05x), 5-minute cache write 1.25x
+    p_in, p_out = {'opus': (4.0, 20.0), 'sonnet': (2.0, 10.0)}.get(model.split('-')[1], (0.10, 0.50))
+    rd = getattr(u, 'cache_read_input_tokens', 0) or 0
+    wr = getattr(u, 'cache_creation_input_tokens', 0) or 0
+    usd = (u.input_tokens * p_in + rd * p_in * (0.05 if 'opus' in model else 0.1) + wr * p_in * 1.25 +
+           u.output_tokens * p_out) / 1e6
+    st['usd'] = st.get('usd', 0.0) + usd
+    agent.log(f'LLM {model} {tag}: in={u.input_tokens} cached={rd} write={wr} out={u.output_tokens} '
+              f'stop={r.stop_reason} {(time.time() - t0):.1f}s ${usd:.4f} (game ${st["usd"]:.3f})')
     if r.stop_reason == 'refusal':
         return None
     text = next(b.text for b in r.content if b.type == 'text')
@@ -259,12 +284,14 @@ def _openai(agent, prompt, schema, tag, timeout=120):
 def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     """One LLM call with a JSON response schema (Gemini by default; JF_LLM=haiku|sonnet for Claude). Returns the
     parsed dict or None (logged)."""
+    if os.environ.get('JF_LLM') not in ('haiku', 'sonnet', 'opus'):
+        prompt = prompt.replace(PRE, '')    # only the Claude API path splits on the preamble marker
     n = getattr(agent, '_gemini_calls', 0)
     if os.environ.get('JF_LLM_DUMP') and n < int(os.environ.get('JF_LLM_DUMP')) and os.environ.get('JF_LOG_DIR'):
         # (2026-09-30, David: 'what context are we using') the full prompt as sent, for reading
         try:
             with open(os.path.join(os.environ['JF_LOG_DIR'], f'prompt-{os.getpid()}-{n + 1}-{tag}.md'), 'w') as f:
-                f.write(prompt.replace(SPLIT, '\n\n---------- (above: static, cacheable | below: per call) ----------\n\n')
+                f.write(prompt.replace(PRE, '\n\n').replace(SPLIT, '\n\n---------- (above: static, cacheable | below: per call) ----------\n\n')
                         + '\n\n## Response schema\n' + json.dumps(schema, indent=1))
         except OSError:
             pass
@@ -277,7 +304,7 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
             ans = (_claude_cli(agent, prompt, schema, tag) if llm == 'cli' else
                    _ollama(agent, prompt, schema, tag) if llm == 'ollama' else
                    _openai(agent, prompt, schema, tag) if llm == 'openai' else
-                   _claude(agent, prompt, schema, tag, timeout=60))
+                   _claude(agent, prompt, schema, tag, timeout=120))
         except Exception as e:  # noqa: BLE001
             agent.log(f'LLM {tag} failed ({type(e).__name__}: {str(e)[:100]})')
             return None
