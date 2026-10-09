@@ -4052,7 +4052,10 @@ class Agent:
                        if utils.adjacent((m[1], m[2]), (self.blstats.y, self.blstats.x))]
                 self.log(f'LR gate hp={self.blstats.hitpoints}/{self.blstats.max_hitpoints} cap={self.blstats.carrying_capacity} '
                          f'poly_buffer={poly_buffer} adj={adj} escape={self._instant_escape_ok()} '
-                         f'engr={(self.inventory.engraving_below_me or "")[:10]!r} can_engrave={self.can_engrave()}')
+                         f'engr={(self.inventory.engraving_below_me or "")[:10]!r} can_engrave={self.can_engrave()} '
+                         f'safe500={self.is_safe_to_pray(500)} lpt={self.last_prayer_turn} '
+                         f'luck_until={getattr(self, "_luck_penalty_until", -1)} hold={self.prayer_hold_until} '
+                         f'failed={self.prayer_failed}')
             except Exception as e:  # noqa: BLE001
                 self.log(f'LR gate log failed: {type(e).__name__}: {e}')
         # EARLY_ESCAPE (B2: 3 deaths with a known teleport scroll, 5 with a wand of digging in disc16-17): a fast hitter
