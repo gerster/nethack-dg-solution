@@ -665,6 +665,29 @@ class Agent:
         self._luck_penalty_until = (t // 600 + owed + n) * 600 + 2
         self.log(f'LUCK -{n} ({why}): no prayer until t{self._luck_penalty_until}')
 
+    _id_menu_picks = 0
+
+    def _identify_menu_choice(self, scr):
+        """Letter of the best unidentified item listed on this identify-menu page: ring > wand > amulet > potion > scroll
+        > other, more possibilities first. None when nothing listed maps to an inventory item."""
+        rank = {nh.RING_CLASS: 0, nh.WAND_CLASS: 1, nh.AMULET_CLASS: 2, nh.POTION_CLASS: 3, nh.SCROLL_CLASS: 4}
+        listed = {l[0] for l in (self.single_popup or []) if re.match(r'^[a-zA-Z] - ', l)}
+        best = None
+        try:
+            for it in self.inventory.items:
+                try:
+                    let = self.inventory.items.get_letter(it)
+                except Exception:  # noqa: BLE001
+                    continue
+                if let not in listed:
+                    continue
+                key = (rank.get(it.category, 5), -len(getattr(it, 'objs', None) or ()))
+                if best is None or key < best[0]:
+                    best = (key, let)
+        except Exception:  # noqa: BLE001
+            return None
+        return best[1] if best else (sorted(listed)[0] if listed else None)
+
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
         done = self.update_message_and_popup(observation)
@@ -776,6 +799,20 @@ class Agent:
 
         # FIXME: self.update_state() won't be called on all states sometimes.
         #        Otherwise there are problems with atomic operations.
+        # (2026-10-09) ID_MENU_PICK: invent.c menu_identify() is a PICK_ANY menu; the SPACE below confirmed it with
+        # nothing selected, 5 times, then 'That's enough tries!' -- every identify scroll read so far was wasted (idscr1).
+        # Select the most valuable unidentified item visible on the page, then confirm.
+        if done:
+            self._id_menu_picks = 0
+        elif jf_config.ID_MENU_PICK and getattr(self, 'inventory', None) is not None:
+            scr = '\n'.join(bytes(r).decode('latin-1') for r in observation['tty_chars'])
+            if 'What would you like to identify' in scr and self._id_menu_picks < 8:
+                self._id_menu_picks += 1
+                letter = self._identify_menu_choice(scr)
+                if letter is not None:
+                    self.log(f'IDMENU select {letter!r}')
+                    self.step(letter, iter([A.MiscAction.MORE]))
+                    return
         if not done or observation['misc'][2]:
             self.step(A.TextCharacters.SPACE)
             return

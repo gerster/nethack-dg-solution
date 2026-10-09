@@ -1380,11 +1380,26 @@ class GlobalLogic:
                        i.text.split(' labeled ')[-1].split(' (')[0] not in done and
                        (_ok_by_price(i) if jf_config.READ_BY_PRICE else
                         not (pre_soko and any(o.name in risky for o in (i.objs or ()))))), None)
+        # (2026-10-09) READ_KNOWN_IDENTIFY: a known scroll of identify is read whenever something worth identifying is
+        # carried (xt5 ground truth: 9/16 games ended with identify scrolls unread -- once the label was known, nothing
+        # ever read the rest). Rings/wands/amulets first; the menu handler below picks the target.
+        known_id = None
+        if jf_config.READ_KNOWN_IDENTIFY:
+            worth = [i for i in agent.inventory.items if i.category in (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS,
+                                                                        nh.POTION_CLASS, nh.SCROLL_CLASS)
+                     and not i.is_unambiguous()]
+            if worth:
+                known_id = next((i for i in flatten_items(agent.inventory.items)
+                                 if i.category == nh.SCROLL_CLASS and i.is_unambiguous() and
+                                 i.object.name == 'identify' and i.status != Item.CURSED), None)
+        if known_id is not None:
+            scroll = known_id
         if scroll is None:
             yield False
         yield True
-        label = scroll.text.split(' labeled ')[-1].split(' (')[0]
-        done.add(label)
+        if known_id is None:
+            label = scroll.text.split(' labeled ')[-1].split(' (')[0]
+            done.add(label)
         scroll = agent.inventory.move_to_inventory(scroll)
         letter = agent.inventory.items.get_letter(scroll)
         agent.log(f'READ testing {scroll.text!r}')
@@ -1416,7 +1431,9 @@ class GlobalLogic:
                                    key=lambda i: rank[i.category])
                     if cands:
                         pick = cands[0]
+                        agent.log(f'IDSCR before: msg={msg[:80]!r} scr={[l.rstrip() for l in scr.splitlines()[:6] if l.strip()]!r}')
                         agent.type_text(agent.inventory.items.get_letter(pick))
+                        agent.log(f'IDSCR after letter: msg={(agent.message or "")[:80]!r} scr={[l.rstrip() for l in screen().splitlines()[:6] if l.strip()]!r}')
                         agent.step(A.MiscAction.MORE)
                         agent.log(f'READ identify: picked {pick.text!r}')
                     else:

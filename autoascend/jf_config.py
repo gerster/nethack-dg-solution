@@ -734,6 +734,10 @@ ELBERETH_RETRY_LOSING = False
 # (2026-10-09) ITEM_ID_MSGS: narrow appearances from quaff/read-test messages that don't formally identify (item_id.py)
 ITEM_ID_MSGS = True   # disc89: 162 narrowings, identified share 0.33 -> 0.37, depth +0.24 +- 0.25; 24/24 correct vs game memory (xt5, fixed probe)
 
+# (2026-10-09) ID_MENU_PICK: select an item in the identify scroll's menu (it was auto-confirmed empty: every identify wasted)
+ID_MENU_PICK = True
+# (2026-10-09) READ_KNOWN_IDENTIFY: read known identify scrolls while unknown rings/wands/amulets/potions/scrolls are carried
+READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a potion/ring
 # (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
 READ_BY_PRICE = False
 
