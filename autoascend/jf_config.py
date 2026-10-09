@@ -699,7 +699,7 @@ FIGHT_OUTLOOK_BELOW = 0.2    # elbereth_rest / retreat_upstairs also trigger whe
 FIGHT_OUTLOOK_CAL = 0.6      # their_dpt calibration: observed / predicted damage ~0.5-0.6 over 2723 turns
 
 # (2026-10-09) priority redesign step 2 (off until tested): more consumers of agent.losing_fight()
-OUTLOOK_ESCAPE = False   # EARLY_ESCAPE's teleport/dig also when the fight is predicted lost
+OUTLOOK_ESCAPE = True    # disc76 vs disc75 (132 seeds): depth +0.45 +- 0.23, deeper 10 / shallower 2
 OUTLOOK_HEAL = False     # quaff known healing when predicted lost and HP < 60%
 OUTLOOK_POSITION = False # fight2: a losing group within 3 -> don't approach, prefer corridors
 
