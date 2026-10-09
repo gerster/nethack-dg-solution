@@ -673,3 +673,6 @@ FROZEN_PET_AVOID = True
 
 # (2026-10-09) EXCAL_SEEK: travel to a visited main-dungeon level with a known fountain to dip for Excalibur
 EXCAL_SEEK = True
+
+# (2026-10-09) DWARF_HUNT_PEACEFUL: the tour's hunt of peaceful dwarves for a pick-axe (dive_logic.hunt_strategy)
+DWARF_HUNT_PEACEFUL = True

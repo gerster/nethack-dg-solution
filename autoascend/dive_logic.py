@@ -3666,7 +3666,10 @@ class DiveLogic:
     def hunt_strategy(self):
         """The tour's Mines visit hunts too, and checks the piles a killed dwarf left (the dive does
         both from plan_step)."""
-        if self.diving or not DWARF_HUNT or not (HUNT_IN_TOUR or self.pick_trip or self._grind_hunting()):
+        # (2026-10-09) jf_config.DWARF_HUNT_PEACEFUL: overridable switch (B36: 4/88 disc48 fight deaths had prayer held
+        # after a peaceful-dwarf kill)
+        if self.diving or not DWARF_HUNT or not jf_config.DWARF_HUNT_PEACEFUL or \
+                not (HUNT_IN_TOUR or self.pick_trip or self._grind_hunting()):
             yield False
         spot = self._local_tool_spot() if self.digging_tool() is None else None
         hunt = spot is None and self.should_hunt_dwarf()
