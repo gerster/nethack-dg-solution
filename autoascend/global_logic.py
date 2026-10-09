@@ -1203,7 +1203,19 @@ class GlobalLogic:
                 self._ring_rejected.add(trial)
                 self._ring_trial = None
                 return
+            elif jf_config.TRIAL_RING_TIMEOUT and not tr.is_unambiguous() and \
+                    agent.blstats.time - getattr(self, '_ring_trial_t', agent.blstats.time) > jf_config.TRIAL_RING_TIMEOUT and \
+                    'cursed' not in tr.text.replace('uncursed', ''):
+                # (2026-10-09) a silent trial ring may be regeneration / hunger (eat.c gethungry: +1 nutrition every other
+                # turn): disc99 s10465 wore regeneration 1500 turns, went Weak twice, prayed it away, died. The rings worth
+                # a trial announce themselves at once; the silent ones are the sink's job
+                yield True
+                self._remove_ring(tr, f'trial ring silent for {jf_config.TRIAL_RING_TIMEOUT} turns')
+                self._ring_rejected.add(trial)
+                self._ring_trial = None
+                return
         if not cands and jf_config.UNKNOWN_RING_WEAR and self._ring_trial is None and len(worn) < 2 and \
+                (not jf_config.TRIAL_RING_TIMEOUT or agent.blstats.hunger_state <= Hunger.NOT_HUNGRY) and \
                 agent.current_level().dungeon_number != Level.SOKOBAN:
             # objects.c price 200: free action, levitation, regeneration, searching, slow digestion, teleportation -- no
             # silent harm (hunger / aggravate monster are 100 / 150). mkobj.c curses the bad rings 90% of the time, so
@@ -1237,6 +1249,7 @@ class GlobalLogic:
         agent.inventory.items.update(force=True)
         if trial_ring:
             self._ring_trial = ring.glyphs[0]
+            self._ring_trial_t = agent.blstats.time
             if 'float' in (agent.message or ''):     # 'You start to float in the air!' (levitation, now identified)
                 worn_now = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and i.equipped and
                                  i.glyphs[0] == ring.glyphs[0]), None)
