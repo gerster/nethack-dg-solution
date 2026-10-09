@@ -90,6 +90,19 @@ SCROLL_DANGER = frozenset({'amnesia', 'create monster', 'earth', 'taming', 'char
 _TABLES = {nh.POTION_CLASS: POTION_MSGS, nh.SCROLL_CLASS: SCROLL_MSGS, nh.RING_CLASS: SINK_MSGS}
 
 
+def _refresh_items(agent, glyph, allowed):
+    """Items already parsed keep their objs until the game's text changes: narrow them in place too (idsm12: a ring
+    identified as regeneration by healing stayed 'unknown' to the trial timeout and got taken off)."""
+    try:
+        for it in agent.inventory.items.all_items:
+            if it.glyphs and it.glyphs[0] == glyph:
+                objs = [o for o in it.objs if o.name in allowed]
+                if objs:
+                    it.objs = objs
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def learn_names(agent, item, names, why):
     """Constrain item's appearance to `names` (evidence other than a message table). Returns the names left or None."""
     im = agent.inventory.item_manager
@@ -108,6 +121,7 @@ def learn_names(agent, item, names, why):
             im._glyph_to_allowed_names[glyph] = prev
         agent.log(f'ITEMID {item.text!r}: {sorted(allowed)} contradicts other evidence, ignored ({why})')
         return None
+    _refresh_items(agent, glyph, allowed)
     agent.log(f'ITEMID {item.text!r} -> {left} ({why})')
     return left
 
@@ -137,6 +151,7 @@ def learn(agent, item, message):
                     im._glyph_to_allowed_names[glyph] = prev
                 agent.log(f'ITEMID {item.text!r}: {sorted(allowed)} contradicts other evidence, ignored')
                 return None
+            _refresh_items(agent, glyph, allowed)
             agent.log(f'ITEMID {item.text!r} -> {left} (from {message[:60]!r})')
             return left
     return None
