@@ -2085,6 +2085,9 @@ class DiveLogic:
         soko_done = int(gl.milestone) > int(_MS.SOLVE_SOKOBAN)
         in_soko = lv.dungeon_number == Level.SOKOBAN
         etested = self.__dict__.setdefault('_gem_item_etested', set())
+        dropped = self.__dict__.setdefault('_gem_item_dropped', set())   # dev174: the bot re-picked a dropped whistle 4x
+        lpt = agent.last_prayer_turn
+        can_pray = (agent.blstats.time > 300 if lpt is None else agent.blstats.time - lpt >= 1000) and not agent.prayer_failed
         for step_i in range(3):
             agent.inventory.items.update(force=True)
             opts = {'done: nothing more worth doing now': ('done', None)}
@@ -2098,7 +2101,8 @@ class DiveLogic:
                 if cat == nh.WAND_CLASS and not i.is_unambiguous() and i.glyphs[0] not in etested and \
                         i.glyphs[0] not in agent.inventory.item_manager._already_engraved_glyphs and agent.can_engrave():
                     opts[f'engrave-test {t}'] = ('etest', i)
-                elif cat in (nh.RING_CLASS, nh.AMULET_CLASS):
+                elif cat in (nh.RING_CLASS, nh.AMULET_CLASS) and (i.equipped or i.is_unambiguous() or can_pray):
+                    # dev174: an unknown ring put on with prayer on cooldown was cursed; off the menu until prayer is safe
                     opts[f'{"remove" if i.equipped else "put on"} {t}'] = ('remove' if i.equipped else 'puton', i)
                 elif cat == nh.SCROLL_CLASS and not i.is_unambiguous() and soko_done and not in_soko:
                     opts[f'read {t}'] = ('read', i)
@@ -2106,7 +2110,7 @@ class DiveLogic:
                     opts[f'quaff {t}'] = ('quaff', i)
                 elif cat == nh.ARMOR_CLASS:
                     opts[f'{"take off" if i.equipped else "wear"} {t}'] = ('takeoff' if i.equipped else 'wear', i)
-                if not i.equipped and i.can_be_dropped_from_inventory() and len(opts) < 40:
+                if not i.equipped and i.can_be_dropped_from_inventory() and len(opts) < 40 and i.text not in dropped:
                     opts.setdefault(f'drop {t}', ('drop', i))
             goals = ('Sokoban is not done yet: keep missiles (daggers, darts, knives) and wands for monsters pinned '
                      'behind boulders; never read-test scrolls before it is done.' if not soko_done else
@@ -2123,7 +2127,10 @@ class DiveLogic:
             if verb == 'done':
                 return
             try:
-                letter = agent.inventory.items.get_letter(item)
+                # the prompt refreshed the inventory (state_text), so re-find the item by its menu letter
+                letter = choice.split(' (', 1)[0].split()[-1]
+                agent.inventory.items.update(force=True)
+                item = next(i for i in agent.inventory.items if agent.inventory.items.get_letter(i) == letter)
                 if verb == 'etest':
                     etested.add(item.glyphs[0])
                     im = agent.inventory.item_manager
@@ -2158,6 +2165,7 @@ class DiveLogic:
                 elif verb == 'takeoff':
                     agent.inventory.takeoff(item)
                 elif verb == 'drop':
+                    dropped.add(item.text)
                     agent.inventory.drop(item)
                 agent.log(f'GEMINI items result: {(agent.message or "")[:120]!r}')
             except AgentPanic:

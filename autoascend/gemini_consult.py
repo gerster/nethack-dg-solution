@@ -5,6 +5,7 @@ failure -- the caller then does what it did before."""
 import json
 import os
 import urllib.request
+import urllib.error
 from pathlib import Path
 
 import nle.nethack as nh
@@ -321,7 +322,6 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
                                      data=json.dumps(body).encode(),
                                      headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
         import time as _t
-        import urllib.error
         for attempt in range(4):
             try:
                 d = json.load(urllib.request.urlopen(req, timeout=timeout))
