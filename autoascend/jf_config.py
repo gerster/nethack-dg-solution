@@ -720,7 +720,7 @@ SOKO_PRE_ELBERETH = False
 
 # (2026-10-09) review #3 (AC): donate 400 x XL to a temple priest for protection; refuse a foocubus' 'Shall I remove'
 BUY_PROTECTION = False
-KEEP_ARMOR_FOOCUBUS = False
+KEEP_ARMOR_FOOCUBUS = True   # disc85: 3 prompts in 132 games, depth +0.27 +- 0.23; correct play
 
 # (2026-10-09) ALTAR_PICKUP_BACK: pick the altar-tested items straight back up
 ALTAR_PICKUP_BACK = True
