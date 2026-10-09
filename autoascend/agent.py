@@ -2278,6 +2278,11 @@ class Agent:
                     # time: dev103 s10293 walked N into it 8271 times (turn-inactivity panics). Path around it a while
                     self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 50
                     self.log(f'GOTO locked door at {(expected_y, expected_x)} and no kick: avoiding it for 50 turns')
+                elif jf_config.FROZEN_PET_AVOID and 'is in the way' in (self.message or '') and \
+                        (self.message or '').startswith('You stop.'):
+                    # uhitm.c: a pet won't swap in a shop or onto rock ('You stop.  Your kitten is in the way!'): ~800 such
+                    # bumps in disc36. Path around it for 10 turns.
+                    self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 10
                 elif "doesn't seem to move" in (self.message or '') and jf_config.FROZEN_PET_AVOID:
                     # (2026-10-09) uhitm.c: a frozen / paralysed pet (a floating eye's gaze) refuses the swap 5 times in 6.
                     # dev193 s10386 walked into its large dog 976 times over T8801-11653. Path around it a while.
