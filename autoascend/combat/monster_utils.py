@@ -71,4 +71,15 @@ def consider_melee_only_ranged_if_hp_full(agent, monster):
     if name in ('brown mold', 'blue jelly') and \
             (bl.hitpoints == bl.max_hitpoints or agent.character.role == agent.character.VALKYRIE):
         return True
+    # (2026-10-09) PASSIVE_MELEE: uhitm.c passive() -- acid blob d(1,8) acid on half the hits, red mold d(4,4) fire
+    # on 2/3, green mold d(2,4) acid, yellow mold stun; each dies in 1-3 hits. Ranged-only made fight2 dance beside
+    # them with nothing to throw: dbg183 s10372 danced N/S beside an acid blob, 73 stalls, 11,000 turns at XL 4 on
+    # Dlvl 1, starved. With HP for 3 worst-case splashes and no mobile hostile adjacent (stun), hit them.
+    worst = PASSIVE_MELEE_WORST.get(name) if jf_config.PASSIVE_MELEE else None
+    if worst is not None and bl.hitpoints >= max(0.7 * bl.max_hitpoints, 3 * worst) and \
+            not agent._mobile_hostile_adjacent():
+        return True
     return False
+
+
+PASSIVE_MELEE_WORST = {'acid blob': 8, 'red mold': 16, 'green mold': 8, 'yellow mold': 8}

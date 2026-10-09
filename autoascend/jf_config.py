@@ -652,3 +652,6 @@ STALL_EAT_DIST = 5
 
 # (2026-10-09) NO_WET_DIG: never dig down beside water when all reachable floor borders it (2/44 disc33 deaths drowned)
 NO_WET_DIG = True
+
+# (2026-10-09) PASSIVE_MELEE: melee acid blobs and red/green/yellow molds with HP to spare (combat/monster_utils)
+PASSIVE_MELEE = True
