@@ -1471,8 +1471,11 @@ class GlobalLogic:
         if (utils.isin(cur.objects, G.FOUNTAIN) & (agent.bfs() != -1)).any():
             yield False
         tries = self.__dict__.setdefault('_excal_seek_tries', {})
+        departs = self.__dict__.setdefault('_excal_seek_departs', {})
+        # (2026-10-09) also cap departures: disc71 had 2145 'going' for 83 arrivals -- interrupted trips didn't count
         targets = [k for k, lv in agent.levels.items() if k[0] == Level.DUNGEONS_OF_DOOM and k != cur.key() and
-                   tries.get(k, 0) < 2 and utils.isin(lv.objects, G.FOUNTAIN).any()]
+                   tries.get(k, 0) < 2 and departs.get(k, 0) < jf_config.EXCAL_SEEK_MAX_TRIPS and
+                   utils.isin(lv.objects, G.FOUNTAIN).any()]
         oracle_trip = False
         if not targets and jf_config.EXCAL_ORACLE and self.oracle_level is not None and \
                 self.oracle_level != cur.key() and tries.get(self.oracle_level, 0) < 2:
@@ -1486,7 +1489,8 @@ class GlobalLogic:
         if path is None:
             yield False
         yield True
-        agent.log(f'EXCAL_SEEK going to the fountain level {target} (arrivals so far {tries.get(target, 0)})')
+        departs[target] = departs.get(target, 0) + 1
+        agent.log(f'EXCAL_SEEK going to the fountain level {target} (trip {departs[target]}, arrivals {tries.get(target, 0)})')
         try:
             agent.exploration.follow_level_path_strategy(path, agent.exploration.go_to_strategy).run()
         finally:
