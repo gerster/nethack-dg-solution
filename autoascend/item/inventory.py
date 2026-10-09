@@ -1015,6 +1015,17 @@ class Inventory:
             return best_launcher, best_ammo, best_dps
         return best_launcher, best_ammo
 
+    def _armor_wear_ok(self, item):
+        if item.status == Item.CURSED or len({o.sub for o in item.objs}) != 1:
+            return False
+        known_ok = (getattr(item, 'buc_seen', False) and item.status in (Item.UNCURSED, Item.BLESSED)) or \
+            (item.glyphs and (item.glyphs[0], self.items.get_letter(item) if item in self.items.all_items else None)
+             in getattr(self.agent, '_pet_ok', ()))
+        if not known_ok and not item.equipped:
+            return False
+        from .. import item_id
+        return item.equipped or item_id.armor_risk(item.objs, False) <= 0.05
+
     def get_best_armorset(self, items=None, *, return_ac=False, allow_unknown_status=False):
         if items is None:
             items = self.items
@@ -1023,7 +1034,18 @@ class Inventory:
         best_items = [None] * O.ARM_NUM
         best_ac = [None] * O.ARM_NUM
         for item in items:
-            if not item.is_armor() or not item.is_unambiguous():
+            if not item.is_armor():
+                continue
+            if not item.is_unambiguous():
+                # (2026-10-09, doctrine audit gap 1) ARMOR_WEAR_ID: an unidentified glove/boot/helm/cloak known not to be
+                # cursed (altar, pet test) is almost never a bad one (mkobj.c curses those 90%) -- wear it; worst-case AC
+                if not (jf_config.ARMOR_WEAR_ID and self._armor_wear_ok(item)):
+                    continue
+                slot = item.objs[0].sub
+                ac = max(o.ac for o in item.objs) - (item.modifier if item.modifier is not None else 0)
+                if best_ac[slot] is None or best_ac[slot] > ac:
+                    best_ac[slot] = ac
+                    best_items[slot] = item
                 continue
             # SHOP_RULES: never put on unpaid armour -- worn, it can't be dropped when we can't pay (disc18: 'could not pay
             # for a +0 scale mail (being worn) (unpaid)' 9541 times, a stall on Dlvl 2)

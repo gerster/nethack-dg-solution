@@ -197,3 +197,19 @@ def risk(category, names, cursed, bad):
     """Posterior probability that the item is one of `bad`."""
     post = posterior(category, names, cursed)
     return sum(p for n, p in post.items() if n in bad)
+
+
+# armor (mkobj.c 993-1004): the four bad shuffled types are cursed if rn2(10) (+ the 1/11 for everything);
+# the rest: 0.9/11 + (1 - 0.9/11) * 0.9 * blessorcurse(10)/2 ~ 0.12
+BAD_ARMOR = frozenset({'fumble boots', 'levitation boots', 'gauntlets of fumbling', 'helm of opposite alignment',
+                       'dunce cap', 'cornuthaum'})   # cornuthaum: -1 Cha and no clairvoyance for a non-Wizard
+
+
+def armor_risk(objs, cursed):
+    """P(one of BAD_ARMOR | BUC) over the possible armor objects (objects.c probabilities)."""
+    w = {}
+    for o in objs:
+        pc = 0.9045 if o.name in BAD_ARMOR else 0.123
+        w[o.name] = max(1, getattr(o, 'prob', 1)) * (pc if cursed else 1 - pc)
+    z = sum(w.values()) or 1.0
+    return sum(v for n, v in w.items() if n in BAD_ARMOR) / z

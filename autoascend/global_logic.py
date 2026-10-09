@@ -990,7 +990,9 @@ class GlobalLogic:
         def key(i):
             return (i.glyphs[0] if i.glyphs else None, agent.inventory.items.get_letter(i))
 
-        cand = next((i for i in agent.inventory.items if i.category in (nh.RING_CLASS, nh.AMULET_CLASS) and
+        cand = next((i for i in agent.inventory.items if (i.category in (nh.RING_CLASS, nh.AMULET_CLASS) or
+                                                          (jf_config.ARMOR_WEAR_ID and i.category == nh.ARMOR_CLASS and
+                                                           not i.is_unambiguous())) and
                      not i.equipped and not getattr(i, 'buc_seen', True) and key(i) not in ok and
                      key(i) not in bad and tried.get(key(i), 0) < 2), None)
         if cand is None:
