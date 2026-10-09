@@ -930,7 +930,8 @@ class GlobalLogic:
             yield False
         cand = next((i for i in items if i.category == nh.AMULET_CLASS and not i.is_unambiguous() and
                      i.status != Item.CURSED and i.glyphs[0] not in tested and
-                     (i.status in (Item.UNCURSED, Item.BLESSED) or agent.is_safe_to_pray())), None)
+                     ((getattr(i, 'buc_seen', False) and i.status in (Item.UNCURSED, Item.BLESSED)) or
+                      (agent.is_safe_to_pray() and self._amulet_prayer_gap_ok()))), None)
         if cand is None:
             yield False
         yield True
@@ -955,6 +956,13 @@ class GlobalLogic:
                 agent.step(A.Command.REMOVE, gen2())
             agent.log(f'AMULET strangulation: removing -> {(agent.message or "")[:80]!r}')
         agent.inventory.items.update(force=True)
+
+    def _amulet_prayer_gap_ok(self):
+        """(2026-10-09) disc35 s10360 put on an unknown amulet 345 turns after a prayer: cursed strangulation, the
+        emergency prayer 'Tyr is displeased', strangled. A cursed one needs a working prayer (pray.c TROUBLE_STRANGLED),
+        so demand the full gap (rnz(350) timeout: 1000+ turns is ~95% safe) on top of is_safe_to_pray."""
+        lpt = self.agent.last_prayer_turn
+        return lpt is None or self.agent.blstats.time - lpt >= 1000
 
     _ring_rejected = set()   # B17: ring glyphs not to trial again (class-level default, copied on first add)
     _ring_trial = None

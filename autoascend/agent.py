@@ -3898,6 +3898,26 @@ class Agent:
                     self.log('EMERGENCY stoning: eating a lizard corpse')
                     self.inventory.eat(lizards[0])
                     return
+            if deadly & nh.BL_MASK_STRNGL and jf_config.STRANGLE_REMOVE:
+                # (2026-10-09) disc35 s10360: wear_unknown_amulet's PUTON -> 'It constricts your throat!' and this
+                # emergency prayed at gap 345 ('Tyr is displeased', strangled) before the amulet came off. do_wear.c:
+                # a non-cursed amulet comes straight off with R; only a cursed one needs the prayer.
+                amu = next((i for i in self.inventory.items if i.category == nh.AMULET_CLASS and i.equipped), None)
+                tried = self.__dict__.setdefault('_strangle_remove_tried', set())
+                if amu is not None and amu.status != Item.CURSED and self.blstats.time not in tried:
+                    yield True
+                    tried.add(self.blstats.time)
+                    letter = self.inventory.items.get_letter(amu)
+
+                    def gen():
+                        if 'What do you want to remove?' in self.single_message:
+                            yield letter
+
+                    with self.atom_operation():
+                        self.step(A.Command.REMOVE, gen())
+                    self.log(f'EMERGENCY strangulation: removing {amu.text!r} -> {(self.message or "")[:80]!r}')
+                    self.inventory.items.update(force=True)
+                    return
             if self.current_level().dungeon_number != 1 and self.is_safe_to_pray(100, certain_death=True):
                 yield True
                 self.log(f'EMERGENCY deadly status {deadly:#x}: praying')

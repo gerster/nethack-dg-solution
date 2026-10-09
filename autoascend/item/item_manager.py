@@ -251,6 +251,9 @@ class ItemManager:
                     self._is_not_bag_of_tricks.add(item.glyphs[0])
                     self.update_possible_objects(item)
 
+        # (2026-10-09) whether the game actually showed a BUC: the line below calls every unknown item uncursed, which
+        # let wear_unknown_amulet put on a cursed strangulation as 'uncursed' (disc35 s10360). Risky put-ons check this.
+        item.buc_seen = item.status != Item.UNKNOWN
         # FIXME: it gives a better score. Implement it in item equipping
         if item.status == Item.UNKNOWN:
             item.status = Item.UNCURSED
