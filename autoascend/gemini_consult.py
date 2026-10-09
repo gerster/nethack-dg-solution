@@ -141,6 +141,11 @@ def _json_schema(g, enums=None, path=''):
 _client = None
 
 
+def _llm(tag):
+    """(2026-10-09, David: tactics on Sonnet) JF_LLM_<TAG> (e.g. JF_LLM_TACTICS=sonnet) overrides JF_LLM per agent."""
+    return os.environ.get(f'JF_LLM_{tag.upper()}') or os.environ.get('JF_LLM')
+
+
 def _claude(agent, prompt, schema, tag, timeout):
     """(2026-09-30, David) JF_LLM=haiku|sonnet: Claude with structured JSON output; the static part of the prompt
     (playbooks, wiki) is the cached system block, the per-call context the user message."""
@@ -168,7 +173,7 @@ def _claude(agent, prompt, schema, tag, timeout):
     # the caller's own static subset is dropped: canonical_static() holds all of it
     dynamic = (preamble.strip() + '\n\n' + dynamic.lstrip()) if preamble.strip() else dynamic
     static = canonical_static()
-    llm = os.environ.get('JF_LLM')
+    llm = _llm(tag)
     enums = {}
     fmt = {'type': 'json_schema', 'schema': _json_schema(schema, enums)}
     if enums:
@@ -285,7 +290,7 @@ def _openai(agent, prompt, schema, tag, timeout=120):
 def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     """One LLM call with a JSON response schema (Gemini by default; JF_LLM=haiku|sonnet for Claude). Returns the
     parsed dict or None (logged)."""
-    if os.environ.get('JF_LLM') not in ('haiku', 'sonnet', 'opus'):
+    if _llm(tag) not in ('haiku', 'sonnet', 'opus'):
         prompt = prompt.replace(PRE, '')    # only the Claude API path splits on the preamble marker
     n = getattr(agent, '_gemini_calls', 0)
     if os.environ.get('JF_LLM_DUMP') and n < int(os.environ.get('JF_LLM_DUMP')) and os.environ.get('JF_LOG_DIR'):
@@ -299,9 +304,9 @@ def call(agent, prompt, schema, tag, thinking=1024, timeout=30):
     if n >= int(os.environ.get('JF_GEMINI_MAX_CALLS', 30)):   # per-game cap (cost)
         return None
     agent._gemini_calls = n + 1
-    if os.environ.get('JF_LLM') in ('haiku', 'sonnet', 'opus', 'cli', 'ollama', 'openai'):
+    if _llm(tag) in ('haiku', 'sonnet', 'opus', 'cli', 'ollama', 'openai'):
         try:
-            llm = os.environ.get('JF_LLM')
+            llm = _llm(tag)
             ans = (_claude_cli(agent, prompt, schema, tag) if llm == 'cli' else
                    _ollama(agent, prompt, schema, tag) if llm == 'ollama' else
                    _openai(agent, prompt, schema, tag) if llm == 'openai' else
@@ -357,4 +362,8 @@ def consult(agent, situation, playbooks, options, tag='stuck', refs=(), extra=''
     choice = ans.get('action')
     reason = (ans.get('reason') or '')[:200]
     agent.log(f'GEMINI {tag}: {choice!r} -- {reason} (prompt {len(prompt)} chars)')
+    if choice not in options:   # dev176: Sonnet answered 'elbereth' for 'elbereth: engrave Elbereth here ...'
+        hits = [o for o in options if isinstance(choice, str) and choice and
+                (o.startswith(choice + ':') or o.startswith(choice + ' ('))]
+        choice = hits[0] if len(hits) == 1 else choice
     return (choice, reason) if choice in options else (None, 'bad answer')

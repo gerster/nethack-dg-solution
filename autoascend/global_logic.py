@@ -4327,6 +4327,7 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.dive.gemini_danger().condition(lambda: os.environ.get("JF_GEMINI_DANGER") == "1"),
+                self.dive.tactics().condition(lambda: os.environ.get("JF_TACTICS") == "1"),
             ])
             .preempt(self.agent, [
                 self.dive.gemini_items().condition(lambda: os.environ.get("JF_GEMINI_ITEMS") == "1"),

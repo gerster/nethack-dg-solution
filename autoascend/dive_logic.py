@@ -2251,6 +2251,172 @@ class DiveLogic:
         else:
             agent.search()
 
+    # (2026-10-09) monsters that killed us in disc30/disc31 (44+44 games); seen within 7 -> one TACTICS consult
+    TACTICS_KILLERS = frozenset(('fire ant', 'black unicorn', 'gray unicorn', 'white unicorn', 'hill orc', 'homunculus',
+                                 'minotaur', 'troll', 'ice troll', 'warg', 'wolf', 'leocrotta', 'mumak', 'snake',
+                                 'giant spider', 'soldier ant', 'yeti', 'owlbear', 'gold golem', 'water demon',
+                                 'giant mummy', 'werejackal', 'wererat', 'Green-elf', 'horse', 'invisible stalker'))
+    TACTICS_HEAL = ('full healing', 'extra healing', 'healing')
+    TACTICS_WANDS = ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile', 'slow monster', 'teleportation',
+                     'death', 'digging')
+
+    @Strategy.wrap
+    def tactics(self):
+        """(2026-10-09, David) JF_TACTICS: an LLM (JF_LLM_TACTICS, e.g. sonnet) picks one action in a dangerous fight.
+        disc30 autopsy: 21 of 32 HP deaths spent 4+ turns below half HP, so a call there still has options (the old
+        JF_GEMINI_DANGER fired at turns-to-death < 3, too late). Triggers: (1) a known killer or a monster whose
+        expected damage over 4 turns is >= our HP comes within 7 (once per kind per level); (2) HP < 50% with a hostile
+        within 2 (re-armed after HP >= 70% or a further drop below 30%); (3) turns-to-death < 3. Menu = only actions this
+        code executes with IDENTIFIED items; pray only at low HP (pray.c: uhp < 1/7 max or <= 5) when is_safe_to_pray.
+        Irreversible picks (pray, read teleportation, zap digging/teleportation/death) need 2 of 3 calls to agree.
+        At most one call per 3 turns; 'fight' hands control back to the normal code."""
+        agent = self.agent
+        bl = agent.blstats
+        st = self.__dict__.setdefault('_tac', {'t': -99, 'seen': set(), 'low_armed': True, 'crit_armed': True})
+        if bl.time - st['t'] < 3 or agent.character.prop.polymorph or agent.character.prop.hallu:
+            yield False
+        try:
+            import escalation
+        except Exception:  # noqa: BLE001
+            yield False
+        lv = agent.current_level()
+        if lv.dungeon_number == Level.SOKOBAN:      # Sokoban has its own fight/zap logic (boulders, no Elbereth digging)
+            yield False
+        pm = agent.monster_tracker.peaceful_monster_mask
+        hostile = []
+        for m in agent.get_visible_monsters():
+            d = max(abs(m[1] - bl.y), abs(m[2] - bl.x))
+            name = getattr(m[3], 'mname', '?')
+            if d <= 7 and not pm[m[1], m[2]] and name not in ('shopkeeper', 'watchman', 'priest'):
+                hostile.append((d, name, escalation.their_dpt(name, bl.armor_class), m))
+        if not hostile:
+            if bl.hitpoints >= 0.7 * bl.max_hitpoints:
+                st['low_armed'] = st['crit_armed'] = True
+            yield False
+        close_dpt = sum(h[2] for h in hostile if h[0] <= 2)
+        frac = bl.hitpoints / max(1, bl.max_hitpoints)
+        if frac >= 0.7:
+            st['low_armed'] = st['crit_armed'] = True
+        trig = None
+        if close_dpt > 0 and bl.hitpoints / close_dpt < 3:
+            trig = f'about to die (~{bl.hitpoints / close_dpt:.1f} turns to live)'
+        elif frac < 0.3 and st['crit_armed'] and any(h[0] <= 2 for h in hostile):
+            trig, st['crit_armed'], st['low_armed'] = 'HP below 30% in a fight', False, False
+        elif frac < 0.5 and st['low_armed'] and any(h[0] <= 2 for h in hostile):
+            trig, st['low_armed'] = 'HP below 50% in a fight', False
+        else:
+            for d, name, dpt, m in hostile:
+                key = (lv.key(), name)
+                if key in st['seen']:
+                    continue
+                if name in self.TACTICS_KILLERS or dpt * 4 >= bl.hitpoints:
+                    st['seen'].add(key)
+                    trig = f'dangerous monster in view: {name} at distance {d}'
+                    break
+        if trig is None:
+            yield False
+        st['t'] = bl.time
+
+        agent.inventory.items.update(force=True)
+        adj = [h for h in hostile if h[0] <= 1]
+        opts = {'fight: let the normal combat code continue': ('code', None)}
+        if agent.can_engrave() and not any(self._melee_ignores_elbereth(h[3][3]) for h in hostile if h[0] <= 2):
+            opts['elbereth: engrave Elbereth here and stand on it (scares most melee monsters)'] = ('elbereth', None)
+        here = lv.objects[bl.y, bl.x]
+        if here in G.STAIR_UP and not (lv.dungeon_number == 0 and lv.level_number == 1):
+            opts['upstairs: climb the up staircase we stand on (monsters only follow if adjacent)'] = ('up', None)
+        if here in G.STAIR_DOWN:
+            opts['downstairs: descend the staircase we stand on (adjacent monsters follow)'] = ('down', None)
+        low_hp = bl.hitpoints * 7 <= bl.max_hitpoints or bl.hitpoints <= 5
+        if low_hp and agent.is_safe_to_pray(limit=1000):
+            opts['pray: low HP is major trouble; the god restores full HP if prayer is safe'] = ('pray', None)
+        for i in flatten_items(agent.inventory.items):
+            if not i.is_unambiguous():
+                continue
+            try:
+                L = agent.inventory.items.get_letter(i)
+            except Exception:  # noqa: BLE001
+                continue
+            t = i.text
+            if i.category == nh.POTION_CLASS and any(f'potion of {h}' in t or f'potions of {h}' in t for h in self.TACTICS_HEAL):
+                opts.setdefault(f'quaff {L} ({t[:40]})', ('quaff', L))
+            elif i.category == nh.SCROLL_CLASS and 'teleportation' in t:
+                opts.setdefault(f'read {L} ({t[:40]}): random teleport on this level', ('read', L))
+            elif i.category == nh.WAND_CLASS and not agent.inventory.is_known_empty(i):
+                w = next((w for w in self.TACTICS_WANDS if f'wand of {w}' in t), None)
+                if w == 'digging':
+                    if here not in G.STAIR_UP and here not in G.STAIR_DOWN:
+                        opts.setdefault(f'zap {L} ({t[:40]}) down: dig a hole and fall to the next level', ('zapdown', L))
+                elif w and adj:
+                    opts.setdefault(f'zap {L} ({t[:40]}) at the nearest adjacent hostile', ('zap', L))
+        if len(opts) == 1:
+            agent.log(f'TACTICS {trig}: no options beyond fighting')
+            yield False
+
+        from . import gemini_consult
+        lpt = agent.last_prayer_turn
+        mons = '; '.join(f'{name} at distance {d} (expected {dpt:.1f} damage/turn to us, speed '
+                         f'{escalation._DPT.get(name, (0, 0, 12))[2]})' for d, name, dpt, m in sorted(hostile, key=lambda h: h[0]))
+        situation = (f'Fight on Dlvl {bl.depth}. Trigger: {trig}. HP {bl.hitpoints}/{bl.max_hitpoints}, AC {bl.armor_class}, '
+                     f'XL {bl.experience_level}, turn {bl.time}. Hostiles within 7: {mons}. Last prayer: '
+                     f'{"never" if lpt is None else f"turn {lpt} ({bl.time - lpt} turns ago)"}. Standing on: '
+                     f'{"up stairs" if here in G.STAIR_UP else "down stairs" if here in G.STAIR_DOWN else "floor"}. '
+                     f'Last message: {(agent.message or "")[:120]!r}. Pick the single action that best keeps the bot alive; '
+                     f'"fight" when the normal combat code is likely to win.')
+        options = list(opts)
+        choice, reason = gemini_consult.consult(agent, situation, ['danger', 'items'], options, tag='tactics',
+                                                refs=['Prayer.txt'])
+        if choice is None or opts[choice][0] == 'code':
+            jf_log.log(f'TACTICS depth={bl.depth} trig={trig!r} choice=fight')
+            yield False
+        verb, letter = opts[choice]
+        if verb in ('pray', 'read', 'zapdown') or (verb == 'zap' and any(w in choice for w in ('teleportation', 'death'))):
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(2) as ex:
+                more = list(ex.map(lambda _: gemini_consult.consult(agent, situation, ['danger', 'items'], options,
+                                                                     tag='tactics', refs=['Prayer.txt'])[0], range(2)))
+            votes = [choice] + more
+            if votes.count(choice) < 2:
+                agent.log(f'TACTICS vote split {votes}: fight')
+                jf_log.log(f'TACTICS depth={bl.depth} trig={trig!r} choice=split')
+                yield False
+        jf_log.log(f'TACTICS depth={bl.depth} trig={trig!r} choice={verb}')
+        yield True
+        try:
+            agent.inventory.items.update(force=True)
+            item = None
+            if letter is not None:
+                item = next(i for i in agent.inventory.items if agent.inventory.items.get_letter(i) == letter)
+            adj_now = [m for m in agent.get_visible_monsters()
+                       if utils.adjacent((bl.y, bl.x), (m[1], m[2])) and not pm[m[1], m[2]]]
+            if verb == 'elbereth':
+                agent.engrave('Elbereth')
+                # dev177: engraved at 67% HP, then the fight code walked off it (elbereth_rest only starts below 40%);
+                # resting mode keeps us on the square until ELBERETH_REST_UNTIL
+                self._elbereth_resting = True
+            elif verb == 'up':
+                agent.move('<')
+            elif verb == 'down':
+                agent.move('>')
+            elif verb == 'pray':
+                agent.pray()
+            elif verb == 'quaff':
+                agent.inventory.quaff(item)
+            elif verb == 'read':
+                with agent.atom_operation():
+                    agent.step(A.Command.READ)
+                    agent.type_text(letter)
+            elif verb == 'zapdown':
+                agent.zap(item, '>')
+            elif verb == 'zap' and adj_now:
+                tgt = adj_now[0]
+                agent.zap(item, agent.calc_direction(bl.y, bl.x, tgt[1], tgt[2]))
+            agent.log(f'TACTICS result: {(agent.message or "")[:120]!r}')
+        except AgentPanic:
+            raise
+        except Exception as e:  # noqa: BLE001
+            agent.log(f'TACTICS action failed: {type(e).__name__}: {str(e)[:100]}')
+
     @Strategy.wrap
     def scout_arrival(self):
         """(ours) JF_SCOUT: on arriving at Dlvl 10+ while diving, a telepathic hero with a blindfold/towel puts it
