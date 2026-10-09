@@ -86,6 +86,8 @@ class ItemManager:
         self._last_container_identifier = 0
 
         self._glyph_to_possible_wand_types = {}
+        # (2026-10-09) item_id.py: 'this appearance is one of these object names' from use-test messages, sinks, pets...
+        self._glyph_to_allowed_names = {}
         self._already_engraved_glyphs = set()
 
     def on_panic(self):
@@ -275,6 +277,8 @@ class ItemManager:
                     not self._glyph_to_price_range[glyph][0] <= obj.cost <= self._glyph_to_price_range[glyph][1]:
                 continue
             if glyph in self._glyph_to_possible_wand_types and obj not in self._glyph_to_possible_wand_types[glyph]:
+                continue
+            if glyph in self._glyph_to_allowed_names and obj.name not in self._glyph_to_allowed_names[glyph]:
                 continue
             if glyph in self._is_not_bag_of_tricks and obj.name == 'bag of tricks':
                 continue

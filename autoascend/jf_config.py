@@ -731,6 +731,9 @@ READ_IN_GRIND = False
 # (2026-10-09) ELBERETH_RETRY_LOSING: a garbled dust Elbereth (28%: engrave.c 1/25 per char) is rewritten at once when losing
 ELBERETH_RETRY_LOSING = False
 
+# (2026-10-09) ITEM_ID_MSGS: narrow appearances from quaff/read-test messages that don't formally identify (item_id.py)
+ITEM_ID_MSGS = False
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

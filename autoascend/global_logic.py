@@ -1301,6 +1301,9 @@ class GlobalLogic:
             agent.log(f'QUAFF failed: {e}')
             return
         agent.log(f'QUAFF result: {(agent.message or "")[:100]!r}')
+        if jf_config.ITEM_ID_MSGS:
+            from . import item_id
+            item_id.learn(agent, pot, agent.message or '')
         agent.inventory.items.update(force=True)
 
     @utils.debug_log('read_unknown_scrolls')
@@ -1425,6 +1428,9 @@ class GlobalLogic:
                     continue
                 break
         agent.log(f'READ result: {(agent.message or "")[:100]!r}')
+        if jf_config.ITEM_ID_MSGS:
+            from . import item_id
+            item_id.learn(agent, scroll, agent.message or '')
         if 'ceiling rumbles' in (agent.message or ''):
             agent._unbox_now = True     # scroll of earth: boulders all around -- push one out right away
         agent.inventory.items.update(force=True)
