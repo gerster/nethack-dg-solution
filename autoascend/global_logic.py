@@ -1213,7 +1213,7 @@ class GlobalLogic:
                 if i.equipped or i.is_unambiguous() or i.glyphs[0] in self._ring_rejected or \
                         not (' uncursed ' in f' {t} ' or ' blessed ' in f' {t} ' or
                              (i.glyphs[0], agent.inventory.items.get_letter(i)) in getattr(agent, '_pet_ok', ())) or \
-                        not {o.name for o in i.objs} <= self._TRIAL_RINGS:
+                        not ({o.name for o in i.objs} <= self._TRIAL_RINGS or self._trial_by_odds(i)):
                     continue
                 cands.append((99, i))
                 break
@@ -1244,6 +1244,29 @@ class GlobalLogic:
                     self._remove_ring(worn_now, 'levitation')
                 self._ring_rejected.add(ring.glyphs[0])
                 self._ring_trial = None
+
+    def _trial_by_odds(self, ring):
+        """(2026-10-09, David: guess an item from its BUC by likelihood) BUC_ODDS: mkobj.c curses hunger / aggravate /
+        polymorph / teleportation rings 91% of the time vs ~10% for the rest, so a ring known NOT cursed is one of the
+        silent-harm rings (conflict, polymorph, hunger, aggravate) only ~6% of the time over all 28 types -- worth a
+        trial even without a price narrowing. Logged with the posterior."""
+        if not jf_config.BUC_ODDS:
+            return False
+        from . import item_id
+        names = [o.name for o in ring.objs]
+        r = item_id.risk(nh.RING_CLASS, names, False, item_id.RISKY_TRIAL_RINGS)
+        lvl = self.agent.current_level()
+        shk_here = utils.isin(self.agent.glyphs, G.SHOPKEEPER).any()
+        ok = r <= 0.065 and not shk_here and lvl.dungeon_number != Level.SOKOBAN
+        k = (ring.glyphs[0], 'odds')
+        logged = self.__dict__.setdefault('_odds_logged', set())
+        if k not in logged:
+            logged.add(k)
+            post = item_id.posterior(nh.RING_CLASS, names, False)
+            top = sorted(post.items(), key=lambda kv: -kv[1])[:4]
+            self.agent.log(f'ODDS ring {ring.text!r} not cursed: risky {r:.3f} -> {"trial" if ok else "no trial"}; '
+                           f'top {[(n, round(p, 3)) for n, p in top]}')
+        return ok
 
     _TRIAL_RINGS = frozenset(('free action', 'levitation', 'regeneration', 'searching', 'slow digestion', 'teleportation'))
 

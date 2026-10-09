@@ -740,6 +740,7 @@ ID_MENU_PICK = True
 # (2026-10-09) READ_KNOWN_IDENTIFY: read known identify scrolls while unknown rings/wands/amulets/potions/scrolls are carried
 READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a potion/ring
 # (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
+BUC_ODDS = True   # mkobj.c curse likelihoods: a not-cursed unknown ring is a safe trial (item_id.posterior)
 PET_BUC_TEST = True   # drop an unknown-BUC ring/amulet in the pet's path: 'reluctantly' = cursed (dogmove.c)
 SINK_RING_ID = True   # drop unknown rings down sinks (do.c dosinkring) -- slow digestion comes back
 READ_EVERYWHERE = True   # scroll reading in the dive too (it ran only in exploration/tour)

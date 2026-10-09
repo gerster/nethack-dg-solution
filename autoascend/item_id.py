@@ -118,3 +118,45 @@ def learn(agent, item, message):
             agent.log(f'ITEMID {item.text!r} -> {left} (from {message[:60]!r})')
             return left
     return None
+
+
+# ---- BUC likelihoods (mkobj.c mksobj_init, verified 3.6.7 lines 966-1047) --------------------------------------------
+# P(generated cursed | type). Rings are equally likely by type (objects.c prob 0 -> uniform); amulets use objects.c probs.
+BAD_RINGS = frozenset({'teleportation', 'polymorph', 'aggravate monster', 'hunger'})      # cursed 90% + 10%/9
+CHARGED_RINGS = frozenset({'adornment', 'gain strength', 'gain constitution', 'increase accuracy', 'increase damage',
+                           'protection'})   # blessorcurse(3), and a negative ring is cursed 4/5 -> ~0.43
+BAD_AMULETS = frozenset({'amulet of strangulation', 'amulet of change', 'amulet of restful sleep'})   # 0.9 + 0.1/20
+AMULET_PROB = {'amulet of ESP': 175, 'amulet of life saving': 75, 'amulet of strangulation': 135,
+               'amulet of restful sleep': 135, 'amulet versus poison': 165, 'amulet of change': 130,
+               'amulet of unchanging': 45, 'amulet of reflection': 75, 'amulet of magical breathing': 65}
+# rings worth nothing on trial and harmful while worn without a message (wear-test risk set)
+RISKY_TRIAL_RINGS = frozenset({'conflict', 'polymorph', 'hunger', 'aggravate monster'})
+
+
+def p_cursed(category, name):
+    if category == nh.RING_CLASS:
+        if name in BAD_RINGS:
+            return 0.9 + 0.1 / 9
+        if name in CHARGED_RINGS:
+            return 0.43
+        return 0.1
+    if category == nh.AMULET_CLASS:
+        return 0.9 + 0.1 * 0.05 if name in BAD_AMULETS else 0.05
+    return 0.125     # blessorcurse(4) and similar: no information about the type
+
+
+def posterior(category, names, cursed):
+    """P(type | BUC) over the still-possible names. cursed: True / False (not cursed) / None (unknown)."""
+    out = {}
+    for n in names:
+        prior = AMULET_PROB.get(n, 100) if category == nh.AMULET_CLASS else 1.0
+        pc = p_cursed(category, n)
+        out[n] = prior * (1.0 if cursed is None else pc if cursed else 1.0 - pc)
+    z = sum(out.values()) or 1.0
+    return {n: v / z for n, v in out.items()}
+
+
+def risk(category, names, cursed, bad):
+    """Posterior probability that the item is one of `bad`."""
+    post = posterior(category, names, cursed)
+    return sum(p for n, p in post.items() if n in bad)
