@@ -676,3 +676,6 @@ EXCAL_SEEK = True
 
 # (2026-10-09) DWARF_HUNT_PEACEFUL: the tour's hunt of peaceful dwarves for a pick-axe (dive_logic.hunt_strategy)
 DWARF_HUNT_PEACEFUL = True
+
+# (2026-10-09) EXCAL_ORACLE: with no fountain known, EXCAL_SEEK goes to the Oracle level (four fountains at its centre)
+EXCAL_ORACLE = False   # WIP: explore1 returns at once on the Oracle level, the centre is never reached (xp10422)

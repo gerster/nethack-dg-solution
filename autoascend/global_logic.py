@@ -1473,6 +1473,12 @@ class GlobalLogic:
         tries = self.__dict__.setdefault('_excal_seek_tries', {})
         targets = [k for k, lv in agent.levels.items() if k[0] == Level.DUNGEONS_OF_DOOM and k != cur.key() and
                    tries.get(k, 0) < 2 and utils.isin(lv.objects, G.FOUNTAIN).any()]
+        oracle_trip = False
+        if not targets and jf_config.EXCAL_ORACLE and self.oracle_level is not None and \
+                self.oracle_level != cur.key() and tries.get(self.oracle_level, 0) < 2:
+            # (2026-10-09) disc45: 25/32 long Excalibur-less games never saw a fountain; oracle.des puts four next to
+            # the Oracle at the map centre
+            targets, oracle_trip = [self.oracle_level], True
         if not targets:
             yield False
         target = min(targets, key=lambda k: abs(k[1] - agent.blstats.depth))
@@ -1489,6 +1495,15 @@ class GlobalLogic:
                 tries[target] = tries.get(target, 0) + 1
         # xt10354: arrived on Dlvl 1 and the grind (XL 7 -> Dlvl 2) walked straight back down before dip_for_excalibur
         # got its turn -- dip now
+        if agent.current_level().key() == target and \
+                not (utils.isin(agent.current_level().objects, G.FOUNTAIN) & (agent.bfs() != -1)).any():
+            # the Oracle's centre not seen yet (xo10422: identified by sound only): explore until a fountain is reachable
+            t0 = agent.blstats.time
+            agent.log(f'EXCAL_SEEK oracle trip={oracle_trip}: no fountain in view, exploring (<= 400 turns)')
+            have = lambda: (utils.isin(agent.current_level().objects, G.FOUNTAIN) & (agent.bfs() != -1)).any()
+            agent.exploration.explore1(None).until(
+                agent, lambda: have() or agent.blstats.time - t0 > 400 or agent.hostile_near(4) or
+                agent.current_level().key() != target).run()
         # fountain.c dipfountain: Excalibur 1 time in 6 per dip at XL 5+, so keep dipping (up to 8) while it is safe
         for n in range(8):
             if agent.current_level().key() != target or agent.hostile_near(6):
