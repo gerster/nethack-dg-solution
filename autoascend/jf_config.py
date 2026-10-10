@@ -787,3 +787,4 @@ if _raw:
 
 # (2026-10-10) turns_on_level = turns spent on the level over all visits (was: since first seen)
 TURNS_ON_LEVEL_FIX = True
+BEARTRAP_ROCK = True   # bear trap escape: diagonal attempts into rock count too (hack.c trapmove before test_move)

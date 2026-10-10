@@ -1342,7 +1342,7 @@ class Agent:
         here = (*self.current_level().key(), self.blstats.y, self.blstats.x)
         # (the dive only: in the spawn-limited grind trapped turns cost little, and the b3 guard's jf14 s0 reshuffled
         # from a Dlvl-1 bear trap at T9)
-        if not jf_config.BEARTRAP_ESCAPE or not self.global_logic.dive.diving or \
+        if not jf_config.BEARTRAP_ESCAPE or (not self.global_logic.dive.diving and not jf_config.BEARTRAP_ROCK) or \
                 getattr(self, '_beartrap_at', None) != here:
             yield False
         level = self.current_level()
@@ -1351,6 +1351,13 @@ class Agent:
                    if y != y0 and x != x0 and level.walkable[y, x] and not self.monster_tracker.monster_mask[y, x]
                    and not utils.isin(level.objects[y:y + 1, x:x + 1], G.TRAPS).any()
                    and not level.intact_doors[y0, x0] and level.objects[y, x] not in G.DOORS]
+        if not options and jf_config.BEARTRAP_ROCK:
+            # (2026-10-10) hack.c domove: trapmove() runs before test_move(), so a diagonal attempt into solid rock
+            # loosens the trap as well (and costs nothing once free). hunt1 s10902: a Mines corridor with no open
+            # diagonal, 440 turns held by one bear trap on orthogonal 1-in-5 tries
+            options = [(y, x) for y, x in self.neighbors(y0, x0, shuffle=False)
+                       if y != y0 and x != x0 and not self.monster_tracker.monster_mask[y, x] and
+                       not level.walkable[y, x] and not utils.isin(self.glyphs[y:y + 1, x:x + 1], G.BOULDER).any()]
         if not options:
             yield False
         yield True
@@ -4370,6 +4377,13 @@ class Agent:
                                 raise
                             level.corpses_to_eat.get((target_y, target_x), {}).pop(monster_id, None)
                             self.log(f'EAT: corpse record at {(target_y, target_x)} was stale, dropped')
+                            # eat() leaves the game's 'What do you want to eat? [..]' prompt open (hunt1: the next
+                            # keys went into it, 'You don't have that object.')
+                            for _ in range(3):
+                                if 'want to eat' in (self.single_message or '') + (self.message or ''):
+                                    self.step(A.Command.ESC)
+                                else:
+                                    break
                             self.inventory.get_items_below_me()   # eat() cleared the below-me state: look again
                             return
                         return
