@@ -1615,9 +1615,16 @@ class DiveLogic:
             # (2026-10-10) the engraving got smudged ('[l erc?h' after an ochre jelly engulfed us) with the fast killer
             # next to us: write it again instead of trading blows (hunt4 s10920: 48 -> 0 HP vs a leocrotta in 2 turns)
             fh = getattr(self, '_fast_hostile_seen', None)
-            fk_adj = fh is not None and bl.time - fh[0] <= 2 and any(
-                getattr(m[3], 'mname', '') == fh[1] and utils.adjacent((m[1], m[2]), (bl.y, bl.x))
-                for m in agent.get_visible_monsters())
+            try:
+                import escalation as _esc
+                # only a fast hitter that can kill us within ~3 turns (hunt6: re-engraved next to a kitten / giant ant
+                # it should simply kill, taking hits while writing)
+                fk_adj = fh is not None and bl.time - fh[0] <= 2 and any(
+                    getattr(m[3], 'mname', '') == fh[1] and utils.adjacent((m[1], m[2]), (bl.y, bl.x)) and
+                    3 * _esc.their_dpt(fh[1], bl.armor_class) >= bl.hitpoints
+                    for m in agent.get_visible_monsters())
+            except Exception:  # noqa: BLE001
+                fk_adj = False
             if jf_config.VIGIL_REENGRAVE and fk_adj and not vigil and bl.hitpoints < 0.6 * bl.max_hitpoints and \
                     (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and \
                     not agent.elbereth_blocked() and agent.can_engrave() and not agent.character.prop.blind:
