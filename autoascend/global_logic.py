@@ -2107,6 +2107,9 @@ class GlobalLogic:
             for _ in range(4):
                 msg = agent.message or ''
                 scr = screen()
+                if 'center the cloud' in msg:
+                    agent.answer_cloud_prompt()
+                    break
                 if 'genocide' in msg and ('What monster' in msg or 'What class' in msg):
                     # (2026-10-09, doctrine audit S1) the top killers, not ravens: blessed (class) -> 'c' (cockatrice,
                     # chickatrice, pyrolisk: 31 of 396 deaths); uncursed (one species) -> soldier ant, minotaur when deep

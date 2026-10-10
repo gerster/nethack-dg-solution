@@ -797,3 +797,4 @@ SHOP_DOOR_GUARD = True   # never kick/unlock a door behind a 'Closed for invento
 REGEN_CONSECUTIVE = True   # regeneration ID: count only heals on consecutive turns
 FEYE_MELEE_STRICT = True   # floating-eye melee only boxed in, >= 1000 turns, no other hostile for 100 turns, full HP
 UNSEEN_LOSING = True   # heavy damage from an unseen attacker ('It hits!') counts as a losing fight
+LR_TRUST_ELBERETH = True   # last resort: no unknown zaps/reads while an intact Elbereth holds every adjacent monster

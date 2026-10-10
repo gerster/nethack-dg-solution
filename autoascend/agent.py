@@ -4037,6 +4037,34 @@ class Agent:
                 return
         yield False
 
+    def answer_cloud_prompt(self):
+        """(2026-10-10) read.c stinking cloud: 'Where do you want to center the cloud?' (getpos). Unanswered, the cursor
+        stays on us and the gas hits us (hunt14 s10987, at 2 HP on a working Elbereth). Put it on a hostile 2-5 squares
+        away (distu < 32 and in view), else ESC (the scroll is used up, nothing happens)."""
+        if 'center the cloud' not in (self.message or '') + (self.single_message or ''):
+            return
+        bl = self.blstats
+        cands = [m for m in self.get_visible_monsters()
+                 if 2 <= max(abs(m[1] - bl.y), abs(m[2] - bl.x)) and (m[1] - bl.y) ** 2 + (m[2] - bl.x) ** 2 < 32
+                 and not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+        if not cands:
+            self.log('CLOUD: no target 2-5 squares away, cancelling')
+            self.step(A.Command.ESC)
+            return
+        _, my, mx, mon, _ = cands[0]
+        keys = []
+        dy, dx = my - bl.y, mx - bl.x
+        while dy or dx:
+            sy, sx = (dy > 0) - (dy < 0), (dx > 0) - (dx < 0)
+            keys.append({(-1, 0): 'k', (1, 0): 'j', (0, -1): 'h', (0, 1): 'l', (-1, -1): 'y', (-1, 1): 'u',
+                         (1, -1): 'b', (1, 1): 'n'}[(sy, sx)])
+            dy -= sy
+            dx -= sx
+        self.log(f'CLOUD: centering on the {mon.mname} at {(int(my), int(mx))}')
+        for k in keys:
+            self.type_text(k)
+        self.type_text('.')
+
     @utils.debug_log('soko_exit_break')
     @Strategy.wrap
     def soko_exit_break(self):
@@ -5033,6 +5061,12 @@ class Agent:
                 # in Minetown (or with the Watch in view) a ray or an area scroll can hit the Watch (a
                 # scroll of earth dropped a boulder on a watch captain): only the potions, which touch us
                 watch = combat.fight_heur.missiles_risk_the_watch(self)
+                # (2026-10-10) an intact Elbereth that every adjacent monster respects is holding: no random zaps or
+                # scrolls from it (hunt14 s10987: a stinking cloud read at 2 HP drove us off a working Elbereth)
+                if jf_config.LR_TRUST_ELBERETH and (self.inventory.engraving_below_me or '').lower() == 'elbereth' and \
+                        not any(self.global_logic.dive._ignores_elbereth(m[3]) for m in self.get_visible_monsters()
+                                if max(abs(m[1] - y), abs(m[2] - x)) <= 1):
+                    watch = True   # suppresses the zap and read loops below; potions stay allowed
                 for item in items:
                     if item.category == nh.WAND_CLASS and not item.is_unambiguous() and not watch and \
                             not self.inventory.is_known_empty(item) and item.comment != 'EMPT':
@@ -5059,6 +5093,7 @@ class Agent:
                         with self.atom_operation():
                             self.step(A.Command.READ)
                             self.type_text(self.inventory.items.get_letter(item))
+                            self.answer_cloud_prompt()
                         return
 
         # if self.inventory.engraving_below_me.lower() != 'elbereth' and self.can_engrave() and \
