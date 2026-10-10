@@ -2482,7 +2482,8 @@ class GlobalLogic:
                 lv = max(lv, table[max(keys)] if keys else 1)
                 self._grind_floor = max(getattr(self, '_grind_floor', 1), lv)
             # sticky: an XL gain doesn't send the grind back up to the slow level (hunt4: back to Dlvl 1 at XL 4)
-            lv = max(lv, getattr(self, '_grind_floor', 1))
+            if xl < 5:   # from XL 5 the table's levels apply (Dlvl 3 at XL 7 tested worse)
+                lv = max(lv, getattr(self, '_grind_floor', 1))
         return lv
 
     _MB_TOOLS = ('blindfold', 'towel')
