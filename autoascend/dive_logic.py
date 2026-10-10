@@ -1612,6 +1612,21 @@ class DiveLogic:
             seen = getattr(self, '_fast_killer_seen', None)
             vigil = seen is not None and bl.time - seen[0] <= 20 and bl.hitpoints < 0.9 * bl.max_hitpoints and \
                 (agent.inventory.engraving_below_me or '').lower() == 'elbereth' and not agent.character.prop.blind
+            # (2026-10-10) the engraving got smudged ('[l erc?h' after an ochre jelly engulfed us) with the fast killer
+            # next to us: write it again instead of trading blows (hunt4 s10920: 48 -> 0 HP vs a leocrotta in 2 turns)
+            fh = getattr(self, '_fast_hostile_seen', None)
+            fk_adj = fh is not None and bl.time - fh[0] <= 2 and any(
+                getattr(m[3], 'mname', '') == fh[1] and utils.adjacent((m[1], m[2]), (bl.y, bl.x))
+                for m in agent.get_visible_monsters())
+            if jf_config.VIGIL_REENGRAVE and fk_adj and not vigil and bl.hitpoints < 0.6 * bl.max_hitpoints and \
+                    (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and \
+                    not agent.elbereth_blocked() and agent.can_engrave() and not agent.character.prop.blind:
+                yield True
+                self._elbereth_resting = True
+                agent.log(f'ELBERETH vigil: re-engraving next to the {fh[1]} '
+                          f'(engraving {(agent.inventory.engraving_below_me or "")!r}, HP {bl.hitpoints}/{bl.max_hitpoints})')
+                agent.engrave('Elbereth')
+                return
         if vigil:
             if not getattr(self, '_vigil_logged', None) == (seen[1], seen[0] // 20):
                 self._vigil_logged = (seen[1], seen[0] // 20)

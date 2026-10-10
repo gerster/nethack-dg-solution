@@ -792,3 +792,4 @@ EAT_BEFORE_RISKY_PRAYER = True   # hunger: eat carried food instead of praying <
 MATTOCK_KEEP_SHIELD = True   # take the shield off to dig with a mattock, don't drop it
 GRIND_STAGNANT = 3000   # grind one level deeper (max Dlvl 3) after this many turns without an XL gain
 SOKO_EXIT_BREAK = True   # diving out of a dropped Sokoban level sealed by boulders: break one on the way to '>'
+VIGIL_REENGRAVE = True   # fast Elbereth-respecting killer adjacent + smudged engraving: write Elbereth again
