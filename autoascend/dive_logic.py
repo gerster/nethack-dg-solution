@@ -1625,6 +1625,15 @@ class DiveLogic:
                     for m in agent.get_visible_monsters())
             except Exception:  # noqa: BLE001
                 fk_adj = False
+            # at most 3 re-engraves per 50 turns, then a 100-turn pause (hunt7: 600 turns re-engraving next to a gray
+            # unicorn while HP kept falling -- if writing doesn't stop the damage, fight)
+            rh = [t for t in self.__dict__.setdefault('_reengrave_t', []) if bl.time - t <= 50]
+            self._reengrave_t = rh
+            if len(rh) >= 3:
+                self._reengrave_off = bl.time + 100
+                self._reengrave_t = []
+            if bl.time < getattr(self, '_reengrave_off', -1):
+                fk_adj = False
             if jf_config.VIGIL_REENGRAVE and fk_adj and not vigil and bl.hitpoints < 0.6 * bl.max_hitpoints and \
                     (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and \
                     not agent.elbereth_blocked() and agent.can_engrave() and not agent.character.prop.blind:
@@ -1632,6 +1641,7 @@ class DiveLogic:
                 self._elbereth_resting = True
                 agent.log(f'ELBERETH vigil: re-engraving next to the {fh[1]} '
                           f'(engraving {(agent.inventory.engraving_below_me or "")!r}, HP {bl.hitpoints}/{bl.max_hitpoints})')
+                self._reengrave_t.append(bl.time)
                 agent.engrave('Elbereth')
                 return
         if vigil:
