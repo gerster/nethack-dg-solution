@@ -2289,7 +2289,7 @@ class Agent:
                     if 'direction' in (self.single_message or self.message or ''):
                         self.direction(self.calc_direction(self.blstats.y, self.blstats.x, y, x))
                 self.log(f'UNLOCK door at {(y, x)} with {tool.text!r}: {(self.message or "")[:80]!r}')
-                if 'succeed in unlocking' in (self.message or '') or 'This door is not locked' in (self.message or ''):
+                if 'succeed in unlocking' in (self.message or '') or 'succeed in picking the lock' in (self.message or '') or 'This door is not locked' in (self.message or ''):
                     try:
                         self.open_door(y, x)   # open it now -- the next kick call would re-lock it ('Lock it?')
                     except (AssertionError, AgentPanic):
