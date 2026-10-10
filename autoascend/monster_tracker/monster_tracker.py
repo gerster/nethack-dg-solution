@@ -7,7 +7,7 @@ from nle.nethack import actions as A
 from .kernels import figure_out_monster_movement
 from .. import utils
 from ..exceptions import AgentPanic
-from ..glyph import C, G
+from ..glyph import C, G, MON
 
 
 class MonsterTracker:
@@ -110,5 +110,19 @@ class MonsterTracker:
                     near = np.s_[max(sy - 1, 0):sy + 2, max(sx - 1, 0):sx + 2]
                     self.peaceful_monster_mask[near] |= unseen[near] & self.monster_mask[near]
 
+        # (2026-10-10) a monster that attacks us is not peaceful, whatever we inferred before: hunt15 s10991's own
+        # housecat went feral and bit it to death on Dlvl 1 while the bot, treating it as friendly, kept searching
+        m = self.agent.message or ''
+        if self.peaceful_monster_mask.any() and m:
+            import re as _re
+            attackers = set(_re.findall(r'The ([a-z][a-z -]*?) (?:bites|hits|kicks|claws|stings|butts|touches|'
+                                        r'smites|swings|thrusts|scratches|lashes|zaps)', m))
+            if attackers:
+                y0, x0 = self.agent.blstats.y, self.agent.blstats.x
+                for y in range(max(y0 - 1, 0), min(y0 + 2, self.peaceful_monster_mask.shape[0])):
+                    for x in range(max(x0 - 1, 0), min(x0 + 2, self.peaceful_monster_mask.shape[1])):
+                        if self.peaceful_monster_mask[y, x] and MON.is_monster(self.agent.glyphs[y, x]) and \
+                                MON.permonst(self.agent.glyphs[y, x]).mname in attackers:
+                            self.peaceful_monster_mask[y, x] = False
         assert (~self.peaceful_monster_mask | self.monster_mask).all()
         self._last_glyphs = self.agent.glyphs.copy()

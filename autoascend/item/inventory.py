@@ -564,13 +564,22 @@ class Inventory:
             yield ' '
         assert not items
 
+    def _look(self):
+        """':' -- except blind and gloveless (look_here feels the pile: a cockatrice corpse petrifies)."""
+        if jf_config.BLIND_NO_LOOK and self.agent.character.prop.blind and self.items.gloves is None:
+            return
+        self.agent.step(A.Command.LOOK)
+
     def get_items_below_me(self, assume_appropriate_message=False):
         # (bug fix 2026-09-29) blind and gloveless, LOOK feels the pile (invent.c look_here -> feel_cockatrice): near a
         # square marked for a cockatrice corpse, don't look -- rep2 s91386 was stoned feeling one
         ag = self.agent
         if ag.character.prop.blind and self.items.gloves is None:
             y0, x0 = ag.blstats.y, ag.blstats.x
-            if (ag.current_level().petrify_until[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2] > ag.blstats.time).any():
+            # (2026-10-10) any square: a raven blinded disc133 s22823 next to a chickatrice corpse it never saw, then
+            # ':' felt it -- 'Touching the chickatrice corpse is a fatal mistake...'
+            if jf_config.BLIND_NO_LOOK or \
+                    (ag.current_level().petrify_until[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2] > ag.blstats.time).any():
                 self.items_below_me = []
                 self.letters_below_me = []
                 self.engraving_below_me = ''
@@ -578,11 +587,11 @@ class Inventory:
         with self.agent.panic_if_position_changes():
             with self.agent.atom_operation():
                 if not assume_appropriate_message:
-                    self.agent.step(A.Command.LOOK)
+                    self._look()
                 elif 'Things that are here:' in self.agent.popup or \
                         re.search('There are (several|many) objects here\.', self.agent.message):
                     # LOOK is necessary even when 'Things that are here' popup is present for some very rare cases
-                    self.agent.step(A.Command.LOOK)
+                    self._look()
 
                 if 'Something is ' in self.agent.message and 'You read: "' in self.agent.message:
                     index = self.agent.message.index('You read: "') + len('You read: "')
@@ -890,7 +899,7 @@ class Inventory:
                         self.items_below_me = self.letters_below_me = self.engraving_below_me = None  # stale: look again
                     if os.environ.get("JF_FOOD_DEBUG") == "1":
                         self.agent.step(A.Command.ESC)
-                        self.agent.step(A.Command.LOOK)
+                        self._look()
                         here = (self.agent.message or '') + ' | ' + ' / '.join(self.agent.popup or [])[:200]
                         self.agent.log(f'FOODDBG at {(self.agent.blstats.y, self.agent.blstats.x)} wanted {item.text!r} '
                                        f'below_me={[i.text for i in self.items_below_me]} game_eat={said!r} '
@@ -1477,7 +1486,7 @@ class Inventory:
         def smsg():
             return self.agent.single_message
 
-        self.agent.step(A.Command.LOOK)
+        self._look()
         if msg() != 'You see no objects here.':
             return None
         # if 'written' in msg() or 'engraved' in msg() or 'see' not in msg() or 'read' in msg():
@@ -1520,7 +1529,7 @@ class Inventory:
             # assert msg().strip() in '', msg()
 
             # check if the written 'x' is visible when looking
-            self.agent.step(A.Command.LOOK)
+            self._look()
             if 'Something is written here in the dust.' in msg() \
                     and 'You read: "x"' in msg():
                 break

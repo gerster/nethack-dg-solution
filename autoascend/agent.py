@@ -1989,7 +1989,10 @@ class Agent:
         # left every Dlvl-1 grind Fainting for hundreds of turns and praying at Fainting on a 400-turn
         # gap (failures, level drain, starvation). With EARLY_FIXES pray at Weak from a 900-turn gap
         # (rnz(350) failure risk ~6%) instead of fainting first.
-        return 900 if jf_config.EARLY_FIXES else self.SAFE_HUNGER_PRAYER_GAP
+        # (2026-10-10) 1000: 21% of hunt games had a failed prayer, 15 of 20 first failures at gaps 901-980 (disc128:
+        # 750-1000 fail 7%, 1000-1250 4%); 18 of those 20 games died within 3000 turns. STARVE_DEADLINE still prays
+        # before eat.c's starvation line.
+        return jf_config.HUNGER_PRAYER_MIN_GAP if jf_config.EARLY_FIXES else self.SAFE_HUNGER_PRAYER_GAP
 
     def _food_first(self):
         """Plenty of food carried (e.g. bought): eat it rather than risk a hunger prayer below FOOD_FIRST_GAP
@@ -3973,6 +3976,19 @@ class Agent:
                     self.zap(wand, self.calc_direction(y0, x0, y, x))
                 except (AgentPanic, AssertionError) as e:
                     self.log(f'UNBOX zap failed: {e}')
+                return
+            # (2026-10-10) pray.c stuck_in_wall(): all 8 neighbours rock/wall or unpushable boulders is a major trouble
+            # (TROUBLE_STUCK_IN_WALL) -- the god teleports us out, even on a no-teleport level. disc133 s10xxx sat 30000
+            # turns boxed in on Sokoban's top level with no pick or wand of striking.
+            lvl_ = self.current_level()
+            walled = all(not (0 <= yy < lvl_.objects.shape[0] and 0 <= xx < lvl_.objects.shape[1]) or
+                         self.glyphs[yy, xx] in G.BOULDER or
+                         (not lvl_.walkable[yy, xx] and lvl_.objects[yy, xx] not in G.DOORS)
+                         for yy in range(y0 - 1, y0 + 2) for xx in range(x0 - 1, x0 + 2) if (yy, xx) != (y0, x0))
+            if jf_config.UNBOX_PRAY and walled and self.is_safe_to_pray(500):
+                self._pray_reason = 'stuck in wall (boxed in)'
+                self.log('UNBOX walled in on all 8 sides with no way to break out: praying (TROUBLE_STUCK_IN_WALL)')
+                self.pray()
                 return
             self.log('UNBOX no boulder moved and no usable pick')
             return

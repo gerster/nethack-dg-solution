@@ -798,3 +798,6 @@ REGEN_CONSECUTIVE = True   # regeneration ID: count only heals on consecutive tu
 FEYE_MELEE_STRICT = True   # floating-eye melee only boxed in, >= 1000 turns, no other hostile for 100 turns, full HP
 UNSEEN_LOSING = True   # heavy damage from an unseen attacker ('It hits!') counts as a losing fight
 LR_TRUST_ELBERETH = True   # last resort: no unknown zaps/reads while an intact Elbereth holds every adjacent monster
+BLIND_NO_LOOK = True   # never ':' (feel the floor) while blind without gloves: cockatrice corpses petrify
+HUNGER_PRAYER_MIN_GAP = 1000   # was 900 (EARLY_FIXES): 900-1000 gaps fail ~7%
+UNBOX_PRAY = True   # boxed in by rock/boulders on all 8 sides, no tools: pray (TROUBLE_STUCK_IN_WALL)
