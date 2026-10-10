@@ -8,6 +8,7 @@ ADOPTED_ENV = {
     'JF_DITCH_PET': '1',
     'JF_EAT_FIX': '1',
     'JF_EAT_WHEN_HUNGRY': '1',
+    'JF_ARMOR_RISK': '1',   # (2026-10-10, itemmistakes.py) plain armour of unknown BUC is worn into empty slots / for +2 AC
     'JF_ELBERETH_BURN': '1',
     'JF_ENGRAVE_FIX': '1',
     'JF_FEYE_RANGED': '1',

@@ -1151,7 +1151,8 @@ class GlobalLogic:
         act = None
         wep = agent.inventory.items.main_hand
         ew = self._known(nh.SCROLL_CLASS, ('enchant weapon',))
-        if ew and wep is not None and wep.is_weapon() and (wep.modifier is not None and wep.modifier <= 5):
+        # unknown enchantment counts as safe: mkobj.c weapons are +0 most of the time (itemmistakes: 16 games carried EW)
+        if ew and wep is not None and wep.is_weapon() and (wep.modifier is None or wep.modifier <= 5):
             act = ('read', ew[0], f'enchant weapon on {wep.text!r}')
         rc = self._known(nh.SCROLL_CLASS, ('remove curse',))
         if act is None and rc and (getattr(agent, '_punished', False) or any(
@@ -1165,13 +1166,13 @@ class GlobalLogic:
         if act is None and mm and bl.depth >= 5 and not utils.isin(lvl.objects, G.STAIR_DOWN).any() and \
                 bl.time - getattr(self, '_iu_level_since', {}).setdefault(lvl.key(), bl.time) > 300:
             act = ('read', mm[0], 'magic mapping (no down stairs found)')
-        if act is None and jf_config.ITEM_USE_V3:
+        if act is None and jf_config.ITEM_USE:
             idn = self._known(nh.SCROLL_CLASS, ('identify',))
             unknown_good = [i for i in agent.inventory.items if not i.is_unambiguous() and i.category in
                             (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS)]
             if idn and unknown_good:
                 act = ('read', idn[0], 'identify (unknown items carried)')
-        if act is None and jf_config.ITEM_USE_V3:
+        if act is None and jf_config.ITEM_USE:
             ea = self._known(nh.SCROLL_CLASS, ('enchant armor',))
             worn = [i for i in agent.inventory.items if i.is_armor() and i.equipped]
             if ea and worn and all(i.modifier is None or i.modifier <= (5 if 'elven' in (i.text or '') else 3)
