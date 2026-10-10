@@ -3776,8 +3776,9 @@ class Agent:
             from . import item_values
             junk = [i for i in self.inventory.items if not i.equipped and
                     i.category in (nh.TOOL_CLASS, nh.WEAPON_CLASS, nh.ARMOR_CLASS) and
-                    not i.is_possible_container() and not i.is_container() and item_values.value(i) <= 3 and
-                    i.shop_status != Item.UNPAID and i.unit_weight(with_content=False) <= 30]
+                    not i.is_possible_container() and not i.is_container() and item_values.value(i) < 8 and
+                    i.shop_status != Item.UNPAID and i.unit_weight(with_content=False) <= 400 and
+                    i.status != Item.CURSED]   # hunt8 s10946: one dagger thrown, nothing else allowed, melee, dead
             ammo = min(junk, key=lambda i: (item_values.value(i), i.unit_weight(with_content=False)), default=None)
         if ammo is not None and not self.character.prop.polymorph and \
                 not self.monster_tracker.peaceful_monster_mask[y, x] and self.glyphs[y, x] not in G.PETS:
