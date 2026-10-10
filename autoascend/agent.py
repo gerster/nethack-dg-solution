@@ -3107,6 +3107,20 @@ class Agent:
         thr = jf_config.FIGHT_OUTLOOK_BELOW
         if thr is None:
             return False
+        # (2026-10-10) an unseen attacker ('It hits!') has no outlook: hunt11 s10967 went 88 -> 0 HP in 4 turns on Dlvl 2
+        # without Elbereth or a wand. Heavy recent damage from 'It' counts as losing.
+        m = self.message or ''
+        if jf_config.UNSEEN_LOSING and re.search(r'\bIt (hits|bites|stings|butts|kicks|claws|touches|smites)', m):
+            self._unseen_hit_t = self.blstats.time
+        if jf_config.UNSEEN_LOSING and self.blstats.time - getattr(self, '_unseen_hit_t', -99) <= 2:
+            hist = getattr(getattr(self.global_logic, 'dive', None), '_hp_history', None) or []
+            old = [h for t_, h in hist if self.blstats.time - 3 <= t_ < self.blstats.time]
+            if old and max(old) - self.blstats.hitpoints >= 0.2 * self.blstats.max_hitpoints and \
+                    self.blstats.hitpoints < 0.7 * self.blstats.max_hitpoints:
+                if getattr(self, '_outlook_logged', None) != self.blstats.time:
+                    self._outlook_logged = self.blstats.time
+                    self.log(f'OUTLOOK losing: unseen attacker, {max(old) - self.blstats.hitpoints} HP in 3 turns')
+                return True
         o = self.fight_outlook()
         if o is not None and o < thr:
             if getattr(self, '_outlook_logged', None) != self.blstats.time:
