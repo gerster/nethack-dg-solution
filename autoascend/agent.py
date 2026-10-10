@@ -3729,6 +3729,10 @@ class Agent:
         _, y, x, _, _ = eyes[0]
         self._feye_block_since = (here, bl.time - 290)   # keep swinging (~every 10 turns) until it's gone
         self.log(f'FEYE_BLOCKER pinned {bl.time - st[1]} turns next to the floating eye at {(y, x)}: attacking it')
+        # (2026-10-10) blindfold / throw first -- hunt1 s10906 meleed with a dagger at the ready and 3 orcish daggers in
+        # the pack, was frozen and killed by hill orcs
+        if self._feye_safe_attack(y, x):
+            return
         with self.atom_operation():
             self.step(A.Command.FIGHT)
             self.direction(y, x)
