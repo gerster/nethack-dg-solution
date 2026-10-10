@@ -937,6 +937,31 @@ class GlobalLogic:
             except Exception as e:  # noqa: BLE001
                 self.agent.log(f'ALTAR pickup back failed: {type(e).__name__}: {str(e)[:80]}')
 
+    def _test_on_elbereth(self, what):
+        """(2026-10-09, early_deaths.md B') TEST_ON_ELBERETH: use-tests that can leave us helpless (paralysis / sleeping
+        potion, restful sleep / strangulation amulet, a sleep ring) only on a fresh Elbereth: 3 early deaths came from a
+        bat or kitten arriving while the bot lay paralysed or asleep after a test. Returns False when it couldn't."""
+        agent = self.agent
+        if not jf_config.TEST_ON_ELBERETH:
+            return True
+        if (agent.inventory.engraving_below_me or '').lower() == 'elbereth':
+            return True
+        try:
+            agent.engrave('Elbereth')
+            agent.inventory.get_items_below_me()
+        except (AgentChangeStrategy, AgentFinished):
+            raise
+        except AgentPanic:
+            return False
+        ok = (agent.inventory.engraving_below_me or '').lower() == 'elbereth'
+        if not ok:
+            self._elb_test_fail_until = int(agent.blstats.time) + 200   # don't re-engrave every call
+        agent.log(f'TEST on Elbereth for {what}: {"ok" if ok else "engraving failed, skipped"}')
+        return ok
+
+    def _elb_test_cooldown(self):
+        return jf_config.TEST_ON_ELBERETH and self.agent.blstats.time < getattr(self, '_elb_test_fail_until', -1)
+
     @utils.debug_log('regen_ring_manage')
     @Strategy.wrap
     def regen_ring_manage(self):
@@ -1253,9 +1278,11 @@ class GlobalLogic:
                       agent.is_safe_to_pray())), None)
         # (2026-10-09) buc_seen: item_manager rewrites unknown BUC to UNCURSED, so every unknown amulet passed the
         # 'uncursed' test -- disc94 s10449 put one on 76 turns after a prayer: cursed strangulation, dead at Dlvl 3
-        if cand is None:
+        if cand is None or self._elb_test_cooldown():
             yield False
         yield True
+        if not self._test_on_elbereth('amulet'):
+            return
         letter = agent.inventory.items.get_letter(cand)
 
         def gen():
@@ -1350,11 +1377,13 @@ class GlobalLogic:
                     continue
                 cands.append((99, i))
                 break
-        if not cands:
+        if not cands or (self._elb_test_cooldown() and not min(cands, key=lambda c: c[0])[1].is_unambiguous()):
             yield False
         yield True
         ring = min(cands, key=lambda c: c[0])[1]
         trial_ring = not ring.is_unambiguous()
+        if trial_ring and not self._test_on_elbereth('ring'):
+            return
         letter = agent.inventory.items.get_letter(ring)
 
         def gen():
@@ -1630,9 +1659,11 @@ class GlobalLogic:
         pot = next((i for i in agent.inventory.items
                     if i.category == nh.POTION_CLASS and not i.is_unambiguous() and i.status != Item.CURSED and
                     (i.text or '').split(' (')[0].split(' ', 1)[-1] not in done), None)
-        if pot is None:
+        if pot is None or self._elb_test_cooldown():
             yield False
         yield True
+        if not self._test_on_elbereth('quaff'):
+            return
         look = (pot.text or '').split(' (')[0].split(' ', 1)[-1]
         done.add(look)
         agent.log(f'QUAFF testing {pot.text!r}')

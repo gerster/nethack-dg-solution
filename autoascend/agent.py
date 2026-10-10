@@ -1612,7 +1612,8 @@ class Agent:
             return False
         # (ours) JF_SOKO_DIGBREAK: a broken Sokoban boulder costs Luck -1 (trap.c sokoban_guilt); praying at Luck < 0
         # angers the god (pray.c can_pray p_type 1 -> angrygods). Luck times out toward 0 at moves % 600 == 0.
-        if self.blstats.time < getattr(self, '_luck_penalty_until', -1):
+        if self.blstats.time < getattr(self, '_luck_penalty_until', -1) and \
+                not (certain_death and jf_config.CERTAIN_DEATH_LUCK_BYPASS):
             return False
         # certain_death (stoning, sliming, ...): a prayer that may fail beats dying, so the holds below
         # don't apply (an s10 dive was petrified during its dwarf-hunt hold; half the time the kill
@@ -3506,6 +3507,10 @@ class Agent:
         Only with no other hostile within 7 squares and HP >= 50%."""
         if not jf_config.FEYE_BLOCKER or self.character.prop.blind or self.character.prop.polymorph:
             yield False
+        # (2026-10-09, early_deaths.md B) only in Sokoban (no other way through): elsewhere 4 early deaths came from
+        # this melee -- frozen up to 127 turns, killed by a bat/kitten/hobbit; outside Sokoban go around or leave
+        if jf_config.FEYE_BLOCKER_SOKO_ONLY and self.current_level().dungeon_number != Level.SOKOBAN:
+            yield False
         bl = self.blstats
         here = (*self.current_level().key(), bl.y, bl.x)
         st = getattr(self, '_feye_block_since', None)
@@ -4282,7 +4287,10 @@ class Agent:
                 # a non-cursed amulet comes straight off with R; only a cursed one needs the prayer.
                 amu = next((i for i in self.inventory.items if i.category == nh.AMULET_CLASS and i.equipped), None)
                 tried = self.__dict__.setdefault('_strangle_remove_tried', set())
-                if amu is not None and amu.status != Item.CURSED and self.blstats.time not in tried:
+                # (2026-10-09, early_deaths.md B') one try only: 'You can't. It is cursed.' and the next turns went to more
+                # remove attempts instead of the prayer (s10426) -- 6 turns to live
+                if amu is not None and amu.status != Item.CURSED and not getattr(self, '_strangle_cursed', False) and \
+                        not tried:
                     yield True
                     tried.add(self.blstats.time)
                     letter = self.inventory.items.get_letter(amu)
@@ -4294,6 +4302,8 @@ class Agent:
                     with self.atom_operation():
                         self.step(A.Command.REMOVE, gen())
                     self.log(f'EMERGENCY strangulation: removing {amu.text!r} -> {(self.message or "")[:80]!r}')
+                    if 'cursed' in (self.message or ''):
+                        self._strangle_cursed = True
                     self.inventory.items.update(force=True)
                     return
             if self.current_level().dungeon_number != 1 and self.is_safe_to_pray(100, certain_death=True):

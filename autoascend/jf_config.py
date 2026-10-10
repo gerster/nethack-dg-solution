@@ -742,6 +742,9 @@ READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a
 # (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
 SPARE_COALIGNED_UNICORN = True   # never melee the co-aligned unicorn (-5 Luck)
 SINK_SELECTIVE = True   # sink only duplicate / trial-silent / cursed / 100 zm rings
+TEST_ON_ELBERETH = True   # quaff/amulet/ring use-tests only standing on Elbereth
+CERTAIN_DEATH_LUCK_BYPASS = True   # strangling/stoning: pray even inside a Luck-penalty window
+FEYE_BLOCKER_SOKO_ONLY = True   # the floating-eye melee only in Sokoban
 GOAL_KEEP = False   # disc105 vs disc106: turns -8% -> -3%, Soko 51 -> 55 with it off (dagger cap 10 likely); redo without the cap
 GOAL_DAGGER_CAP = 10
 POWER_CORPSES = True   # detour for wraith / floating eye (until telepathic) / giant corpses when safe
