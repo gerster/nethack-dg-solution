@@ -782,6 +782,24 @@ class Agent:
                     self.log(f'INTRINSIC {name} at T{int(self.blstats.time)}')
         if 'You fall asleep' in (self.single_message or '') and getattr(self, 'blstats', None) is not None:
             self._fell_asleep_t = int(self.blstats.time)   # SLEEPY_AMULET (amulet of restful sleep, audit gap 9)
+        # (2026-10-09, docs/item_goals.md) GOALS: goal items held every 1000 turns and on each new level; LOST when one
+        # that was held disappears (counted by goals tracking in howdoing / batch scripts)
+        if getattr(self, 'blstats', None) is not None and getattr(self, 'inventory', None) is not None:
+            key = (int(self.blstats.time) // 1000, int(self.blstats.dungeon_number), int(self.blstats.level_number))
+            if key != getattr(self, '_goals_key', None):
+                self._goals_key = key
+                try:
+                    gl = self.global_logic
+                    have = sorted({i.objs[0].name for i in self.inventory.items if i.is_unambiguous() and
+                                   (i.objs[0].name in gl._GOAL_NAMES or
+                                    (i.category == nh.WAND_CLASS and i.objs[0].name in gl._GOAL_WANDS))})
+                    prev = getattr(self, '_goals_have', set())
+                    lost = sorted(prev - set(have))
+                    self._goals_have = set(have)
+                    self.log(f'GOALS have={have} gold={int(self.blstats.gold)} xl={int(self.blstats.experience_level)}'
+                             + (f' LOST={lost}' if lost else ''))
+                except Exception:  # noqa: BLE001
+                    pass
         if jf_config.REGEN_RING and getattr(self, 'blstats', None) is not None and \
                 getattr(self, 'inventory', None) is not None:
             try:
