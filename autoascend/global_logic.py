@@ -2480,6 +2480,9 @@ class GlobalLogic:
             elif t - last[1] >= jf_config.GRIND_STAGNANT:
                 lv = min(3, lv + 1 + (t - last[1] - jf_config.GRIND_STAGNANT) // jf_config.GRIND_STAGNANT)
                 lv = max(lv, table[max(keys)] if keys else 1)
+                self._grind_floor = max(getattr(self, '_grind_floor', 1), lv)
+            # sticky: an XL gain doesn't send the grind back up to the slow level (hunt4: back to Dlvl 1 at XL 4)
+            lv = max(lv, getattr(self, '_grind_floor', 1))
         return lv
 
     _MB_TOOLS = ('blindfold', 'towel')
