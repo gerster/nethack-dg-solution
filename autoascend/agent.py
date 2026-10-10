@@ -4541,6 +4541,34 @@ class Agent:
         # kills from well above the critical-HP gate (disc17 s10278: a leocrotta, 76/113 -> dead in ~2 turns). With a
         # known instant escape and the adjacent monsters' expected damage (escalation.their_dpt: mhitu.c to-hit x
         # attacks x speed) able to kill within EARLY_ESCAPE_TTD turns, leave now: dig down, else teleport.
+        # (2026-10-10, David: 'did you even fix the item stuff?') ESCDIAG: why a known escape isn't used -- every turn with
+        # HP < 60%, a hostile adjacent and a known digging wand / teleport scroll or wand, log each gate's value
+        if os.environ.get('JF_ESCDIAG') == '1' and self.blstats.hitpoints * 10 < self.blstats.max_hitpoints * 6:
+            try:
+                _y, _x = self.blstats.y, self.blstats.x
+                _adj = [m for m in self.get_visible_monsters() if utils.adjacent((m[1], m[2]), (_y, _x))]
+                _esc = [i.object.name + ('/w' if i.category == nh.WAND_CLASS else '/s') for i in self.inventory.items
+                        if i.is_unambiguous() and i.category in (nh.WAND_CLASS, nh.SCROLL_CLASS) and
+                        i.object.name in ('digging', 'teleportation') and
+                        not (i.category == nh.WAND_CLASS and (self.inventory.is_known_empty(i) or i.comment == 'EMPT'))]
+                if _adj and _esc and getattr(self, '_escdiag_t', -1) != self.blstats.time:
+                    self._escdiag_t = self.blstats.time
+                    import escalation as _esc_mod
+                    _dpt = sum(_esc_mod.their_dpt(m[3].mname, self.blstats.armor_class) for m in _adj)
+                    try:
+                        _lose = self.losing_fight()
+                    except Exception:  # noqa: BLE001
+                        _lose = None
+                    self.log(f'ESCDIAG hp={self.blstats.hitpoints}/{self.blstats.max_hitpoints} esc={_esc} '
+                             f'adj={[m[3].mname for m in _adj]} dpt={_dpt:.1f} crit={self._critically_low_hp()} '
+                             f'cap={self.blstats.carrying_capacity} poly={poly_buffer} '
+                             f'hp<75={self.blstats.hitpoints * 4 < self.blstats.max_hitpoints * 3} losing={_lose} '
+                             f'ttd_ok={self.blstats.hitpoints < jf_config.EARLY_ESCAPE_TTD * _dpt} '
+                             f'shop={bool(self.current_level().shop[_y, _x])} inst_ok={self._instant_escape_ok()} '
+                             f'dig_ok={self._dig_down_possible()} tele_ok={self._teleport_possible()} '
+                             f'lvl={self.current_level().key()} since_last={self.blstats.time - getattr(self, "_early_escape_turn", -99)}')
+            except Exception as _e:  # noqa: BLE001
+                self.log(f'ESCDIAG failed: {type(_e).__name__}: {_e}')
         if jf_config.EARLY_ESCAPE and not self._critically_low_hp() and self.blstats.carrying_capacity < 4 and \
                 not poly_buffer and (self.blstats.hitpoints * 4 < self.blstats.max_hitpoints * 3 or
                                      (jf_config.ESCAPE_CROWD and self.losing_fight())) and \
