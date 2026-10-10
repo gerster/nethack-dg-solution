@@ -2320,6 +2320,14 @@ class Agent:
                          f'poly={poly} legs={self.blstats.time < getattr(self, "_wounded_legs_until", -1)} items {heavy}')
 
     def kick(self, y, x=None):
+        # (2026-10-10) never kick (or unlock) the door of a closed shop: hunt5 s10926 read 'Closed for inventory', then a
+        # caller without explore1's sign check kicked it ('How dare you break my door?') and the shopkeeper killed it
+        if x is not None and jf_config.SHOP_DOOR_GUARD and self.glyphs[y, x] in G.DOOR_CLOSED and \
+                utils.engraving_could_be(self.inventory.engraving_below_me or '', 'Closed for inventory'):
+            lv = self.current_level()
+            lv.forbidden_until[y, x] = self.blstats.time + 100000
+            self.log(f'SHOP closed for inventory: not kicking the door at {(y, x)}; the door is off limits')
+            raise AgentPanic('closed shop door')
         # (2026-10-10, docs/soko_zoo.md #2) QUIET_UNLOCK: a kick wakes everything nearby (dokick.c wake_nearby) -- the
         # Sokoban zoo woke at once, a pyrolisk took 92 -> 25 HP; a key / lock pick / credit card opens the door
         # silently (lock.c pick_lock, a few turns). Locked doors are only kicked when we carry none.
