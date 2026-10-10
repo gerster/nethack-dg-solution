@@ -3767,7 +3767,8 @@ class Agent:
             # any junk: a thrown non-weapon still does 1-2 (dmgval), a floating eye has ~9 HP (hunt7 s10941: meleed it,
             # frozen 30+ turns, a hobbit beat it to death from 77 HP)
             from . import item_values
-            junk = [i for i in self.inventory.items if not i.equipped and i.category not in (nh.COIN_CLASS,) and
+            junk = [i for i in self.inventory.items if not i.equipped and
+                    i.category in (nh.TOOL_CLASS, nh.WEAPON_CLASS, nh.ARMOR_CLASS, nh.GEM_CLASS, nh.ROCK_CLASS) and
                     not i.is_possible_container() and not i.is_container() and item_values.value(i) <= 3 and
                     i.shop_status != Item.UNPAID and i.unit_weight(with_content=False) <= 30]
             ammo = min(junk, key=lambda i: (item_values.value(i), i.unit_weight(with_content=False)), default=None)
