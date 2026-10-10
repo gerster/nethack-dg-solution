@@ -967,9 +967,11 @@ class GlobalLogic:
     # disc111 game memory: known to the bot and unused at death (396 games): wand of striking 101, magic missile 70,
     # enchant weapon 62, speed monster 44, remove curse 38, healing potions 53, fire/cold 43, magic mapping 22.
 
-    def _known(self, cls, names, *, wand=False):
+    def _known(self, cls, names, *, wand=False, top=False):
+        # top: only the main pack -- in a fight there's no turn to spare taking a wand out of a bag (iusm1: zap
+        # asserted on a wand inside the bag)
         out = []
-        for i in flatten_items(self.agent.inventory.items):
+        for i in (list(self.agent.inventory.items) if top else flatten_items(self.agent.inventory.items)):
             if i.category == cls and i.is_unambiguous() and i.object.name in names and \
                     'cursed' not in (i.text or '').replace('uncursed', ''):
                 if wand and (self.agent.inventory.is_known_empty(i) or i.comment == 'EMPT'):
@@ -1007,7 +1009,7 @@ class GlobalLogic:
         except Exception:  # noqa: BLE001
             losing = False
         # 1) healing potion
-        pots = sorted(self._known(nh.POTION_CLASS, ('full healing', 'extra healing', 'healing')),
+        pots = sorted(self._known(nh.POTION_CLASS, ('full healing', 'extra healing', 'healing'), top=True),
                       key=lambda i: ('full healing', 'extra healing', 'healing').index(i.object.name))
         if pots and (frac < 0.33 or (frac < 0.5 and losing)):
             yield True
@@ -1026,7 +1028,8 @@ class GlobalLogic:
         if not (losing or (frac < 0.6 and getattr(threat[3], 'mlevel', 0) >= bl.experience_level - 2)):
             yield False
         dy, dx = threat[1] - bl.y, threat[2] - bl.x
-        wands = self._known(nh.WAND_CLASS, ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile'), wand=True)
+        wands = self._known(nh.WAND_CLASS, ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile'), wand=True,
+                            top=True)
         pref = ('striking', 'sleep', 'cold', 'fire', 'lightning', 'magic missile')
         wands = [w for w in sorted(wands, key=lambda w: pref.index(w.object.name))
                  if w.object.name == 'striking' or self._ray_safe(dy, dx)]
