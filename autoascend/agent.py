@@ -1986,6 +1986,15 @@ class Agent:
     def _eat_before_praying(self):
         if self._food_first():
             return True
+        # (2026-10-10) a hunger prayer 750-1250 turns after the last fails 2-7% of the time (rnz(350) timeout tail;
+        # disc128: ~90 failed hunger prayers in 396 games, each Luck -3 and an angry god for the rest of the game),
+        # >= 1500 ~0%. With real food in the pack, eat it instead of taking that risk (hunt2 s1090x prayed Weak at gap
+        # 1044 holding a food ration, failed, then ate the ration)
+        if jf_config.EAT_BEFORE_RISKY_PRAYER and self.last_prayer_turn is not None and \
+                self.blstats.time - self.last_prayer_turn < 1500 and \
+                any(item.category == nh.FOOD_CLASS and item.objs and item.objs[0].name != 'sprig of wolfsbane' and
+                    not item.is_corpse() and item.status != Item.CURSED for item in flatten_items(self.inventory.items)):
+            return True
         # hypothesis: at XL < 5 the emergency prayer is the only answer to a bad fight (an XL2 elite
         # game spent it on hunger at T1350 and died to a goblin at T1660 with nothing left); eat the
         # food we carry instead of praying for hunger while that weak.
