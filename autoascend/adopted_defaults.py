@@ -8,7 +8,6 @@ ADOPTED_ENV = {
     'JF_DITCH_PET': '1',
     'JF_EAT_FIX': '1',
     'JF_EAT_WHEN_HUNGRY': '1',
-    'JF_NO_RESCUE_DIVE': '1',   # (2026-10-09, early_deaths.md A) the rescue dive after a failed prayer stalled 2-5k turns, starving
     'JF_ELBERETH_BURN': '1',
     'JF_ENGRAVE_FIX': '1',
     'JF_FEYE_RANGED': '1',
