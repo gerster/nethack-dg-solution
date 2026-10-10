@@ -5145,6 +5145,7 @@ class GlobalLogic:
                 # boxed in by diagonal squeezes while carrying > 600 (jf_config.UNSQUEEZE)
                 self.agent.unsqueeze(),
                 self.agent.unbox_boulders(),
+                self.agent.soko_exit_break(),
                 self.agent.gas_escape(),
                 self.agent.unstick_blindfold(),
             ])
