@@ -962,6 +962,142 @@ class GlobalLogic:
     def _elb_test_cooldown(self):
         return jf_config.TEST_ON_ELBERETH and self.agent.blstats.time < getattr(self, '_elb_test_fail_until', -1)
 
+    # ---- (2026-10-09, David: 'we have identified lots more items and now just need to actually use them ... as a way
+    # to actively manage hp'; 'what about ring strategy? scroll of enchant armor and weapon?') ITEM_USE ------------------
+    # disc111 game memory: known to the bot and unused at death (396 games): wand of striking 101, magic missile 70,
+    # enchant weapon 62, speed monster 44, remove curse 38, healing potions 53, fire/cold 43, magic mapping 22.
+
+    def _known(self, cls, names, *, wand=False):
+        out = []
+        for i in flatten_items(self.agent.inventory.items):
+            if i.category == cls and i.is_unambiguous() and i.object.name in names and \
+                    'cursed' not in (i.text or '').replace('uncursed', ''):
+                if wand and (self.agent.inventory.is_known_empty(i) or i.comment == 'EMPT'):
+                    continue
+                out.append(i)
+        return out
+
+    def _ray_safe(self, dy, dx):
+        """A ray (magic missile, fire, cold, lightning, sleep) travels rn1(7,7) squares and bounces off walls (zap.c
+        buzz): only zap when the first wall along the line is >= 7 squares away, so the bounce can't come back."""
+        lvl = self.agent.current_level()
+        y, x = self.agent.blstats.y, self.agent.blstats.x
+        for k in range(1, 8):
+            yy, xx = y + dy * k, x + dx * k
+            if not (0 <= yy < lvl.walkable.shape[0] and 0 <= xx < lvl.walkable.shape[1]) or not lvl.walkable[yy, xx]:
+                return False
+        return True
+
+    @utils.debug_log('combat_items')
+    @Strategy.wrap
+    def combat_items(self):
+        """ITEM_USE in a fight: healing potions to keep HP up (not just at death's door) and attack wands at the most
+        dangerous adjacent monster once the fight turns (fight_outlook losing or HP < 60% against a real threat)."""
+        agent = self.agent
+        bl = agent.blstats
+        if not jf_config.ITEM_USE or agent.character.prop.polymorph or bl.time == getattr(self, '_iu_turn', -1):
+            yield False
+        adj = [m for m in agent.get_visible_monsters() if utils.adjacent((m[1], m[2]), (bl.y, bl.x)) and
+               not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+        if not adj:
+            yield False
+        frac = bl.hitpoints / max(1, bl.max_hitpoints)
+        try:
+            losing = agent.losing_fight()
+        except Exception:  # noqa: BLE001
+            losing = False
+        # 1) healing potion
+        pots = sorted(self._known(nh.POTION_CLASS, ('full healing', 'extra healing', 'healing')),
+                      key=lambda i: ('full healing', 'extra healing', 'healing').index(i.object.name))
+        if pots and (frac < 0.33 or (frac < 0.5 and losing)):
+            yield True
+            self._iu_turn = bl.time
+            pot = agent.inventory.move_to_inventory(pots[0])
+            agent.log(f'ITEMUSE heal: quaffing {pot.text!r} at hp {bl.hitpoints}/{bl.max_hitpoints} losing={losing}')
+            agent.inventory.quaff(pot)
+            return
+        # 2) attack wand at the most dangerous adjacent monster
+        try:
+            import escalation
+            threat = max(adj, key=lambda m: escalation.their_dpt(m[3].mname, bl.armor_class))
+            tdpt = escalation.their_dpt(threat[3].mname, bl.armor_class)
+        except Exception:  # noqa: BLE001
+            threat, tdpt = adj[0], 0
+        if not (losing or (frac < 0.6 and getattr(threat[3], 'mlevel', 0) >= bl.experience_level - 2)):
+            yield False
+        dy, dx = threat[1] - bl.y, threat[2] - bl.x
+        wands = self._known(nh.WAND_CLASS, ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile'), wand=True)
+        pref = ('striking', 'sleep', 'cold', 'fire', 'lightning', 'magic missile')
+        wands = [w for w in sorted(wands, key=lambda w: pref.index(w.object.name))
+                 if w.object.name == 'striking' or self._ray_safe(dy, dx)]
+        if not wands or agent.current_level().shop[bl.y, bl.x]:
+            yield False
+        yield True
+        self._iu_turn = bl.time
+        w = wands[0]
+        agent.log(f'ITEMUSE wand: zapping {w.text!r} at {threat[3].mname} (hp {bl.hitpoints}/{bl.max_hitpoints}, '
+                  f'losing={losing}, their dpt {tdpt:.1f})')
+        agent.zap(w, agent.calc_direction(bl.y, bl.x, threat[1], threat[2]))
+
+    @utils.debug_log('calm_items')
+    @Strategy.wrap
+    def calm_items(self):
+        """ITEM_USE between fights: enchant the wielded weapon (read.c: safe while spe <= 5), remove curse on cursed
+        worn gear, zap speed monster at ourselves once (zap.c: intrinsic Fast), magic mapping on a deep level whose
+        down stairs we haven't found after 300 turns, quaff gain level / gain ability."""
+        agent = self.agent
+        bl = agent.blstats
+        if not jf_config.ITEM_USE or agent.character.prop.polymorph or agent.character.prop.blind or \
+                agent.get_visible_monsters() or bl.hitpoints < 0.5 * bl.max_hitpoints or \
+                agent.current_level().dungeon_number == Level.SOKOBAN:
+            yield False
+        cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
+        if cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU):
+            yield False
+        act = None
+        wep = agent.inventory.items.main_hand
+        ew = self._known(nh.SCROLL_CLASS, ('enchant weapon',))
+        if ew and wep is not None and wep.is_weapon() and (wep.modifier is not None and wep.modifier <= 5):
+            act = ('read', ew[0], f'enchant weapon on {wep.text!r}')
+        rc = self._known(nh.SCROLL_CLASS, ('remove curse',))
+        if act is None and rc and (getattr(agent, '_punished', False) or any(
+                i.equipped and 'cursed' in (i.text or '').replace('uncursed', '') for i in agent.inventory.items)):
+            act = ('read', rc[0], 'remove curse (cursed gear)')
+        sm = self._known(nh.WAND_CLASS, ('speed monster',), wand=True)
+        if act is None and sm and not getattr(agent, '_fast_intrinsic', False):
+            act = ('zapself', sm[0], 'speed monster at self')
+        lvl = agent.current_level()
+        mm = self._known(nh.SCROLL_CLASS, ('magic mapping',))
+        if act is None and mm and bl.depth >= 5 and not utils.isin(lvl.objects, G.STAIR_DOWN).any() and \
+                bl.time - getattr(self, '_iu_level_since', {}).setdefault(lvl.key(), bl.time) > 300:
+            act = ('read', mm[0], 'magic mapping (no down stairs found)')
+        gp = self._known(nh.POTION_CLASS, ('gain level', 'gain ability'))
+        if act is None and gp:
+            act = ('quaff', gp[0], gp[0].object.name)
+        if act is None:
+            yield False
+        yield True
+        kind, item, why = act
+        item = agent.inventory.move_to_inventory(item)
+        letter = agent.inventory.items.get_letter(item)
+        agent.log(f'ITEMUSE {why}: {item.text!r}')
+        if kind == 'read':
+            with agent.atom_operation():
+                agent.step(A.Command.READ)
+                if 'What do you want to read?' in (agent.single_message or agent.message):
+                    agent.type_text(letter)
+                else:
+                    agent.step(A.Command.ESC)
+        elif kind == 'quaff':
+            agent.inventory.quaff(item)
+        else:
+            agent.zap(item, '.')
+            if 'faster' in (agent.message or '') or 'Your legs' in (agent.message or ''):
+                agent._fast_intrinsic = True
+            agent._fast_intrinsic = True     # once either way: a second zap only wastes charges
+        agent.log(f'ITEMUSE result: {(agent.message or "")[:90]!r}')
+        agent.inventory.items.update(force=True)
+
     @utils.debug_log('regen_ring_manage')
     @Strategy.wrap
     def regen_ring_manage(self):
@@ -1315,7 +1451,11 @@ class GlobalLogic:
 
     _ring_rejected = set()   # B17: ring glyphs not to trial again (class-level default, copied on first add)
     _ring_trial = None
-    _GOOD_RINGS = ('slow digestion', 'free action', 'poison resistance', 'protection', 'increase damage')
+    # (2026-10-09, David: 'what about ring strategy?') ITEM_USE widens the list (two ring fingers, best first; each ring
+    # costs 1 nutrition per 20 turns, eat.c): stat/damage/accuracy rings only with a known plus (checked below)
+    _GOOD_RINGS = ('slow digestion', 'free action', 'poison resistance', 'protection', 'increase damage') + \
+        (('increase accuracy', 'gain strength', 'gain constitution', 'warning', 'see invisible', 'fire resistance',
+          'shock resistance') if jf_config.ITEM_USE else ())
 
     @utils.debug_log('wear_good_rings')
     @Strategy.wrap
@@ -1336,7 +1476,8 @@ class GlobalLogic:
             if i.equipped or not i.is_unambiguous() or i.object.name not in self._GOOD_RINGS or \
                     i.object.name in worn_names:
                 continue
-            if i.object.name in ('protection', 'increase damage') and not (i.modifier is not None and i.modifier > 0):
+            if i.object.name in ('protection', 'increase damage', 'increase accuracy', 'gain strength',
+                                 'gain constitution') and not (i.modifier is not None and i.modifier > 0):
                 continue
             cands.append((self._GOOD_RINGS.index(i.object.name), i))
         # B17 UNKNOWN_RING_WEAR: a trial ring whose identity turned out bad (or that levitates) comes off again
@@ -4808,6 +4949,7 @@ class GlobalLogic:
                 self.agent.eat_from_inventory().every(5),
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
+                self.calm_items().every(10),
                 self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),
                 # (2026-10-09) READ_EVERYWHERE: scroll reading lived only in exploration/tour, never the dive -- disc96
                 # ground truth: unread identify in 35/132 games, enchant armor 26, remove curse 26 at the end
@@ -4934,6 +5076,7 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.agent.unihorn(),
                 self.agent.emergency_strategy(),
+                self.combat_items(),
                 # (moved here 2026-09-29: in the lower list fight2 outranked it and it never ran -- disc9 s10093)
                 self.agent.feye_blocker(),
             ])
