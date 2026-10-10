@@ -749,7 +749,11 @@ ITEM_USE = True
 ITEM_USE_ESCAPE = False
 ITEM_USE_V3 = False
 RECOVER_SACRIFICE = False
-STUCK_QUIT_TURNS = 30000   # quit a game stuck on one level this long (lost anyway; it stalled batches ~40 min)   # after a failed prayer, sacrifice at a co-aligned altar until the god is mollified (test)   # items by predicted danger: wands/speed when outlook < 0.5 or a tough monster, escape < 0.25; identify/enchant armor when calm (test)   # lost fight: escape item first; heal only when it changes the outcome (test)
+STUCK_QUIT_TURNS = 30000
+PRAYER_FAIL_PERMANENT = False
+FOF = False             # fight-or-flight v1: leave by stairs when the fight is lost / after an HP prayer / vs a crowd
+FOF_LOSING = 0.35       # outlook threshold (outlook is calibrated x0.6, so 0.35 here ~ 0.2 at full damage)
+FOF_MAX_STEPS = 8   # after a failed prayer, no more prayers except certain death (pray.c ugangr); known wands that do 'Nothing' are empty   # quit a game stuck on one level this long (lost anyway; it stalled batches ~40 min)   # after a failed prayer, sacrifice at a co-aligned altar until the god is mollified (test)   # items by predicted danger: wands/speed when outlook < 0.5 or a tough monster, escape < 0.25; identify/enchant armor when calm (test)   # lost fight: escape item first; heal only when it changes the outcome (test)
 ITEM_USE_WAND_V1 = False   # v1 wand trigger (HP < 60% vs a real threat); set False for v2 = only when the fight is lost   # use known items: healing potions + attack wands in fights, enchant weapon / remove curse / speed / magic mapping between fights, wider ring list
 HEAL_POTIONS = True   # drink known healing potions in HP emergencies
 TEST_ON_ELBERETH = True   # quaff/amulet/ring use-tests only standing on Elbereth

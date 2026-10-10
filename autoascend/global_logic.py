@@ -5198,6 +5198,7 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.agent.unihorn(),
                 self.agent.emergency_strategy(),
+                self.agent.fight_or_flight(),
                 self.combat_items(),
                 # (moved here 2026-09-29: in the lower list fight2 outranked it and it never ran -- disc9 s10093)
                 self.agent.feye_blocker(),

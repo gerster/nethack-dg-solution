@@ -1644,6 +1644,11 @@ class Agent:
         if not certain_death and self.prayer_failed and self.last_prayer_turn is not None and \
                 self.blstats.time - self.last_prayer_turn < self.PRAYER_FAILURE_WAIT:
             return False
+        # (2026-10-10, midgame_deaths.md) pray.c: a failed prayer leaves u.ugangr > 0 and can_pray() gives p_type 1
+        # (angrygods) to every prayer until a sacrifice mollifies the god -- 11 of 13 bots that died mid-prayer had
+        # failed one before. Only certain death justifies the gamble.
+        if jf_config.PRAYER_FAIL_PERMANENT and self.prayer_failed and not certain_death:
+            return False
         zero = getattr(self, '_prayer_timeout_zero_turn', None)
         if zero is not None and (self.last_prayer_turn is None or self.last_prayer_turn < zero):
             return True     # the game told us the timeout is 0 (SACRIFICE_TIMEOUT_SIGNAL)
@@ -2005,6 +2010,8 @@ class Agent:
         # record the prayer even if the step raises (a were-form prayer that cures lycanthropy raised inside
         # step, the turn was never stored, and the bot prayed again 104 turns later -- angry god, level lost)
         self.last_prayer_turn = self.blstats.time
+        if self.blstats.hitpoints * 7 < self.blstats.max_hitpoints or self.blstats.hitpoints < 6:
+            self._lowhp_pray_turn = self.blstats.time   # FOF: the fight that forced this prayer is still there
         try:
             self.step(A.Command.PRAY)
         finally:
@@ -2208,6 +2215,11 @@ class Agent:
                 raise AgentPanic('zap: no such wand in the inventory')
             if not jf_config.LATE_FIXES or 'In what direction?' in self.message:
                 self.direction(direction)
+                # (2026-10-10) 11 mid-game deaths zapped empty wands again and again: a known wand that does nothing
+                # is (almost always) out of charges
+                if jf_config.PRAYER_FAIL_PERMANENT and 'You feel a tingling' not in (self.message or '') and \
+                        'Nothing happens' in (self.message or '') and item.is_unambiguous():
+                    self.inventory.mark_empty(item)
             elif 'Nothing happens' in self.message or 'You wrest' in self.message:
                 self.inventory.mark_empty(item)
         return True
@@ -2967,6 +2979,72 @@ class Agent:
         if monsters is None:
             self._outlook_cache = (bl.time, out)
         return out
+
+    @utils.debug_log('fight_or_flight')
+    @Strategy.wrap
+    def fight_or_flight(self):
+        """(2026-10-10, docs/midgame_deaths.md) FOF v1 -- the 'leave' half of a single fight-or-flight owner. Stairs shake
+        every non-stalker (mondata.c levl_follower: only M2_STALK monsters, the steed, pets and shopkeepers follow), yet
+        the bot retreated only from <= 2 squares and never in Sokoban; 21 deaths came within 15 turns of a successful HP
+        prayer that restarted the same fight. When the fight is lost (outlook < FOF_LOSING), right after an HP prayer, or
+        against 3+ hostiles within 2: take the stairs we stand on, or walk to stairs reachable before death."""
+        if not jf_config.FOF:
+            yield False
+        bl = self.blstats
+        if self.character.prop.polymorph or self.character.prop.blind:
+            yield False
+        y, x = int(bl.y), int(bl.x)
+        mons = [m for m in self.get_visible_monsters() if not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+        near3 = [m for m in mons if max(abs(m[1] - y), abs(m[2] - x)) <= 3]
+        if not near3:
+            yield False
+        adj = [m for m in near3 if utils.adjacent((m[1], m[2]), (y, x))]
+        near2 = [m for m in near3 if max(abs(m[1] - y), abs(m[2] - x)) <= 2]
+        try:
+            outlook = self.fight_outlook()
+        except Exception:  # noqa: BLE001
+            outlook = None
+        post_prayer = bl.time - getattr(self, '_lowhp_pray_turn', -999) <= 30
+        losing = (outlook is not None and outlook < jf_config.FOF_LOSING) or len(near2) >= 3 or \
+            (post_prayer and adj)
+        if not losing:
+            yield False
+        level = self.current_level()
+        here = level.objects[y, x]
+        stalker_adj = any(getattr(m[3], 'mflags2', 0) & 0x01000000 for m in adj)   # M2_STALK (monflag.h)
+        if stalker_adj:
+            yield False
+        soko = level.dungeon_number == Level.SOKOBAN
+        top = level.key() == (Level.DUNGEONS_OF_DOOM, 1)
+        def usable(g):
+            # no '<' on Dlvl 1 (leaves the dungeon); in Sokoban '<' leads further in -- only '>' (back out)
+            return (g in G.STAIR_DOWN) or (g in G.STAIR_UP and not top and not soko)
+        if usable(here):
+            yield True
+            up = here in G.STAIR_UP
+            self.log(f'FOF leave by {"<" if up else ">"} at hp {bl.hitpoints}/{bl.max_hitpoints} outlook={outlook} '
+                     f'adj={[m[3].mname for m in adj]} near2={len(near2)} post_prayer={post_prayer}')
+            self.step(A.MiscDirection.UP if up else A.MiscDirection.DOWN)
+            return
+        dis = self.bfs()
+        try:
+            import escalation
+            dpt = sum(escalation.their_dpt(m[3].mname, bl.armor_class) for m in adj) or 1.0
+        except Exception:  # noqa: BLE001
+            dpt = 5.0
+        ttd = bl.hitpoints / max(dpt, 0.5)
+        reach = int(min(jf_config.FOF_MAX_STEPS, max(0, ttd - 1)))
+        if reach < 1:
+            yield False
+        stairs = [(int(sy), int(sx)) for sy, sx in zip(*utils.isin(level.objects, G.STAIR_UP, G.STAIR_DOWN).nonzero())
+                  if usable(level.objects[sy, sx]) and 0 < dis[sy, sx] <= reach]
+        if not stairs:
+            yield False
+        ty, tx = min(stairs, key=lambda p: dis[p])
+        yield True
+        self.log(f'FOF to stairs at {(ty, tx)} dist {int(dis[ty, tx])} (reach {reach}) hp {bl.hitpoints}/{bl.max_hitpoints} '
+                 f'outlook={outlook} adj={[m[3].mname for m in adj]}')
+        self.go_to(ty, tx, max_steps=1)
 
     def losing_fight(self):
         """FIGHT_OUTLOOK_BELOW: the shared 'disengage now' signal for elbereth_rest and retreat_upstairs."""
