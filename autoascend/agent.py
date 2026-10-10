@@ -4005,8 +4005,7 @@ class Agent:
         bl = self.blstats
         losing = jf_config.UNSEEN_LOSING and self.losing_fight()   # first: it records the unseen hit
         if not losing or self.blstats.time - getattr(self, '_unseen_hit_t', -99) > 1 or \
-                self.character.prop.polymorph or \
-                any(utils.adjacent((m[1], m[2]), (bl.y, bl.x)) for m in self.get_visible_monsters()):
+                self.character.prop.polymorph:
             yield False
         engr = (self.inventory.engraving_below_me or '').lower()
         if engr != 'elbereth' and not self.elbereth_blocked() and self.can_engrave():
