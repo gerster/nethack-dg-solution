@@ -29,6 +29,13 @@ class ItemPriority(ItemPriorityBase):
         self._take_sacrificial_corpses = False
         self._drop_gold_till_turn = -float('inf')
 
+    _GOAL_NAMES = frozenset(('unicorn horn', 'magic marker', 'magic lamp', 'bag of holding', 'oilskin sack',
+                             'amulet of life saving', 'amulet of reflection', 'amulet of ESP', 'amulet versus poison',
+                             'slow digestion', 'free action', 'levitation', 'teleport control', 'conflict',
+                             'poison resistance', 'regeneration', 'blindfold', 'towel', 'lizard corpse'))
+    _GOAL_WANDS = frozenset(('digging', 'sleep', 'teleportation', 'cold', 'fire', 'lightning', 'wishing', 'striking',
+                             'magic missile', 'speed monster'))
+
     def _split(self, items, forced_items, weight_capacity):
         remaining_weight = weight_capacity
         ret_inv = {}
@@ -165,9 +172,24 @@ class ItemPriority(ItemPriorityBase):
                                key=lambda i: i.unit_weight(with_content=False)):
                 add_item(item)
 
+        # (2026-10-09, docs/item_goals.md #1) GOAL_KEEP: goal items ahead of daggers and food -- disc102/103 lost a
+        # carried unicorn horn in 37 of 72 runs, a wand of digging in 30 of 85 (no drop logged, pack full of daggers)
+        if jf_config.GOAL_KEEP:
+            def _goal(i):
+                if not i.is_unambiguous():
+                    return i.category == nh.TOOL_CLASS and any(o.name in ('magic lamp', 'bag of holding') for o in i.objs)
+                n = i.objs[0].name
+                return n in self._GOAL_NAMES or (i.category == nh.WAND_CLASS and n in self._GOAL_WANDS)
+            for item in sorted(filter(_goal, items), key=lambda i: i.unit_weight(with_content=False)):
+                add_item(item)
+        thrown_left = jf_config.GOAL_DAGGER_CAP if jf_config.GOAL_KEEP else None
         for item in sorted(filter(lambda i: i.is_thrown_projectile(), items),
                            key=lambda i: -utils.calc_dps(*self.agent.character.get_ranged_bonus(None, i))):
-            add_item(item)
+            if thrown_left is None:
+                add_item(item)
+            elif thrown_left > 0:
+                add_item(item, count=min(item.count, thrown_left))
+                thrown_left -= min(item.count, thrown_left)
         # (ours) JF_SOKO_ROCKS: up to 8 plain rocks as Sokoban ammo (NetHack wiki: 'get stones from the main dungeon
         # if you have nothing else'); only identified 'rock' -- a gray stone may be a loadstone. OFF by default:
         # carried rocks became fight2's ranged weapon everywhere (soko33: 8 entered vs 14, early deaths to orcs)
@@ -1095,8 +1117,21 @@ class GlobalLogic:
         if cond & (nh.BL_MASK_LEV | nh.BL_MASK_HALLU | nh.BL_MASK_BLIND | nh.BL_MASK_CONF | nh.BL_MASK_STUN):
             yield False
         tested = self.__dict__.setdefault('_sink_tested', set())
+
+        def _sinkable(i):
+            # (2026-10-09, docs/item_goals.md #3) the sink destroyed 12 levitation / 8 poison res / 5 free action rings
+            # in disc102/103. Sink only what's cheap to lose: a duplicate look, a ring a trial wear left silent (slow
+            # digestion and searching come back anyway), a known-cursed one (no trial), or the 100 zm group
+            if not jf_config.SINK_SELECTIVE:
+                return True
+            dup = sum(1 for j in agent.inventory.items if j.category == nh.RING_CLASS and j.glyphs and
+                      j.glyphs[0] == i.glyphs[0]) >= 2
+            silent = i.glyphs[0] in self._ring_rejected
+            cursed = 'cursed' in (i.text or '').replace('uncursed', '')
+            cheap = bool(i.objs) and all(getattr(o, 'cost', 999) <= 100 for o in i.objs)
+            return dup or silent or cursed or cheap
         ring = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and not i.equipped and
-                     not i.is_unambiguous() and i.glyphs and i.glyphs[0] not in tested), None)
+                     not i.is_unambiguous() and i.glyphs and i.glyphs[0] not in tested and _sinkable(i)), None)
         if ring is None:
             yield False
         level = agent.current_level()
@@ -1111,7 +1146,7 @@ class GlobalLogic:
         (ty, tx), *_ = zip(*(mask & (dis == dis[mask].min())).nonzero())
         agent.go_to(ty, tx)
         ring = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and not i.equipped and
-                     not i.is_unambiguous() and i.glyphs and i.glyphs[0] not in tested), None)
+                     not i.is_unambiguous() and i.glyphs and i.glyphs[0] not in tested and _sinkable(i)), None)
         if ring is None:
             return
         tested.add(ring.glyphs[0])

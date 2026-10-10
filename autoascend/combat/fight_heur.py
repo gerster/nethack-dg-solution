@@ -52,6 +52,11 @@ def _spore_blast_hits_people(agent, y, x):
     return False
 
 
+def _jc_unicorn():
+    from .. import jf_config
+    return jf_config.SPARE_COALIGNED_UNICORN
+
+
 def melee_monster_priority(agent, monsters, monster):
     _, y, x, mon, _ = monster
     ret = 1
@@ -63,6 +68,12 @@ def melee_monster_priority(agent, monsters, monster):
         ret -= 17
     if 'were' in mon.mname:
         ret += 1
+    # (2026-10-09, docs/item_goals.md #2) never kill a co-aligned unicorn: mon.c xkilled -5 Luck (prayers fail while
+    # Luck < 0) -- disc102/103 did it in 8 runs
+    from ..character import Character as _Ch
+    _co = {_Ch.LAWFUL: 'white unicorn', _Ch.NEUTRAL: 'gray unicorn', _Ch.CHAOTIC: 'black unicorn'}
+    if _jc_unicorn() and mon.mname == _co.get(agent.character.alignment):
+        return ret - 300
     # (2026-10-09, doctrine audit gap 4) kill the pyrolisk first: its gaze burns every turn from anywhere in view and
     # ignores Elbereth, and it has no melee attack and speed 6
     from .. import jf_config as _jc

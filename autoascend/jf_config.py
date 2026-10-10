@@ -740,6 +740,10 @@ ID_MENU_PICK = True
 # (2026-10-09) READ_KNOWN_IDENTIFY: read known identify scrolls while unknown rings/wands/amulets/potions/scrolls are carried
 READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a potion/ring
 # (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
+SPARE_COALIGNED_UNICORN = True   # never melee the co-aligned unicorn (-5 Luck)
+SINK_SELECTIVE = True   # sink only duplicate / trial-silent / cursed / 100 zm rings
+GOAL_KEEP = True   # goal items (horn, key wands, marker, lamp, bag, key rings/amulets) kept ahead of daggers/food
+GOAL_DAGGER_CAP = 10
 POWER_CORPSES = True   # detour for wraith / floating eye (until telepathic) / giant corpses when safe
 KILL_NAME_FIX = True   # record kills of capitalised species (Woodland-elf, Uruk-hai...) so their corpses get eaten
 GAZE_OUTLOOK = True   # pyrolisk gaze in the fight outlook; melee the pyrolisk first
