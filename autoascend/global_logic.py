@@ -84,13 +84,17 @@ class ItemPriority(ItemPriorityBase):
         boh_on = jf_config.BAG_OF_HOLDING and not getattr(self.agent, '_boh_cursed', False)
         for item in items:
             if item.is_container() and item.status in [Item.UNCURSED, Item.BLESSED] and item.objs[0].desc == 'bag':
-                if boh_on and item.is_unambiguous() and item.object == boh:
+                if boh_on and (item.is_unambiguous() and item.object == boh or
+                               set(o.name for o in item.objs) <= {'bag of holding', 'oilskin sack'}):
                     bag = item  # the bag of holding wins over a sack
                 elif bag is None:
                     bag = item  # TODO: select the best
         if bag is not None:
             add_item(bag)
-        use_boh = boh_on and bag is not None and bag.is_unambiguous() and bag.object == boh
+        # (2026-10-10) price-ID'd (100 zm, so not a sack) and not a bag of tricks (looted without a bite): a bag of
+        # holding 4 times in 5 (objects.c probs 20 vs oilskin sack 5); an oilskin sack only gets our weight model wrong
+        boh_like = bag is not None and set(o.name for o in bag.objs) <= {'bag of holding', 'oilskin sack'}
+        use_boh = boh_on and bag is not None and (boh_like or (bag.is_unambiguous() and bag.object == boh))
 
         def boh_ok(item):
             """BAG_OF_HOLDING: identified potions/scrolls/wands that are safe in the bag (pickup.c mbag_explodes:
@@ -1564,7 +1568,7 @@ class GlobalLogic:
     # costs 1 nutrition per 20 turns, eat.c): stat/damage/accuracy rings only with a known plus (checked below)
     _GOOD_RINGS = ('slow digestion', 'free action', 'poison resistance', 'protection', 'increase damage') + \
         (('increase accuracy', 'gain strength', 'gain constitution', 'warning', 'see invisible', 'fire resistance',
-          'shock resistance') if jf_config.ITEM_USE else ())
+          'shock resistance', 'searching') if jf_config.ITEM_USE else ())   # searching: ~half our turns are search
 
     @utils.debug_log('wear_good_rings')
     @Strategy.wrap
@@ -1583,7 +1587,7 @@ class GlobalLogic:
         cands = []
         for i in rings:
             if i.equipped or not i.is_unambiguous() or i.object.name not in self._GOOD_RINGS or \
-                    i.object.name in worn_names:
+                    i.object.name in worn_names or i.status == Item.CURSED:   # doctrine audit R1: a cursed ring sticks
                 continue
             if i.object.name in ('protection', 'increase damage', 'increase accuracy', 'gain strength',
                                  'gain constitution') and not (i.modifier is not None and i.modifier > 0):
@@ -4025,6 +4029,13 @@ class GlobalLogic:
                 agent.log(f'SOKO dig-break: shield would not come off: {e}')
                 return None
             agent.log('SOKO dig-break: took the shield off for the mattock')
+        # inventory updates (shield takeoff, earlier steps) rebuild the Item objects: re-fetch the digger by name
+        # before get_letter (disc122: 818 AssertionErrors on a stale mattock)
+        name = pick.object.name
+        pick = next((i for i in agent.inventory.items if i.is_unambiguous() and i.object.name == name), None)
+        if pick is None:
+            agent.log(f'SOKO dig-break: {name} no longer in inventory')
+            return None
         letter = agent.inventory.items.get_letter(pick)
         agent.log(f'SOKO BOTHACK {tag}: monster pinned behind the boulder at {(bx, by)}: breaking it with the '
                   f'{pick.object.name} ({boulders} boulders, {holes} holes, nutrition ~{est:.0f}); Luck -1, no prayer until the '

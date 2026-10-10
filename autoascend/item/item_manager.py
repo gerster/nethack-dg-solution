@@ -323,6 +323,13 @@ class ItemManager:
         if not matches and len(text) >= 78 and '(' in text and not text.endswith(')'):
             # (2026-10-09) NLE cuts inventory lines at 80 chars: '... war hammer named Mjollnir (weap' failed the regex on
             # every step (486 panics in one game, ~34/132 games hit parse asserts). Drop the cut-off parenthesis.
+            # (2026-10-10) ... but complete a cut-off equip state first: 'thoroughly corroded +0 pair of iron shoes
+            # (being worn' parsed as unworn and wear() asserted 'You are already wearing that!' 14147 times (disc128)
+            cut = re.search(r' \(([^)]*)$', text).group(1)
+            for full in ('being worn', 'weapon in hand', 'weapon in hands', 'wielded', 'on left hand', 'on right hand',
+                         'in quiver', 'at the ready', 'alternate weapon; not wielded'):
+                if cut and full.startswith(cut):
+                    return ItemManager.parse_text(text[:len(text) - len(cut)] + full + ')', category, glyph)
             return ItemManager.parse_text(re.sub(r' \([^)]*$', '', text), category, glyph)
         assert len(matches), (text, len(text))
 

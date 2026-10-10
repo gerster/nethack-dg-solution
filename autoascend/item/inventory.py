@@ -1791,7 +1791,11 @@ class Inventory:
     _SELL_BUYERS = {nh.POTION_CLASS: (1, 4), nh.RING_CLASS: (1, 7), nh.ARMOR_CLASS: (1, 2), nh.AMULET_CLASS: (1, 7),
                     # (2026-10-09) scrolls (89% unidentified at death) and wands: shk.c shtypes -- bookstore 3, quality
                     # apparel 8 (sells wands), general store 1
-                    nh.SCROLL_CLASS: (1, 3), nh.WAND_CLASS: (1, 8)}
+                    nh.SCROLL_CLASS: (1, 3), nh.WAND_CLASS: (1, 8),
+                    # (2026-10-10) bags (sack 2 vs bag of holding / oilskin 100: 49/396 disc128 games carried an
+                    # unrecognised bag of holding 'an empty bag') and lamps (oil 10 vs magic 500): general store,
+                    # hardware store, lighting store (Izchak in Minetown)
+                    nh.TOOL_CLASS: (1, 9, 12)}
     _SELL_OFFER = re.compile(r'offers( only)? (\d+) gold pieces? for (?:your|the) ')
 
     @staticmethod
@@ -1811,6 +1815,9 @@ class Inventory:
                     (not jf_config.PRICE_ID_ALL and not power.is_passage_candidate(item)):
                 continue
             if (key, item.glyphs[0]) in self._sell_tested or len({o.cost for o in item.objs}) <= 1:
+                continue
+            # a container is sold with its contents: only an empty one
+            if item.category == nh.TOOL_CLASS and item.is_possible_container() and ' empty ' not in f' {item.text} ':
                 continue
             out.append(item)
         # the levitation carriers first: potions, rings, boots

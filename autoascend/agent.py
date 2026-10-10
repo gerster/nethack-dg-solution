@@ -2217,7 +2217,7 @@ class Agent:
                 self.direction(direction)
                 # (2026-10-10) 11 mid-game deaths zapped empty wands again and again: a known wand that does nothing
                 # is (almost always) out of charges
-                if jf_config.PRAYER_FAIL_PERMANENT and 'You feel a tingling' not in (self.message or '') and \
+                if 'You feel a tingling' not in (self.message or '') and \
                         'Nothing happens' in (self.message or '') and item.is_unambiguous():
                     self.inventory.mark_empty(item)
             elif 'Nothing happens' in self.message or 'You wrest' in self.message:
@@ -4349,7 +4349,17 @@ class Agent:
                         if not yielded:
                             yielded = True
                             yield True
-                        self.inventory.eat(item)
+                        try:
+                            self.inventory.eat(item)
+                        except (AgentPanic, AssertionError) as e:
+                            # (2026-10-10) a stale corpse record (pet ate it, it was picked up...) was retried forever:
+                            # disc132 s10. had 529 'no such food ... lichen corpse' panics. Forget it and move on
+                            if 'no such food' not in str(e) and 'nested containers' not in str(e):
+                                raise
+                            level.corpses_to_eat.get((target_y, target_x), {}).pop(monster_id, None)
+                            self.log(f'EAT: corpse record at {(target_y, target_x)} was stale, dropped')
+                            return
+                        return
 
             if not yielded:
                 del level.corpses_to_eat[target_y, target_x][monster_id]
