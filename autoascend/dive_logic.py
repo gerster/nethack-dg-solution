@@ -1588,6 +1588,13 @@ class DiveLogic:
             # (2026-09-30) the top level's zoo pours out while we fight in its doorway: rest on Elbereth from 60% HP
             # there, not 40% (dev80 s10290: 38/86 = 44% entering the zoo -> engulfed by an ochre jelly, dead)
             threshold = max(threshold, jf_config.SOKO_TOP_REST)
+        # (2026-10-10) DRAINER_ELBERETH: a level drainer next to us (barrow wight's sword, vampires' bite: AD_DRLI) costs
+        # levels for good -- hunt11 s10968 went XL 9 -> 5 trading blows with a barrow wight, then died. They respect
+        # Elbereth: rest on it from 90% HP. (Not wraiths: their corpse is a level back.)
+        if jf_config.DRAINER_ELBERETH and any(
+                getattr(m[3], 'mname', '') in ('barrow wight', 'vampire', 'vampire lord', 'nalfeshnee') and
+                max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 2 for m in agent.get_visible_monsters()):
+            threshold = max(threshold, 0.9)
         # (2026-09-30) FAST_KILLER_VIGIL: a fast hitter that respects Elbereth (a leocrotta: speed 18, 3 attacks) flees
         # off the rest radius and is back before we can react -- dev64 s10313 walked off its Elbereth at 50/74 HP two
         # turns after 'The leocrotta turns to flee', re-engraved next to it and took 31+19 in one turn (dead). 17 of 44

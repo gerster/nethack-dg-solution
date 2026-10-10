@@ -801,3 +801,5 @@ LR_TRUST_ELBERETH = True   # last resort: no unknown zaps/reads while an intact 
 BLIND_NO_LOOK = True   # never ':' (feel the floor) while blind without gloves: cockatrice corpses petrify
 HUNGER_PRAYER_MIN_GAP = 1000   # was 900 (EARLY_FIXES): 900-1000 gaps fail ~7%
 UNBOX_PRAY = True   # boxed in by rock/boulders on all 8 sides, no tools: pray (TROUBLE_STUCK_IN_WALL)
+POISON_RES_SEEK = True   # eat poison-resistance-conveying corpses until resistant (HP >= 60%)
+DRAINER_ELBERETH = True   # level drainers within 2: Elbereth rest from 90% HP

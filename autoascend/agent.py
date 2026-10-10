@@ -4403,7 +4403,15 @@ class Agent:
             self.blstats.hitpoints >= max(jf_config.POISON_EATS_MIN_HP, 0.6 * self.blstats.max_hitpoints) and \
             getattr(permonst, 'cnutrit', 0) >= 50
 
-        # TODO: read intrinsics
+        # (2026-10-10) POISON_RES_SEEK: poison killed several disc133 games (poisoned arrows, spikes, stings: instadeath
+        # 1/30, Str loss). eat.c givit: corpses that convey poison resistance (mconveys MR_POISON 0x20: killer bee,
+        # soldier ant, scorpion, centipede...) give it ~20-30% per corpse. Until resistant, eat them at decent HP (cost:
+        # 1d4 Str 4 times in 5 and 1d15 HP); once resistant, poisonous corpses are harmless.
+        poison_res = 'poison resistance' in getattr(self, '_intrinsics_logged', set())
+        if jf_config.POISON_RES_SEEK and permonst.mflags1 & MON.M1_POIS != 0 and (
+                poison_res or (getattr(permonst, 'mconveys', 0) & 0x20 and
+                               self.blstats.hitpoints >= max(25, 0.6 * self.blstats.max_hitpoints))):
+            poison_ok = True
         if self.character.race != Character.ORC and permonst.mflags1 & MON.M1_POIS != 0 and not starving and \
                 not poison_ok:
             return False
