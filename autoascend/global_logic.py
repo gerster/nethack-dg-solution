@@ -3210,7 +3210,20 @@ class GlobalLogic:
                         except (AgentPanic, AssertionError):
                             agent.search()
                     else:
-                        agent.exploration.explore1(None).run()   # the zoo's doors: exploring opens them
+                        # (2026-10-10, docs/soko_zoo.md #2) SOKO_ZOO_READY: open the zoo only rested (>= 95% HP) and with
+                        # the HP prayer available -- 9 of 11 zoo deaths had only prayer left and died ~30 turns later
+                        bl_ = agent.blstats
+                        if jf_config.SOKO_ZOO_READY and not agent.get_visible_monsters() and \
+                                (bl_.hitpoints < 0.95 * bl_.max_hitpoints or not agent.is_safe_to_pray(1000)) and \
+                                bl_.hunger_state < Hunger.WEAK and \
+                                self.__dict__.setdefault('_zoo_wait', 0) < 1500:
+                            self._zoo_wait += 20
+                            if self._zoo_wait == 20:
+                                agent.log(f'SOKO ZOO waiting to open: hp {bl_.hitpoints}/{bl_.max_hitpoints}, '
+                                          f'prayer safe {agent.is_safe_to_pray(1000)}')
+                            agent.search(20)
+                        else:
+                            agent.exploration.explore1(None).run()   # the zoo's doors: exploring opens them
                     return False
                 self._soko_bh_done = True
                 agent.log('SOKO BOTHACK top level solved and prize squares walked')

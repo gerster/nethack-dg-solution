@@ -2269,6 +2269,24 @@ class Agent:
                          f'poly={poly} legs={self.blstats.time < getattr(self, "_wounded_legs_until", -1)} items {heavy}')
 
     def kick(self, y, x=None):
+        # (2026-10-10, docs/soko_zoo.md #2) QUIET_UNLOCK: a kick wakes everything nearby (dokick.c wake_nearby) -- the
+        # Sokoban zoo woke at once, a pyrolisk took 92 -> 25 HP; a key / lock pick / credit card opens the door
+        # silently (lock.c pick_lock, a few turns). Locked doors are only kicked when we carry none.
+        if jf_config.QUIET_UNLOCK and x is not None and self.glyphs[y, x] in G.DOOR_CLOSED:
+            tool = next((i for i in self.inventory.items if i.is_unambiguous() and
+                         i.objs[0].name in ('skeleton key', 'lock pick', 'credit card') and
+                         'cursed' not in (i.text or '').replace('uncursed', '')), None)
+            tries = self.__dict__.setdefault('_unlock_tries', {})
+            k = (*self.current_level().key(), y, x)
+            if tool is not None and tries.get(k, 0) < 6:
+                tries[k] = tries.get(k, 0) + 1
+                with self.atom_operation():
+                    self.step(A.Command.APPLY)
+                    self.type_text(self.inventory.items.get_letter(tool))
+                    if 'direction' in (self.single_message or self.message or ''):
+                        self.direction(self.calc_direction(self.blstats.y, self.blstats.x, y, x))
+                self.log(f'UNLOCK door at {(y, x)} with {tool.text!r}: {(self.message or "")[:80]!r}')
+                return
         if self.blstats.time < self._no_kick_until:
             raise AgentPanic('legs too wounded to kick')
         if int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV:

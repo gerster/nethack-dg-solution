@@ -742,6 +742,8 @@ READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a
 # (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
 SPARE_COALIGNED_UNICORN = True   # never melee the co-aligned unicorn (-5 Luck)
 SINK_SELECTIVE = True   # sink only duplicate / trial-silent / cursed / 100 zm rings
+SOKO_ZOO_READY = False   # open the Sokoban zoo only at >= 95% HP with the prayer available (waits <= 1500 turns)
+QUIET_UNLOCK = False   # unlock locked doors with a key/lock pick instead of kicking (soko zoo wakes on a kick)
 ESCAPE_CROWD = False   # escape decision counts hostiles within 2 squares; fires at any HP when the fight is lost (test overnight)
 ITEM_USE = True   # use known items: healing potions + attack wands in fights, enchant weapon / remove curse / speed / magic mapping between fights, wider ring list
 HEAL_POTIONS = True   # drink known healing potions in HP emergencies
