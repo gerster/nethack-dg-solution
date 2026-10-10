@@ -1033,12 +1033,16 @@ class GlobalLogic:
             tdpt = escalation.their_dpt(threat[3].mname, bl.armor_class)
         except Exception:  # noqa: BLE001
             threat, tdpt = adj[0], 0
-        if not (losing or (frac < 0.6 and getattr(threat[3], 'mlevel', 0) >= bl.experience_level - 2)):
+        # v2 (disc117: 367 of 477 zaps were striking in fights the sword was winning -- turns -1113 +- 538): wands only
+        # when the fight is predicted lost (or the alternative V1 rule with ITEM_USE_WAND_V1)
+        if not (losing or (jf_config.ITEM_USE_WAND_V1 and frac < 0.6 and
+                           getattr(threat[3], 'mlevel', 0) >= bl.experience_level - 2)):
             yield False
         dy, dx = threat[1] - bl.y, threat[2] - bl.x
         wands = self._known(nh.WAND_CLASS, ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile'), wand=True,
                             top=True)
-        pref = ('striking', 'sleep', 'cold', 'fire', 'lightning', 'magic missile')
+        pref = ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile') if not jf_config.ITEM_USE_WAND_V1 else \
+            ('striking', 'sleep', 'cold', 'fire', 'lightning', 'magic missile')
         wands = [w for w in sorted(wands, key=lambda w: pref.index(w.object.name))
                  if w.object.name == 'striking' or self._ray_safe(dy, dx)]
         if not wands or agent.current_level().shop[bl.y, bl.x]:
