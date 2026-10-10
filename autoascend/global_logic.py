@@ -1178,18 +1178,42 @@ class GlobalLogic:
                             (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS)]
             if idn and unknown_good:
                 act = ('read', idn[0], 'identify (unknown items carried)')
+        yielded_early = False
         if act is None and jf_config.ITEM_USE:
             ea = self._known(nh.SCROLL_CLASS, ('enchant armor',))
             worn = [i for i in agent.inventory.items if i.is_armor() and i.equipped]
-            if ea and worn and all(i.modifier is None or i.modifier <= (5 if 'elven' in (i.text or '') else 3)
-                                   for i in worn):
+            lim = lambda i: 5 if 'elven' in (i.text or '') else 3
+            over = [i for i in worn if i.modifier is not None and i.modifier > lim(i)]
+            # (2026-10-10) doctrine: take the over-limit piece off, read, wear it again (wear_best_stuff/REWEAR puts it
+            # back) -- itsm1 s96260 carried a known enchant armor 500+ turns because its small shield was +4.
+            # Not under a cloak (a suit needs the cloak off first) and not cursed (it can't come off)
+            if ea and over and len(over) < len(worn) and \
+                    all(i.status != Item.CURSED and not (i is agent.inventory.items.suit and
+                                                         agent.inventory.items.cloak is not None) for i in over):
+                yielded_early = True
+                yield True
+                for i in over:
+                    agent.log(f'ITEMUSE enchant armor: taking off {i.text!r} first (over the safe limit)')
+                    try:
+                        agent.inventory.takeoff(i)
+                    except (AgentPanic, AssertionError) as e:
+                        agent.log(f'ITEMUSE enchant armor: takeoff failed: {e}')
+                    agent.inventory.items.update(force=True)
+                # read now, in the same action (REWEAR would put the piece back before the next calm_items call)
+                worn = [i for i in agent.inventory.items if i.is_armor() and i.equipped]
+                over = [i for i in worn if i.modifier is not None and i.modifier > lim(i)]
+                ea = self._known(nh.SCROLL_CLASS, ('enchant armor',))
+                if over or not worn or not ea:
+                    return
+            if ea and worn and not over:
                 act = ('read', ea[0], 'enchant armor')
         gp = self._known(nh.POTION_CLASS, ('gain level', 'gain ability'))
         if act is None and gp:
             act = ('quaff', gp[0], gp[0].object.name)
         if act is None:
             yield False
-        yield True
+        if not yielded_early:
+            yield True
         kind, item, why = act
         item = agent.inventory.move_to_inventory(item)
         letter = agent.inventory.items.get_letter(item)
