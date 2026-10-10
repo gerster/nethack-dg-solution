@@ -2036,6 +2036,10 @@ class DiveLogic:
         bl = agent.blstats
         if bl.time - getattr(self, '_wand_last', -99) < 3 or agent.character.prop.polymorph:
             yield False
+        # (2026-10-10) hallucinating, monster names are random: hunt3 s1091x zapped its wand of digging down 3 levels in
+        # a row (Dlvl 7 -> 9 at XL 8, mid-tour) to 'escape' a yellow dragon, a Grand Master and a winged gargoyle at full HP
+        if agent.character.prop.hallu and bl.hitpoints >= bl.max_hitpoints / 2:
+            yield False
         try:
             import escalation
         except Exception:  # noqa: BLE001

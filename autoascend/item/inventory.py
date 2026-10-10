@@ -648,7 +648,8 @@ class Inventory:
                                 'You read:' in self.agent.message or \
                                 "You don't see anything in here to pick up." in self.agent.message or \
                                 'You cannot reach the ground.' in self.agent.message or \
-                                "You don't feel anything in here to pick up." in self.agent.message:
+                                "You don't feel anything in here to pick up." in self.agent.message or \
+                                'physically incapable of picking anything up' in self.agent.message:   # some poly forms
                             items = []
                             letters = []
                         elif re.search('You have [a-z ]+ lifting ', self.agent.message) and \

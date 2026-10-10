@@ -4622,7 +4622,8 @@ class Agent:
         if jf_config.EARLY_ESCAPE and not self._critically_low_hp() and self.blstats.carrying_capacity < 4 and \
                 not poly_buffer and (self.blstats.hitpoints * 4 < self.blstats.max_hitpoints * 3 or
                                      (jf_config.ESCAPE_CROWD and self.losing_fight())) and \
-                self.blstats.time - getattr(self, '_early_escape_turn', -99) > 20:
+                not (self.character.prop.hallu and self.blstats.hitpoints * 2 >= self.blstats.max_hitpoints) and \
+                self.blstats.time - getattr(self, '_early_escape_turn', -99) > 20:   # hallucinated names: HP only
             try:
                 import escalation
                 y, x = self.blstats.y, self.blstats.x
