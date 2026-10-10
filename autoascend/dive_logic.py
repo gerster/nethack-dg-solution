@@ -849,6 +849,10 @@ class DiveLogic:
         if DWARF_PILES or DIGGER_FIRST or ALIGN_BUDGET or GRIND_HUNT_DIGGERS_ONLY:
             self._observe_dwarves(key, level, turn)
         if self._visit_start[0] != key:
+            pk, pt = self._visit_start
+            if pk is not None:
+                spent = self.__dict__.setdefault('_level_spent', {})
+                spent[pk] = spent.get(pk, 0) + max(0, turn - pt)
             self._visit_start = (key, turn)
         if MINETOWN_GUARD and level.dungeon_number == Level.GNOMISH_MINES and key not in self._town_levels and \
                 utils.isin(agent.glyphs, self._town_glyphs()).any() and \
@@ -1156,8 +1160,14 @@ class DiveLogic:
         return (level.dungeon_number == Level.GNOMISH_MINES and not self.use_mines()) or self._quest_started is not None
 
     def turns_on_level(self):
-        return self.agent.blstats.time - self.level_first_turn.get(self.agent.current_level().key(),
-                                                                    self.agent.blstats.time)
+        # (2026-10-10) turns actually spent on this level (all visits), not turns since it was first seen: a dive that
+        # walked back onto Dlvl 2 found it 'stuck for 30000 turns' at once (STUCK quit in 29/396 disc128 games; trap-walk
+        # resorts and explore budgets fired the moment a level was revisited)
+        key = self.agent.current_level().key()
+        if not jf_config.TURNS_ON_LEVEL_FIX:
+            return self.agent.blstats.time - self.level_first_turn.get(key, self.agent.blstats.time)
+        cur = self.agent.blstats.time - self._visit_start[1] if self._visit_start[0] == key else 0
+        return self.__dict__.get('_level_spent', {}).get(key, 0) + max(0, cur)
 
     # ------------------------------------------------------------- targets
 

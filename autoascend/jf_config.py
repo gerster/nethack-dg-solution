@@ -784,3 +784,6 @@ if _raw:
     for _name, _value in json.loads(_raw).items():
         if _name not in _applied and _name in globals() and not _name.startswith('_'):
             globals()[_name] = _value
+
+# (2026-10-10) turns_on_level = turns spent on the level over all visits (was: since first seen)
+TURNS_ON_LEVEL_FIX = True

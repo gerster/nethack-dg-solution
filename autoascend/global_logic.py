@@ -411,10 +411,16 @@ class GlobalLogic:
         batch for ~40 minutes. #quit it."""
         if not jf_config.STUCK_QUIT_TURNS or getattr(self, '_stopping', False):
             return
-        if self.dive.turns_on_level() < jf_config.STUCK_QUIT_TURNS:
+        # continuous time on this level since we last arrived (dive.turns_on_level counts from the FIRST visit:
+        # disc128 quit 29/396 games the moment a dive walked back onto Dlvl 2-3 it had first seen 30000 turns earlier)
+        key, t = self.agent.current_level().key(), self.agent.blstats.time
+        if getattr(self, '_stuck_key', None) != key:
+            self._stuck_key, self._stuck_since = key, t
+            return
+        if t - self._stuck_since < jf_config.STUCK_QUIT_TURNS:
             return
         self._stopping = True
-        self.agent.log(f'STUCK quit: {self.dive.turns_on_level()} turns on {self.agent.current_level().key()}')
+        self.agent.log(f'STUCK quit: {t - self._stuck_since} turns on {key}')
         try:
             with self.agent.atom_operation():
                 self.agent.step(A.Command.QUIT)
