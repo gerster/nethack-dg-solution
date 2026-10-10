@@ -2468,7 +2468,19 @@ class GlobalLogic:
             return None
         xl = self.agent.blstats.experience_level
         keys = [k for k in table if k <= xl]
-        return table[max(keys)] if keys else 1
+        lv = table[max(keys)] if keys else 1
+        # (2026-10-10) GRIND_STAGNANT: no XL gain for that many turns -> one level deeper (at most Dlvl 3). hunt3 s1091x
+        # sat at XL 4 on Dlvl 1 for 14,000 turns (13,440 of them searching), praying every ~909 turns while Fainting,
+        # until a prayer failed
+        if jf_config.GRIND_STAGNANT:
+            t = self.agent.blstats.time
+            last = self.__dict__.get('_grind_xl')
+            if last is None or last[0] != xl:
+                self._grind_xl = (xl, t)
+            elif t - last[1] >= jf_config.GRIND_STAGNANT:
+                lv = min(3, lv + 1 + (t - last[1] - jf_config.GRIND_STAGNANT) // jf_config.GRIND_STAGNANT)
+                lv = max(lv, table[max(keys)] if keys else 1)
+        return lv
 
     _MB_TOOLS = ('blindfold', 'towel')
 
