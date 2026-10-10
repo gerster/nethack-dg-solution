@@ -3756,6 +3756,18 @@ class Agent:
         # the pack, was frozen and killed by hill orcs
         if self._feye_safe_attack(y, x):
             return
+        # (2026-10-10) adjacent and pinned: throw any missile straight at it (no line to check past one square) --
+        # hunt7 s10945 meleed with 5 darts in the pack (ranged_priority said no), was frozen, an Uruk-hai killed it
+        _, ammo = self.inventory.get_best_ranged_set()
+        if ammo is None:
+            ammo = next((i for i in self.inventory.items if not i.equipped and i.is_unambiguous() and
+                         i.object.name in ('dart', 'dagger', 'orcish dagger', 'elven dagger', 'knife', 'shuriken',
+                                           'flint stone', 'rock')), None)
+        if ammo is not None and not self.character.prop.polymorph and \
+                not self.monster_tracker.peaceful_monster_mask[y, x] and self.glyphs[y, x] not in G.PETS:
+            self.log(f'FEYE_BLOCKER throwing {ammo.text!r} at the floating eye instead of hitting it')
+            if self.fire(ammo, self.calc_direction(self.blstats.y, self.blstats.x, y, x)):
+                return
         with self.atom_operation():
             self.step(A.Command.FIGHT)
             self.direction(y, x)
