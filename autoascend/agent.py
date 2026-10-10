@@ -1132,16 +1132,29 @@ class Agent:
             level.shop_interior[mask & ~utils.dilate(entry, radius=1, with_diagonal=False)] = True
 
     def _update_level_corpses(self):
+        # (2026-10-09, character_improvement.md #1) names have hyphens (Woodland-elf, Uruk-hai, orc-captain, elf-lord):
+        # without '-' in the class those kills were never recorded -- 2980 elf/orc kills, 0 meals in disc100/101
         mnames = list(map(lambda x: x[-1],
-                          re.findall(r'((kills?)|(destroys?)) ((an?)|(the) )?([a-zA-Z ]+)\!', self.message)))
+                          re.findall(r'((kills?)|(destroys?)) ((an?)|(the) )?([a-zA-Z -]+)\!', self.message)))
         mnames += list(map(lambda x: x[-4],
-                           re.findall(r'((An? )|(The )( *))([a-zA-Z ]+) is ((killed)|(destroyed))\!', self.message)))
+                           re.findall(r'((An? )|(The )( *))([a-zA-Z -]+) is ((killed)|(destroyed))\!', self.message)))
         mnames = list(filter(lambda name: 'invisible' not in name and name != 'it' and not name.startswith('poor '),
                              mnames))
         mnames = list(map(lambda name: name[len('saddled '):] if name.startswith('saddled ') else name,
                           mnames))
-        mnames = list(filter(lambda name: name[0].lower() == name[0],
-                             mnames))
+        # a capitalised name is a pet's name or a unique ('You kill Fido!') -- unless it is a real species name
+        # (Woodland-elf, Green-elf, Grey-elf, Uruk-hai, Mordor orc, Elvenking) of a non-unique monster
+        def _species_ok(name):
+            if name[0].lower() == name[0]:
+                return True
+            if not jf_config.KILL_NAME_FIX:
+                return False
+            try:
+                pm = MON.permonst(MON.from_name(name))
+                return not (pm.geno & 0x1000)   # G_UNIQ (monflag.h)
+            except Exception:  # noqa: BLE001
+                return False
+        mnames = list(filter(_species_ok, mnames))
 
         level = self.current_level()
 

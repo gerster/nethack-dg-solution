@@ -740,6 +740,7 @@ ID_MENU_PICK = True
 # (2026-10-09) READ_KNOWN_IDENTIFY: read known identify scrolls while unknown rings/wands/amulets/potions/scrolls are carried
 READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a potion/ring
 # (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
+KILL_NAME_FIX = True   # record kills of capitalised species (Woodland-elf, Uruk-hai...) so their corpses get eaten
 GAZE_OUTLOOK = True   # pyrolisk gaze in the fight outlook; melee the pyrolisk first
 ARMOR_WEAR_ID = True   # wear unidentified armor known not cursed when P(bad type) <= 5% (item_id.armor_risk); pet-test it
 KEEP_LIZARD = True   # always carry one lizard corpse (stoning cure); never eat the last one unless Fainting
