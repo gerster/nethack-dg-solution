@@ -782,6 +782,9 @@ class Agent:
                     self.log(f'INTRINSIC {name} at T{int(self.blstats.time)}')
         if "can't do that while carrying so much" in (self.single_message or '') and getattr(self, 'blstats', None) is not None:
             self._eat_blocked_until = int(self.blstats.time) + 30   # overloaded (a small were form): unload first
+        if 'mysterious force prevents you from teleporting' in (self.single_message or '') and \
+                getattr(self, 'blstats', None) is not None:
+            self.__dict__.setdefault('_noteleport_levels', set()).add(self.current_level().key())
         if 'You fall asleep' in (self.single_message or '') and getattr(self, 'blstats', None) is not None:
             self._fell_asleep_t = int(self.blstats.time)   # SLEEPY_AMULET (amulet of restful sleep, audit gap 9)
         # (2026-10-09, docs/item_goals.md) GOALS: goal items held every 1000 turns and on each new level; LOST when one
@@ -1924,6 +1927,8 @@ class Agent:
         level = self.current_level()
         dive = self.global_logic.dive
         if level.dungeon_number in (Level.SOKOBAN, 1):   # 1: Gehennom
+            return False
+        if level.key() in getattr(self, '_noteleport_levels', ()):   # learned: 'A mysterious force prevents you...'
             return False
         castle = dive.castle.castle_key
         if castle is not None and level.key() == castle:

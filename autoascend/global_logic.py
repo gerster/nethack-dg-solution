@@ -1016,9 +1016,42 @@ class GlobalLogic:
             losing = agent.losing_fight()
         except Exception:  # noqa: BLE001
             losing = False
+        # 0) (2026-10-10, David: 'are you using items intelligently?') ESCAPE FIRST in a lost fight: disc122 deaths still
+        # held a known wand of digging in 79 games and a teleport scroll in 45, while a 6d4 healing potion barely dented a
+        # leocrotta's damage. Lost fight -> dig down / teleport if this level allows it, before potions or wands.
+        if jf_config.ITEM_USE_ESCAPE and losing and agent._instant_escape_ok():
+            lvl_ = agent.current_level()
+            if not (lvl_.shop[bl.y, bl.x] or lvl_.shop_interior[bl.y, bl.x]):
+                dig = next((w for w in self._known(nh.WAND_CLASS, ('digging',), wand=True, top=True)), None) \
+                    if agent._dig_down_possible() else None
+                tele_ok = agent._teleport_possible()
+                tscroll = next(iter(self._known(nh.SCROLL_CLASS, ('teleportation',), top=True)), None) if tele_ok else None
+                twand = next(iter(self._known(nh.WAND_CLASS, ('teleportation',), wand=True, top=True)), None) \
+                    if tele_ok else None
+                esc = dig or tscroll or twand
+                if esc is not None:
+                    yield True
+                    self._iu_turn = bl.time
+                    agent.log(f'ITEMUSE escape: {esc.text!r} at hp {bl.hitpoints}/{bl.max_hitpoints} '
+                              f'adj={[m[3].mname for m in adj]}')
+                    if esc is dig:
+                        agent.zap(dig, '>')
+                    elif esc is tscroll:
+                        with agent.atom_operation():
+                            agent.step(A.Command.READ)
+                            agent.type_text(agent.inventory.items.get_letter(tscroll))
+                    else:
+                        agent.zap(twand, '.')
+                    agent.log(f'ITEMUSE escape result: {(agent.message or "")[:80]!r} now d{agent.blstats.depth}')
+                    return
         # 1) healing potion
         pots = sorted(self._known(nh.POTION_CLASS, ('full healing', 'extra healing', 'healing'), top=True),
                       key=lambda i: ('full healing', 'extra healing', 'healing').index(i.object.name))
+        heal_amt = {'full healing': 400, 'extra healing': 26, 'healing': 15}
+        if jf_config.ITEM_USE_ESCAPE and pots:
+            # a plain healing potion (~15 HP) is worth a turn only when it changes the outcome
+            pots = [p for p in pots if frac < 0.25 or heal_amt[p.object.name] >= 0.3 * bl.max_hitpoints] or \
+                ([pots[0]] if frac < 0.15 else [])
         if pots and (frac < 0.33 or (frac < 0.5 and losing)):
             yield True
             self._iu_turn = bl.time
