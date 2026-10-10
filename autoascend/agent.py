@@ -2005,8 +2005,14 @@ class Agent:
         messages = ' '.join(self._message_history[history_len:] + [self.message])
         if any(msg in messages for msg in self.PRAYER_FAILURE_MESSAGES):
             self.prayer_failed = True
+            outcome = 'FAILED'
         elif any(msg in messages for msg in self.PRAYER_SUCCESS_MESSAGES):
             self.prayer_failed = False  # pleased() only runs with the god appeased and Luck >= 0
+            outcome = 'ok'
+        else:
+            outcome = 'unclear'
+        # (2026-10-10) measurable prayer outcomes (early-game hazard work: failed prayers start most early deaths)
+        self.log(f'PRAY result {outcome} gap={gap}: {messages[-140:]!r}')
         # TODO: return value
         return True
 
