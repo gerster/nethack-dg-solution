@@ -47,9 +47,17 @@ class ItemPriority(ItemPriorityBase):
         bag = None
         use_boh = False
 
+        _ready = {'sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile', 'digging', 'teleportation',
+                  'healing', 'extra healing', 'full healing'}
+
         def add_item(item, count=None, to_bag=False):
             nonlocal ret_inv, ret_bag, remaining_weight
             assert isinstance(item, Item)
+            # (2026-10-09) ITEM_USE: fight/escape items stay in the main pack -- out of a bag they cost turns we don't
+            # have mid-fight (iusm1: the bot tried to zap a wand that sat in its bag)
+            if to_bag and jf_config.ITEM_USE and item.is_unambiguous() and item.objs[0].name in _ready and \
+                    item.category in (nh.WAND_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS):
+                to_bag = False
             if to_bag and bag is not None and item is not bag:
                 ret = ret_bag
             else:
