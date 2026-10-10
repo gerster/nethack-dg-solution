@@ -976,6 +976,9 @@ class Agent:
                 self.log('EAT stopping at "Continue eating?" (nearly full)')
                 self.type_text('n')
                 return
+            if 'Lock it?' in self.single_message:      # QUIET_UNLOCK: never re-lock a door we just opened
+                self.type_text('n')
+                return
             if 'Still climb?' in self.single_message:
                 self.type_text('n')
                 if hasattr(self, 'blstats'):
@@ -2286,6 +2289,11 @@ class Agent:
                     if 'direction' in (self.single_message or self.message or ''):
                         self.direction(self.calc_direction(self.blstats.y, self.blstats.x, y, x))
                 self.log(f'UNLOCK door at {(y, x)} with {tool.text!r}: {(self.message or "")[:80]!r}')
+                if 'succeed in unlocking' in (self.message or '') or 'This door is not locked' in (self.message or ''):
+                    try:
+                        self.open_door(y, x)   # open it now -- the next kick call would re-lock it ('Lock it?')
+                    except (AssertionError, AgentPanic):
+                        pass
                 return
         if self.blstats.time < self._no_kick_until:
             raise AgentPanic('legs too wounded to kick')
