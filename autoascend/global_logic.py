@@ -183,12 +183,14 @@ class ItemPriority(ItemPriorityBase):
         # (2026-10-09, docs/item_goals.md #1) GOAL_KEEP: goal items ahead of daggers and food -- disc102/103 lost a
         # carried unicorn horn in 37 of 72 runs, a wand of digging in 30 of 85 (no drop logged, pack full of daggers)
         if jf_config.GOAL_KEEP:
-            def _goal(i):
-                if not i.is_unambiguous():
-                    return i.category == nh.TOOL_CLASS and any(o.name in ('magic lamp', 'bag of holding') for o in i.objs)
-                n = i.objs[0].name
-                return n in self._GOAL_NAMES or (i.category == nh.WAND_CLASS and n in self._GOAL_WANDS)
-            for item in sorted(filter(_goal, items), key=lambda i: i.unit_weight(with_content=False)):
+            # (2026-10-10) item_values.VALUE: one strategic-value table decides what the pack keeps first -- everything
+            # scored >= 6 (horn, digging, healing, enchant scrolls, good rings/amulets...), highest value first, ahead
+            # of daggers and food
+            from . import item_values
+            keep = [(item_values.value(i), i) for i in items]
+            for v, item in sorted((t for t in keep if t[0] >= 6), key=lambda t: (-t[0], t[1].unit_weight(with_content=False))):
+                if item.is_corpse() and v < 8:
+                    continue      # corpses rot; only the lizard is kept here (lichens go with the food reserve)
                 add_item(item)
         thrown_left = jf_config.GOAL_DAGGER_CAP if jf_config.GOAL_KEEP else None
         for item in sorted(filter(lambda i: i.is_thrown_projectile(), items),
