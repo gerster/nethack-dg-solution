@@ -1397,7 +1397,11 @@ class Agent:
                         # a gelatinous cube's 8-square trail and a gas spore's 2 squares walled off official Sokoban
                         # floor, and both solvers called soko4-2 / soko1-2 dead (levels dropped).
                         for k, v in list(level.sessile.items()):
-                            if k != (int(y), int(x)) and len(v) > 2 and v[2] == mon.mname and not mons[k]:
+                            # (2026-10-10) only squares it could have drifted from (within 2): with three floating
+                            # eyes about, seeing one erased the other two and the bot walked into one (hunt14 s10986,
+                            # frozen, a rock mole bit it from 95 HP to death)
+                            if k != (int(y), int(x)) and len(v) > 2 and v[2] == mon.mname and not mons[k] and \
+                                    max(abs(k[0] - int(y)), abs(k[1] - int(x))) <= 2:
                                 del level.sessile[k]
                     level.sessile[int(y), int(x)] = (t, 1000 if mon.mmove == 0 else 150, mon.mname)
         if level.sessile and not self.character.prop.blind:
