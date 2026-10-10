@@ -1842,10 +1842,20 @@ class Inventory:
         """Unused weapons (not missiles, not the best melee weapon) and unworn armor we could sell, heaviest first."""
         best = self.get_best_melee_weapon()
         keep = ('dagger', 'dart', 'knife', 'shuriken', 'arrow', 'crossbow bolt')
+        # (2026-10-10) only armour that is no better than what we wear in its slot: hunt8 sold an uncursed elven
+        # mithril-coat (AC 5) for food money while wearing nothing better
+        prot = lambda a: -getattr(a.object, 'ac', 0) + (a.modifier or 0)
+        worn = {}
+        for a in self.items:
+            if a.equipped and a.category == nh.ARMOR_CLASS and a.is_unambiguous():
+                worn[a.object.sub] = max(worn.get(a.object.sub, -99), prot(a))
+        def spare_armor(i):
+            from .. import item_values
+            return item_values.value(i) < 7 and prot(i) <= worn.get(i.object.sub, -99)
         out = [i for i in self.items if not i.equipped and i is not best and i.shop_status == Item.NOT_SHOP and
                i.is_unambiguous() and i.status != Item.CURSED and
                ((i.category == nh.WEAPON_CLASS and not any(k in i.object.name for k in keep)) or
-                i.category == nh.ARMOR_CLASS)]
+                (i.category == nh.ARMOR_CLASS and spare_armor(i)))]
         return sorted(out, key=lambda i: -i.unit_weight())
 
     def _sell_test(self, item, accept=False):

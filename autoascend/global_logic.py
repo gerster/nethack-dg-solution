@@ -1360,6 +1360,7 @@ class GlobalLogic:
             # 'reluctantly' came with the move, the next turn saw the pet on the square -> 'not cursed'; it was a cursed
             # ring of hunger, put on and stuck)
             first_msg = agent.message or ''
+            pet_was_elsewhere = agent.glyphs[y0, x0] not in G.PETS and 'swap places' not in first_msg
             for _ in range(15):
                 if first_msg is not None and 'reluctantly over' in first_msg:
                     verdict = 'cursed'
@@ -1367,6 +1368,9 @@ class GlobalLogic:
                 first_msg = None
                 agent.search()
                 m = agent.message or ''
+                if os.environ.get('JF_PETBUC_TRACE') == '1':
+                    pp = [(int(a), int(b)) for a, b in zip(*utils.isin(agent.glyphs, G.PETS).nonzero())]
+                    agent.log(f'PETBUC trace t{agent.blstats.time} pets={pp} drop={(y0, x0)} msg={m[:90]!r}')
                 if 'reluctantly over' in m:
                     verdict = 'cursed'
                     break
@@ -1389,9 +1393,13 @@ class GlobalLogic:
                         if agent.get_visible_monsters():
                             break
                     break
-                if agent.glyphs[y0, x0] in G.PETS:
+                # only a pet that walked onto it by itself counts: stepping aside into the pet's square swaps us, which
+                # puts the pet on the item without dogmove's cursed check (petbuc1 trace: s10949's cursed ring of hunger
+                # read 'not cursed', pet on the square at the first look, no message)
+                if agent.glyphs[y0, x0] in G.PETS and pet_was_elsewhere:
                     verdict = 'not cursed'
                     break
+                pet_was_elsewhere = agent.glyphs[y0, x0] not in G.PETS
                 if agent.get_visible_monsters():
                     break
         finally:
