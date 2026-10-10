@@ -780,6 +780,8 @@ class Agent:
                 if pat in self.single_message and name not in getattr(self, '_intrinsics_logged', set()):
                     self.__dict__.setdefault('_intrinsics_logged', set()).add(name)
                     self.log(f'INTRINSIC {name} at T{int(self.blstats.time)}')
+        if "can't do that while carrying so much" in (self.single_message or '') and getattr(self, 'blstats', None) is not None:
+            self._eat_blocked_until = int(self.blstats.time) + 30   # overloaded (a small were form): unload first
         if 'You fall asleep' in (self.single_message or '') and getattr(self, 'blstats', None) is not None:
             self._fell_asleep_t = int(self.blstats.time)   # SLEEPY_AMULET (amulet of restful sleep, audit gap 9)
         # (2026-10-09, docs/item_goals.md) GOALS: goal items held every 1000 turns and on each new level; LOST when one
@@ -4108,6 +4110,8 @@ class Agent:
     @Strategy.wrap
     def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None, only_ids=None):
         # max_dist / max_age (CLAIM_CORPSES): only fresh corpses a few steps away
+        if self.blstats.time < getattr(self, '_eat_blocked_until', -1):
+            yield False
         yielded = False
         level = self.current_level()
         to_eat = []  # (y, x, monster_id)
@@ -4623,6 +4627,10 @@ class Agent:
     @utils.debug_log('eat_from_inventory')
     @Strategy.wrap
     def eat_from_inventory(self):
+        # (2026-10-09) 'You can't do that while carrying so much stuff' looped as 'turn inactivity' until the game hung
+        # (edsm1 s10354, a small were form): no eating attempts until we've unloaded or 30 turns passed
+        if self.blstats.time < getattr(self, '_eat_blocked_until', -1):
+            yield False
         if self.blstats.hunger_state < Hunger.HUNGRY:
             yield False
         # hypothesis: prayer is the main food source, but a hunger prayer made on the bare ~900-1100 turn
@@ -4736,6 +4744,10 @@ class Agent:
     def were_refetch(self):
         piles = getattr(self, '_were_piles', [])
         if not jf_config.WERE_REFETCH or not piles or self.character.prop.polymorph:
+            yield False
+        # (2026-10-09, early_deaths.md C) never walk back for the pile with a hostile next to us: the refetch looped
+        # ('Monster on a next tile') while a rothe hit the bot from 20 to 9 HP (edsm1 s10350); fight first
+        if self._mobile_hostile_adjacent(2):
             yield False
         key = self.current_level().key()
         dis = self.bfs()
