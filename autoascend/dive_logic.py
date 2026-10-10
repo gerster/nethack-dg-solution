@@ -1262,6 +1262,7 @@ class DiveLogic:
 
     def plan_step(self):
         agent = self.agent
+        agent.global_logic._stuck_quit()
         level = agent.current_level()
         dnum = level.dungeon_number
 

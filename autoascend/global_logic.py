@@ -399,6 +399,30 @@ class GlobalLogic:
         except Exception as e:  # noqa: BLE001 -- the episode is over
             self.agent.log(f'STOP: {type(e).__name__}')
 
+    def _stuck_quit(self):
+        """(2026-10-10) STUCK_QUIT: a game stuck on one level for STUCK_QUIT_TURNS turns is lost (disc122 s11135 walled itself
+        in on Sokoban's bottom level and searched 1.28M turns -- slow digestion meant it never starved), and it held every
+        batch for ~40 minutes. #quit it."""
+        if not jf_config.STUCK_QUIT_TURNS or getattr(self, '_stopping', False):
+            return
+        if self.dive.turns_on_level() < jf_config.STUCK_QUIT_TURNS:
+            return
+        self._stopping = True
+        self.agent.log(f'STUCK quit: {self.dive.turns_on_level()} turns on {self.agent.current_level().key()}')
+        try:
+            with self.agent.atom_operation():
+                self.agent.step(A.Command.QUIT)
+                for _ in range(6):
+                    m = (self.agent.single_message or '') + (self.agent.message or '')
+                    if 'Really quit' in m:
+                        self.agent.step('y')
+                    elif 'possessions identified' in m or 'DYWYPI' in m:
+                        self.agent.step('q')
+                    else:
+                        self.agent.step(A.Command.ESC)
+        except Exception as e:  # noqa: BLE001 -- the episode is over
+            self.agent.log(f'STUCK quit: {type(e).__name__}')
+
     @utils.debug_log('soko_food')
     @Strategy.wrap
     def soko_food(self):
