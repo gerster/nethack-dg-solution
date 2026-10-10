@@ -582,7 +582,14 @@ class ExplorationLogic:
             return
 
         trap_locations = list(zip(*trap_mask.nonzero()))
-        trap_locations = [loc for loc in trap_locations if self.worth_untrapping(*loc)]
+        # (2026-10-10) at most a few #untrap tries per trap: hunt6 s1093x spent ~700 turns on one web on Dlvl 7
+        tries = self.__dict__.setdefault('_untrap_tries', {})
+        cap = lambda loc: 3 if level.objects[loc] == SS.S_web else 6
+        trap_locations = [loc for loc in trap_locations if self.worth_untrapping(*loc) and
+                          tries.get((level.key(), int(loc[0]), int(loc[1])), 0) < cap(loc)]
+        trap_mask = np.zeros_like(trap_mask)
+        for ty, tx in trap_locations:
+            trap_mask[ty, tx] = True
 
         if not trap_locations:
             yield False
@@ -616,5 +623,7 @@ class ExplorationLogic:
                 # assert level.objects[trap_y, trap_x] == trap_glyph
                 if trap_y == self.agent.blstats.y and trap_x == self.agent.blstats.x:
                     continue
+                k = (level.key(), int(trap_y), int(trap_x))
+                tries[k] = tries.get(k, 0) + 1
                 self.agent.untrap(trap_y, trap_x)
                 self.agent.check_terrain(force=True)
