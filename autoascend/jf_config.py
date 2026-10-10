@@ -742,6 +742,7 @@ READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a
 # (2026-10-09) READ_BY_PRICE: read unknown scrolls by price group (wiki doctrine): 20-80 anywhere but Sokoban, 100 after Sokoban, 200/300 never
 SPARE_COALIGNED_UNICORN = True   # never melee the co-aligned unicorn (-5 Luck)
 SINK_SELECTIVE = True   # sink only duplicate / trial-silent / cursed / 100 zm rings
+HEAL_POTIONS = True   # drink known healing potions in HP emergencies
 TEST_ON_ELBERETH = True   # quaff/amulet/ring use-tests only standing on Elbereth
 CERTAIN_DEATH_LUCK_BYPASS = True   # strangling/stoning: pray even inside a Luck-penalty window
 FEYE_BLOCKER_SOKO_ONLY = False   # disc110: hunger deaths 29 -> 35 (the melee existed for eye-pinned starvation); off

@@ -4472,6 +4472,28 @@ class Agent:
                     self.log(f'EARLY ESCAPE used {(dig or scroll or twand).text!r}: {(self.message or "")[:90]!r} '
                              f'now d{self.blstats.depth} ({self.blstats.y},{self.blstats.x})')
                     return
+        # (2026-10-09, David: 'are you using any item strategy?!') HEAL_POTIONS: disc111 -- 49 of 396 bots died holding a
+        # KNOWN potion of healing / extra healing and never drank one (0 emergency quaffs in 396 games). potion.c:
+        # healing d(6+2*bcsign,4) (max HP +1 at full), extra 6d4/8d4, full 400; any BUC heals. Drink the best one when HP
+        # < 1/3 with a hostile adjacent, or < 1/7 when the HP prayer isn't safe
+        if jf_config.HEAL_POTIONS and not self.character.prop.polymorph:
+            bl_ = self.blstats
+            adj_ = [m for m in self.get_visible_monsters() if utils.adjacent((m[1], m[2]), (bl_.y, bl_.x)) and
+                    not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+            low = bl_.hitpoints * 3 < bl_.max_hitpoints and adj_
+            very_low = bl_.hitpoints * 7 < bl_.max_hitpoints and not self.is_safe_to_pray(500)
+            if low or very_low:
+                order = {'full healing': 0, 'extra healing': 1, 'healing': 2}
+                pots = sorted((i for i in flatten_items(self.inventory.items) if i.category == nh.POTION_CLASS and
+                               i.is_unambiguous() and i.object.name in order),
+                              key=lambda i: order[i.object.name])
+                if pots and not (bl_.hitpoints * 7 < bl_.max_hitpoints and self.is_safe_to_pray(500)):
+                    yield True
+                    pot = self.inventory.move_to_inventory(pots[0])
+                    self.log(f'HEAL quaffing {pot.text!r} at hp {bl_.hitpoints}/{bl_.max_hitpoints} adj={[m[3].mname for m in adj_]}')
+                    self.inventory.quaff(pot)
+                    self.log(f'HEAL result: {(self.message or "")[:80]!r} hp now {self.blstats.hitpoints}')
+                    return
         if jf_config.LAST_RESORT and self._critically_low_hp() and self.blstats.carrying_capacity < 4 and \
                 not poly_buffer:
             y, x = self.blstats.y, self.blstats.x
