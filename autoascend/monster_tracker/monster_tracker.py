@@ -115,8 +115,10 @@ class MonsterTracker:
         m = self.agent.message or ''
         if self.peaceful_monster_mask.any() and m:
             import re as _re
+            # 'The X hits!' is an attack on us; 'The X hits the jackal.' is not (hunt16: a peaceful gnome lord lost its
+            # mark and 'Really attack?' looped)
             attackers = set(_re.findall(r'The ([a-z][a-z -]*?) (?:bites|hits|kicks|claws|stings|butts|touches|'
-                                        r'smites|swings|thrusts|scratches|lashes|zaps)', m))
+                                        r'smites|scratches|lashes)!', m))
             if attackers:
                 y0, x0 = self.agent.blstats.y, self.agent.blstats.x
                 for y in range(max(y0 - 1, 0), min(y0 + 2, self.peaceful_monster_mask.shape[0])):
