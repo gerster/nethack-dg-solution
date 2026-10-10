@@ -1628,6 +1628,14 @@ class Inventory:
             yield False
 
         mask &= dis > 0
+        # (2026-10-10) a square whose route vanished mid-walk is skipped for 500 turns: disc128 s92079 retried one
+        # every ~7 turns for 17000 turns on Dlvl 8 ('end point is no longer accessible', 1655 times)
+        failed = self.__dict__.setdefault('_check_failed', {})
+        key = self.agent.current_level().key()
+        now = self.agent.blstats.time
+        for (k, fy, fx), t in list(failed.items()):
+            if k == key and now < t:
+                mask[fy, fx] = False
         if not mask.any():
             yield False
         yield True
@@ -1637,7 +1645,12 @@ class Inventory:
         target_y, target_x = nonzero_y[i], nonzero_x[i]
 
         with self.agent.env.debug_tiles(mask, color=(255, 0, 0, 128)):
-            self.agent.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 0, 255), is_path=True))
+            try:
+                self.agent.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 0, 255), is_path=True))
+            except AgentPanic as e:
+                if 'no longer accessible' in str(e):
+                    failed[(key, int(target_y), int(target_x))] = now + 500
+                raise
 
     @utils.debug_log('inventory.go_to_unchecked_containers')
     @Strategy.wrap

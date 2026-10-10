@@ -4824,13 +4824,22 @@ class DiveLogic:
         shield = agent.inventory.items.off_hand
         if tool.object == O.from_name('dwarvish mattock') and shield is not None:
             # a mattock needs both hands; a digger falls through the floor anyway, so leave the shield
-            agent.log(f'DIVE dropping {shield.text!r} to dig with a mattock')
-            agent.inventory.takeoff(shield)
-            shield = next((i for i in agent.inventory.items if i.is_armor() and not i.equipped and
-                           i.text.split(' (')[0] == shield.text.split(' (')[0]), None)
-            if shield is not None:
-                agent.inventory.drop(shield)
-            return
+            if jf_config.MATTOCK_KEEP_SHIELD and shield.status != Item.CURSED:
+                # (2026-10-10) keep it: take it off and dig in this same call (REWEAR puts it back on once a one-handed
+                # weapon is wielded again) -- disc128 s92079 threw away an uncursed +3 small shield (4 AC) here
+                agent.log(f'DIVE taking off {shield.text!r} to dig with a mattock (kept)')
+                agent.inventory.takeoff(shield)
+                agent.inventory.items.update(force=True)
+                if agent.inventory.items.off_hand is not None:
+                    return
+            else:
+                agent.log(f'DIVE dropping {shield.text!r} to dig with a mattock')
+                agent.inventory.takeoff(shield)
+                shield = next((i for i in agent.inventory.items if i.is_armor() and not i.equipped and
+                               i.text.split(' (')[0] == shield.text.split(' (')[0]), None)
+                if shield is not None:
+                    agent.inventory.drop(shield)
+                return
         for _ in range(3):
             tries = self._dig_tries.get(key, 0) + 1
             self._dig_tries[key] = tries
@@ -5300,13 +5309,22 @@ class DiveLogic:
         agent = self.agent
         shield = agent.inventory.items.off_hand
         if tool.object == O.from_name('dwarvish mattock') and shield is not None:
-            agent.log(f'DIVE dropping {shield.text!r} to dig with a mattock')
-            agent.inventory.takeoff(shield)
-            shield = next((i for i in agent.inventory.items if i.is_armor() and not i.equipped and
-                           i.text.split(' (')[0] == shield.text.split(' (')[0]), None)
-            if shield is not None:
-                agent.inventory.drop(shield)
-            return
+            if jf_config.MATTOCK_KEEP_SHIELD and shield.status != Item.CURSED:
+                # (2026-10-10) keep it: take it off and dig in this same call (REWEAR puts it back on once a one-handed
+                # weapon is wielded again) -- disc128 s92079 threw away an uncursed +3 small shield (4 AC) here
+                agent.log(f'DIVE taking off {shield.text!r} to dig with a mattock (kept)')
+                agent.inventory.takeoff(shield)
+                agent.inventory.items.update(force=True)
+                if agent.inventory.items.off_hand is not None:
+                    return
+            else:
+                agent.log(f'DIVE dropping {shield.text!r} to dig with a mattock')
+                agent.inventory.takeoff(shield)
+                shield = next((i for i in agent.inventory.items if i.is_armor() and not i.equipped and
+                               i.text.split(' (')[0] == shield.text.split(' (')[0]), None)
+                if shield is not None:
+                    agent.inventory.drop(shield)
+                return
         direction = agent.calc_direction(agent.blstats.y, agent.blstats.x, y, x)
         agent.log(f'VALLEY digging {direction} into {(y, x)} with {tool.text!r}')
         with agent.atom_operation():

@@ -789,3 +789,4 @@ if _raw:
 TURNS_ON_LEVEL_FIX = True
 BEARTRAP_ROCK = True   # bear trap escape: diagonal attempts into rock count too (hack.c trapmove before test_move)
 EAT_BEFORE_RISKY_PRAYER = True   # hunger: eat carried food instead of praying < 1500 turns after the last prayer
+MATTOCK_KEEP_SHIELD = True   # take the shield off to dig with a mattock, don't drop it
