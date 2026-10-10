@@ -1471,6 +1471,10 @@ class Agent:
             self._update_pit_state()
         if jf_config.BEARTRAP_ESCAPE:
             self._update_beartrap_state()
+        if jf_config.SHOP_DOOR_GUARD and 'You read:' in (self.message or '') and \
+                utils.engraving_could_be(self.message.split('You read:', 1)[1].strip(' ".'), 'Closed for inventory'):
+            # the sign square (the message comes on the step onto it; engraving_below_me may not be read yet)
+            level.__dict__.setdefault('closed_shop_signs', set()).add((self.blstats.y, self.blstats.x))
 
         for y, x in zip(*utils.isin(level.objects, G.ALTAR).nonzero()):
             if (y, x) not in level.altars:
@@ -2323,7 +2327,9 @@ class Agent:
         # (2026-10-10) never kick (or unlock) the door of a closed shop: hunt5 s10926 read 'Closed for inventory', then a
         # caller without explore1's sign check kicked it ('How dare you break my door?') and the shopkeeper killed it
         if x is not None and jf_config.SHOP_DOOR_GUARD and self.glyphs[y, x] in G.DOOR_CLOSED and \
-                utils.engraving_could_be(self.inventory.engraving_below_me or '', 'Closed for inventory'):
+                (utils.engraving_could_be(self.inventory.engraving_below_me or '', 'Closed for inventory') or
+                 any(max(abs(sy - y), abs(sx - x)) <= 1
+                     for sy, sx in self.current_level().__dict__.get('closed_shop_signs', ()))):
             lv = self.current_level()
             lv.forbidden_until[y, x] = self.blstats.time + 100000
             self.log(f'SHOP closed for inventory: not kicking the door at {(y, x)}; the door is off limits')
