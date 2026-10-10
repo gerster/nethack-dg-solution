@@ -82,7 +82,7 @@ RANGED_MONSTERS = frozenset((
     'mind flayer', 'master mind flayer', 'titan', 'couatl', 'ki-rin', 'Aleax', 'Angel',
     'nalfeshnee', 'pit fiend', 'balrog', 'djinni', 'storm giant'))
 # monst.c: the AT_GAZE attackers (a gaze reaches us on Elbereth; the floating eye's is passive only)
-STALL_DIG_TURNS = int(os.environ.get('JF_STALL_DIG_TURNS', 0))   # 0 = off (overnight test: 1500)
+STALL_DIG_TURNS = int(os.environ.get('JF_STALL_DIG_TURNS', 1500))   # 0 = off (overnight test: 1500)
 _GAZE_MONSTERS = frozenset(('pyrolisk', 'beholder', 'Archon', 'umber hulk', 'Medusa', 'Baalzebub'))
 # XP farm: under-levelled on a fully explored level, wait on the up staircase (escape route)
 # for random spawns instead of descending. 0 disables.

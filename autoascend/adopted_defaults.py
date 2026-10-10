@@ -17,7 +17,7 @@ ADOPTED_ENV = {
     'JF_NUTRITION': '1',
     'JF_SOKO_BOTHACK': '1',
     'JF_SOKO_DIGBREAK': '1',
-    'JF_SOKO_DIGBREAK_NUT': '500',
+    'JF_SOKO_DIGBREAK_NUT': '300',   # 2026-10-10 disc120: 500 blocked dig-breaks at estimates 487-499
     'JF_SOKO_ENDGAME': '1',
     'JF_SOKO_FIND': '1',
     'JF_SOKO_FIRST': '1',
