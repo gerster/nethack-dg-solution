@@ -4358,6 +4358,7 @@ class Agent:
                                 raise
                             level.corpses_to_eat.get((target_y, target_x), {}).pop(monster_id, None)
                             self.log(f'EAT: corpse record at {(target_y, target_x)} was stale, dropped')
+                            self.inventory.get_items_below_me()   # eat() cleared the below-me state: look again
                             return
                         return
 
