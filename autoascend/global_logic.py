@@ -3654,6 +3654,23 @@ class GlobalLogic:
                 # 40 tries (~20 turns) dropped 9 levels in soko29 -- wait up to 300 turns on the same push
                 blk = self.__dict__.setdefault('_bh_block', {})
                 since = blk.setdefault((key, n, (ax, ay), (bx, by)), t)
+                # (2026-10-10) SOKO_RAY_PAST: an unseen monster ('I') stuck just past the boulder held three disc133
+                # levels for 300 turns each (trace s10383: the 'I' moved ahead of the boulder push by push, then stuck).
+                # Rays pass over boulders (zap.c buzz): zap a known attack ray down the line.
+                gy_, gx_ = by + uy - 1, bx + ux
+                if jf_config.SOKO_RAY_PAST and t - since > 50 and 0 <= gy_ < agent.glyphs.shape[0] and \
+                        0 <= gx_ < agent.glyphs.shape[1] and agent.glyphs[gy_, gx_] in G.INVISIBLE_MON and \
+                        t - getattr(self, '_ray_past_t', -99) > 10:
+                    ray = next(iter(self._known(nh.WAND_CLASS, ('sleep', 'magic missile', 'cold', 'fire', 'lightning'),
+                                                wand=True, top=True)), None)
+                    if ray is not None:
+                        self._ray_past_t = t
+                        agent.log(f'SOKO ray past the boulder at {(by - 1, bx)}: zapping {ray.text!r} at the unseen monster')
+                        try:
+                            agent.zap(ray, agent.calc_direction(ay - 1, ax, by - 1, bx))
+                        except (AgentPanic, AssertionError) as e:
+                            agent.log(f'SOKO ray past failed: {e}')
+                        return False
                 thrown = self.__dict__.setdefault('_bh_thrown', {})
                 tk = (key, (bx, by))
                 if jf_config.SOKO_SIDE_FIGHT and t - since > 3:
