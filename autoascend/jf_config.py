@@ -795,3 +795,4 @@ SOKO_EXIT_BREAK = True   # diving out of a dropped Sokoban level sealed by bould
 VIGIL_REENGRAVE = True   # fast Elbereth-respecting killer adjacent + smudged engraving: write Elbereth again
 SHOP_DOOR_GUARD = True   # never kick/unlock a door behind a 'Closed for inventory' sign
 REGEN_CONSECUTIVE = True   # regeneration ID: count only heals on consecutive turns
+FEYE_MELEE_STRICT = True   # floating-eye melee only boxed in, >= 1000 turns, no other hostile for 100 turns, full HP

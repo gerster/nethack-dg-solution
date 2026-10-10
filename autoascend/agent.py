@@ -3785,6 +3785,26 @@ class Agent:
             self.log(f'FEYE_BLOCKER throwing {ammo.text!r} at the floating eye instead of hitting it')
             if self.fire(ammo, self.calc_direction(self.blstats.y, self.blstats.x, y, x)):
                 return
+        # (2026-10-10) the unprotected melee only when really boxed in, after 1000 turns, with no other hostile seen for
+        # 100 turns: 7 of 80 hunt games died within 150 turns of an eye freeze (the 300-turn rule fired in 33 of 80,
+        # most of them not boxed in at all -- it only counted turns spent next to an eye)
+        if jf_config.FEYE_MELEE_STRICT:
+            first = getattr(self, '_feye_first', None)
+            if first is None or first[0] != here:
+                first = self._feye_first = (here, st[1])
+            st = first   # the real start (_feye_block_since is reset to t-290 on every try)
+            reach = int((self.bfs() != -1).sum())
+            seen = getattr(self, '_feye_other_hostile_t', -999)
+            if any(m[3].mname != 'floating eye' and not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                   for m in self.get_visible_monsters()):
+                self._feye_other_hostile_t = seen = bl.time
+            if reach > 40 or bl.time - st[1] < 1000 or bl.time - seen < 100 or bl.hitpoints < bl.max_hitpoints:
+                if getattr(self, '_feye_wait_logged', None) != (here, bl.time // 200):
+                    self._feye_wait_logged = (here, bl.time // 200)
+                    self.log(f'FEYE_BLOCKER not meleeing (reach {reach}, pinned {bl.time - st[1]}, other hostile '
+                             f'{bl.time - seen} turns ago): searching instead')
+                self.search(5)
+                return
         with self.atom_operation():
             self.step(A.Command.FIGHT)
             self.direction(y, x)
