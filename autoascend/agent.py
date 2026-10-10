@@ -2834,6 +2834,18 @@ class Agent:
             # (walkable, walkable diagonally, can squeeze): a diagonal step is refused only at those doorways
             refused = self.current_level().intact_doors
             masks = (~refused, ~refused, True)
+        # (2026-10-10) ... and squeezes between two rock corners with > 600 carried (hack.c cant_squeeze_thru): the BFS
+        # forbids them but the walk back could still pick one -- 'You are carrying too much to get through.' 7844
+        # panics in one disc128 game, 2175 in another (105/396 games hit it). Use the BFS's own masks.
+        bw = getattr(self, '_bfs_walkable', None)
+        bwd = getattr(self, '_bfs_walkable_diagonally', None)
+        if bw is not None and bwd is not None and bw.shape == dis.shape:
+            can_sq = self.inventory.items.total_weight <= 600 and \
+                self.current_level().dungeon_number != Level.SOKOBAN
+            if masks is not None:
+                masks = (bw & masks[0], bwd & masks[1], can_sq)
+            elif not can_sq:
+                masks = (bw, bwd, False)
 
         cur_y, cur_x = to_y, to_x
         path_rev = [(cur_y, cur_x)]
