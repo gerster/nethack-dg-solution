@@ -1694,7 +1694,15 @@ class GlobalLogic:
                 self._ring_rejected.add(trial)
                 self._ring_trial = None
                 return
-        if not cands and jf_config.UNKNOWN_RING_WEAR and self._ring_trial is None and len(worn) < 2 and \
+        # (2026-10-10) no trial with the pet within 7: a trial ring of conflict (4.5% of unknown rings) turns it on us --
+        # three disc137 deaths (XL 1 kitten at T177 and T1177, XL 5 housecat), all within a few turns of the put-on
+        pet_near = jf_config.TRIAL_RING_NO_PET and any(
+            max(abs(int(y) - agent.blstats.y), abs(int(x) - agent.blstats.x)) <= 7
+            for y, x in zip(*utils.isin(agent.glyphs, G.PETS).nonzero()))
+        # ... and not below 31 HP: a ring of polymorph's system shock is rnd(30) (polyself.c)
+        low_hp = jf_config.QUAFF_MIN_HP and agent.blstats.hitpoints <= jf_config.QUAFF_MIN_HP
+        if not cands and jf_config.UNKNOWN_RING_WEAR and self._ring_trial is None and len(worn) < 2 and not pet_near and \
+                not low_hp and \
                 (not jf_config.TRIAL_RING_TIMEOUT or agent.blstats.hunger_state <= Hunger.NOT_HUNGRY) and \
                 agent.current_level().dungeon_number != Level.SOKOBAN:
             # objects.c price 200: free action, levitation, regeneration, searching, slow digestion, teleportation -- no

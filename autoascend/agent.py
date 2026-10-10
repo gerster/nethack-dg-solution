@@ -3799,9 +3799,25 @@ class Agent:
                     i.category in (nh.TOOL_CLASS, nh.WEAPON_CLASS, nh.ARMOR_CLASS) and
                     not i.is_possible_container() and not i.is_container() and item_values.value(i) < 6 and
                     i.shop_status != Item.UNPAID and i.unit_weight(with_content=False) <= 400 and
-                    i.status != Item.CURSED]   # hunt8 s10946: one dagger thrown, nothing else allowed, melee, dead
+                    i.status != Item.CURSED and
+                    not (i.objs and i.objs[0].name in ('mirror', 'crystal ball', 'expensive camera', 'magic lamp',
+                                                       'magic marker'))]   # hunt8 s10946: one dagger thrown, nothing else allowed
+            # (2026-10-10) never anything that breaks: a thrown mirror shatters, Luck -2 (dothrow.c breakobj) -- disc137
+            # threw looking glasses 7 times in 6 games, then hunger prayers failed at 1000-1700-turn gaps
             ammo = min(junk, key=lambda i: (item_values.value(i), i.unit_weight(with_content=False)), default=None)
-        if ammo is not None and not self.character.prop.polymorph and \
+        # a miss flies on past the eye: not with a pet or a peaceful within 8 behind it
+        dy_, dx_ = y - self.blstats.y, x - self.blstats.x
+        behind_friend = False
+        by_, bx_ = y, x
+        for _ in range(8):
+            by_, bx_ = by_ + dy_, bx_ + dx_
+            if not (0 <= by_ < self.glyphs.shape[0] and 0 <= bx_ < self.glyphs.shape[1]) or \
+                    not self.current_level().walkable[by_, bx_]:
+                break
+            if self.glyphs[by_, bx_] in G.PETS or self.monster_tracker.peaceful_monster_mask[by_, bx_]:
+                behind_friend = True
+                break
+        if ammo is not None and not self.character.prop.polymorph and not behind_friend and \
                 not self.monster_tracker.peaceful_monster_mask[y, x] and self.glyphs[y, x] not in G.PETS:
             self.log(f'FEYE_BLOCKER throwing {ammo.text!r} at the floating eye instead of hitting it')
             if self.fire(ammo, self.calc_direction(self.blstats.y, self.blstats.x, y, x)):
