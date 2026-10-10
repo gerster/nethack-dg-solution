@@ -4726,6 +4726,8 @@ class GlobalLogic:
                                                    max_age=jf_config.CLAIM_MAX_AGE)
                 .condition(lambda: jf_config.CLAIM_CORPSES and not self.dive.diving and
                            self.agent.corpse_appetite()),
+                self.agent.eat_corpses_from_ground(only_below_me=False, max_dist=8, only_ids=self.agent.power_corpse_ids)
+                .condition(lambda: jf_config.POWER_CORPSES and bool(self.agent.power_corpse_ids())).every(3),
                 self.agent.eat_corpses_from_ground(only_below_me=not jf_config.EAT_NEARBY_CORPSES).every(5)
                 .condition(lambda: self.agent.corpse_appetite()),
                 # after a failed prayer corpses are the only food left: walk to the ones nearby

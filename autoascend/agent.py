@@ -770,6 +770,16 @@ class Agent:
                 self.log('IDSTATE ' + json.dumps(st, sort_keys=True))
             except Exception:  # noqa: BLE001
                 pass
+        # (2026-10-09, character_improvement.md #2) INTRINSIC log lines (eat.c givit messages) so batches measure them
+        if self.single_message and getattr(self, 'blstats', None) is not None:
+            for pat, name in (('You feel healthy', 'poison resistance'), ('You feel wide awake', 'sleep resistance'),
+                              ('You feel a momentary chill', 'fire resistance'), ('full of hot air', 'cold resistance'),
+                              ('health currently feels amplified', 'shock resistance'),
+                              ('strange mental acuity', 'telepathy'), ('You feel very jumpy', 'teleportitis'),
+                              ('You feel in control of yourself', 'teleport control')):
+                if pat in self.single_message and name not in getattr(self, '_intrinsics_logged', set()):
+                    self.__dict__.setdefault('_intrinsics_logged', set()).add(name)
+                    self.log(f'INTRINSIC {name} at T{int(self.blstats.time)}')
         if 'You fall asleep' in (self.single_message or '') and getattr(self, 'blstats', None) is not None:
             self._fell_asleep_t = int(self.blstats.time)   # SLEEPY_AMULET (amulet of restful sleep, audit gap 9)
         if jf_config.REGEN_RING and getattr(self, 'blstats', None) is not None and \
@@ -4052,9 +4062,28 @@ class Agent:
             return False
         return weight + 2 * MON.permonst(monster_id + nh.GLYPH_MON_OFF).cwt <= self.character.carrying_capacity
 
+    _GIANTS = ('giant', 'stone giant', 'hill giant', 'fire giant', 'frost giant', 'storm giant', 'ettin', 'titan',
+               'minotaur')
+
+    def power_corpse_ids(self):
+        """(2026-10-09, character_improvement.md #3) POWER_CORPSES: corpses worth a detour whatever the hunger (eat.c
+        cpostfx): wraith (+1 XL, 0 nutrition: never chokes), floating eye until telepathic, giants (+Str, gain
+        strength) while Str < 18/100 and not Satiated. Only with nothing hostile in view and HP >= 50%."""
+        bl = self.blstats
+        if not jf_config.POWER_CORPSES or self.get_visible_monsters() or bl.hitpoints < 0.5 * bl.max_hitpoints or \
+                self.character.prop.hallu or self.character.prop.polymorph:
+            return frozenset()
+        ids = {MON.id_from_name('wraith')}
+        if not getattr(self.character, 'telepathic', False):
+            ids.add(MON.id_from_name('floating eye'))
+        str_max = bl.strength >= 18 and bl.strength_percentage >= 100 or bl.strength > 18
+        if not str_max and bl.hunger_state >= Hunger.NOT_HUNGRY:
+            ids.update(MON.id_from_name(n) for n in self._GIANTS if n != 'minotaur')
+        return frozenset(ids)
+
     @utils.debug_log('eat_corpses_from_ground')
     @Strategy.wrap
-    def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None):
+    def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None, only_ids=None):
         # max_dist / max_age (CLAIM_CORPSES): only fresh corpses a few steps away
         yielded = False
         level = self.current_level()
@@ -4107,6 +4136,9 @@ class Agent:
                     if self._is_corpse_editable(monster_id, corpse_age):
                         to_eat.append((y, x, monster_id))
 
+        if only_ids is not None:
+            ids = only_ids() if callable(only_ids) else only_ids   # evaluated now (the strategy list is built once)
+            to_eat = [e for e in to_eat if e[2] in ids]
         if not to_eat:
             yield False
 
