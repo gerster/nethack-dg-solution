@@ -1994,6 +1994,14 @@ class GlobalLogic:
                 bl.hitpoints < 0.9 * bl.max_hitpoints or agent.get_visible_monsters() or \
                 level.dungeon_number == Level.SOKOBAN or level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]:
             yield False
+        # (2026-10-10) no peaceful in range either (get_visible_monsters leaves them out): hunt12 s10974 read an unknown
+        # scroll of fire in a temple, the flames hit the priest of Loki, who killed it. Nor on an altar square.
+        mons = utils.isin(agent.glyphs, G.MONS) & ~utils.isin(agent.glyphs, G.PETS)
+        mons[bl.y, bl.x] = False
+        ys, xs = mons.nonzero()
+        if any(max(abs(int(y) - bl.y), abs(int(x) - bl.x)) <= 8 for y, x in zip(ys, xs)) or \
+                level.objects[bl.y, bl.x] in G.ALTAR:
+            yield False
         # (2026-09-29) only in an open room square: a scroll of earth drops boulders on the 8 neighbours (read.c
         # drop_boulder_on_player/..., round 4 froze two games boxed in a corridor); in a room one can be pushed away
         y0, x0 = bl.y, bl.x
@@ -5274,6 +5282,7 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.agent.unihorn(),
+                self.agent.unseen_threat(),
                 self.agent.emergency_strategy(),
                 self.agent.fight_or_flight(),
                 self.combat_items(),

@@ -3996,6 +3996,43 @@ class Agent:
         except (AgentPanic, AssertionError):
             pass
 
+    @utils.debug_log('unseen_threat')
+    @Strategy.wrap
+    def unseen_threat(self):
+        """(2026-10-10) UNSEEN_LOSING reaction: every other defence keys on a visible monster, so an invisible hitter got
+        nothing (hunt12 s10967: 'OUTLOOK losing: unseen attacker' three turns running, 88 -> 0 HP). Engrave Elbereth;
+        hit again while standing on it -> dig down / read teleportation if we can."""
+        bl = self.blstats
+        if not jf_config.UNSEEN_LOSING or self.blstats.time - getattr(self, '_unseen_hit_t', -99) > 1 or \
+                self.character.prop.polymorph or not self.losing_fight() or \
+                any(utils.adjacent((m[1], m[2]), (bl.y, bl.x)) for m in self.get_visible_monsters()):
+            yield False
+        engr = (self.inventory.engraving_below_me or '').lower()
+        if engr != 'elbereth' and not self.elbereth_blocked() and self.can_engrave():
+            yield True
+            self.log(f'UNSEEN threat at {bl.hitpoints}/{bl.max_hitpoints}: engraving Elbereth')
+            self.engrave('Elbereth')
+            return
+        # already on Elbereth (or can't write) and still hit: leave
+        if self._instant_escape_ok():
+            gl = self.global_logic
+            dig = next(iter(gl._known(nh.WAND_CLASS, ('digging',), wand=True, top=True)), None) \
+                if self._dig_down_possible() else None
+            tele = next(iter(gl._known(nh.SCROLL_CLASS, ('teleportation',), top=True)), None) \
+                if self._teleport_possible() else None
+            if dig is not None or tele is not None:
+                yield True
+                self.log(f'UNSEEN threat at {bl.hitpoints}/{bl.max_hitpoints}: escaping with '
+                         f'{(dig or tele).text!r}')
+                if dig is not None:
+                    self.zap(dig, '>')
+                else:
+                    with self.atom_operation():
+                        self.step(A.Command.READ)
+                        self.type_text(self.inventory.items.get_letter(tele))
+                return
+        yield False
+
     @utils.debug_log('soko_exit_break')
     @Strategy.wrap
     def soko_exit_break(self):
