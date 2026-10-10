@@ -1016,10 +1016,21 @@ class GlobalLogic:
             losing = agent.losing_fight()
         except Exception:  # noqa: BLE001
             losing = False
+        # (2026-10-10, David: 'fix all that unused item stuff') ITEM_USE_V3: the predicted end-HP fraction decides how
+        # hard to spend items -- disc122 deaths still held known digging wands (79 games), striking (88), teleport
+        # scrolls (45), healing potions (49): the 'lost fight' trigger came too late in burst deaths
+        outlook = None
+        if jf_config.ITEM_USE_V3:
+            try:
+                outlook = agent.fight_outlook()
+            except Exception:  # noqa: BLE001
+                outlook = None
+            if outlook is not None and outlook < 0.25:
+                losing = True
         # 0) (2026-10-10, David: 'are you using items intelligently?') ESCAPE FIRST in a lost fight: disc122 deaths still
         # held a known wand of digging in 79 games and a teleport scroll in 45, while a 6d4 healing potion barely dented a
         # leocrotta's damage. Lost fight -> dig down / teleport if this level allows it, before potions or wands.
-        if jf_config.ITEM_USE_ESCAPE and losing and agent._instant_escape_ok():
+        if (jf_config.ITEM_USE_ESCAPE or jf_config.ITEM_USE_V3) and losing and agent._instant_escape_ok():
             lvl_ = agent.current_level()
             if not (lvl_.shop[bl.y, bl.x] or lvl_.shop_interior[bl.y, bl.x]):
                 dig = next((w for w in self._known(nh.WAND_CLASS, ('digging',), wand=True, top=True)), None) \
@@ -1048,7 +1059,7 @@ class GlobalLogic:
         pots = sorted(self._known(nh.POTION_CLASS, ('full healing', 'extra healing', 'healing'), top=True),
                       key=lambda i: ('full healing', 'extra healing', 'healing').index(i.object.name))
         heal_amt = {'full healing': 400, 'extra healing': 26, 'healing': 15}
-        if jf_config.ITEM_USE_ESCAPE and pots:
+        if (jf_config.ITEM_USE_ESCAPE or jf_config.ITEM_USE_V3) and pots:
             # a plain healing potion (~15 HP) is worth a turn only when it changes the outcome
             pots = [p for p in pots if frac < 0.25 or heal_amt[p.object.name] >= 0.3 * bl.max_hitpoints] or \
                 ([pots[0]] if frac < 0.15 else [])
@@ -1068,9 +1079,20 @@ class GlobalLogic:
             threat, tdpt = adj[0], 0
         # v2 (disc117: 367 of 477 zaps were striking in fights the sword was winning -- turns -1113 +- 538): wands only
         # when the fight is predicted lost (or the alternative V1 rule with ITEM_USE_WAND_V1)
-        if not (losing or (jf_config.ITEM_USE_WAND_V1 and frac < 0.6 and
-                           getattr(threat[3], 'mlevel', 0) >= bl.experience_level - 2)):
+        dangerous = jf_config.ITEM_USE_V3 and ((outlook is not None and outlook < 0.5) or
+                                               getattr(threat[3], 'mlevel', 0) >= bl.experience_level)
+        if not (losing or dangerous or (jf_config.ITEM_USE_WAND_V1 and frac < 0.6 and
+                                        getattr(threat[3], 'mlevel', 0) >= bl.experience_level - 2)):
             yield False
+        # speed potion in a dangerous fight (not already fast)
+        if jf_config.ITEM_USE_V3 and not getattr(agent, '_fast_intrinsic', False):
+            sp = self._known(nh.POTION_CLASS, ('speed',), top=True)
+            if sp:
+                yield True
+                self._iu_turn = bl.time
+                agent.log(f'ITEMUSE speed potion in a fight vs {threat[3].mname}')
+                agent.inventory.quaff(agent.inventory.move_to_inventory(sp[0]))
+                return
         dy, dx = threat[1] - bl.y, threat[2] - bl.x
         wands = self._known(nh.WAND_CLASS, ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile'), wand=True,
                             top=True)
@@ -1119,6 +1141,18 @@ class GlobalLogic:
         if act is None and mm and bl.depth >= 5 and not utils.isin(lvl.objects, G.STAIR_DOWN).any() and \
                 bl.time - getattr(self, '_iu_level_since', {}).setdefault(lvl.key(), bl.time) > 300:
             act = ('read', mm[0], 'magic mapping (no down stairs found)')
+        if act is None and jf_config.ITEM_USE_V3:
+            idn = self._known(nh.SCROLL_CLASS, ('identify',))
+            unknown_good = [i for i in agent.inventory.items if not i.is_unambiguous() and i.category in
+                            (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS)]
+            if idn and unknown_good:
+                act = ('read', idn[0], 'identify (unknown items carried)')
+        if act is None and jf_config.ITEM_USE_V3:
+            ea = self._known(nh.SCROLL_CLASS, ('enchant armor',))
+            worn = [i for i in agent.inventory.items if i.is_armor() and i.equipped]
+            if ea and worn and all(i.modifier is None or i.modifier <= (5 if 'elven' in (i.text or '') else 3)
+                                   for i in worn):
+                act = ('read', ea[0], 'enchant armor')
         gp = self._known(nh.POTION_CLASS, ('gain level', 'gain ability'))
         if act is None and gp:
             act = ('quaff', gp[0], gp[0].object.name)
