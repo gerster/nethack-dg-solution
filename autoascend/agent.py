@@ -698,6 +698,13 @@ class Agent:
         g = unknown[0].glyphs[0]
         hits = getattr(self, '_rw_hits_g', {})
         self._rw_hits_g = hits
+        # (2026-10-10) count only heals on two consecutive turns: Regeneration heals every turn, natural healing never on
+        # consecutive turns (interval >= 3). hunt8: 3 'off-cycle' heals named a cursed ring of hunger regeneration (the
+        # game later showed the true name: 207 conflicting-ID asserts)
+        last = getattr(self, '_rw_last_heal', None)
+        self._rw_last_heal = t
+        if jf_config.REGEN_CONSECUTIVE and last != t - 1:
+            return
         hits[g] = hits.get(g, 0) + 1
         if hits[g] >= 3:
             from . import item_id

@@ -208,6 +208,27 @@ class ItemManager:
             raise
 
         possibilities_from_glyphs = set.union(*(set(self.possible_objects_from_glyph(glyph)) for glyph in glyphs))
+        if not [o for o in objs if o in possibilities_from_glyphs] and objs:
+            # (2026-10-10) the game's own text contradicts what we inferred (hunt8: 'a cursed ring of hunger' on a glyph
+            # we had narrowed to regeneration -> 207 asserts): the game is right. Forget our constraints on these glyphs.
+            for g in glyphs:
+                o = self.glyph_to_object.pop(g, None)
+                if o is not None and self.object_to_glyph.get(o) == g:
+                    self.object_to_glyph.pop(o, None)
+                for d in (self._glyph_to_allowed_names, self._glyph_to_price_range, self._glyph_to_possible_wand_types):
+                    d.pop(g, None)
+            for o in objs:   # ... and the true object wrongly pinned to another appearance
+                og = self.object_to_glyph.get(o)
+                if og is not None and og not in glyphs:
+                    self.object_to_glyph.pop(o, None)
+                    if self.glyph_to_object.get(og) == o:
+                        self.glyph_to_object.pop(og, None)
+            try:
+                self.agent.log(f'ITEMID belief corrected by the game: {text!r} '
+                               f'(we had {[o.name for o in possibilities_from_glyphs]})')
+            except Exception:  # noqa: BLE001
+                pass
+            possibilities_from_glyphs = set.union(*(set(self.possible_objects_from_glyph(glyph)) for glyph in glyphs))
         objs = [o for o in objs if o in possibilities_from_glyphs]
         assert len(objs), ([O.objects[g - nh.GLYPH_OBJ_OFF].desc for g in glyphs],
                            [o.name for o in possibilities_from_glyphs], text)

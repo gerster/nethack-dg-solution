@@ -1356,7 +1356,15 @@ class GlobalLogic:
         verdict = None
         try:
             agent.move(sy, sx)
+            # (2026-10-10) the pet may step onto the item during our own step aside: that message counts too (hunt8: the
+            # 'reluctantly' came with the move, the next turn saw the pet on the square -> 'not cursed'; it was a cursed
+            # ring of hunger, put on and stuck)
+            first_msg = agent.message or ''
             for _ in range(15):
+                if first_msg is not None and 'reluctantly over' in first_msg:
+                    verdict = 'cursed'
+                    break
+                first_msg = None
                 agent.search()
                 m = agent.message or ''
                 if 'reluctantly over' in m:

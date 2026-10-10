@@ -794,3 +794,4 @@ GRIND_STAGNANT = 3000   # grind one level deeper (max Dlvl 3) after this many tu
 SOKO_EXIT_BREAK = True   # diving out of a dropped Sokoban level sealed by boulders: break one on the way to '>'
 VIGIL_REENGRAVE = True   # fast Elbereth-respecting killer adjacent + smudged engraving: write Elbereth again
 SHOP_DOOR_GUARD = True   # never kick/unlock a door behind a 'Closed for inventory' sign
+REGEN_CONSECUTIVE = True   # regeneration ID: count only heals on consecutive turns
