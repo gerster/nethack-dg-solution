@@ -3005,9 +3005,12 @@ class Agent:
         except Exception:  # noqa: BLE001
             outlook = None
         post_prayer = bl.time - getattr(self, '_lowhp_pray_turn', -999) <= 30
-        losing = (outlook is not None and outlook < jf_config.FOF_LOSING) or len(near2) >= 3 or \
-            (post_prayer and adj)
-        if not losing:
+        frac = bl.hitpoints / max(1, bl.max_hitpoints)
+        # fofsm1: the crowd rule fled lichens and rats at full HP (3505 stair hops) -- a crowd counts only when it hurts
+        crowd = len(near2) >= 3 and frac < 0.7 and outlook is not None and outlook < 0.7
+        losing = (outlook is not None and outlook < jf_config.FOF_LOSING) or crowd or \
+            (post_prayer and adj and (outlook is None or outlook < 0.9))
+        if not losing or bl.time < getattr(self, '_fof_cooldown_until', -1):
             yield False
         level = self.current_level()
         here = level.objects[y, x]
@@ -3025,6 +3028,7 @@ class Agent:
             self.log(f'FOF leave by {"<" if up else ">"} at hp {bl.hitpoints}/{bl.max_hitpoints} outlook={outlook} '
                      f'adj={[m[3].mname for m in adj]} near2={len(near2)} post_prayer={post_prayer}')
             self.step(A.MiscDirection.UP if up else A.MiscDirection.DOWN)
+            self._fof_cooldown_until = int(self.blstats.time) + 50   # don't bounce back and forth
             return
         dis = self.bfs()
         try:
@@ -3044,7 +3048,10 @@ class Agent:
         yield True
         self.log(f'FOF to stairs at {(ty, tx)} dist {int(dis[ty, tx])} (reach {reach}) hp {bl.hitpoints}/{bl.max_hitpoints} '
                  f'outlook={outlook} adj={[m[3].mname for m in adj]}')
-        self.go_to(ty, tx, max_steps=1)
+        try:
+            self.go_to(ty, tx, max_steps=1)
+        except AgentPanic:
+            self._fof_cooldown_until = int(self.blstats.time) + 3   # path blocked by a monster: fight this turn
 
     def losing_fight(self):
         """FIGHT_OUTLOOK_BELOW: the shared 'disengage now' signal for elbereth_rest and retreat_upstairs."""
