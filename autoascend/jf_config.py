@@ -747,7 +747,8 @@ QUIET_UNLOCK = True   # unlock locked doors with a key/lock pick instead of kick
 ESCAPE_CROWD = True   # escape decision counts hostiles within 2 squares; fires at any HP when the fight is lost (test overnight)
 ITEM_USE = True
 ITEM_USE_ESCAPE = False
-ITEM_USE_V3 = False   # items by predicted danger: wands/speed when outlook < 0.5 or a tough monster, escape < 0.25; identify/enchant armor when calm (test)   # lost fight: escape item first; heal only when it changes the outcome (test)
+ITEM_USE_V3 = False
+RECOVER_SACRIFICE = False   # after a failed prayer, sacrifice at a co-aligned altar until the god is mollified (test)   # items by predicted danger: wands/speed when outlook < 0.5 or a tough monster, escape < 0.25; identify/enchant armor when calm (test)   # lost fight: escape item first; heal only when it changes the outcome (test)
 ITEM_USE_WAND_V1 = False   # v1 wand trigger (HP < 60% vs a real threat); set False for v2 = only when the fight is lost   # use known items: healing potions + attack wands in fights, enchant weapon / remove curse / speed / magic mapping between fights, wider ring list
 HEAL_POTIONS = True   # drink known healing potions in HP emergencies
 TEST_ON_ELBERETH = True   # quaff/amulet/ring use-tests only standing on Elbereth

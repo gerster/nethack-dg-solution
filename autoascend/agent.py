@@ -782,6 +782,15 @@ class Agent:
                     self.log(f'INTRINSIC {name} at T{int(self.blstats.time)}')
         if "can't do that while carrying so much" in (self.single_message or '') and getattr(self, 'blstats', None) is not None:
             self._eat_blocked_until = int(self.blstats.time) + 30   # overloaded (a small were form): unload first
+        # RECOVER_SACRIFICE: pray.c dosacrifice -- 'You have a feeling of reconciliation' / 'seems mollified' = anger 0;
+        # Luck -3 from the failure times out at +1 per 600 turns (no luckstone) -> hold prayers ~1800 turns more
+        if jf_config.RECOVER_SACRIFICE and getattr(self, 'blstats', None) is not None and self.prayer_failed and \
+                ('seems mollified' in (self.single_message or '') or
+                 'feeling of reconciliation' in (self.single_message or '')):
+            self.prayer_failed = False
+            self._luck_penalty_until = int(self.blstats.time) + 1800
+            self.log(f'PRAYER recovered by sacrifice: {self.single_message[:70]!r}; prayers held until '
+                     f't{self._luck_penalty_until}')
         if 'mysterious force prevents you from teleporting' in (self.single_message or '') and \
                 getattr(self, 'blstats', None) is not None:
             self.__dict__.setdefault('_noteleport_levels', set()).add(self.current_level().key())

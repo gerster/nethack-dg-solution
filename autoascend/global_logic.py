@@ -2235,7 +2235,10 @@ class GlobalLogic:
     def offer_corpses(self):
         self.item_priority._take_sacrificial_corpses = False
 
-        if self._got_artifact:
+        # (2026-10-10) RECOVER_SACRIFICE: after a failed prayer the god stays angry (pray.c gods_upset) and every later
+        # prayer fails -- 27% of games had one, those games ran 9k turns shorter and held every starvation. A sacrifice
+        # lowers u.ugangr ('seems mollified' at 0), so keep offering after the gift while the god is angry
+        if self._got_artifact and not (jf_config.RECOVER_SACRIFICE and self.agent.prayer_failed):
             yield False
 
         altars = [p for p, alignment in self.agent.current_level().altars.items()
