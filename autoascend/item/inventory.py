@@ -1814,7 +1814,7 @@ class Inventory:
                     shop_type not in self._SELL_BUYERS[item.category] or item.shop_status != Item.NOT_SHOP or \
                     (not jf_config.PRICE_ID_ALL and not power.is_passage_candidate(item)):
                 continue
-            if (key, item.glyphs[0]) in self._sell_tested or len({o.cost for o in item.objs}) <= 1:
+            if (key, item.glyphs[0]) in self._sell_tested or len({getattr(o, 'cost', None) for o in item.objs}) <= 1:   # Amulet has no .cost (all 150 zm)
                 continue
             # a container is sold with its contents: only an empty one
             if item.category == nh.TOOL_CLASS and item.is_possible_container() and ' empty ' not in f' {item.text} ':
