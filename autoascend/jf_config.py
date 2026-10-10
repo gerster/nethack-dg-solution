@@ -799,7 +799,7 @@ FEYE_MELEE_STRICT = True   # floating-eye melee only boxed in, >= 1000 turns, no
 UNSEEN_LOSING = True   # heavy damage from an unseen attacker ('It hits!') counts as a losing fight
 LR_TRUST_ELBERETH = True   # last resort: no unknown zaps/reads while an intact Elbereth holds every adjacent monster
 BLIND_NO_LOOK = True   # never ':' (feel the floor) while blind without gloves: cockatrice corpses petrify
-HUNGER_PRAYER_MIN_GAP = 1000   # was 900 (EARLY_FIXES): 900-1000 gaps fail ~7%
+HUNGER_PRAYER_MIN_GAP = 900   # back to 900: 1000 moved prayers into Fainting (disc134: Weak prayers 356 -> 320, more faint deaths, 10364 died fainting on Dlvl 3)
 UNBOX_PRAY = True   # boxed in by rock/boulders on all 8 sides, no tools: pray (TROUBLE_STUCK_IN_WALL)
 POISON_RES_SEEK = True   # eat poison-resistance-conveying corpses until resistant (HP >= 60%)
 DRAINER_ELBERETH = True   # level drainers within 2: Elbereth rest from 90% HP

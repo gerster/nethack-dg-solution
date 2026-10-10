@@ -1619,6 +1619,13 @@ class DiveLogic:
             seen = getattr(self, '_fast_killer_seen', None)
             vigil = seen is not None and bl.time - seen[0] <= 20 and bl.hitpoints < 0.9 * bl.max_hitpoints and \
                 (agent.inventory.engraving_below_me or '').lower() == 'elbereth' and not agent.character.prop.blind
+            # (2026-10-10) never hold the engraving against something that ignores it (disc134 s10348: 'staying on the
+            # engraving' for a panther seen earlier while a Grey-elf -- an @ -- cut it down), nor on hallucinated names
+            # (s10352 re-engraved next to 'Dispater')
+            ignorer_adj = any(self._ignores_elbereth(m[3]) and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 1
+                              for m in agent.get_visible_monsters())
+            if ignorer_adj or agent.character.prop.hallu:
+                vigil = False
             # (2026-10-10) the engraving got smudged ('[l erc?h' after an ochre jelly engulfed us) with the fast killer
             # next to us: write it again instead of trading blows (hunt4 s10920: 48 -> 0 HP vs a leocrotta in 2 turns)
             fh = getattr(self, '_fast_hostile_seen', None)
@@ -1641,7 +1648,8 @@ class DiveLogic:
                 self._reengrave_t = []
             if bl.time < getattr(self, '_reengrave_off', -1):
                 fk_adj = False
-            if jf_config.VIGIL_REENGRAVE and fk_adj and not vigil and bl.hitpoints < 0.6 * bl.max_hitpoints and \
+            if jf_config.VIGIL_REENGRAVE and fk_adj and not vigil and not ignorer_adj and not agent.character.prop.hallu and \
+                    bl.hitpoints < 0.6 * bl.max_hitpoints and \
                     (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and \
                     not agent.elbereth_blocked() and agent.can_engrave() and not agent.character.prop.blind:
                 yield True
