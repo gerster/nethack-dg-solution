@@ -4411,12 +4411,19 @@ class Agent:
         # known instant escape and the adjacent monsters' expected damage (escalation.their_dpt: mhitu.c to-hit x
         # attacks x speed) able to kill within EARLY_ESCAPE_TTD turns, leave now: dig down, else teleport.
         if jf_config.EARLY_ESCAPE and not self._critically_low_hp() and self.blstats.carrying_capacity < 4 and \
-                not poly_buffer and self.blstats.hitpoints * 4 < self.blstats.max_hitpoints * 3 and \
+                not poly_buffer and (self.blstats.hitpoints * 4 < self.blstats.max_hitpoints * 3 or
+                                     (jf_config.ESCAPE_CROWD and self.losing_fight())) and \
                 self.blstats.time - getattr(self, '_early_escape_turn', -99) > 20:
             try:
                 import escalation
                 y, x = self.blstats.y, self.blstats.x
-                adj = [m for m in self.get_visible_monsters() if utils.adjacent((m[1], m[2]), (y, x))]
+                # (2026-10-09) ESCAPE_CROWD: count every hostile within 2 squares, not just adjacent ones -- 56 of the
+                # disc111 deaths holding a known escape went from > 50% HP to dead within 30 turns, mostly in crowds
+                # (ogre lord + mumak + rust monster, gremlin packs) that close in one or two at a time
+                rad = 2 if jf_config.ESCAPE_CROWD else 1
+                adj = [m for m in self.get_visible_monsters()
+                       if max(abs(m[1] - y), abs(m[2] - x)) <= rad and
+                       not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
                 dpt = sum(escalation.their_dpt(m[3].mname, self.blstats.armor_class) for m in adj)
             except Exception:  # noqa: BLE001
                 adj, dpt = [], 0

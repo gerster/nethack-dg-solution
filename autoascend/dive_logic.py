@@ -82,6 +82,7 @@ RANGED_MONSTERS = frozenset((
     'mind flayer', 'master mind flayer', 'titan', 'couatl', 'ki-rin', 'Aleax', 'Angel',
     'nalfeshnee', 'pit fiend', 'balrog', 'djinni', 'storm giant'))
 # monst.c: the AT_GAZE attackers (a gaze reaches us on Elbereth; the floating eye's is passive only)
+STALL_DIG_TURNS = int(os.environ.get('JF_STALL_DIG_TURNS', 0))   # 0 = off (overnight test: 1500)
 _GAZE_MONSTERS = frozenset(('pyrolisk', 'beholder', 'Archon', 'umber hulk', 'Medusa', 'Baalzebub'))
 # XP farm: under-levelled on a fully explored level, wait on the up staircase (escape route)
 # for random spawns instead of descending. 0 disables.
@@ -1282,6 +1283,21 @@ class DiveLogic:
                 return
             agent.search(20)
             return
+
+        # (2026-10-09) STALL_DIG: 166/396 disc111 games spent 3000+ turns in one dive task on a level, some 23k turns on
+        # Dlvl 27 starving; with a known wand of digging the way down is one zap (dig.c zap_dig down)
+        if STALL_DIG_TURNS and self.turns_on_level() > STALL_DIG_TURNS and self._last_task == 'descend' and \
+                not agent.get_visible_monsters() and dnum != Level.SOKOBAN and agent._dig_down_possible() and \
+                not (level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]):
+            wand = next((i for i in agent.inventory.items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
+                         i.object.name == 'digging' and not agent.inventory.is_known_empty(i) and
+                         i.comment != 'EMPT'), None)
+            if wand is not None and getattr(self, '_stall_dig_level', None) != level.key():
+                self._stall_dig_level = level.key()
+                self._task('stall dig')
+                agent.log(f'STALL dig: {self.turns_on_level()} turns on {level.key()} without a way down -- zapping down')
+                agent.zap(wand, '>')
+                return
 
         if dnum == Level.QUEST:
             self._task('leave quest')
