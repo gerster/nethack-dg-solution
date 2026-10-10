@@ -1034,6 +1034,32 @@ class GlobalLogic:
                 return False
         return True
 
+    @utils.debug_log('conflict_ring_off')
+    @Strategy.wrap
+    def conflict_ring_off(self):
+        """(2026-10-10) a pet attacking us right after a trial ring went on: ring of conflict (it turns pets on you).
+        disc137 s33630, XL 1: put on 'a black onyx ring' (trial), the kitten bit it from 18 HP to death while it searched.
+        Mark it conflict and take it off at once (wear_good_rings never runs with a monster in view)."""
+        agent = self.agent
+        trial = getattr(self, '_ring_trial', None)
+        if trial is None or agent.blstats.time - getattr(self, '_ring_trial_t', -999) > 300:
+            yield False
+        m = agent.message or ''
+        pets = {MON.permonst(agent.glyphs[y, x]).mname for y, x in zip(*utils.isin(agent.glyphs, G.PETS).nonzero())
+                if utils.adjacent((y, x), (agent.blstats.y, agent.blstats.x))}
+        if not pets or not any(re.search(rf'The {re.escape(p)} (bites|hits|kicks|claws|scratches|butts)!', m) for p in pets):
+            yield False
+        ring = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and i.equipped and
+                     i.glyphs[0] == trial), None)
+        if ring is None:
+            yield False
+        yield True
+        from . import item_id
+        item_id.learn_names(agent, ring, ('conflict',), 'our pet attacked us right after we put it on')
+        self._remove_ring(ring, 'pet attacked us: ring of conflict')
+        self._ring_rejected.add(trial)
+        self._ring_trial = None
+
     @utils.debug_log('combat_items')
     @Strategy.wrap
     def combat_items(self):
@@ -1117,8 +1143,12 @@ class GlobalLogic:
         # when the fight is predicted lost (or the alternative V1 rule with ITEM_USE_WAND_V1)
         dangerous = jf_config.ITEM_USE_V3 and ((outlook is not None and outlook < 0.5) or
                                                getattr(threat[3], 'mlevel', 0) >= bl.experience_level)
-        if not (losing or dangerous or (jf_config.ITEM_USE_WAND_V1 and frac < 0.6 and
-                                        getattr(threat[3], 'mlevel', 0) >= bl.experience_level - 2)):
+        # (2026-10-10) WAND_HP_TRIGGER: also below half HP when the threat could kill us within ~3 turns -- disc137: 106
+        # non-faint deaths held 53 known wands of striking, 33 magic missile, 14 fire, 10 sleep (the 'losing' outlook
+        # comes too late in burst deaths)
+        hp_trigger = jf_config.WAND_HP_TRIGGER and frac < 0.5 and 3 * tdpt >= bl.hitpoints
+        if not (losing or dangerous or hp_trigger or (jf_config.ITEM_USE_WAND_V1 and frac < 0.6 and
+                                                      getattr(threat[3], 'mlevel', 0) >= bl.experience_level - 2)):
             yield False
         # speed potion in a dangerous fight (not already fast)
         if jf_config.ITEM_USE_V3 and not getattr(agent, '_fast_intrinsic', False):
@@ -1134,8 +1164,10 @@ class GlobalLogic:
                             top=True)
         pref = ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile') if not jf_config.ITEM_USE_WAND_V1 else \
             ('striking', 'sleep', 'cold', 'fire', 'lightning', 'magic missile')
+        # a Valkyrie is cold resistant: a bouncing cold ray can't hurt her (role.c: Valkyries start with cold res)
+        cold_ok = jf_config.WAND_HP_TRIGGER and agent.character.role == agent.character.VALKYRIE
         wands = [w for w in sorted(wands, key=lambda w: pref.index(w.object.name))
-                 if w.object.name == 'striking' or self._ray_safe(dy, dx)]
+                 if w.object.name == 'striking' or (w.object.name == 'cold' and cold_ok) or self._ray_safe(dy, dx)]
         if not wands or agent.current_level().shop[bl.y, bl.x]:
             yield False
         yield True
@@ -1949,6 +1981,7 @@ class GlobalLogic:
         if agent.character.prop.polymorph or agent.character.prop.blind or \
                 cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_BLIND | nh.BL_MASK_LEV) or \
                 bl.hitpoints < 0.9 * bl.max_hitpoints or bl.hunger_state >= Hunger.WEAK or agent.get_visible_monsters() or \
+                (jf_config.QUAFF_MIN_HP and bl.hitpoints <= jf_config.QUAFF_MIN_HP) or \
                 level.dungeon_number == Level.SOKOBAN or level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]:
             yield False
         y0, x0 = bl.y, bl.x
@@ -5305,6 +5338,7 @@ class GlobalLogic:
                 self.agent.unseen_threat(),
                 self.agent.emergency_strategy(),
                 self.agent.fight_or_flight(),
+                self.conflict_ring_off(),
                 self.combat_items(),
                 # (moved here 2026-09-29: in the lower list fight2 outranked it and it never ran -- disc9 s10093)
                 self.agent.feye_blocker(),

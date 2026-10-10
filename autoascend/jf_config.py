@@ -468,7 +468,7 @@ UNSTICK_BLINDFOLD = True
 
 # ELBERETH_DIG_WAND (test 2026-09-29): engrave Elbereth with a wand of digging (True, current) or keep its charges
 # for escapes (False). b22: 34/116 games engraved with it 120 times; deaths at 5 HP found it empty.
-ELBERETH_DIG_WAND = True
+ELBERETH_DIG_WAND = False   # (2026-10-10) keep digging charges for the escape: disc137 s35415 engraved Elbereth with its digging wand until it was spent, then died at 4 HP with no way down
 # ELBERETH_LIGHTNING (2026-09-30, David): below 50% HP a wand of lightning may burn Elbereth too (it blinds; the rest
 # continues blind on our own burned square)
 ELBERETH_LIGHTNING = True
@@ -804,3 +804,5 @@ UNBOX_PRAY = True   # boxed in by rock/boulders on all 8 sides, no tools: pray (
 POISON_RES_SEEK = True   # eat poison-resistance-conveying corpses until resistant (HP >= 60%)
 DRAINER_ELBERETH = True   # level drainers within 2: Elbereth rest from 90% HP
 SOKO_RAY_PAST = True   # Sokoban push blocked 50+ turns by an unseen monster past the boulder: zap a known ray wand
+WAND_HP_TRIGGER = True   # attack wands also below 50% HP vs a threat that can kill in ~3 turns; cold rays always OK for a Valkyrie
+QUAFF_MIN_HP = 30   # no quaff-testing at <= 30 HP: polymorph system shock does rnd(30) (disc137 s30637 died at 18/18, XL 1)
