@@ -4003,8 +4003,9 @@ class Agent:
         nothing (hunt12 s10967: 'OUTLOOK losing: unseen attacker' three turns running, 88 -> 0 HP). Engrave Elbereth;
         hit again while standing on it -> dig down / read teleportation if we can."""
         bl = self.blstats
-        if not jf_config.UNSEEN_LOSING or self.blstats.time - getattr(self, '_unseen_hit_t', -99) > 1 or \
-                self.character.prop.polymorph or not self.losing_fight() or \
+        losing = jf_config.UNSEEN_LOSING and self.losing_fight()   # first: it records the unseen hit
+        if not losing or self.blstats.time - getattr(self, '_unseen_hit_t', -99) > 1 or \
+                self.character.prop.polymorph or \
                 any(utils.adjacent((m[1], m[2]), (bl.y, bl.x)) for m in self.get_visible_monsters()):
             yield False
         engr = (self.inventory.engraving_below_me or '').lower()
