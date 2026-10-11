@@ -157,9 +157,13 @@ class HaikuItems:
         if act == 'read' and (not known or (cursed and name in ('enchant armor', 'enchant weapon'))):
             return 'unidentified or cursed enchant scroll'
         if act == 'read' and name in ('amnesia', 'fire', 'punishment', 'create monster', 'teleportation',
-                                      'destroy armor', 'aggravate monster', 'stinking cloud', 'genocide', 'charging',
-                                      'blank paper', 'scare monster'):
+                                      'destroy armor', 'aggravate monster', 'stinking cloud', 'blank paper', 'scare monster'):
             return f'scroll kept for its own logic ({name})'
+        # genocide / charging: Haiku answers the follow-up (_follow_up); a cursed (or unknown-BUC) one backfires --
+        # reverse genocide surrounds us with the monster, cursed charging drains the wand
+        # (the game's own text: item.status turns unknown BUC into UNCURSED -- see global_logic buc_seen)
+        if act == 'read' and name in ('genocide', 'charging') and not re.search(r'\b(uncursed|blessed)\b', item.text or ''):
+            return f'{name} of unknown or cursed BUC'
         if act == 'quaff' and (not known or name in BAD_POTIONS):
             return 'unidentified or harmful potion'
         if act == 'drop' and (IV.value(item) >= 8 or item.category in (nh.COIN_CLASS, nh.FOOD_CLASS) or item.equipped):
@@ -169,6 +173,46 @@ class HaikuItems:
         if act == 'wield' and item.is_corpse():
             return 'corpse'
         return None
+
+    FOLLOW_UPS = ('What do you want to charge?', 'What monster do you want to genocide?',
+                  'What class of monsters do you wish to genocide?')
+
+    def _follow_up(self, A):
+        """(David: 'can't you just use Haiku to answer the follow-up prompt?') a scroll's own question -- charging asks
+        for an item (read.c:1540 getobj), genocide for a monster or a class (read.c:2047/2211 getlin): Haiku answers it
+        from the prompt + inventory; anything unparsable -> ESC (the scroll is still used up, as a human ESC would)"""
+        a = self.agent
+        for _ in range(2):
+            msg = a.single_message or a.message or ''
+            q = next((f for f in self.FOLLOW_UPS if f in msg), None)
+            if q is None:
+                return
+            inv = self._inv()
+            prompt = (f"The game asks: {msg.strip()!r}\nInventory:\n" + '\n'.join(f'{l} - {x}' for l, x in inv) +
+                      f"\nDlvl {a.blstats.depth}, XL {a.blstats.experience_level}.\n"
+                      "Answer with ONE ```json block: {\"answer\": \"...\"} -- for charge: the inventory letter of the item to "
+                      "charge (best: a wand of wishing, then death/digging/teleportation/sleep/striking, or a magic marker "
+                      "or bag of tricks); for genocide by name: the single most dangerous monster for this character "
+                      "(e.g. master mind flayer, mind flayer, disenchanter, green slime); for a class: one monster letter "
+                      "(L for liches, ; for sea monsters, h for mind flayers and dwarves).")
+            try:
+                r = self.client.messages.create(model=jf_config.HAIKU_MODEL, max_tokens=2000, output_config={'effort': 'low'},
+                                                messages=[{'role': 'user', 'content': prompt}])
+                text = ''.join(b.text for b in r.content if b.type == 'text')
+                m = re.search(r'"answer"\s*:\s*"([^"]{1,40})"', text)
+                ans = m.group(1) if m else None
+            except Exception as e:  # noqa: BLE001
+                a.log(f'HAIKU follow-up failed: {type(e).__name__}')
+                ans = None
+            a.log(f'HAIKU follow-up {msg.strip()[:60]!r} -> {ans!r}')
+            if not ans:
+                a.step(A.Command.ESC)
+                return
+            if q == 'What do you want to charge?':
+                a.type_text(ans[:1])
+            else:
+                a.type_text(ans)
+                a.step('\r')
 
     def execute(self, plan):
         from .exceptions import AgentPanic
@@ -209,6 +253,7 @@ class HaikuItems:
                             a.type_text(let)
                         else:
                             a.step(A.Command.ESC)
+                        self._follow_up(A)
                 elif act in ('put_on', 'remove'):
                     cmd = A.Command.PUTON if act == 'put_on' else A.Command.REMOVE
                     rings = [i for i in a.inventory.items if i.equipped and i.category == nh.RING_CLASS]
