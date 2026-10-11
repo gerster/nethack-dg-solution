@@ -1192,7 +1192,7 @@ class GlobalLogic:
         # action at all fell from depth 26 to 2-3. Now an empty or all-refused plan leaves the flow untouched.
         plan = hi.ask()
         plan = hi.executable(plan) if plan else []
-        if not plan:
+        if not plan or jf_config.HAIKU_DRY:
             yield False
         yield True
         hi.execute(plan)
