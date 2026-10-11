@@ -1482,6 +1482,12 @@ class Agent:
             self._update_pit_state()
         if jf_config.BEARTRAP_ESCAPE:
             self._update_beartrap_state()
+        # (2026-10-10) ANGRY_SHK_AVOID: 'You hear someone cursing shoplifters' = an angry shopkeeper on this level (here
+        # because a kicked locked door was his): disc138 s43252 walked into his shop 150 turns later, dead in 2 turns
+        if jf_config.ANGRY_SHK_AVOID and 'cursing shoplifters' in (self.message or ''):
+            if not getattr(level, 'angry_shk', False):
+                level.angry_shk = True
+                self.log('SHOP angry shopkeeper on this level (cursing shoplifters): keeping out of shops')
         if jf_config.SHOP_DOOR_GUARD and 'You read:' in (self.message or '') and \
                 utils.engraving_could_be(self.message.split('You read:', 1)[1].strip(' ".'), 'Closed for inventory'):
             # the sign square (the message comes on the step onto it; engraving_below_me may not be read yet)
@@ -2826,6 +2832,14 @@ class Agent:
         # square this BFS refuses sent the bot after unreachable stand squares for thousands of turns)
         self._bfs_walkable = walkable
         self._bfs_walkable_diagonally = walkable_diagonally
+        if jf_config.ANGRY_SHK_AVOID and getattr(self.current_level(), 'angry_shk', False):
+            lvl_ = self.current_level()
+            keep = lvl_.shop | lvl_.shop_interior
+            keep[self.blstats.y, self.blstats.x] = False   # never strand ourselves
+            walkable = walkable & ~keep
+            walkable_diagonally = walkable_diagonally & ~keep
+            self._bfs_walkable = walkable
+            self._bfs_walkable_diagonally = walkable_diagonally
         can_squeeze = (force_squeeze or self.inventory.items.total_weight <= 600) and \
             self.current_level().dungeon_number != Level.SOKOBAN
         dis = utils.bfs(y, x,
