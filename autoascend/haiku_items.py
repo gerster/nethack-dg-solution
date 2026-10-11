@@ -176,6 +176,8 @@ class HaikuItems:
     def _refuse(self, act, item):
         """None if the action is allowed, else the reason (the offline harm rules + the bot's hard safety rules)"""
         from . import item_values as IV
+        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in'):
+            return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
         cursed = item.status == Item.CURSED
         known = item.is_unambiguous()
         name = item.object.name if known else None
