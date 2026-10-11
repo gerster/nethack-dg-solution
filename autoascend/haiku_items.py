@@ -310,7 +310,7 @@ class HaikuItems:
             try:
                 ok = True
                 if act in ('wear', 'take_off'):
-                    import autoascend.objects as O
+                    from . import objects as O
                     sub = getattr(item.objs[0], 'sub', -1)
                     cloak = a.inventory.items.cloak
                     under = sub in (O.ARM_SUIT, O.ARM_SHIRT) and cloak is not None and cloak is not item
