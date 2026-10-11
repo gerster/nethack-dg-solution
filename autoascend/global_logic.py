@@ -1187,10 +1187,15 @@ class GlobalLogic:
             hi = self._haiku = HaikuItems(self.agent)
         if not hi.due():
             yield False
-        yield True
+        # (2026-10-10) ask BEFORE claiming the turn: disc146 claimed it for every call (49/game), which interrupted the
+        # running plan (exploration, Sokoban, grind) even when Haiku answered 'nothing to do' -- seeds with no Haiku
+        # action at all fell from depth 26 to 2-3. Now an empty or all-refused plan leaves the flow untouched.
         plan = hi.ask()
-        if plan:
-            hi.execute(plan)
+        plan = hi.executable(plan) if plan else []
+        if not plan:
+            yield False
+        yield True
+        hi.execute(plan)
 
     @utils.debug_log('calm_items')
     @Strategy.wrap

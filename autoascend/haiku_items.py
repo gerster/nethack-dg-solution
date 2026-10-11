@@ -212,6 +212,27 @@ class HaikuItems:
                 return 'unidentified or cancellation wand (bag of holding explodes, pickup.c mbag_explodes)'
         return None
 
+    def executable(self, plan):
+        """the plan's actions that would pass the safety filter and resolve to an item, without touching the game
+        (bag contents count as resolvable; they are taken out only at execution)"""
+        a, out = self.agent, []
+        for p in plan[:8]:
+            act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
+            top, _, n = ident.partition('.')
+            item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
+            if item is None:
+                continue
+            if n:
+                if not item.is_container() or item.content is None or not n.isdigit() or \
+                        not (1 <= int(n) <= len(item.content.items)):
+                    continue
+                item = item.content.items[int(n) - 1]
+            if self._refuse(act, item) is None:
+                out.append(p)
+            else:
+                a.log(f'HAIKU refused {act} {item.text!r}: {self._refuse(act, item)}')
+        return out
+
     FOLLOW_UPS = ('What do you want to charge?', 'What monster do you want to genocide?',
                   'What class of monsters do you wish to genocide?')
 
