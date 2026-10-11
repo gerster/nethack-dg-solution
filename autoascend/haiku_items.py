@@ -50,7 +50,9 @@ Rules that matter (NetHack 3.6.7 source):
   scrolls (teleportation) and anything worn or wielded. NEVER put a wand of cancellation, an unidentified wand, or any
   bag/sack into another bag (a bag of holding explodes and destroys everything, pickup.c mbag_explodes).
   'put_in' with "bag": "<letter>" stashes an item; to use something inside a bag, refer to it as x.N.
-- Daggers are the Valkyrie's ranged weapon (Expert skill, thrown in volleys): never drop them or bag them.
+- Daggers are THROWN (Expert skill, volleys), never the melee weapon (d4 vs a long sword's d8/d12): never wield,
+  drop or bag them. Never wield a pick-axe or dwarvish mattock as the weapon (pick-axe skill, mattock is two-handed
+  and costs the shield); the bot applies the pick to dig by itself.
 - Keep wands, scrolls of teleportation, healing potions, unicorn horn and lizard corpses in the main pack, not in a bag.
 - Only these actions exist: wear, wield, put_on, read, quaff, drop, remove, take_off, put_in. Do not invent others.
 List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one."""
@@ -121,6 +123,9 @@ class HaikuItems:
     def due(self):
         a, bl = self.agent, self.agent.blstats
         if not jf_config.HAIKU_ITEMS or self.calls >= jf_config.HAIKU_MAX_CALLS or a.last_observation is None:
+            return False
+        # (2026-10-11) never in Sokoban: a Haiku turn mid-puzzle resets the solver's plan (disc149: Sokoban top 40 -> 30)
+        if a.current_level().dungeon_number == 4:   # Level.SOKOBAN
             return False
         if a.character.prop.polymorph or a.character.prop.blind or a.get_visible_monsters() or \
                 bl.hitpoints < 0.5 * bl.max_hitpoints:
@@ -210,6 +215,23 @@ class HaikuItems:
             return 'cursed or not worn'
         if act == 'wield' and item.is_corpse():
             return 'corpse'
+        # (disc149: Haiku wielded daggers 11x, pick-axes 10x, a mattock 5x, some over Excalibur) never a weapon downgrade:
+        # daggers/knives/picks/mattocks are not the main weapon, and nothing with lower base damage than the wielded one
+        if act == 'wield':
+            t = item.text or ''
+            if any(k in t for k in ('dagger', 'knife', 'pick-axe', 'mattock')):
+                return 'dagger / pick / mattock is not the main weapon'
+            mh = self.agent.inventory.items.main_hand
+            if mh is not None:
+                mt = mh.text or ''
+                if (mt.startswith('the ') or ' named ' in mt or 'long sword' in mt) and \
+                        not (t.startswith('the ') or ' named ' in t or 'long sword' in t):
+                    return f'downgrade from {mt!r}'
+                try:
+                    if item.objs[0].sdam < mh.objs[0].sdam:
+                        return 'lower base damage than the wielded weapon'
+                except Exception:  # noqa: BLE001
+                    pass
         if act in ('wear', 'put_on', 'wield') and item.equipped:
             return 'already worn / wielded'
         # escapes and the Valkyrie's missiles must stay in the main pack (the bot's fight code only looks there --
