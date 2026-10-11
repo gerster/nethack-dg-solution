@@ -809,3 +809,12 @@ QUAFF_MIN_HP = 30   # no quaff-testing at <= 30 HP: polymorph system shock does 
 TRIAL_RING_NO_PET = True   # no trial-wearing of unknown rings with the pet within 7 (conflict)
 ANGRY_SHK_AVOID = False   # WRONG signal: sounds.c -- "cursing shoplifters" is a random ambient sound of any tended shop (1/200 per turn), not anger. Off.
 NO_DIG_UNDER_ATTACK = True   # no pick digging with an adjacent hostile that ignores Elbereth
+
+# (2026-10-10) BUNDLE 6 -- borrow audit (BotHack / Astra, verified by a skeptic pass; bench/borrow_audit.json)
+SPEED_FASTER = True          # is_monster_faster from monst.c speed vs ours (12; 15 from XL 7), not a name list
+MELEE_THREAT_ORDER = True    # hit the adjacent hostile with the highest their_dpt / time-to-kill first
+BAIT_WAIT = True             # a walker at distance 2 and nothing adjacent: wait for it instead of stepping in
+ELB_STEP_ENGRAVE = True      # can't engrave here (refused / stairs / altar / fountain / sink): step to a square that can
+MAIN_SCARE = True            # scare monster drop vs Elbereth-ignorers in the main dungeon / Mines from Dlvl 5 (known scrolls)
+MAXHP_QUAFF = True           # surplus healing potions (keep the best 2) drunk at full HP for max HP
+ZAPPER_OFFLINE = True        # keep off the 8 lines of a monster seen zapping a wand in the last 20 turns

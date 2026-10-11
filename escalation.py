@@ -52,6 +52,22 @@ def _load_dpt():
 _DPT = _load_dpt()
 
 
+def _load_ranged():
+    try:
+        return {m["name"] for m in json.loads(_KB.read_text())
+                if any(a["type"] in ("brea", "spit", "gaze", "magc") for a in m["attacks"])}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+_RANGED = _load_ranged()
+
+
+def has_ranged_attack(name):
+    """breath, spit, gaze or spell attack (monst.c via kb/monsters.json)"""
+    return name in _RANGED
+
+
 def their_dpt(name, our_ac):
     lvl, dmg, speed = _DPT.get(name, (0, 0, 12))
     acv = our_ac if our_ac >= 0 else -(abs(our_ac) + 1) / 2

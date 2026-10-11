@@ -57,6 +57,31 @@ def _jc_unicorn():
     return jf_config.SPARE_COALIGNED_UNICORN
 
 
+def _threat_order_bonus(agent, mon):
+    """(bundle 6, borrow audit: BotHack mainbot.clj target order) MELEE_THREAT_ORDER: among adjacent hostiles hit the one
+    that hurts most per turn it takes to kill first -- min(4, their_dpt / time-to-kill), the fight_outlook model. Every
+    ordinary adjacent monster used to score the same 16, and max() took the first in the list."""
+    from .. import jf_config
+    if not jf_config.MELEE_THREAT_ORDER:
+        return 0
+    try:
+        import escalation
+        from .. import utils as _u
+        d = escalation.their_dpt(mon.mname, agent.blstats.armor_class)
+        if d <= 0:
+            return 0
+        try:
+            roll, dmg = agent.character.get_melee_bonus(agent.inventory.items.main_hand)
+        except AssertionError:
+            roll, dmg = agent.character.get_melee_bonus(None)
+            dmg = max(dmg, 5)
+        ours = _u.calc_dps(roll + getattr(mon, 'ac', 5), max(dmg, 1))
+        ttk = max(2.5, getattr(mon, 'mlevel', 1) * 4.5) / max(ours, 0.1)
+        return min(4.0, d / max(ttk, 1.0))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def melee_monster_priority(agent, monsters, monster):
     _, y, x, mon, _ = monster
     ret = 1
@@ -68,6 +93,7 @@ def melee_monster_priority(agent, monsters, monster):
         ret -= 17
     if 'were' in mon.mname:
         ret += 1
+    ret += _threat_order_bonus(agent, mon)
     # (2026-10-09, docs/item_goals.md #2) never kill a co-aligned unicorn: mon.c xkilled -5 Luck (prayers fail while
     # Luck < 0) -- disc102/103 did it in 8 runs
     from ..character import Character as _Ch
@@ -375,7 +401,8 @@ def elbereth_action(agent, monsters):
         return []
     if in_gehennom(agent):
         return []
-    if not agent.can_engrave():
+    step = _engrave_step_needed(agent)
+    if not agent.can_engrave() and not step:
         return []
     adj_monsters_count = 0
     dive = agent.global_logic.dive
@@ -399,8 +426,58 @@ def elbereth_action(agent, monsters):
 
     player_hp_ratio = (agent.blstats.hitpoints / agent.blstats.max_hitpoints) ** 0.5
     if agent.blstats.hitpoints < 30 and adj_monsters_count > 0:
-        return [(-15 + 20 * adj_monsters_count * (1 - player_hp_ratio), ('elbereth',))]
+        pri = -15 + 20 * adj_monsters_count * (1 - player_hp_ratio)
+        if step:
+            sq = _engravable_neighbour(agent, monsters)
+            if sq:
+                agent.log(f'ELBSTEP cannot engrave at {(agent.blstats.y, agent.blstats.x)}: stepping to {sq}')
+            return [(pri - 5, ('move', sq[0] - agent.blstats.y, sq[1] - agent.blstats.x))] if sq else []
+        return [(pri, ('elbereth',))]
     return []
+
+
+_NO_ENGRAVE = frozenset.union(G.STAIR_UP, G.STAIR_DOWN, G.ALTAR, G.FOUNTAIN, G.SINK)
+
+
+def _engrave_step_needed(agent):
+    """(bundle 6, borrow audit: BotHack mainbot.clj:1094-1105) ELB_STEP_ENGRAVE: this square can't take an engraving
+    (the game refused here, or stairs/altar/fountain/sink) -- the Elbereth rule returned nothing and the bot fought on."""
+    if not jf_config.ELB_STEP_ENGRAVE or agent.character.prop.polymorph or agent.hands_welded():
+        return False
+    bl = agent.blstats
+    if (bl.y, bl.x) == agent._forbidden_engrave_position:
+        return True
+    try:
+        return bool(utils.isin(agent.current_level().objects[bl.y:bl.y + 1, bl.x:bl.x + 1], _NO_ENGRAVE).any())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _engravable_neighbour(agent, monsters):
+    """a free floor/corridor neighbour (no door, feature, trap or monster) touching fewer Elbereth-respecting hostiles"""
+    bl, level = agent.blstats, agent.current_level()
+    dive = agent.global_logic.dive
+    hostile = [(m[1], m[2]) for m in monsters if m[3].mname not in ONLY_RANGED_SLOW_MONSTERS and
+               not dive._melee_ignores_elbereth(m[3])]
+    here = sum(adjacent(h, (bl.y, bl.x)) for h in hostile)
+    best = None
+    for dy, dx in product([-1, 0, 1], [-1, 0, 1]):
+        y, x = bl.y + dy, bl.x + dx
+        if (dy, dx) == (0, 0) or not (0 <= y < level.walkable.shape[0] and 0 <= x < level.walkable.shape[1]):
+            continue
+        if not level.walkable[y, x] or agent.monster_tracker.monster_mask[y, x] or \
+                (y, x) == agent._forbidden_engrave_position:
+            continue
+        cell = level.objects[y:y + 1, x:x + 1]
+        if utils.isin(cell, _NO_ENGRAVE).any() or utils.isin(cell, G.DOORS).any() or \
+                utils.isin(cell, G.TRAPS).any():
+            continue
+        if dy and dx and utils.isin(level.objects[bl.y:bl.y + 1, bl.x:bl.x + 1], G.DOORS).any():
+            continue
+        n = sum(adjacent(h, (y, x)) for h in hostile)
+        if n < here and (best is None or n < best[0]):
+            best = (n, y, x)
+    return best[1:] if best else None
 
 
 def wait_action(agent, monsters):
@@ -458,8 +535,42 @@ def get_available_actions(agent, monsters):
 
     actions.extend(elbereth_action(agent, monsters))
     actions.extend(wait_action(agent, monsters))
+    actions.extend(bait_action(agent, monsters))
 
     return actions
+
+
+def bait_action(agent, monsters):
+    """(bundle 6, borrow audit: BotHack mainbot.clj bait) BAIT_WAIT: no hostile adjacent and one at distance 2 that walks
+    up to melee -> wait for it (it closes, we get the first hit) instead of stepping in and giving it the first swing.
+    Every square within 2 of a monster scored the same, so the bot stepped adjacent on list order. Not vs breath/spit/
+    gaze/spell users, not with a launcher, not while being shot at; at most 3 waits per monster square; skipped 1 turn
+    in 10 (BotHack) so a monster that holds still can't stall us."""
+    if not jf_config.BAIT_WAIT:
+        return []
+    bl = agent.blstats
+    if bl.time % 10 == 0 or wielding_ranged_weapon(agent) or agent.global_logic.dive.shot_recently():
+        return []
+    if any(adjacent((m[1], m[2]), (bl.y, bl.x)) for m in monsters):
+        return []
+    for _, y, x, mon, _ in monsters:
+        if max(abs(y - bl.y), abs(x - bl.x)) != 2 or getattr(mon, 'mmove', 0) <= 0:
+            continue
+        if mon.mname in ONLY_RANGED_SLOW_MONSTERS or mon.mname in EXPLODING_MONSTERS:
+            continue
+        import escalation
+        if escalation.has_ranged_attack(mon.mname):
+            continue
+        key = (bl.y, bl.x, y, x)
+        last = getattr(agent, '_bait_last', None)
+        n = last[1] + 1 if last and last[0] == key else 1
+        if n > 3:
+            continue
+        agent._bait_last = (key, n)
+        if n == 1:
+            agent.log(f'BAIT wait for {mon.mname} at distance 2')
+        return [(0.5, ('bait',))]
+    return []
 
 
 def decide_what_to_pickup(agent):

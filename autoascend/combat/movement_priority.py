@@ -1,3 +1,5 @@
+import re
+from .. import jf_config
 from ..utils import adjacent
 from . import utils
 from .monster_utils import WEAK_MONSTERS, ONLY_RANGED_SLOW_MONSTERS, consider_melee_only_ranged_if_hp_full, \
@@ -79,8 +81,26 @@ def draw_monster_priority_positive(agent, monster, priority, walkable):
             _draw_ranged(priority, y, x, 1, walkable, radius=7, operation='max')
 
 
+_ZAP_RE = re.compile(r"The (.+?) zaps an? [a-z' -]*wand")
+
+
+def _zapper_name(agent):
+    """(bundle 6) the last monster seen zapping a wand at us within 20 turns (any wand, identified or not)"""
+    m = _ZAP_RE.search(agent.message or '')
+    if m:
+        agent._zap_seen = (m.group(1), agent.blstats.time)
+    zs = getattr(agent, '_zap_seen', None)
+    return zs[0] if zs is not None and agent.blstats.time - zs[1] <= 20 else None
+
+
 def draw_monster_priority_negative(agent, monster, priority, walkable):
     _, y, x, mon, _ = monster
+
+    # (bundle 6, borrow audit: Astra run-2) ZAPPER_OFFLINE: keep off the row/column/diagonal of a monster we saw zap a
+    # wand (rays and striking travel the 8 lines); within 1 the melee draw still wins, so we can close in on it
+    if jf_config.ZAPPER_OFFLINE and _zapper_name(agent) == mon.mname and \
+            not adjacent((agent.blstats.y, agent.blstats.x), (y, x)):
+        _draw_ranged(priority, y, x, -4, walkable, radius=8)
 
     if imminent_death_on_melee(agent, monster) and not mon.mname in WEAK_MONSTERS \
             and not mon.mname in ONLY_RANGED_SLOW_MONSTERS:

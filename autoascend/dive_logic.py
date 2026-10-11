@@ -5507,7 +5507,11 @@ class DiveLogic:
         agent = self.agent
         castle = self._castle_scare()
         soko = SOKO_SCARE and agent.current_level().dungeon_number == Level.SOKOBAN
-        if not castle and not soko and (not GEHENNOM_SCARE or not self.in_gehennom()):
+        # (bundle 6, borrow audit) MAIN_SCARE: the main dungeon / Mines from Dlvl 5 too -- a scare monster scroll under us
+        # stops @ humans and minotaurs (monmove.c onscary), which Elbereth doesn't; known scrolls only (no gamble)
+        main = jf_config.MAIN_SCARE and agent.current_level().dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) \
+            and agent.blstats.depth >= 5 and not castle
+        if not castle and not soko and not main and (not GEHENNOM_SCARE or not self.in_gehennom()):
             yield False
         bl = agent.blstats
         level = agent.current_level()
@@ -5528,6 +5532,13 @@ class DiveLogic:
             near = [m for m in agent.get_visible_monsters()
                     if max(abs(m[1] - pos[0]), abs(m[2] - pos[1])) <= 2 and self._ignores_elbereth(m[3])]
             trouble = bool(near) or (bool(adjacent) and bl.hitpoints < GEHENNOM_SCARE_BELOW * bl.max_hitpoints)
+        elif main and not self.in_gehennom():
+            if not adjacent:
+                yield False
+            ign = [m for m in adjacent if self._melee_ignores_elbereth(m[3]) and
+                   not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+            trouble = (bool(ign) and bl.hitpoints < 0.6 * bl.max_hitpoints) or \
+                (len(adjacent) >= 2 and bl.hitpoints < GEHENNOM_SCARE_BELOW * bl.max_hitpoints)
         else:
             if not adjacent:
                 yield False

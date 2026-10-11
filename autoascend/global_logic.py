@@ -1248,6 +1248,15 @@ class GlobalLogic:
         gp = self._known(nh.POTION_CLASS, ('gain level', 'gain ability'))
         if act is None and gp:
             act = ('quaff', gp[0], gp[0].object.name)
+        # (bundle 6, borrow audit: BotHack mainbot.clj:1931-1937) MAXHP_QUAFF: at full HP a healing potion raises max HP
+        # for good (potion.c healup: uncursed healing +1, extra +2, full +4; blessed more). Keep the 2 best for
+        # emergencies (full healing first), drink the rest one per calm moment
+        if act is None and jf_config.MAXHP_QUAFF and bl.hitpoints >= bl.max_hitpoints:
+            rank = {'full healing': 0, 'extra healing': 1, 'healing': 2}
+            heals = sorted(self._known(nh.POTION_CLASS, tuple(rank)), key=lambda i: rank[i.object.name])
+            units = [i for i in heals for _ in range(max(1, i.count))]
+            if len(units) > 2:
+                act = ('quaff', units[-1], f'{units[-1].object.name} at full HP (max HP {bl.max_hitpoints})')
         if act is None:
             yield False
         if not yielded_early:

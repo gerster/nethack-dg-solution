@@ -34,8 +34,8 @@ def action_str(agent, action):
         return f'{priority}z{letter}:{a[1]},{a[2]}'
     elif a[0] == 'elbereth':
         return f'{priority:.1f}e'
-    elif a[0] == 'wait':
-        return f'{priority:.1f}w'
+    elif a[0] in ('wait', 'bait'):
+        return f'{priority:.1f}{a[0][0]}'
     elif a[0] == 'go_to':
         return f'{priority}goto:{a[1]},{a[2]}'
     else:
