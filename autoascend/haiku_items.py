@@ -186,6 +186,8 @@ class HaikuItems:
         from . import item_values as IV
         if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in'):
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
+        if act in ('wear', 'take_off') and not item.is_armor():
+            return 'not armour (rings/amulets: put_on/remove)'
         cursed = item.status == Item.CURSED
         known = item.is_unambiguous()
         name = item.object.name if known else None
@@ -266,6 +268,7 @@ class HaikuItems:
         (bag contents count as resolvable; they are taken out only at execution)"""
         a, out = self.agent, []
         for p in plan[:8]:
+            self._normalize(p)
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
             top, _, n = ident.partition('.')
             item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
@@ -281,6 +284,14 @@ class HaikuItems:
             else:
                 a.log(f'HAIKU refused {act} {item.text!r}: {self._refuse(act, item)}')
         return out
+
+    def _normalize(self, p):
+        """Haiku says 'wear' / 'take_off' for rings and amulets (disc151: 11 ring-finger prompts unanswered) -> put_on / remove"""
+        a = self.agent
+        top = str(p.get('letter') or '').strip()[:1]
+        item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
+        if item is not None and item.category in (nh.RING_CLASS, nh.AMULET_CLASS):
+            p['action'] = {'wear': 'put_on', 'take_off': 'remove'}.get(p.get('action'), p.get('action'))
 
     FOLLOW_UPS = ('What do you want to charge?', 'What monster do you want to genocide?',
                   'What class of monsters do you wish to genocide?')
@@ -352,6 +363,8 @@ class HaikuItems:
                     if under:                       # do_wear.c: 'You can't take that off without taking off your cloak first'
                         a.inventory.takeoff(cloak)
                         a.inventory.items.update(force=True)
+                        item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), item)
+                        cloak = next((i for i in a.inventory.items if i.text == cloak.text), cloak)
                     if act == 'take_off':
                         a.inventory.takeoff(item)
                     else:
@@ -364,7 +377,9 @@ class HaikuItems:
                             else:
                                 a.inventory.takeoff(old)
                                 a.inventory.items.update(force=True)
-                        if ok is not False:
+                        # the refresh replaces the Item objects: look the new piece up again by its letter
+                        item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), item)
+                        if ok is not False and not item.equipped:
                             ok = a.inventory.wear(item)
                     if under:
                         a.inventory.items.update(force=True)
