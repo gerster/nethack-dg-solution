@@ -23,8 +23,8 @@ SYSTEM = """You manage the inventory of a NetHack 3.6.7 bot playing a lawful dwa
 resistance, stealth). You get the inventory exactly as the game shows it (with inventory letters), plus status. Propose
 the item actions to take NOW, following standard expert play: wear better armour, wield the best weapon, read useful
 identified scrolls, put on known-good rings/amulets, keep escape and utility items. Avoid needless risk.
-Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off",
-"letter": "<inventory letter, or x.N for item N inside bag x>", "why": "<short>"}]} -- an empty list if nothing should change.
+Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off|put_in",
+"letter": "<inventory letter, or x.N for item N inside bag x>", "bag": "<bag letter, put_in only>", "why": "<short>"}]} -- an empty list if nothing should change.
 
 Rules that matter (NetHack 3.6.7 source):
 - A cursed scroll of identify still identifies one item: read identify (any BUC) whenever an unidentified ring, wand,
@@ -45,6 +45,11 @@ Rules that matter (NetHack 3.6.7 source):
   work fully even when cursed (do_wear.c Ring_on / youprop.h: the property ignores BUC) and are worn permanently anyway
   -- put them on cursed or not. Regeneration, hunger, conflict and teleportation rings stay off. Nothing else cursed.
 - Never drop or put on unidentified rings/amulets; keep escape items (teleportation, digging, levitation, unicorn horn).
+- Bags: carry spare scrolls, potions and spellbooks inside a bag (protects them from fire, cold and shattering; a bag
+  of holding also cuts their weight). Keep out, for instant use: wands, the emergency potions (healing kinds), escape
+  scrolls (teleportation) and anything worn or wielded. NEVER put a wand of cancellation, an unidentified wand, or any
+  bag/sack into another bag (a bag of holding explodes and destroys everything, pickup.c mbag_explodes).
+  'put_in' with "bag": "<letter>" stashes an item; to use something inside a bag, refer to it as x.N.
 List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one."""
 
 BAD_POTIONS = ('sleeping', 'blindness', 'hallucination', 'confusion', 'sickness', 'booze', 'polymorph', 'acid', 'oil',
@@ -198,6 +203,11 @@ class HaikuItems:
             return 'cursed or not worn'
         if act == 'wield' and item.is_corpse():
             return 'corpse'
+        if act == 'put_in':
+            if item.equipped or item.is_container() or item.category == nh.COIN_CLASS:
+                return 'equipped / a container / gold'
+            if item.category == nh.WAND_CLASS and (not known or name == 'cancellation'):
+                return 'unidentified or cancellation wand (bag of holding explodes, pickup.c mbag_explodes)'
         return None
 
     FOLLOW_UPS = ('What do you want to charge?', 'What monster do you want to genocide?',
@@ -277,6 +287,11 @@ class HaikuItems:
                     a.inventory.quaff(item)
                 elif act == 'drop':
                     a.inventory.drop([item])
+                elif act == 'put_in':
+                    bag = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == str(p.get('bag') or '')[:1]), None)
+                    if bag is None or not bag.is_container() or bag.content is None or bag.content.locked:
+                        a.log(f'HAIKU refused put_in {item.text!r}: no checked, unlocked bag {p.get("bag")!r}'); continue
+                    a.inventory.use_container(bag, [item], [])
                 elif act == 'read':     # as calm_items reads: the identify menu is answered by the agent's popups
                     with a.atom_operation():
                         a.step(A.Command.READ)
