@@ -596,14 +596,15 @@ SOKO_TOP_EXTRA = 4000
 # cursed bag loses each item 1/13 per opening (boh_loss: '... vanished!'): then the bag is abandoned.
 BAG_OF_HOLDING = True
 
-# (2026-10-10) BUNDLE 6 -- borrow audit (BotHack / Astra, verified by a skeptic pass; bench/borrow_audit.json)
-SPEED_FASTER = True          # is_monster_faster from monst.c speed vs ours (12; 15 from XL 7), not a name list
-MELEE_THREAT_ORDER = True    # hit the adjacent hostile with the highest their_dpt / time-to-kill first
-BAIT_WAIT = True             # a walker at distance 2 and nothing adjacent: wait for it instead of stepping in
-ELB_STEP_ENGRAVE = True      # can't engrave here (refused / stairs / altar / fountain / sink): step to a square that can
-MAIN_SCARE = True            # scare monster drop vs Elbereth-ignorers in the main dungeon / Mines from Dlvl 5 (known scrolls)
-MAXHP_QUAFF = True           # surplus healing potions (keep the best 2) drunk at full HP for max HP
-ZAPPER_OFFLINE = True        # keep off the 8 lines of a monster seen zapping a wand in the last 20 turns
+# (2026-10-10) BUNDLE 6 -- REJECTED (disc142: Sokoban entered 70 -> 57; split disc143/144: BAIT_WAIT the Sokoban
+# culprit, the rest still -1.25 +- 0.80 depth); all off, code kept for single-flag retests. borrow audit (BotHack / Astra, verified by a skeptic pass; bench/borrow_audit.json)
+SPEED_FASTER = False          # is_monster_faster from monst.c speed vs ours (12; 15 from XL 7), not a name list
+MELEE_THREAT_ORDER = False    # hit the adjacent hostile with the highest their_dpt / time-to-kill first
+BAIT_WAIT = False             # a walker at distance 2 and nothing adjacent: wait for it instead of stepping in
+ELB_STEP_ENGRAVE = False      # can't engrave here (refused / stairs / altar / fountain / sink): step to a square that can
+MAIN_SCARE = False            # scare monster drop vs Elbereth-ignorers in the main dungeon / Mines from Dlvl 5 (known scrolls)
+MAXHP_QUAFF = False           # surplus healing potions (keep the best 2) drunk at full HP for max HP
+ZAPPER_OFFLINE = False        # keep off the 8 lines of a monster seen zapping a wand in the last 20 turns
 
 # (2026-10-10) HAIKU_ITEMS: Claude Haiku 5.5 decides item actions in calm moments (autoascend/haiku_items.py)
 HAIKU_ITEMS = False
