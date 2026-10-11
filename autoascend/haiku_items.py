@@ -234,6 +234,17 @@ class HaikuItems:
                     pass
         if act in ('wear', 'put_on', 'wield') and item.equipped:
             return 'already worn / wielded'
+        # impossible swaps are refused here, before the turn is claimed (disc149: 'slot holds cursed' loops)
+        if act in ('wear', 'take_off') and item.is_armor():
+            from . import objects as O
+            sub = getattr(item.objs[0], 'sub', -1)
+            same = next((i for i in self.agent.inventory.items if i.is_armor() and i.equipped and i is not item and
+                         getattr(i.objs[0], 'sub', None) == sub), None)
+            if act == 'wear' and same is not None and same.status == Item.CURSED:
+                return f'slot holds cursed {same.text!r}'
+            cloak = self.agent.inventory.items.cloak
+            if sub in (O.ARM_SUIT, O.ARM_SHIRT) and cloak is not None and cloak is not item and cloak.status == Item.CURSED:
+                return 'a cursed cloak is worn over it'
         # escapes and the Valkyrie's missiles must stay in the main pack (the bot's fight code only looks there --
         # disc147 stashed teleportation scrolls and a wand of digging, and dropped / stashed every dagger)
         escape = name in ('teleportation', 'digging', 'healing', 'extra healing', 'full healing', 'unicorn horn',
