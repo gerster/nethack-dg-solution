@@ -323,6 +323,10 @@ class HaikuItems:
                     a.__dict__.setdefault('_haiku_worn', set()).add(k)
                 elif act == 'take_off':
                     a.__dict__.setdefault('_haiku_worn', set()).discard(k)
+                if act == 'put_in':
+                    a.__dict__.setdefault('_haiku_stashed', set()).add(k)
+                elif '.' in ident:          # Haiku used something from a bag: it no longer has to stay inside
+                    a.__dict__.setdefault('_haiku_stashed', set()).discard(k)
                 a.inventory.items.update(force=True)
                 did += 1
                 a.log(f'HAIKU did {act} {item.text!r} -> {"ok" if ok is not False else "refused by game"}: '

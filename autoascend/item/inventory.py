@@ -1219,6 +1219,12 @@ class Inventory:
                                item in container.content.items and counts[i] != 0]
                     items_to_take_counts = [counts[i] for i in indices]
 
+                # HAIKU_ITEMS: what Haiku stashed stays in the bag (bagsmoke5: this took Haiku's scrolls out within 100 steps)
+                stashed = getattr(self.agent, '_haiku_stashed', None)
+                if stashed:
+                    keep = [k for k, i in enumerate(indices) if haiku_key(all_items[i]) not in stashed]
+                    indices = [indices[k] for k in keep]
+                    items_to_take_counts = [items_to_take_counts[k] for k in keep]
                 if not indices:
                     continue
                 if not yielded:
