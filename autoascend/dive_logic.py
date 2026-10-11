@@ -4870,6 +4870,14 @@ class DiveLogic:
         agent = self.agent
         key = agent.current_level().key()
         spot = (agent.blstats.y, agent.blstats.x)
+        # (2026-10-10) a pick dig takes several uninterrupted turns and every hit stops it: never start one next to a
+        # hostile that ignores Elbereth (disc138 s43008: 'You dig a pit in the floor. The minotaur hits!', dead)
+        bl_ = agent.blstats
+        if jf_config.NO_DIG_UNDER_ATTACK and any(
+                self._ignores_elbereth(m[3]) and utils.adjacent((m[1], m[2]), (bl_.y, bl_.x)) and
+                not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]] for m in agent.get_visible_monsters()):
+            agent.log('DIVE not digging: an Elbereth-ignorer is next to us')
+            return
         if self._elbereth_before_digging():
             return
         shield = agent.inventory.items.off_hand

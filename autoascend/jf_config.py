@@ -283,7 +283,7 @@ DIVE_GAP_MIN_DEPTH = 5
 # the Weak and Fainting hunger-prayer gap while diving with a digging tool (0: the rules above); see
 # agent._dive_tool_hunger_gap
 # ON (train 3.3, dive-safety A061): first dive hunger cycle prays from gap 850; guard vs base6 +0.011 (flag fired in 4 games, +0.175, none worse); harness 13/14 vs 7/14
-DIVE_TOOL_HUNGER_GAP = 850
+DIVE_TOOL_HUNGER_GAP = 1050   # (bundle 4, was 850) same prayer-failure data
 # without STARVE_CLOCK: a Fainting prayer whatever the gap when the faint-length hunger estimate nears starvation
 # ON (train 3.2, grind-food A047/A058/t32): 90 games 0.4025 vs 0.3964; in-lane losses 6 vs 10, failed prayers 3 vs 7 (was: False)
 STARVE_DEADLINE = True
@@ -799,7 +799,7 @@ FEYE_MELEE_STRICT = True   # floating-eye melee only boxed in, >= 1000 turns, no
 UNSEEN_LOSING = True   # heavy damage from an unseen attacker ('It hits!') counts as a losing fight
 LR_TRUST_ELBERETH = True   # last resort: no unknown zaps/reads while an intact Elbereth holds every adjacent monster
 BLIND_NO_LOOK = True   # never ':' (feel the floor) while blind without gloves: cockatrice corpses petrify
-HUNGER_PRAYER_MIN_GAP = 900   # back to 900: 1000 moved prayers into Fainting (disc134: Weak prayers 356 -> 320, more faint deaths, 10364 died fainting on Dlvl 3)
+HUNGER_PRAYER_MIN_GAP = 1050   # (bundle 4) disc138: 23 of 28 hunger deaths followed a failed prayer, 15 of them at gaps 901-934; the 44-seed 1000 test (disc134) was within noise
 UNBOX_PRAY = True   # boxed in by rock/boulders on all 8 sides, no tools: pray (TROUBLE_STUCK_IN_WALL)
 POISON_RES_SEEK = True   # eat poison-resistance-conveying corpses until resistant (HP >= 60%)
 DRAINER_ELBERETH = True   # level drainers within 2: Elbereth rest from 90% HP
@@ -808,3 +808,4 @@ WAND_HP_TRIGGER = True   # attack wands also below 50% HP vs a threat that can k
 QUAFF_MIN_HP = 30   # no quaff-testing at <= 30 HP: polymorph system shock does rnd(30) (disc137 s30637 died at 18/18, XL 1)
 TRIAL_RING_NO_PET = True   # no trial-wearing of unknown rings with the pet within 7 (conflict)
 ANGRY_SHK_AVOID = True   # after 'cursing shoplifters', shop squares are off limits on that level
+NO_DIG_UNDER_ATTACK = True   # no pick digging with an adjacent hostile that ignores Elbereth

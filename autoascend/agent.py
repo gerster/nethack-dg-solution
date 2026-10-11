@@ -4053,6 +4053,27 @@ class Agent:
         nothing (hunt12 s10967: 'OUTLOOK losing: unseen attacker' three turns running, 88 -> 0 HP). Engrave Elbereth;
         hit again while standing on it -> dig down / read teleportation if we can."""
         bl = self.blstats
+        # (2026-10-10) an unseen wand user ('You hear a nearby zap.  The wand hits you!', disc138 s42926 died at T2168):
+        # Elbereth doesn't stop wands -- step off the line of fire diagonally (a diagonal step leaves every straight line
+        # through our square), at most every other turn
+        m_ = self.message or ''
+        if jf_config.UNSEEN_LOSING and re.search(r'(The wand hits you|missile hits you|bolt of [a-z]+ hits you|'
+                                                  r'ray hits you)', m_) and \
+                not any(not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] for m in self.get_visible_monsters()) and \
+                bl.time - getattr(self, '_unseen_dodge_t', -9) >= 2:
+            lvl_ = self.current_level()
+            opts = [(y, x) for y, x in self.neighbors(bl.y, bl.x, shuffle=False)
+                    if y != bl.y and x != bl.x and lvl_.walkable[y, x] and not self.monster_tracker.monster_mask[y, x]
+                    and lvl_.objects[y, x] not in G.DOORS and lvl_.objects[bl.y, bl.x] not in G.DOORS]
+            if opts:
+                yield True
+                self._unseen_dodge_t = bl.time
+                self.log(f'UNSEEN zapper: stepping off the line to {opts[0]}')
+                try:
+                    self.move(*opts[0])
+                except AgentPanic:
+                    pass
+                return
         losing = jf_config.UNSEEN_LOSING and self.losing_fight()   # first: it records the unseen hit
         if not losing or self.blstats.time - getattr(self, '_unseen_hit_t', -99) > 1 or \
                 self.character.prop.polymorph:
