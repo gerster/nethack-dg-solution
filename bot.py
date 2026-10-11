@@ -166,9 +166,13 @@ class Bot:
                         "n_mons": len(mons), "max_diff": max((m[2] for m in mons), default=0),
                         "near_diff": max((m[2] for m in mons if m[0] <= 5), default=0), "steps": self._steps,
                         "cond": int(b[25]), "intr": sorted(self._intr)}
-                if t >= getattr(self, "_inv_t", -1) + 250:      # inventory with true identities, every 250 turns
+                if t >= getattr(self, "_inv_t", -1) + 250:      # inventory every 250 turns
                     self._inv_t = t
-                    snap["inv"] = [[s, _true_name(int(gl))] for s, gl in zip(inv, obs["inv_glyphs"]) if s]
+                    # (2026-10-10) [game string, None] + letters: _true_name(glyph) was wrong for ~half of the
+                    # randomized-appearance items (disc139: 341 of 647 identified ones); the truth now comes from the
+                    # ctypes probe's per-object otyp (truth-<seed>-inv.jsonl), joined on steps + letter by truthjoin.py
+                    snap["inv"] = [[s, None] for s in inv if s]
+                    snap["inv_let"] = [chr(int(c)) for c, s in zip(obs["inv_letters"], inv) if s]
                     seen = {}
                     for gl in np.unique(g):
                         name = _true_name(int(gl))
