@@ -1256,8 +1256,11 @@ class Inventory:
 
             break
 
+        stashed = getattr(self.agent, '_haiku_stashed', None) or ()
         for container in item_split:
             for item, count in zip(all_items, item_split[container]):
+                if stashed and haiku_key(item) in stashed:
+                    continue     # HAIKU_ITEMS: left in its bag on purpose (the plan above wanted it out)
                 assert count == 0 or count == item.count
                 assert count == 0 or item in (
                     container.content.items if container is not None else self.items.all_items)
