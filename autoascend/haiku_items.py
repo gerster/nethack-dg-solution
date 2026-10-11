@@ -50,6 +50,9 @@ Rules that matter (NetHack 3.6.7 source):
   scrolls (teleportation) and anything worn or wielded. NEVER put a wand of cancellation, an unidentified wand, or any
   bag/sack into another bag (a bag of holding explodes and destroys everything, pickup.c mbag_explodes).
   'put_in' with "bag": "<letter>" stashes an item; to use something inside a bag, refer to it as x.N.
+- Daggers are the Valkyrie's ranged weapon (Expert skill, thrown in volleys): never drop them or bag them.
+- Keep wands, scrolls of teleportation, healing potions, unicorn horn and lizard corpses in the main pack, not in a bag.
+- Only these actions exist: wear, wield, put_on, read, quaff, drop, remove, take_off, put_in. Do not invent others.
 List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one."""
 
 BAD_POTIONS = ('sleeping', 'blindness', 'hallucination', 'confusion', 'sickness', 'booze', 'polymorph', 'acid', 'oil',
@@ -207,6 +210,17 @@ class HaikuItems:
             return 'cursed or not worn'
         if act == 'wield' and item.is_corpse():
             return 'corpse'
+        if act in ('wear', 'put_on', 'wield') and item.equipped:
+            return 'already worn / wielded'
+        # escapes and the Valkyrie's missiles must stay in the main pack (the bot's fight code only looks there --
+        # disc147 stashed teleportation scrolls and a wand of digging, and dropped / stashed every dagger)
+        escape = name in ('teleportation', 'digging', 'healing', 'extra healing', 'full healing', 'unicorn horn',
+                          'lizard corpse', 'scare monster') or (item.category == nh.WAND_CLASS)
+        missile = 'dagger' in (item.text or '') or 'knife' in (item.text or '')
+        if act == 'put_in' and (escape or missile):
+            return 'escape item / wand / dagger stays in the main pack'
+        if act == 'drop' and missile:
+            return 'daggers are the Valkyrie ranged weapon (Expert skill)'
         if act == 'put_in':
             if item.equipped or item.is_container() or item.category == nh.COIN_CLASS:
                 return 'equipped / a container / gold'
@@ -295,19 +309,36 @@ class HaikuItems:
                 a.log(f'HAIKU refused {act} {item.text!r}: {why}'); continue
             try:
                 ok = True
-                if act == 'wear':
-                    old = next((i for i in a.inventory.items if i.is_armor() and i.equipped and
-                                getattr(i.objs[0], 'sub', None) == getattr(item.objs[0], 'sub', -1)), None)
-                    if old is not None:
-                        if old.status == Item.CURSED:
-                            a.log(f'HAIKU refused wear {item.text!r}: slot holds cursed {old.text!r}'); continue
-                        a.inventory.takeoff(old)
+                if act in ('wear', 'take_off'):
+                    import autoascend.objects as O
+                    sub = getattr(item.objs[0], 'sub', -1)
+                    cloak = a.inventory.items.cloak
+                    under = sub in (O.ARM_SUIT, O.ARM_SHIRT) and cloak is not None and cloak is not item
+                    if under and cloak.status == Item.CURSED:
+                        a.log(f'HAIKU refused {act} {item.text!r}: a cursed cloak is worn over it'); continue
+                    if under:                       # do_wear.c: 'You can't take that off without taking off your cloak first'
+                        a.inventory.takeoff(cloak)
                         a.inventory.items.update(force=True)
-                    ok = a.inventory.wear(item)
+                    if act == 'take_off':
+                        a.inventory.takeoff(item)
+                    else:
+                        old = next((i for i in a.inventory.items if i.is_armor() and i.equipped and
+                                    getattr(i.objs[0], 'sub', None) == sub), None)
+                        if old is not None:
+                            if old.status == Item.CURSED:
+                                a.log(f'HAIKU refused wear {item.text!r}: slot holds cursed {old.text!r}')
+                                ok = False
+                            else:
+                                a.inventory.takeoff(old)
+                                a.inventory.items.update(force=True)
+                        if ok is not False:
+                            ok = a.inventory.wear(item)
+                    if under:
+                        a.inventory.items.update(force=True)
+                        if not cloak.equipped and cloak in a.inventory.items:
+                            a.inventory.wear(cloak)
                 elif act == 'wield':
                     ok = a.inventory.wield(item)
-                elif act == 'take_off':
-                    a.inventory.takeoff(item)
                 elif act == 'quaff':
                     a.inventory.quaff(item)
                 elif act == 'drop':
