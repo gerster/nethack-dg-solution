@@ -41,8 +41,9 @@ Rules that matter (NetHack 3.6.7 source):
   an artifact weapon you already wield is fine.
 - Put on a known amulet of life saving, reflection, ESP or versus poison when no amulet is worn (not a cursed one).
 - Known-good rings (free action, slow digestion, poison resistance, protection +N, see invisible) go on when a ring
-  hand is free and the ring is NOT cursed (a cursed ring can't be removed); regeneration, hunger, conflict and
-  teleportation rings stay off. Never put on anything marked cursed.
+  hand is free and the ring is not cursed (a cursed ring can't be removed). EXCEPTION: slow digestion and free action
+  work fully even when cursed (do_wear.c Ring_on / youprop.h: the property ignores BUC) and are worn permanently anyway
+  -- put them on cursed or not. Regeneration, hunger, conflict and teleportation rings stay off. Nothing else cursed.
 - Never drop or put on unidentified rings/amulets; keep escape items (teleportation, digging, levitation, unicorn horn).
 List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one."""
 
@@ -147,7 +148,8 @@ class HaikuItems:
         name = item.object.name if known else None
         if act in ('put_on',) and not known:
             return 'unidentified ring/amulet'
-        if act in ('put_on', 'wear', 'wield') and cursed:
+        # a cursed ring of slow digestion / free action works fully (do_wear.c Ring_on; youprop.h) -- only stuck on
+        if act in ('put_on', 'wear', 'wield') and cursed and not (act == 'put_on' and name in ('slow digestion', 'free action')):
             return 'cursed'
         if act == 'put_on' and name in ('regeneration', 'hunger', 'conflict', 'teleportation', 'aggravate monster',
                                         'polymorph', 'levitation', 'strangulation', 'restful sleep', 'change'):
