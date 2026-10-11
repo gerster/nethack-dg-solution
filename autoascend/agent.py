@@ -1593,6 +1593,13 @@ class Agent:
 
     def wield_best_melee_weapon(self):
         # TODO: move to inventory
+        # HAIKU_ITEMS: keep the weapon Haiku chose while it's in hand (hksmoke2: Haiku wielded a pick-axe over orcish
+        # daggers, this rule switched back, three times)
+        mh = self.inventory.items.main_hand
+        if mh is not None and getattr(self, '_haiku_weapon', None) is not None:
+            from .item.inventory import haiku_key
+            if haiku_key(mh) == self._haiku_weapon:
+                return False
         item = self.inventory.get_best_melee_weapon()
         if item != self.inventory.items.main_hand:
             return self.inventory.wield(item)

@@ -21,6 +21,19 @@ from autoascend.item.inventory_items import InventoryItems
 from autoascend.strategy import Strategy
 
 
+
+def haiku_key(item):
+    """an item kind for HAIKU_ITEMS memory: the object name when known, else the text without count/BUC/enchantment"""
+    try:
+        if item.is_unambiguous():
+            return item.object.name
+    except Exception:  # noqa: BLE001
+        pass
+    t = re.sub(r'^(an?|the|\d+) ', '', item.text or '')
+    t = re.sub(r'\b(cursed|uncursed|blessed|[+-]\d+)\b ?', '', t)
+    return re.sub(r' \(.*\)$', '', t).strip()
+
+
 class Inventory:
     _name_to_category = {
         'Amulets': nh.AMULET_CLASS,
@@ -104,6 +117,10 @@ class Inventory:
 
     def dropped_here(self, item, pos=None):
         """A scroll that may be scare monster which we dropped on this square: never pick it up again."""
+        # (2026-10-10) HAIKU_ITEMS: an item kind Haiku dropped is never picked up again (the pickup rules took a spare
+        # mithril-coat back 13 times in hksmoke2)
+        if getattr(self.agent, '_haiku_dropped', None) and haiku_key(item) in self.agent._haiku_dropped:
+            return True
         # (the set is filled only by SCARE_KEEP drops and by castle_power's arrival drill)
         if not self.dropped_scrolls or not power.is_scare_candidate(item):
             return False
@@ -1590,6 +1607,10 @@ class Inventory:
                                (O.ARM_CLOAK, 'cloak')]:
                 if best_armorset[slot] == getattr(self.items, name) or \
                         (getattr(self.items, name) is not None and getattr(self.items, name).status == Item.CURSED):
+                    continue
+                # HAIKU_ITEMS: a piece Haiku chose stays on (its own swaps go through haiku_items)
+                worn = getattr(self.items, name)
+                if worn is not None and haiku_key(worn) in getattr(self.agent, '_haiku_worn', ()):
                     continue
                 additional_cond = True
                 if slot == O.ARM_SHIELD:

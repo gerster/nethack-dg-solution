@@ -605,6 +605,13 @@ MAIN_SCARE = True            # scare monster drop vs Elbereth-ignorers in the ma
 MAXHP_QUAFF = True           # surplus healing potions (keep the best 2) drunk at full HP for max HP
 ZAPPER_OFFLINE = True        # keep off the 8 lines of a monster seen zapping a wand in the last 20 turns
 
+# (2026-10-10) HAIKU_ITEMS: Claude Haiku 5.5 decides item actions in calm moments (autoascend/haiku_items.py)
+HAIKU_ITEMS = False
+HAIKU_MODEL = 'claude-haiku-5-5'
+HAIKU_MAX_CALLS = 200     # per game (spend cap)
+HAIKU_MIN_GAP = 300       # turns between calls when the inventory changed
+HAIKU_MAX_GAP = 1000      # call anyway after this many turns
+
 _raw = os.environ.get('JF_CFG')
 _applied = set()
 if _raw:

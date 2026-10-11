@@ -1177,6 +1177,21 @@ class GlobalLogic:
                   f'losing={losing}, their dpt {tdpt:.1f})')
         agent.zap(w, agent.calc_direction(bl.y, bl.x, threat[1], threat[2]))
 
+    @utils.debug_log('haiku_items')
+    @Strategy.wrap
+    def haiku_items_step(self):
+        """HAIKU_ITEMS: ask Haiku 5.5 for item actions in a calm moment and run the safe ones (autoascend/haiku_items.py)"""
+        from .haiku_items import HaikuItems
+        hi = self.__dict__.get('_haiku')
+        if hi is None:
+            hi = self._haiku = HaikuItems(self.agent)
+        if not hi.due():
+            yield False
+        yield True
+        plan = hi.ask()
+        if plan:
+            hi.execute(plan)
+
     @utils.debug_log('calm_items')
     @Strategy.wrap
     def calm_items(self):
@@ -5225,6 +5240,7 @@ class GlobalLogic:
                 self.agent.eat_from_inventory().every(5),
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
+                self.haiku_items_step().condition(lambda: jf_config.HAIKU_ITEMS).every(10),
                 self.calm_items().every(10),
                 self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),
                 # (2026-10-09) READ_EVERYWHERE: scroll reading lived only in exploration/tour, never the dive -- disc96

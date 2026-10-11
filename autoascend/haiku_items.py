@@ -1,0 +1,243 @@
+"""(2026-10-10) HAIKU_ITEMS: Claude Haiku 5.5 as the item-strategy brain (David: 'the bot is stupid about item strategy,
+and a haiku can make it not stupid').
+
+In a calm moment, when the inventory changed (at most every HAIKU_MIN_GAP turns) or HAIKU_MAX_GAP turns passed, the
+inventory as the game shows it + status goes to Haiku with the item rules (offline: 83% of real item mistakes fixed,
+0 harmful actions on held-out disc142 snapshots, haiku_items.py v2 prompt). Its plan (wear / wield / put_on / read /
+quaff / take_off / remove / drop) runs through a safety filter -- nothing unidentified goes on or gets read, nothing
+valuable is dropped, no cursed enchant scrolls, no harmful potions -- then the bot's own inventory actions.
+Logs: 'HAIKU plan ...' / 'HAIKU did ...' / 'HAIKU refused ...'; usage per call in $JF_LOG_DIR/haiku-<pid>.jsonl.
+Key: the Keychain entry anthropic-personal (personal API org, never the claude CLI)."""
+import json
+import os
+import re
+import subprocess
+import time
+
+import nle.nethack as nh
+
+from . import jf_config
+from .item import Item
+
+SYSTEM = """You manage the inventory of a NetHack 3.6.7 bot playing a lawful dwarven Valkyrie (intrinsic cold
+resistance, stealth). You get the inventory exactly as the game shows it (with inventory letters), plus status. Propose
+the item actions to take NOW, following standard expert play: wear better armour, wield the best weapon, read useful
+identified scrolls, put on known-good rings/amulets, keep escape and utility items. Avoid needless risk.
+Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off",
+"letter": "<inventory letter>", "why": "<short>"}]} -- an empty list if nothing should change.
+
+Rules that matter (NetHack 3.6.7 source):
+- A cursed scroll of identify still identifies one item: read identify (any BUC) whenever an unidentified ring, wand,
+  amulet, potion or scroll is carried ('unlabeled' scrolls are blank paper, not unidentified).
+- Enchant armor / enchant weapon: read only if not cursed (cursed lowers the item by 1). Enchant weapon is safe on a
+  wielded weapon up to +5; enchant armor needs worn armour, safe up to +3 (+5 for elven pieces).
+- Remove curse: read only when a worn or wielded item is cursed.
+- Armour whose curse status is unknown (no 'cursed', 'uncursed' or 'blessed' in its name) is cursed only ~10% of the
+  time (mksobj.c): wear it into an empty slot, or to replace a worn piece when it is at least 2 AC better (base AC plus
+  shown enchantment). Never swap for 0-1 AC. A worn cursed cloak blocks changing body armour; a worn cursed piece
+  can't be replaced. To replace a worn piece, list take_off for the old one first, then wear.
+- Read only scrolls that are identified by name (never 'scroll labeled ...').
+- Weapons: Excalibur, Mjollnir or a long sword (Valkyrie Expert skill) beat daggers, axes and picks as the main weapon;
+  an artifact weapon you already wield is fine.
+- Put on a known amulet of life saving, reflection, ESP or versus poison when no amulet is worn (not a cursed one).
+- Known-good rings (free action, slow digestion, poison resistance, protection +N, see invisible) go on when a ring
+  hand is free and the ring is NOT cursed (a cursed ring can't be removed); regeneration, hunger, conflict and
+  teleportation rings stay off. Never put on anything marked cursed.
+- Never drop or put on unidentified rings/amulets; keep escape items (teleportation, digging, levitation, unicorn horn).
+List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one."""
+
+BAD_POTIONS = ('sleeping', 'blindness', 'hallucination', 'confusion', 'sickness', 'booze', 'polymorph', 'acid', 'oil',
+               'paralysis', 'amnesia', 'water')   # never quaffed on Haiku's say-so
+_KEY = None
+
+
+def _key():
+    global _KEY
+    if _KEY is None:
+        _KEY = subprocess.run(['security', 'find-generic-password', '-s', 'anthropic-personal', '-w'],
+                              capture_output=True, text=True, timeout=10).stdout.strip()
+    return _KEY
+
+
+class HaikuItems:
+    def __init__(self, agent):
+        self.agent = agent
+        self.calls = 0
+        self.last_t = -10 ** 9
+        self.last_sig = None
+        self.client = None
+
+    # --- when ---------------------------------------------------------------------------------------------------
+    def _inv(self):
+        obs = self.agent.last_observation
+        strs = [bytes(r).split(b'\0')[0].decode('latin-1') for r in obs['inv_strs']]
+        lets = [chr(int(c)) for c in obs['inv_letters']]
+        return [(l, s) for l, s in zip(lets, strs) if s]
+
+    def _sig(self):
+        """what matters for an item decision: the non-gold, non-food items without stack counts"""
+        out = []
+        for i in self.agent.inventory.items:
+            if i.category in (nh.COIN_CLASS, nh.FOOD_CLASS):
+                continue
+            out.append(re.sub(r'^\d+ ', '', i.text or ''))
+        return tuple(sorted(out))
+
+    def due(self):
+        a, bl = self.agent, self.agent.blstats
+        if not jf_config.HAIKU_ITEMS or self.calls >= jf_config.HAIKU_MAX_CALLS or a.last_observation is None:
+            return False
+        if a.character.prop.polymorph or a.character.prop.blind or a.get_visible_monsters() or \
+                bl.hitpoints < 0.5 * bl.max_hitpoints:
+            return False
+        cond = int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
+        if cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU):
+            return False
+        sig = self._sig()
+        gap = bl.time - self.last_t
+        return (sig != self.last_sig and gap >= jf_config.HAIKU_MIN_GAP) or gap >= jf_config.HAIKU_MAX_GAP
+
+    # --- ask ----------------------------------------------------------------------------------------------------
+    def ask(self):
+        import anthropic
+        a, bl = self.agent, self.agent.blstats
+        inv = self._inv()
+        self.last_sig, self.last_t = self._sig(), bl.time
+        self.calls += 1
+        lvl = a.current_level()
+        prompt = (f"Dlvl {bl.depth} (dungeon {lvl.dungeon_number}), XL {bl.experience_level}, HP {bl.hitpoints}/"
+                  f"{bl.max_hitpoints}, AC {bl.armor_class}, hunger state {bl.hunger_state}, gold {bl.gold}, turn {bl.time}.\n"
+                  "Inventory:\n" + '\n'.join(f'{l} - {s}' for l, s in inv))
+        if self.client is None:
+            self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
+        t0 = time.time()
+        try:
+            r = self.client.messages.create(
+                model=jf_config.HAIKU_MODEL, max_tokens=3000, output_config={'effort': 'low'},
+                system=[{'type': 'text', 'text': SYSTEM, 'cache_control': {'type': 'ephemeral'}}],
+                messages=[{'role': 'user', 'content': prompt}])
+        except Exception as e:  # noqa: BLE001
+            a.log(f'HAIKU call failed: {type(e).__name__}: {str(e)[:120]}')
+            return None
+        u = r.usage
+        try:
+            with open(os.path.join(os.environ.get('JF_LOG_DIR', '.'), f'haiku-{os.getpid()}.jsonl'), 'a') as f:
+                f.write(json.dumps({'t': int(bl.time), 'secs': round(time.time() - t0, 2), 'in': u.input_tokens,
+                                    'out': u.output_tokens, 'cache_read': u.cache_read_input_tokens or 0,
+                                    'cache_write': u.cache_creation_input_tokens or 0}) + '\n')
+        except OSError:
+            pass
+        text = ''.join(b.text for b in r.content if b.type == 'text')
+        m = re.search(r'```json\s*(.*?)```', text, re.S) or re.search(r'(\{.*\})', text, re.S)
+        try:
+            plan = json.loads(m.group(1)).get('actions', [])
+        except Exception:  # noqa: BLE001
+            a.log(f'HAIKU unparsed: {text[-200:]!r}')
+            return None
+        a.log(f'HAIKU plan ({time.time() - t0:.1f}s): ' +
+              '; '.join(f"{p.get('action')} {p.get('letter')} ({str(p.get('why', ''))[:60]})" for p in plan))
+        return plan
+
+    # --- do -----------------------------------------------------------------------------------------------------
+    def _refuse(self, act, item):
+        """None if the action is allowed, else the reason (the offline harm rules + the bot's hard safety rules)"""
+        from . import item_values as IV
+        cursed = item.status == Item.CURSED
+        known = item.is_unambiguous()
+        name = item.object.name if known else None
+        if act in ('put_on',) and not known:
+            return 'unidentified ring/amulet'
+        if act in ('put_on', 'wear', 'wield') and cursed:
+            return 'cursed'
+        if act == 'put_on' and name in ('regeneration', 'hunger', 'conflict', 'teleportation', 'aggravate monster',
+                                        'polymorph', 'levitation', 'strangulation', 'restful sleep', 'change'):
+            return f'bad ring/amulet ({name})'
+        if act == 'read' and (not known or (cursed and name in ('enchant armor', 'enchant weapon'))):
+            return 'unidentified or cursed enchant scroll'
+        if act == 'read' and name in ('amnesia', 'fire', 'punishment', 'create monster', 'teleportation',
+                                      'destroy armor', 'aggravate monster', 'stinking cloud', 'genocide', 'charging',
+                                      'blank paper', 'scare monster'):
+            return f'scroll kept for its own logic ({name})'
+        if act == 'quaff' and (not known or name in BAD_POTIONS):
+            return 'unidentified or harmful potion'
+        if act == 'drop' and (IV.value(item) >= 8 or item.category in (nh.COIN_CLASS, nh.FOOD_CLASS) or item.equipped):
+            return 'valuable / food / gold / equipped'
+        if act in ('take_off', 'remove') and (cursed or not item.equipped):
+            return 'cursed or not worn'
+        if act == 'wield' and item.is_corpse():
+            return 'corpse'
+        return None
+
+    def execute(self, plan):
+        from .exceptions import AgentPanic
+        from nle.nethack import actions as A
+        a = self.agent
+        did = 0
+        for p in plan[:8]:
+            act, let = p.get('action'), str(p.get('letter') or '')[:1]
+            item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), None)
+            if item is None:
+                a.log(f'HAIKU refused {act} {let}: no such item'); continue
+            why = self._refuse(act, item)
+            if why:
+                a.log(f'HAIKU refused {act} {item.text!r}: {why}'); continue
+            try:
+                ok = True
+                if act == 'wear':
+                    old = next((i for i in a.inventory.items if i.is_armor() and i.equipped and
+                                getattr(i.objs[0], 'sub', None) == getattr(item.objs[0], 'sub', -1)), None)
+                    if old is not None:
+                        if old.status == Item.CURSED:
+                            a.log(f'HAIKU refused wear {item.text!r}: slot holds cursed {old.text!r}'); continue
+                        a.inventory.takeoff(old)
+                        a.inventory.items.update(force=True)
+                    ok = a.inventory.wear(item)
+                elif act == 'wield':
+                    ok = a.inventory.wield(item)
+                elif act == 'take_off':
+                    a.inventory.takeoff(item)
+                elif act == 'quaff':
+                    a.inventory.quaff(item)
+                elif act == 'drop':
+                    a.inventory.drop([item])
+                elif act == 'read':     # as calm_items reads: the identify menu is answered by the agent's popups
+                    with a.atom_operation():
+                        a.step(A.Command.READ)
+                        if 'What do you want to read?' in (a.single_message or a.message):
+                            a.type_text(let)
+                        else:
+                            a.step(A.Command.ESC)
+                elif act in ('put_on', 'remove'):
+                    cmd = A.Command.PUTON if act == 'put_on' else A.Command.REMOVE
+                    rings = [i for i in a.inventory.items if i.equipped and i.category == nh.RING_CLASS]
+
+                    def gen(let=let, rings=rings):
+                        if 'What do you want to' not in a.single_message:
+                            return
+                        yield let
+                        if 'Which ring-finger' in a.single_message:
+                            yield 'l' if any('right' in (i.text or '') for i in rings) else 'r'
+
+                    with a.atom_operation():
+                        a.step(cmd, gen())
+                from .item.inventory import haiku_key
+                k = haiku_key(item)
+                if act == 'drop':
+                    a.__dict__.setdefault('_haiku_dropped', set()).add(k)
+                elif act == 'wield':
+                    a._haiku_weapon = k
+                elif act == 'wear':
+                    a.__dict__.setdefault('_haiku_worn', set()).add(k)
+                elif act == 'take_off':
+                    a.__dict__.setdefault('_haiku_worn', set()).discard(k)
+                a.inventory.items.update(force=True)
+                did += 1
+                a.log(f'HAIKU did {act} {item.text!r} -> {"ok" if ok is not False else "refused by game"}: '
+                      f'{(a.message or "")[:80]!r}')
+            except (AgentPanic, AssertionError) as e:
+                a.log(f'HAIKU {act} {item.text!r} failed: {type(e).__name__}: {str(e)[:100]}')
+                try:
+                    a.inventory.items.update(force=True)
+                except Exception:  # noqa: BLE001
+                    pass
+        return did
