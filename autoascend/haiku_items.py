@@ -24,7 +24,7 @@ resistance, stealth). You get the inventory exactly as the game shows it (with i
 the item actions to take NOW, following standard expert play: wear better armour, wield the best weapon, read useful
 identified scrolls, put on known-good rings/amulets, keep escape and utility items. Avoid needless risk.
 Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off",
-"letter": "<inventory letter>", "why": "<short>"}]} -- an empty list if nothing should change.
+"letter": "<inventory letter, or x.N for item N inside bag x>", "why": "<short>"}]} -- an empty list if nothing should change.
 
 Rules that matter (NetHack 3.6.7 source):
 - A cursed scroll of identify still identifies one item: read identify (any BUC) whenever an unidentified ring, wand,
@@ -70,10 +70,36 @@ class HaikuItems:
 
     # --- when ---------------------------------------------------------------------------------------------------
     def _inv(self):
+        """(id, text): top-level items by letter, then each container's contents as '<letter>.<n>' (David: 'we need to
+        see full inventory, including bags'); a container never looked inside says so"""
         obs = self.agent.last_observation
         strs = [bytes(r).split(b'\0')[0].decode('latin-1') for r in obs['inv_strs']]
         lets = [chr(int(c)) for c in obs['inv_letters']]
-        return [(l, s) for l, s in zip(lets, strs) if s]
+        out = [(l, s) for l, s in zip(lets, strs) if s]
+        for it in self.agent.inventory.items:
+            if not it.is_container():
+                continue
+            let = self.agent.inventory.items.get_letter(it)
+            if it.content is None:
+                out.append((f'{let}.?', '(contents not yet seen)'))
+                continue
+            for n, sub in enumerate(it.content.items, 1):
+                out.append((f'{let}.{n}', f'(in {let}) {sub.text}'))
+        return out
+
+    def _resolve(self, ident):
+        """an inventory letter or '<bag letter>.<n>' -> Item (bag contents come out of the bag first)"""
+        a = self.agent
+        top, _, n = ident.partition('.')
+        item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
+        if item is None or not n:
+            return item
+        if not item.is_container() or item.content is None or not n.isdigit() or not (1 <= int(n) <= len(item.content.items)):
+            return None
+        sub = item.content.items[int(n) - 1]
+        moved = a.inventory.move_to_inventory(sub)
+        a.inventory.items.update(force=True)
+        return moved
 
     def _sig(self):
         """what matters for an item decision: the non-gold, non-food items without stack counts"""
@@ -220,8 +246,13 @@ class HaikuItems:
         a = self.agent
         did = 0
         for p in plan[:8]:
-            act, let = p.get('action'), str(p.get('letter') or '')[:1]
-            item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), None)
+            act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
+            try:
+                item = self._resolve(ident)
+            except (AgentPanic, AssertionError) as e:
+                a.log(f'HAIKU take-out of {ident} failed: {type(e).__name__}: {str(e)[:80]}')
+                item = None
+            let = a.inventory.items.get_letter(item) if item is not None and item in a.inventory.items else ident[:1]
             if item is None:
                 a.log(f'HAIKU refused {act} {let}: no such item'); continue
             why = self._refuse(act, item)

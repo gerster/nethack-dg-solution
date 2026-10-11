@@ -173,6 +173,26 @@ class Bot:
                     # ctypes probe's per-object otyp (truth-<seed>-inv.jsonl), joined on steps + letter by truthjoin.py
                     snap["inv"] = [[s, None] for s in inv if s]
                     snap["inv_let"] = [chr(int(c)) for c, s in zip(obs["inv_letters"], inv) if s]
+                    # (2026-10-10, David: 'we need to see full inventory, including bags') container contents as the
+                    # bot knows them: [container path ('x', 'x/y' nested), item text]; None = never looked inside
+                    try:
+                        ag = self._driver._agent
+                        bag = []
+
+                        def walk(items, path, depth=0):
+                            for k, it in enumerate(items):
+                                if it.is_container():
+                                    p2 = ag.inventory.items.get_letter(it) if depth == 0 else f"{path}/{k}"
+                                    if it.content is None:
+                                        bag.append([p2, None])
+                                    elif depth < 3:
+                                        for sub in it.content.items:
+                                            bag.append([p2, sub.text])
+                                        walk([x for x in it.content.items if x.is_container()], p2, depth + 1)
+                        walk(list(ag.inventory.items), '')
+                        snap["bag"] = bag
+                    except Exception:  # noqa: BLE001
+                        pass
                     seen = {}
                     for gl in np.unique(g):
                         name = _true_name(int(gl))
