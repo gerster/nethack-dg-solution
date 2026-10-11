@@ -146,6 +146,8 @@ class HaikuItems:
         try:
             r = self.client.messages.create(
                 model=jf_config.HAIKU_MODEL, max_tokens=3000, output_config={'effort': 'low'},
+                # (2026-10-10) thinking off: 1.5 s vs 2.6 s a call, held-out FIX 79% vs 76%, harm 0 both (disc142)
+                **({'thinking': {'type': 'disabled'}} if jf_config.HAIKU_NO_THINKING else {}),
                 system=[{'type': 'text', 'text': SYSTEM, 'cache_control': {'type': 'ephemeral'}}],
                 messages=[{'role': 'user', 'content': prompt}])
         except Exception as e:  # noqa: BLE001
