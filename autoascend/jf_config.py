@@ -807,5 +807,5 @@ SOKO_RAY_PAST = True   # Sokoban push blocked 50+ turns by an unseen monster pas
 WAND_HP_TRIGGER = True   # attack wands also below 50% HP vs a threat that can kill in ~3 turns; cold rays always OK for a Valkyrie
 QUAFF_MIN_HP = 30   # no quaff-testing at <= 30 HP: polymorph system shock does rnd(30) (disc137 s30637 died at 18/18, XL 1)
 TRIAL_RING_NO_PET = True   # no trial-wearing of unknown rings with the pet within 7 (conflict)
-ANGRY_SHK_AVOID = True   # after 'cursing shoplifters', shop squares are off limits on that level
+ANGRY_SHK_AVOID = False   # WRONG signal: sounds.c -- "cursing shoplifters" is a random ambient sound of any tended shop (1/200 per turn), not anger. Off.
 NO_DIG_UNDER_ATTACK = True   # no pick digging with an adjacent hostile that ignores Elbereth
