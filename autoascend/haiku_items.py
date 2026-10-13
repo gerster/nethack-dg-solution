@@ -208,6 +208,17 @@ class HaikuItems:
         a, bl = self.agent, self.agent.blstats
         if not jf_config.HAIKU_ITEMS or self.calls >= jf_config.HAIKU_MAX_CALLS or a.last_observation is None:
             return False
+        if not self._calm():
+            return False
+        sig = self._sig()
+        gap = bl.time - self.last_t
+        return (sig != self.last_sig and gap >= jf_config.HAIKU_MIN_GAP) or gap >= jf_config.HAIKU_MAX_GAP
+
+    def _calm(self):
+        """Read-only safety state, independent of consultation timing and call caps."""
+        a, bl = self.agent, self.agent.blstats
+        if a.last_observation is None:
+            return False
         # (2026-10-11) never in Sokoban: a Haiku turn mid-puzzle resets the solver's plan (disc149: Sokoban top 40 -> 30)
         if a.current_level().dungeon_number == 4:   # Level.SOKOBAN
             return False
@@ -220,9 +231,7 @@ class HaikuItems:
         cond = int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
         if cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU):
             return False
-        sig = self._sig()
-        gap = bl.time - self.last_t
-        return (sig != self.last_sig and gap >= jf_config.HAIKU_MIN_GAP) or gap >= jf_config.HAIKU_MAX_GAP
+        return True
 
     # --- ask ----------------------------------------------------------------------------------------------------
     def ask(self):
@@ -589,7 +598,10 @@ class HaikuItems:
         from nle.nethack import actions as A
         a = self.agent
         did = 0
-        for p in plan[:1 if jf_config.HAIKU_SELECTIVE else 8]:
+        for index, p in enumerate(plan[:1 if jf_config.HAIKU_SELECTIVE else 8]):
+            if index and not self._calm():
+                a.log('HAIKU handback: situation no longer calm; remaining actions abandoned')
+                break
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
             # Earlier actions can shift bag indices or reuse freed inventory letters.
             # Refuse stale references before extraction rather than acting on a new item.
