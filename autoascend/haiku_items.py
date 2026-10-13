@@ -234,7 +234,12 @@ class HaikuItems:
                         not (t.startswith('the ') or ' named ' in t or 'long sword' in t):
                     return f'downgrade from {mt!r}'
                 try:
-                    if item.objs[0].sdam < mh.objs[0].sdam:
+                    # Raw base dice omit artifact bonus and ignore a digging tool's role.
+                    main_is_tool = any(k in mt for k in ('pick-axe', 'mattock'))
+                    main_is_artifact = mt.startswith('the ') or ' named ' in mt
+                    preferred_artifact = any(k in t for k in ('Excalibur', 'Mjollnir')) and not main_is_artifact
+                    tool_to_sword = main_is_tool and 'long sword' in t
+                    if not (preferred_artifact or tool_to_sword) and item.objs[0].sdam < mh.objs[0].sdam:
                         return 'lower base damage than the wielded weapon'
                 except Exception:  # noqa: BLE001
                     pass
@@ -249,6 +254,8 @@ class HaikuItems:
             if act == 'wear' and same is not None and same.status == Item.CURSED:
                 return f'slot holds cursed {same.text!r}'
             main = self.agent.inventory.items.main_hand
+            if act == 'wear' and sub == O.ARM_SHIELD and main is not None and main.objs[0].bi:
+                return 'two-handed weapon blocks shield'
             if sub == O.ARM_GLOVES and main is not None and main.status == Item.CURSED:
                 return 'welded weapon blocks gloves'
             if self.agent.hands_welded():
