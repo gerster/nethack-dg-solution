@@ -615,6 +615,9 @@ class HaikuItems:
             except (AgentPanic, AssertionError) as e:
                 a.log(f'HAIKU take-out of {ident} failed: {type(e).__name__}: {str(e)[:80]}')
                 item = None
+            if item is not None and '.' in ident and not self._calm():
+                a.log('HAIKU handback: situation changed during bag extraction')
+                break
             let = a.inventory.items.get_letter(item) if item is not None and item in a.inventory.items else ident[:1]
             if item is None:
                 a.log(f'HAIKU refused {act} {let}: no such item'); continue
