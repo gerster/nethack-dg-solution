@@ -314,6 +314,27 @@ class HaikuItems:
     def _reference_text(item):
         return re.sub(r' \((?:being worn|weapon in hands?|on (?:left|right) hand)\)', '', item.text or '')
 
+    def _strategic_context(self):
+        a = self.agent
+        accessible, stored, unchecked = [], [], []
+        for item in a.inventory.items:
+            letter = a.inventory.items.get_letter(item)
+            if item.category == nh.FOOD_CLASS:
+                accessible.append({'ref': letter, 'text': item.text, 'count': item.count})
+            if item.is_container():
+                if item.content is None or item.content.locked:
+                    unchecked.append(letter)
+                else:
+                    stored.extend({'ref': f'{letter}.{n}', 'text': sub.text, 'count': sub.count}
+                                  for n, sub in enumerate(item.content.items, 1) if sub.category == nh.FOOD_CLASS)
+        tracked = [name for name in ('telepathic', 'teleportitis', 'teleport_control')
+                   if getattr(a.character, name, False)]
+        goal = getattr(getattr(a.global_logic, 'milestone', None), 'name', 'unknown')
+        return {'current_bot_objective': goal, 'confirmed_message_tracked_properties': tracked,
+                'food_accessible': accessible, 'food_in_checked_bags': stored,
+                'unchecked_or_locked_bags': unchecked,
+                'limits': 'Omitted properties are unknown, not absent. Food counts are not nutrition; corpses may be unsafe.'}
+
     def _sig(self):
         """what matters for an item decision: the non-gold, non-food items without stack counts"""
         out = []
@@ -366,6 +387,7 @@ class HaikuItems:
                   f"{bl.max_hitpoints}, AC {bl.armor_class}, hunger state {bl.hunger_state}, gold {bl.gold}, turn {bl.time}.\n"
                   f"Burden status {bl.carrying_capacity}; free inventory slots {a.inventory.items.free_slots()}.\n"
                   "Inventory:\n" + '\n'.join(f'{l} - {s}' for l, s in inv))
+        prompt += '\nPublic strategic context: ' + json.dumps(self._strategic_context())
         prompt += f'\nArmour-only MC range from known/possible worn types: {self._armor_mc_range()}.'
         if self.__dict__.get('_outcomes'):
             prompt += '\nRecent item outcomes (history; current facts take precedence): ' + json.dumps(self._outcomes[-4:])
