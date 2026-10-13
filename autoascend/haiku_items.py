@@ -24,8 +24,8 @@ SYSTEM = """You manage the inventory of a NetHack 3.6.7 bot playing a lawful dwa
 resistance, stealth). You get the inventory exactly as the game shows it (with inventory letters), plus status. Propose
 the item actions to take NOW, following standard expert play: wear better armour, wield the best weapon, read useful
 identified scrolls, put on known-good rings/amulets, keep escape and utility items. Avoid needless risk.
-Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off|put_in",
-"letter": "<inventory letter, or x.N for item N inside bag x>", "bag": "<bag letter, put_in only>", "why": "<short>"}]} -- an empty list if nothing should change.
+Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off|put_in|dip",
+"letter": "<inventory letter, or x.N for item N inside bag x>", "water": "<holy water letter, dip only>", "bag": "<bag letter, put_in only>", "why": "<short>"}]} -- an empty list if nothing should change.
 
 Rules that matter (NetHack 3.6.7 source):
 - A cursed scroll of identify still identifies one item: read identify (any BUC) whenever an unidentified ring, wand,
@@ -58,7 +58,7 @@ Rules that matter (NetHack 3.6.7 source):
   drop or bag them. Never wield a pick-axe or dwarvish mattock as the weapon (pick-axe skill, mattock is two-handed
   and costs the shield); the bot applies the pick to dig by itself.
 - Keep wands, scrolls of teleportation, healing potions, unicorn horn and lizard corpses in the main pack, not in a bag.
-- Only these actions exist: wear, wield, put_on, read, quaff, drop, remove, take_off, put_in. Do not invent others.
+- Only these actions exist: wear, wield, put_on, read, quaff, drop, remove, take_off, put_in, dip. Do not invent others.
 List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one."""
 
 SELECTIVE_SYSTEM = SYSTEM.replace(
@@ -86,8 +86,12 @@ ITEM_STRATEGY = """Item strategy priorities, in order:
 Evaluate the whole inventory, including bag contents, as a resource portfolio. Compare each action
 with keeping the item. A guard-approved action is only legal, not necessarily valuable. Use current
 public facts; do not invent intrinsics, curse status, charges, terrain or future access to shops/altars.
-Only supported actions may be proposed. Blessing/dipping/applying/eating may be strategic opportunities,
-but this executor cannot perform them from an invented action; do not pretend they were executed.
+Supported dip format: {"action":"dip","letter":"<target letter>","water":"<holy water letter>","why":"..."}.
+Both items must be in the main pack and match the candidate menu. Holy water uncurses a cursed target;
+it blesses an uncursed target. A cursed target needs a second dip to become blessed. Prefer freeing
+harmful stuck equipment, enabling a known magic lamp, blessing a useful scroll, or making more holy
+water from an uncursed water stack. Keep a reserve when no concrete benefit justifies consumption.
+Applying, writing and eating are not implemented actions; do not invent them.
 For each chosen action, state its concrete benefit and why doing it now beats retaining the option."""
 
 
@@ -179,9 +183,58 @@ class HaikuItems:
                     out.append({'action': act, 'letter': ident})
             if '.' not in ident and self._refuse('put_in', item) is None:
                 out.extend({'action': 'put_in', 'letter': ident, 'bag': letter} for letter, _ in bags)
-        priority = {'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
+        for ident, target in refs:
+            for water_ident, water in refs:
+                p = {'action': 'dip', 'letter': ident, 'water': water_ident}
+                if self._holy_water_pair(p) is not None:
+                    out.append(p)
+        priority = {'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
                     'take_off': 5, 'remove': 6, 'put_in': 7, 'drop': 8}
         return sorted(out, key=lambda p: priority[p['action']])[:120]
+
+    def _holy_water_pair(self, p):
+        target_ref, water_ref = p.get('letter', ''), p.get('water', '')
+        if not isinstance(water_ref, str) or not re.fullmatch(r'[A-Za-z]', water_ref) or \
+                not re.fullmatch(r'[A-Za-z]', target_ref) or target_ref == water_ref:
+            return None
+        target, water = self._peek(target_ref), self._peek(water_ref)
+        if target is None or water is None or water.category != nh.POTION_CLASS or \
+                not water.is_unambiguous() or water.object.name != 'water' or water.status != Item.BLESSED:
+            return None
+        if target.shop_status == Item.UNPAID or water.shop_status == Item.UNPAID:
+            return None
+        if self._refuse('dip', target) is not None:
+            return None
+        return target, water
+
+    def _dip_holy_water(self, p):
+        from nle.nethack import actions as A
+        pair = self._holy_water_pair(p)
+        if pair is None:
+            return False
+        target, water = pair
+        if self._reference_text(water) != p.get('_expected_water_text'):
+            return False
+        old_status, water_count = target.status, water.count
+        with self.agent.atom_operation():
+            self.agent.step(A.Command.DIP)
+            if 'What do you want to dip?' not in self.agent.single_message:
+                self.agent.step(A.Command.ESC)
+                return False
+            self.agent.type_text(p['letter'])
+            # Reject terrain offers; only the explicitly named holy water is used.
+            if 'Dip ' in self.agent.single_message and 'into the ' in self.agent.single_message:
+                self.agent.type_text('n')
+            message = self.agent.single_message
+            if not ('What do you want to dip ' in message and ' into?' in message):
+                self.agent.step(A.Command.ESC)
+                return False
+            self.agent.type_text(p['water'])
+        self.agent.inventory.items.update(force=True)
+        target, water = self._peek(p['letter']), self._peek(p['water'])
+        expected = Item.UNCURSED if old_status == Item.CURSED else Item.BLESSED
+        return target is not None and target.status == expected and \
+            (water is None or water.count < water_count)
 
     def _armor_mc_range(self):
         worn = [i for i in self.agent.inventory.items if i.is_armor() and i.equipped]
@@ -345,8 +398,18 @@ class HaikuItems:
     def _refuse(self, act, item, freeing_accessories=()):
         """None if the action is allowed, else the reason (the offline harm rules + the bot's hard safety rules)"""
         from . import item_values as IV
-        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in'):
+        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip'):
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
+        if act == 'dip':
+            if item.status not in (Item.CURSED, Item.UNCURSED) or not item.is_unambiguous():
+                return 'dip target requires known type and BUC'
+            if item.status == Item.CURSED and item.category in (nh.ARMOR_CLASS, nh.WEAPON_CLASS, nh.TOOL_CLASS, nh.RING_CLASS, nh.AMULET_CLASS):
+                return None
+            if item.object.name in ('water', 'bag of holding', 'magic lamp', 'magic marker') or \
+                    (item.category == nh.SCROLL_CLASS and item.object.name in
+                     ('identify', 'enchant armor', 'enchant weapon', 'genocide', 'charging', 'remove curse')):
+                return None
+            return 'no supported holy-water benefit for target'
         if act in ('wear', 'take_off') and not item.is_armor():
             return 'not armour (rings/amulets: put_on/remove)'
         if act in ('put_on', 'remove') and item.category not in (nh.RING_CLASS, nh.AMULET_CLASS):
@@ -533,6 +596,12 @@ class HaikuItems:
                         not (1 <= int(n) <= len(item.content.items)):
                     continue
                 item = item.content.items[int(n) - 1]
+            if act == 'dip':
+                pair = self._holy_water_pair(p)
+                if pair is None:
+                    a.log('HAIKU refused dip before takeover: invalid holy-water pair')
+                    continue
+                p['_expected_water_text'] = self._reference_text(pair[1])
             why = self._refuse(act, item, freeing_accessories)
             if why is None:
                 p['_expected_item_text'] = self._reference_text(item)
@@ -702,6 +771,8 @@ class HaikuItems:
                                           if a.inventory.items.get_letter(i) == outer_let), None)
                             if outer is not None and not outer.equipped:
                                 a.inventory.wear(outer)
+                elif act == 'dip':
+                    ok = self._dip_holy_water(p)
                 elif act == 'wield':
                     ok = a.inventory.wield(item)
                 elif act == 'quaff':
