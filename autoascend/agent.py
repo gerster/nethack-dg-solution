@@ -498,8 +498,18 @@ class Agent:
         if _tr and getattr(self, 'blstats', None) is not None:
             t0, t1 = map(int, _tr.split('-'))
             if t0 <= self.blstats.time <= t1:
+                # Diagnostic only: public observation and bot RNG fingerprints;
+                # never read native game memory or consume a random draw.
+                import hashlib
+                obs_hash = hashlib.sha256()
+                for key, value in sorted(self._observation.items()):
+                    obs_hash.update(key.encode())
+                    obs_hash.update(np.asarray(value).tobytes())
+                rng_state = self.rng.get_state()
+                rng_hash = hashlib.sha256(rng_state[1].tobytes() + repr(rng_state[2:]).encode()).hexdigest()[:16]
                 self.log(f'TRACE {action!r} {"/".join(getattr(self.env, "dbg_stack", [])[-6:])} '
-                         f'msg={(self.message or "")[:100]!r}')
+                         f'msg={(self.message or "")[:100]!r} '
+                         f'obs={obs_hash.hexdigest()[:16]} rng={rng_hash}')
         observation, reward, done, info = self.env.step(action)
         observation = {k: v.copy() for k, v in observation.items()}
         self.step_count += 1
