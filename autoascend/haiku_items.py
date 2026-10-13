@@ -144,8 +144,10 @@ class HaikuItems:
             return None
         sub = item.content.items[int(n) - 1]
         moved = a.inventory.move_to_inventory(sub)
+        letter = a.inventory.items.get_letter(moved)
         a.inventory.items.update(force=True)
-        return moved
+        # Every forced refresh replaces Item identities, including the extracted object.
+        return next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == letter), None)
 
     def _sig(self):
         """what matters for an item decision: the non-gold, non-food items without stack counts"""
