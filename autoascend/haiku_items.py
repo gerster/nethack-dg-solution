@@ -302,12 +302,22 @@ class HaikuItems:
                 return 'unidentified or cancellation wand (bag of holding explodes, pickup.c mbag_explodes)'
         return None
 
+    def _checked_bag(self, p):
+        letter = str(p.get('bag') or '')[:1]
+        bag = next((i for i in self.agent.inventory.items
+                    if self.agent.inventory.items.get_letter(i) == letter), None)
+        return bag if bag is not None and bag.is_container() and bag.content is not None and \
+            not bag.content.locked else None
+
     def executable(self, plan):
         """the plan's actions that would pass the safety filter and resolve to an item, without touching the game
         (bag contents count as resolvable; they are taken out only at execution)"""
         a, out = self.agent, []
         for p in plan[:8]:
             self._normalize(p)
+            if p.get('action') == 'put_in' and self._checked_bag(p) is None:
+                a.log('HAIKU refused put_in before takeover: no checked, unlocked bag')
+                continue
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
             top, _, n = ident.partition('.')
             item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
@@ -465,8 +475,8 @@ class HaikuItems:
                 elif act == 'drop':
                     a.inventory.drop([item])
                 elif act == 'put_in':
-                    bag = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == str(p.get('bag') or '')[:1]), None)
-                    if bag is None or not bag.is_container() or bag.content is None or bag.content.locked:
+                    bag = self._checked_bag(p)
+                    if bag is None:
                         a.log(f'HAIKU refused put_in {item.text!r}: no checked, unlocked bag {p.get("bag")!r}'); continue
                     a.inventory.use_container(bag, [item], [])
                 elif act == 'read':     # as calm_items reads: the identify menu is answered by the agent's popups
