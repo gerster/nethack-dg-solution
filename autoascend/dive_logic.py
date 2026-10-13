@@ -32,7 +32,7 @@ from .character import Character
 from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
 from .glyph import C, G, MON, SS, Hunger
 from .level import Level
-from .item import Item, flatten_items
+from .item import Item, flatten_items, find_equivalent_item
 from .strategy import Strategy
 
 ROOM_FLOOR = frozenset({SS.S_room, SS.S_darkroom})
@@ -4904,9 +4904,14 @@ class DiveLogic:
             self._dig_tries[key] = tries
             agent.log(f'DIVE digging down with {tool.text!r} (try {tries})')
             with agent.atom_operation():
-                tool = agent.inventory.move_to_inventory(tool)
+                # Shield removal and previous dig attempts refresh inventory identities.
+                current = find_equivalent_item(tool, flatten_items(agent.inventory.items))
+                if current is not tool:
+                    agent.log('DIVE refreshed digging tool reference before extraction')
+                tool = agent.inventory.move_to_inventory(current)
+                letter = agent.inventory.items.get_letter(tool)
                 agent.step(A.Command.APPLY)
-                agent.type_text(agent.inventory.items.get_letter(tool))
+                agent.type_text(letter)
                 prompted = 'In what direction do you want to dig?' in agent.single_message
                 if prompted:
                     agent.direction('>')
