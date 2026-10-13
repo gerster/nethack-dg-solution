@@ -464,7 +464,9 @@ class HaikuItems:
             a.log('HAIKU refused malformed plan before takeover')
             return out
         for p in plan[:1 if jf_config.HAIKU_SELECTIVE else 8]:
-            if not isinstance(p, dict):
+            if not isinstance(p, dict) or not isinstance(p.get('action'), str) or \
+                    not isinstance(p.get('letter'), str) or \
+                    ('bag' in p and not isinstance(p['bag'], str)):
                 a.log('HAIKU refused malformed action before takeover')
                 continue
             self._normalize(p)
