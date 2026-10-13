@@ -24,7 +24,7 @@ SYSTEM = """You manage the inventory of a NetHack 3.6.7 bot playing a lawful dwa
 resistance, stealth). You get the inventory exactly as the game shows it (with inventory letters), plus status. Propose
 the item actions to take NOW, following standard expert play: wear better armour, wield the best weapon, read useful
 identified scrolls, put on known-good rings/amulets, keep escape and utility items. Avoid needless risk.
-Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off|put_in|dip",
+Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off|put_in|dip|rub",
 "letter": "<inventory letter, or x.N for item N inside bag x>", "water": "<holy water letter, dip only>", "bag": "<bag letter, put_in only>", "why": "<short>"}]} -- an empty list if nothing should change.
 
 Rules that matter (NetHack 3.6.7 source):
@@ -58,7 +58,7 @@ Rules that matter (NetHack 3.6.7 source):
   drop or bag them. Never wield a pick-axe or dwarvish mattock as the weapon (pick-axe skill, mattock is two-handed
   and costs the shield); the bot applies the pick to dig by itself.
 - Keep wands, scrolls of teleportation, healing potions, unicorn horn and lizard corpses in the main pack, not in a bag.
-- Only these actions exist: wear, wield, put_on, read, quaff, drop, remove, take_off, put_in, dip. Do not invent others.
+- Only these actions exist: wear, wield, put_on, read, quaff, drop, remove, take_off, put_in, dip, rub. Do not invent others.
 List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one."""
 
 SELECTIVE_SYSTEM = SYSTEM.replace(
@@ -90,7 +90,12 @@ Supported dip format: {"action":"dip","letter":"<target letter>","water":"<holy 
 Both items must be in the main pack and match the candidate menu. Holy water uncurses a cursed target;
 it blesses an uncursed target. A cursed target needs a second dip to become blessed. Prefer freeing
 harmful stuck equipment, enabling a known magic lamp, blessing a useful scroll, or preserving a useful bag of holding. Water-stack replication is not yet supported. Keep a reserve when no concrete benefit justifies consumption.
-Applying, writing and eating are not implemented actions; do not invent them.
+For a known blessed magic lamp, supported rub action uses its letter and restores the combat weapon.
+Blessed/uncursed/cursed djinni wish chances are 80%/20%/5%. Prepare an uncursed or cursed lamp with
+holy water before rubbing; uncurse and bless are separate stages. Rubbing may take several attempts
+and can release a non-wishing djinni. An oil lamp is spent for wishes. Never rub an unknown lamp.
+The existing bot answers any actual wish prompt; do not invent a wish action or claim a wish occurred.
+Other applying, writing and eating are not implemented actions; do not invent them.
 For each chosen action, state its concrete benefit and why doing it now beats retaining the option."""
 
 
@@ -177,6 +182,7 @@ class HaikuItems:
             if item.category == nh.SCROLL_CLASS: acts += ['read']
             if item.category == nh.POTION_CLASS: acts += ['quaff']
             if item.category == nh.WEAPON_CLASS: acts += ['wield']
+            if item.category == nh.TOOL_CLASS: acts += ['rub']
             for act in acts:
                 if self._refuse(act, item) is None:
                     out.append({'action': act, 'letter': ident})
@@ -187,7 +193,7 @@ class HaikuItems:
                 p = {'action': 'dip', 'letter': ident, 'water': water_ident}
                 if self._holy_water_pair(p) is not None:
                     out.append(p)
-        priority = {'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
+        priority = {'rub': 3, 'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
                     'take_off': 5, 'remove': 6, 'put_in': 7, 'drop': 8}
         return sorted(out, key=lambda p: priority[p['action']])[:120]
 
@@ -241,6 +247,31 @@ class HaikuItems:
         expected = Item.UNCURSED if old_status == Item.CURSED else Item.BLESSED
         return target is not None and target.status == expected and \
             (water is None or water.count < water_count)
+
+    def _rub_lamp(self, item):
+        from nle.nethack import actions as A
+        items = self.agent.inventory.items
+        main = items.main_hand
+        main_letter = items.get_letter(main) if main is not None else None
+        main_text = self._reference_text(main) if main is not None else None
+        letter = items.get_letter(item)
+        try:
+            with self.agent.atom_operation():
+                self.agent.step(A.Command.RUB)
+                if 'What do you want to rub?' not in self.agent.single_message:
+                    self.agent.step(A.Command.ESC)
+                    return False
+                self.agent.type_text(letter)
+        finally:
+            items.update(force=True)
+            if main_letter is not None:
+                old = self._peek(main_letter)
+                if old is not None and self._reference_text(old) == main_text and items.main_hand is not old:
+                    self.agent.inventory.wield(old)
+                    self.agent.log('HAIKU rub restored combat weapon')
+        current = self._peek(letter)
+        restored = items.main_hand is not None and self._reference_text(items.main_hand) == main_text
+        return restored and current is not None and current.is_unambiguous() and current.object.name == 'oil lamp'
 
     def _armor_mc_range(self):
         worn = [i for i in self.agent.inventory.items if i.is_armor() and i.equipped]
@@ -404,8 +435,17 @@ class HaikuItems:
     def _refuse(self, act, item, freeing_accessories=()):
         """None if the action is allowed, else the reason (the offline harm rules + the bot's hard safety rules)"""
         from . import item_values as IV
-        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip'):
+        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub'):
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
+        if act == 'rub':
+            if not item.is_unambiguous() or item.object.name != 'magic lamp' or item.status != Item.BLESSED:
+                return 'rub only known blessed magic lamp'
+            main = self.agent.inventory.items.main_hand
+            if main is None or main.category != nh.WEAPON_CLASS:
+                return 'rub requires a combat weapon to restore'
+            if main.status == Item.CURSED:
+                return 'welded weapon prevents rubbing lamp'
+            return None
         if act == 'dip':
             if item.status not in (Item.CURSED, Item.UNCURSED) or not item.is_unambiguous():
                 return 'dip target requires known type and BUC'
@@ -777,6 +817,8 @@ class HaikuItems:
                                           if a.inventory.items.get_letter(i) == outer_let), None)
                             if outer is not None and not outer.equipped:
                                 a.inventory.wear(outer)
+                elif act == 'rub':
+                    ok = self._rub_lamp(item)
                 elif act == 'dip':
                     ok = self._dip_holy_water(p)
                 elif act == 'wield':
