@@ -65,6 +65,27 @@ SELECTIVE_SYSTEM = SYSTEM.replace(
     'List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one.',
     '''Each intervention interrupts the bot's ongoing exploration plan. Choose at most ONE high-confidence change with a clear survival or progression benefit NOW; otherwise return an empty actions list. The candidate menu contains permissive guard-approved actions, not recommendations. Do not copy the menu into your answer. Prioritize an important equipment improvement, a useful identification, removing harmful worn equipment, or relieving actual burden. Do not propose cosmetic tidying, bagging while unburdened merely to organize items, switching equivalent equipment, or placeholders. Explain the concrete benefit of the one selected change.''')
 
+
+FOLLOW_UP_RULES = """When the current task is a scroll follow-up, answer with ONE ```json block: {"answer": "..."}.
+For charge: give the inventory letter (prefer a wand of wishing, then death/digging/teleportation/sleep/striking,
+or a magic marker or bag of tricks). For genocide by name: choose master mind flayer, mind flayer,
+disenchanter or green slime; for class: L (liches) or ; (sea monsters). Never genocide h (our dwarven race)
+or @ (our role). Follow-up answer format overrides the normal inventory actions format."""
+
+
+def cached_system():
+    """Constant for a fixed configuration, shared by planning and scroll follow-ups."""
+    text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
+    text += "\nBurden status codes: 0=unencumbered, 1=burdened, 2=stressed, 3=strained, 4=overtaxed, 5=overloaded."
+    text += "\nBracketed bot-known types are inferred from public observations, not hidden engine truth."
+    text += "\nArmour-only MC excludes rings/divine protection. Recent outcomes are history; current facts take precedence."
+    if jf_config.HAIKU_HIGH_VALUE_ONLY:
+        text += "\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items."
+    if jf_config.HAIKU_ACTION_MENU:
+        text += "\nThe candidate menu is not a to-do list. Select only beneficial changes using its exact action/letter/bag tuples. Return empty actions if nothing improves. Never include placeholders or already-completed actions."
+    return text + "\n" + FOLLOW_UP_RULES
+
+
 BAD_POTIONS = ('sleeping', 'blindness', 'hallucination', 'confusion', 'sickness', 'booze', 'polymorph', 'acid', 'oil',
                'paralysis', 'amnesia', 'water')   # never quaffed on Haiku's say-so
 _KEY = None
@@ -197,16 +218,11 @@ class HaikuItems:
         lvl = a.current_level()
         prompt = (f"Dlvl {bl.depth} (dungeon {lvl.dungeon_number}), XL {bl.experience_level}, HP {bl.hitpoints}/"
                   f"{bl.max_hitpoints}, AC {bl.armor_class}, hunger state {bl.hunger_state}, gold {bl.gold}, turn {bl.time}.\n"
-                  f"Burden status {bl.carrying_capacity} (0=unencumbered, 1=burdened, 2=stressed, 3=strained, "
-                  f"4=overtaxed, 5=overloaded); free inventory slots {a.inventory.items.free_slots()}.\n"
-                  "Bracketed bot-known types are the bot's inference from public observations, not hidden engine truth.\n"
+                  f"Burden status {bl.carrying_capacity}; free inventory slots {a.inventory.items.free_slots()}.\n"
                   "Inventory:\n" + '\n'.join(f'{l} - {s}' for l, s in inv))
-        prompt += f'\nArmour-only MC range from known/possible worn types: {self._armor_mc_range()} (excludes rings/divine protection).'
+        prompt += f'\nArmour-only MC range from known/possible worn types: {self._armor_mc_range()}.'
         if self.__dict__.get('_outcomes'):
             prompt += '\nRecent item outcomes (history; current facts take precedence): ' + json.dumps(self._outcomes[-4:])
-        if jf_config.HAIKU_HIGH_VALUE_ONLY:
-            prompt += ('\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless '
-                       'burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items.')
         if jf_config.HAIKU_ACTION_MENU:
             before = a.rng.get_state() if jf_config.HAIKU_DRY else None
             candidates = self._candidate_actions()
@@ -215,11 +231,8 @@ class HaikuItems:
                 self._menu_rng_unchanged = (before[0] == after[0] and
                     before[1].tobytes() == after[1].tobytes() and before[2:] == after[2:])
                 a.log(f'HAIKU candidate bot RNG unchanged: {self._menu_rng_unchanged}')
-            prompt += ('\nGuard-approved candidate actions: ' + json.dumps(candidates) +
-                       '\nThis is a candidate menu, not a to-do list. Select only beneficial changes using these '
-                       'exact action/letter/bag tuples. Return an empty actions list if nothing improves. '
-                       'Never include placeholders or already-completed actions.')
-        self._system_text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
+            prompt += '\nGuard-approved candidate actions: ' + json.dumps(candidates)
+        self._system_text = cached_system()
         if self.client is None:
             self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
         t0 = time.time()
@@ -468,12 +481,7 @@ class HaikuItems:
                 return
             inv = self._inv()
             prompt = (f"The game asks: {msg.strip()!r}\nInventory:\n" + '\n'.join(f'{l} - {x}' for l, x in inv) +
-                      f"\nDlvl {a.blstats.depth}, XL {a.blstats.experience_level}.\n"
-                      "Answer with ONE ```json block: {\"answer\": \"...\"} -- for charge: the inventory letter of the item to "
-                      "charge (best: a wand of wishing, then death/digging/teleportation/sleep/striking, or a magic marker "
-                      "or bag of tricks); for genocide by name: the single most dangerous monster for this character "
-                      "(e.g. master mind flayer, mind flayer, disenchanter, green slime); for a class: one monster letter "
-                      "(L for liches or ; for sea monsters). Never genocide h (includes our dwarven race) or @ (our role).")
+                      f"\nDlvl {a.blstats.depth}, XL {a.blstats.experience_level}.\nTask: scroll follow-up.")
             if self.calls >= jf_config.HAIKU_MAX_CALLS:
                 a.log('HAIKU follow-up refused: call cap reached')
                 a.step(A.Command.ESC)
@@ -482,7 +490,7 @@ class HaikuItems:
             t0 = time.time()
             try:
                 r = self.client.messages.create(model=jf_config.HAIKU_MODEL, max_tokens=2000, output_config={'effort': 'low'},
-                                                system=[{'type': 'text', 'text': SYSTEM,
+                                                system=[{'type': 'text', 'text': cached_system(),
                                                          'cache_control': {'type': 'ephemeral'}}],
                                                 messages=[{'role': 'user', 'content': prompt}])
                 self._log_usage(r, t0, 'follow_up')
