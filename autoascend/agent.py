@@ -2287,10 +2287,21 @@ class Agent:
             # it may be possible depending on creature
             return False
 
+        # Ranged selection includes bag contents. Extraction consumes a turn and
+        # replaces Item identities; let combat observe/replan before throwing.
+        if item not in self.inventory.items.all_items:
+            self.inventory.move_to_inventory(item)
+            self.log('FIRE extracted ammunition; replanning before throw')
+            return True
+        letter = self.inventory.items.get_letter(item)
+
         self._note_attack(direction=direction)
         with self.atom_operation():
             self.step(A.Command.THROW)
-            self.type_text(self.inventory.items.get_letter(item))
+            if 'What do you want to throw?' not in (self.single_message or self.message):
+                self.step(A.Command.ESC)
+                raise AgentPanic('throw: expected item prompt missing')
+            self.type_text(letter)
             self.direction(direction)
         return True
 
