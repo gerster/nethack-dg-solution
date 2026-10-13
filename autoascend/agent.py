@@ -3361,7 +3361,7 @@ class Agent:
                         break
                 else:
                     cont = False
-                if jf_config.GOTO_TARGET_FIX and self.global_logic.dive.diving:   # (dive only: keeps the grind)
+                if jf_config.GOTO_TARGET_FIX:
                     if cont and (y, x) != (ty, tx):
                         self.log(f'GOTO path blocked at {(int(y), int(x))}: re-planning to {(int(ty), int(tx))}')
                         # blocked at the very first step (the BFS and the walkable/peaceful masks disagree about
