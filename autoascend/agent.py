@@ -2262,23 +2262,39 @@ class Agent:
         # astra: an empty wand prints "Nothing happens" without asking for a direction, and a blindly
         # queued direction key then becomes a move or a melee attack. Only answer the prompt if it's
         # there, and remember wands that turned out empty.
+        if item not in self.inventory.items.all_items:
+            self.inventory.move_to_inventory(item)
+            self.log('ZAP extracted wand; replanning before zap')
+            return True
+        letter = self.inventory.items.get_letter(item)
+        self.log('ZAP protocol: current main-pack letter captured before command')
         with self.atom_operation():
             self.step(A.Command.ZAP)
             if 'carrying so much stuff' in self.message:
+                self.step(A.Command.ESC)
                 raise AgentPanic('zap: too heavily loaded')
-            self.type_text(self.inventory.items.get_letter(item))
+            if 'What do you want to zap?' not in (self.single_message or self.message):
+                self.step(A.Command.ESC)
+                raise AgentPanic('zap: expected item prompt missing')
+            self.type_text(letter)
             if 'What do you want to zap?' in self.single_message or "You don't have that object" in self.message:
                 self.step(A.Command.ESC)
                 raise AgentPanic('zap: no such wand in the inventory')
-            if not jf_config.LATE_FIXES or 'In what direction?' in self.message:
+            if 'In what direction?' in (self.single_message or self.message):
                 self.direction(direction)
                 # (2026-10-10) 11 mid-game deaths zapped empty wands again and again: a known wand that does nothing
                 # is (almost always) out of charges
                 if 'You feel a tingling' not in (self.message or '') and \
                         'Nothing happens' in (self.message or '') and item.is_unambiguous():
-                    self.inventory.mark_empty(item)
+                    current = next((i for i in self.inventory.items
+                                    if self.inventory.items.get_letter(i) == letter), None)
+                    if current is not None:
+                        self.inventory.mark_empty(current)
             elif 'Nothing happens' in self.message or 'You wrest' in self.message:
-                self.inventory.mark_empty(item)
+                current = next((i for i in self.inventory.items
+                                if self.inventory.items.get_letter(i) == letter), None)
+                if current is not None:
+                    self.inventory.mark_empty(current)
         return True
 
     def fire(self, item, direction):
