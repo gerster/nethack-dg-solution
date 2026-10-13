@@ -66,6 +66,31 @@ SELECTIVE_SYSTEM = SYSTEM.replace(
     '''Each intervention interrupts the bot's ongoing exploration plan. Choose at most ONE high-confidence change with a clear survival or progression benefit NOW; otherwise return an empty actions list. The candidate menu contains permissive guard-approved actions, not recommendations. Do not copy the menu into your answer. Prioritize an important equipment improvement, a useful identification, removing harmful worn equipment, or relieving actual burden. Do not propose cosmetic tidying, bagging while unburdened merely to organize items, switching equivalent equipment, or placeholders. Explain the concrete benefit of the one selected change.''')
 
 
+ITEM_STRATEGY = """Item strategy priorities, in order:
+1. Prevent a foreseeable death: retain accessible healing, escape wands/scrolls and a lizard corpse.
+   Check hunger and food reserves before spending turns on optional changes. Keep all food; do not stash
+   food just to tidy an unburdened pack. Food in a bag is a reserve, not immediately usable food.
+2. Turn knowledge into usable strength. An unidentified item is an opportunity, not automatically junk.
+   Read known identify when it can unlock a decision about rings, amulets, wands or upgrades. Prefer
+   identifying an item that could change survival or equipment now over an irrelevant spare.
+3. Realize lasting benefits in calm conditions: better AC/MC, useful ring/amulet properties, weapon
+   upgrades, safe enchantment and useful known potions. Check the actual worn/wielded target before
+   enchantment. Do not remove good equipment without a concrete replacement or curse-removal need.
+4. Preserve consumable options. Do not drink scarce emergency healing merely because HP is full and
+   quaffing is legal. Distinguish a current benefit from hypothetical future usefulness. Keep dangerous
+   unidentified consumables for identification; do not experiment blindly.
+5. Relieve actual burden or slot pressure by removing low-value redundant gear first. Plain sacks do
+   not reduce weight; a bag of holding can. Avoid accumulating spare heavy armour and weapons that
+   neither improve equipment nor solve an upcoming need. Do not discard the sole digging tool or
+   other unique utility merely because it is not a melee upgrade.
+Evaluate the whole inventory, including bag contents, as a resource portfolio. Compare each action
+with keeping the item. A guard-approved action is only legal, not necessarily valuable. Use current
+public facts; do not invent intrinsics, curse status, charges, terrain or future access to shops/altars.
+Only supported actions may be proposed. Blessing/dipping/applying/eating may be strategic opportunities,
+but this executor cannot perform them from an invented action; do not pretend they were executed.
+For each chosen action, state its concrete benefit and why doing it now beats retaining the option."""
+
+
 FOLLOW_UP_RULES = """When the current task is a scroll follow-up, answer with ONE ```json block: {"answer": "..."}.
 For charge: give the inventory letter (prefer a wand of wishing, then death/digging/teleportation/sleep/striking,
 or a magic marker or bag of tricks). For genocide by name: choose master mind flayer, mind flayer,
@@ -76,6 +101,7 @@ or @ (our role). Follow-up answer format overrides the normal inventory actions 
 def cached_system():
     """Constant for a fixed configuration, shared by planning and scroll follow-ups."""
     text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
+    text += "\n" + ITEM_STRATEGY
     text += "\nBurden status codes: 0=unencumbered, 1=burdened, 2=stressed, 3=strained, 4=overtaxed, 5=overloaded."
     text += "\nBracketed bot-known types are inferred from public observations, not hidden engine truth."
     text += "\nArmour-only MC excludes rings/divine protection. Recent outcomes are history; current facts take precedence."
@@ -238,6 +264,8 @@ class HaikuItems:
         import anthropic
         a, bl = self.agent, self.agent.blstats
         inv = self._inv()
+        if self.calls == 0:
+            a.log('HAIKU item strategy doctrine v1: survival/identification/upgrades/reserves/burden')
         self.last_sig, self.last_t = self._sig(), bl.time
         self.calls += 1
         lvl = a.current_level()
