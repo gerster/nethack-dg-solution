@@ -2580,16 +2580,15 @@ class Agent:
 
         else:
             from_y, from_x = self.blstats.y, self.blstats.x
-            turn_before = self.blstats.time
             was_in_pit = self.in_pit()
             self.direction(dir)
 
             # hack.c:1227-1233: climbing consumes movement without displacement,
             # including the successful climb. The route must retry from this square.
             if was_in_pit and (self.blstats.y, self.blstats.x) == (from_y, from_x) and \
-                    self.blstats.time > turn_before and any(text in (self.message or '') for text in
-                    ('You are still in a pit', 'You crawl to the edge of the pit', 'You climb from the pit')):
-                self.log('MOVE pit climb spent turn without displacement: re-plan from current square')
+                    ((not self.message) or any(text in self.message for text in
+                    ('You are still in a pit', 'You crawl to the edge of the pit', 'You climb from the pit'))):
+                self.log('MOVE pit climb without displacement: re-plan from current square')
                 return False
 
             if self.blstats.y != expected_y or self.blstats.x != expected_x:
