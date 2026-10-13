@@ -148,6 +148,9 @@ class HaikuItems:
         prompt = (f"Dlvl {bl.depth} (dungeon {lvl.dungeon_number}), XL {bl.experience_level}, HP {bl.hitpoints}/"
                   f"{bl.max_hitpoints}, AC {bl.armor_class}, hunger state {bl.hunger_state}, gold {bl.gold}, turn {bl.time}.\n"
                   "Inventory:\n" + '\n'.join(f'{l} - {s}' for l, s in inv))
+        if jf_config.HAIKU_HIGH_VALUE_ONLY:
+            prompt += ('\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless '
+                       'burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items.')
         if self.client is None:
             self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
         t0 = time.time()
@@ -195,6 +198,14 @@ class HaikuItems:
         cursed = item.status == Item.CURSED
         known = item.is_unambiguous()
         name = item.object.name if known else None
+        # Strategy experiment, off by default. read.c:1450-1477 provides light/detection,
+        # not permanent character improvement. Low-value turns still interrupt current plans.
+        if jf_config.HAIKU_HIGH_VALUE_ONLY:
+            if act == 'read' and name in ('light', 'gold detection', 'food detection', 'monster detection'):
+                return 'high-value mode keeps situational scroll'
+            if act == 'drop' and self.agent.blstats.carrying_capacity == 0 and \
+                    self.agent.inventory.items.free_slots() >= 4:
+                return 'high-value mode keeps unburdened inventory'
         if act in ('put_on',) and not known:
             return 'unidentified ring/amulet'
         # a cursed ring of slow digestion / free action works fully (do_wear.c Ring_on; youprop.h) -- only stuck on
