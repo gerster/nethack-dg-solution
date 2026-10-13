@@ -187,7 +187,14 @@ class HaikuItems:
             prompt += ('\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless '
                        'burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items.')
         if jf_config.HAIKU_ACTION_MENU:
-            prompt += ('\nGuard-approved candidate actions: ' + json.dumps(self._candidate_actions()) +
+            before = a.rng.get_state() if jf_config.HAIKU_DRY else None
+            candidates = self._candidate_actions()
+            if before is not None:
+                after = a.rng.get_state()
+                self._menu_rng_unchanged = (before[0] == after[0] and
+                    before[1].tobytes() == after[1].tobytes() and before[2:] == after[2:])
+                a.log(f'HAIKU candidate bot RNG unchanged: {self._menu_rng_unchanged}')
+            prompt += ('\nGuard-approved candidate actions: ' + json.dumps(candidates) +
                        '\nThis is a candidate menu, not a to-do list. Select only beneficial changes using these '
                        'exact action/letter/bag tuples. Return an empty actions list if nothing improves. '
                        'Never include placeholders or already-completed actions.')
@@ -227,6 +234,7 @@ class HaikuItems:
                 f.write(json.dumps({'schema': 1, 't': int(self.agent.blstats.time), 'call': self.calls,
                                     'model': jf_config.HAIKU_MODEL,
                                     'system_sha256': hashlib.sha256(SYSTEM.encode()).hexdigest(),
+                                    'menu_rng_unchanged': self.__dict__.get('_menu_rng_unchanged'),
                                     'prompt': prompt, 'actions': plan, 'response': response}) + '\n')
         except OSError:
             self.agent.log('HAIKU decision log unavailable')
