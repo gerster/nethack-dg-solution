@@ -89,8 +89,7 @@ public facts; do not invent intrinsics, curse status, charges, terrain or future
 Supported dip format: {"action":"dip","letter":"<target letter>","water":"<holy water letter>","why":"..."}.
 Both items must be in the main pack and match the candidate menu. Holy water uncurses a cursed target;
 it blesses an uncursed target. A cursed target needs a second dip to become blessed. Prefer freeing
-harmful stuck equipment, enabling a known magic lamp, blessing a useful scroll, or making more holy
-water from an uncursed water stack. Keep a reserve when no concrete benefit justifies consumption.
+harmful stuck equipment, enabling a known magic lamp, blessing a useful scroll, or preserving a useful bag of holding. Water-stack replication is not yet supported. Keep a reserve when no concrete benefit justifies consumption.
 Applying, writing and eating are not implemented actions; do not invent them.
 For each chosen action, state its concrete benefit and why doing it now beats retaining the option."""
 
@@ -203,6 +202,13 @@ class HaikuItems:
             return None
         if target.shop_status == Item.UNPAID or water.shop_status == Item.UNPAID:
             return None
+        items = self.agent.inventory.items
+        if getattr(target, 'equipped', False):
+            if (target is getattr(items, 'suit', None) and getattr(items, 'cloak', None) is not None) or \
+                    (target is getattr(items, 'shirt', None) and any(getattr(items, layer, None) is not None
+                     for layer in ('suit', 'cloak'))) or \
+                    (target.category == nh.RING_CLASS and getattr(items, 'gloves', None) is not None):
+                return None
         if self._refuse('dip', target) is not None:
             return None
         return target, water
@@ -405,7 +411,7 @@ class HaikuItems:
                 return 'dip target requires known type and BUC'
             if item.status == Item.CURSED and item.category in (nh.ARMOR_CLASS, nh.WEAPON_CLASS, nh.TOOL_CLASS, nh.RING_CLASS, nh.AMULET_CLASS):
                 return None
-            if item.object.name in ('water', 'bag of holding', 'magic lamp', 'magic marker') or \
+            if item.object.name in ('bag of holding', 'magic lamp', 'magic marker') or \
                     (item.category == nh.SCROLL_CLASS and item.object.name in
                      ('identify', 'enchant armor', 'enchant weapon', 'genocide', 'charging', 'remove curse')):
                 return None
