@@ -255,6 +255,7 @@ class HaikuItems:
         main_letter = items.get_letter(main) if main is not None else None
         main_text = self._reference_text(main) if main is not None else None
         letter = items.get_letter(item)
+        original_text = self._reference_text(item)
         try:
             with self.agent.atom_operation():
                 self.agent.step(A.Command.RUB)
@@ -271,7 +272,9 @@ class HaikuItems:
                     self.agent.log('HAIKU rub restored combat weapon')
         current = self._peek(letter)
         restored = items.main_hand is not None and self._reference_text(items.main_hand) == main_text
-        return restored and current is not None and current.is_unambiguous() and current.object.name == 'oil lamp'
+        converted = current is not None and ((current.is_unambiguous() and current.object.name == 'oil lamp') or
+                    self._reference_text(current) == original_text.replace('magic lamp', 'lamp', 1))
+        return restored and converted
 
     def _armor_mc_range(self):
         worn = [i for i in self.agent.inventory.items if i.is_armor() and i.equipped]
@@ -438,7 +441,8 @@ class HaikuItems:
         if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub'):
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
         if act == 'rub':
-            if not item.is_unambiguous() or item.object.name != 'magic lamp' or item.status != Item.BLESSED:
+            if (not item.is_unambiguous() or item.object.name != 'magic lamp' or item.status != Item.BLESSED
+                    or 'magic lamp' not in (item.text or '')):
                 return 'rub only known blessed magic lamp'
             main = self.agent.inventory.items.main_hand
             if main is None or main.category != nh.WEAPON_CLASS:
