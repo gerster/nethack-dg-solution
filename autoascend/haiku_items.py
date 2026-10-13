@@ -170,7 +170,7 @@ class HaikuItems:
         item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
         if item is None or not n:
             return item
-        if not item.is_container() or item.content is None or not n.isdigit() or not (1 <= int(n) <= len(item.content.items)):
+        if not item.is_container() or item.content is None or item.content.locked or not n.isdigit() or not (1 <= int(n) <= len(item.content.items)):
             return None
         sub = item.content.items[int(n) - 1]
         moved = a.inventory.move_to_inventory(sub)
@@ -251,7 +251,10 @@ class HaikuItems:
         text = ''.join(b.text for b in r.content if b.type == 'text')
         m = re.search(r'```json\s*(.*?)```', text, re.S) or re.search(r'(\{.*\})', text, re.S)
         try:
-            plan = json.loads(m.group(1)).get('actions', [])
+            decoded = json.loads(m.group(1))
+            plan = decoded.get('actions', [])
+            if not isinstance(plan, list) or any(not isinstance(p, dict) for p in plan):
+                raise ValueError('actions must be a list of objects')
         except Exception:  # noqa: BLE001
             self._record_decision(prompt, None, text)
             a.log(f'HAIKU unparsed: {text[-200:]!r}')
@@ -295,6 +298,10 @@ class HaikuItems:
             return 'not armour (rings/amulets: put_on/remove)'
         if act in ('put_on', 'remove') and item.category not in (nh.RING_CLASS, nh.AMULET_CLASS):
             return 'not ring/amulet'
+        if act == 'put_on':
+            worn = [i for i in self.agent.inventory.items if i.equipped and i.category == item.category]
+            if len(worn) >= (2 if item.category == nh.RING_CLASS else 1):
+                return 'accessory slots occupied; remove explicitly first'
         if act == 'read' and item.category != nh.SCROLL_CLASS:
             return 'not scroll'
         if act == 'quaff' and item.category != nh.POTION_CLASS:
@@ -435,7 +442,13 @@ class HaikuItems:
         """the plan's actions that would pass the safety filter and resolve to an item, without touching the game
         (bag contents count as resolvable; they are taken out only at execution)"""
         a, out = self.agent, []
+        if not isinstance(plan, list):
+            a.log('HAIKU refused malformed plan before takeover')
+            return out
         for p in plan[:1 if jf_config.HAIKU_SELECTIVE else 8]:
+            if not isinstance(p, dict):
+                a.log('HAIKU refused malformed action before takeover')
+                continue
             self._normalize(p)
             if p.get('action') == 'put_in' and self._checked_bag(p) is None:
                 a.log('HAIKU refused put_in before takeover: no checked, unlocked bag')
@@ -446,7 +459,7 @@ class HaikuItems:
             if item is None:
                 continue
             if n:
-                if not item.is_container() or item.content is None or not n.isdigit() or \
+                if not item.is_container() or item.content is None or item.content.locked or not n.isdigit() or \
                         not (1 <= int(n) <= len(item.content.items)):
                     continue
                 item = item.content.items[int(n) - 1]
@@ -461,6 +474,13 @@ class HaikuItems:
         a = self.agent
         top = str(p.get('letter') or '').strip()[:1]
         item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
+        ident = str(p.get('letter') or '').strip()
+        _, dot, index = ident.partition('.')
+        if dot:
+            if item is None or not item.is_container() or item.content is None or item.content.locked or \
+                    not index.isdigit() or not (1 <= int(index) <= len(item.content.items)):
+                return
+            item = item.content.items[int(index) - 1]
         if item is not None and item.category in (nh.RING_CLASS, nh.AMULET_CLASS):
             p['action'] = {'wear': 'put_on', 'take_off': 'remove'}.get(p.get('action'), p.get('action'))
         elif item is not None and item.is_armor():
