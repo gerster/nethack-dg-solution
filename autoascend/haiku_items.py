@@ -289,7 +289,7 @@ class HaikuItems:
             pass
 
     # --- do -----------------------------------------------------------------------------------------------------
-    def _refuse(self, act, item):
+    def _refuse(self, act, item, freeing_accessories=()):
         """None if the action is allowed, else the reason (the offline harm rules + the bot's hard safety rules)"""
         from . import item_values as IV
         if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in'):
@@ -299,7 +299,8 @@ class HaikuItems:
         if act in ('put_on', 'remove') and item.category not in (nh.RING_CLASS, nh.AMULET_CLASS):
             return 'not ring/amulet'
         if act == 'put_on':
-            worn = [i for i in self.agent.inventory.items if i.equipped and i.category == item.category]
+            worn = [i for i in self.agent.inventory.items if i.equipped and i.category == item.category and
+                    all(i is not freed for freed in freeing_accessories)]
             if len(worn) >= (2 if item.category == nh.RING_CLASS else 1):
                 return 'accessory slots occupied; remove explicitly first'
         if act == 'read' and item.category != nh.SCROLL_CLASS:
@@ -442,6 +443,7 @@ class HaikuItems:
         """the plan's actions that would pass the safety filter and resolve to an item, without touching the game
         (bag contents count as resolvable; they are taken out only at execution)"""
         a, out = self.agent, []
+        freeing_accessories = []
         if not isinstance(plan, list):
             a.log('HAIKU refused malformed plan before takeover')
             return out
@@ -463,10 +465,13 @@ class HaikuItems:
                         not (1 <= int(n) <= len(item.content.items)):
                     continue
                 item = item.content.items[int(n) - 1]
-            if self._refuse(act, item) is None:
+            why = self._refuse(act, item, freeing_accessories)
+            if why is None:
                 out.append(p)
+                if act == 'remove':
+                    freeing_accessories.append(item)
             else:
-                a.log(f'HAIKU refused {act} {item.text!r}: {self._refuse(act, item)}')
+                a.log(f'HAIKU refused {act} {item.text!r}: {why}')
         return out
 
     def _normalize(self, p):
