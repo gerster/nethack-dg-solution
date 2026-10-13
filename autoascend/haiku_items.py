@@ -244,6 +244,11 @@ class HaikuItems:
                          getattr(i.objs[0], 'sub', None) == sub), None)
             if act == 'wear' and same is not None and same.status == Item.CURSED:
                 return f'slot holds cursed {same.text!r}'
+            if self.agent.hands_welded():
+                return 'welded weapon blocks armour changes'
+            if sub == O.ARM_SHIRT and self.agent.inventory.items.suit is not None and \
+                    self.agent.inventory.items.suit.status == Item.CURSED:
+                return 'a cursed suit is worn over it'
             cloak = self.agent.inventory.items.cloak
             if sub in (O.ARM_SUIT, O.ARM_SHIRT) and cloak is not None and cloak is not item and cloak.status == Item.CURSED:
                 return 'a cursed cloak is worn over it'
@@ -356,35 +361,50 @@ class HaikuItems:
                 if act in ('wear', 'take_off'):
                     from . import objects as O
                     sub = getattr(item.objs[0], 'sub', -1)
-                    cloak = a.inventory.items.cloak
-                    under = sub in (O.ARM_SUIT, O.ARM_SHIRT) and cloak is not None and cloak is not item
-                    if under and cloak.status == Item.CURSED:
-                        a.log(f'HAIKU refused {act} {item.text!r}: a cursed cloak is worn over it'); continue
-                    if under:                       # do_wear.c: 'You can't take that off without taking off your cloak first'
-                        a.inventory.takeoff(cloak)
-                        a.inventory.items.update(force=True)
-                        item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), item)
-                        cloak = next((i for i in a.inventory.items if i.text == cloak.text), cloak)
-                    if act == 'take_off':
-                        a.inventory.takeoff(item)
-                    else:
-                        old = next((i for i in a.inventory.items if i.is_armor() and i.equipped and
-                                    getattr(i.objs[0], 'sub', None) == sub), None)
-                        if old is not None:
-                            if old.status == Item.CURSED:
-                                a.log(f'HAIKU refused wear {item.text!r}: slot holds cursed {old.text!r}')
+                    # Follow wear_best_stuff's layer order. Refreshes replace every Item;
+                    # preserve letters, never object/text identity (do_wear.c:2804-2833).
+                    outer_letters = []
+                    try:
+                        for layer in ('cloak', 'suit'):
+                            if not (sub in (O.ARM_SUIT, O.ARM_SHIRT) if layer == 'cloak'
+                                    else sub == O.ARM_SHIRT):
+                                continue
+                            outer = getattr(a.inventory.items, layer)
+                            if outer is None:
+                                continue
+                            outer_let = a.inventory.items.get_letter(outer)
+                            if not a.inventory.takeoff(outer):
                                 ok = False
+                                break
+                            outer_letters.append(outer_let)
+                            a.inventory.items.update(force=True)
+                        if ok is not False:
+                            item = next((i for i in a.inventory.items
+                                         if a.inventory.items.get_letter(i) == let), None)
+                            if item is None:
+                                raise AgentPanic('armour disappeared during layer change')
+                            if act == 'take_off':
+                                ok = a.inventory.takeoff(item)
                             else:
-                                a.inventory.takeoff(old)
-                                a.inventory.items.update(force=True)
-                        # the refresh replaces the Item objects: look the new piece up again by its letter
-                        item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), item)
-                        if ok is not False and not item.equipped:
-                            ok = a.inventory.wear(item)
-                    if under:
-                        a.inventory.items.update(force=True)
-                        if not cloak.equipped and cloak in a.inventory.items:
-                            a.inventory.wear(cloak)
+                                old = next((i for i in a.inventory.items if i.is_armor() and i.equipped and
+                                            getattr(i.objs[0], 'sub', None) == sub), None)
+                                if old is not None:
+                                    ok = a.inventory.takeoff(old)
+                                    a.inventory.items.update(force=True)
+                                item = next((i for i in a.inventory.items
+                                             if a.inventory.items.get_letter(i) == let), None)
+                                if item is None:
+                                    raise AgentPanic('armour disappeared during slot change')
+                                if ok is not False and not item.equipped:
+                                    ok = a.inventory.wear(item)
+                    finally:
+                        # Restore inner to outer even if the requested action panicked.
+                        for outer_let in reversed(outer_letters):
+                            a.inventory.items.update(force=True)
+                            outer = next((i for i in a.inventory.items
+                                          if a.inventory.items.get_letter(i) == outer_let), None)
+                            if outer is not None and not outer.equipped:
+                                a.inventory.wear(outer)
                 elif act == 'wield':
                     ok = a.inventory.wield(item)
                 elif act == 'quaff':
