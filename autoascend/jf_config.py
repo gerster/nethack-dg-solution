@@ -608,6 +608,7 @@ ZAPPER_OFFLINE = False        # keep off the 8 lines of a monster seen zapping a
 
 # (2026-10-10) HAIKU_ITEMS: Claude Haiku 5.5 decides item actions in calm moments (autoascend/haiku_items.py)
 HAIKU_ITEMS = False
+HAIKU_SELECTIVE = False  # experimental: at most one high-confidence intervention, otherwise none
 HAIKU_ACTION_MENU = False  # experimental: show guard-approved candidate action/letter/bag tuples
 HAIKU_HIGH_VALUE_ONLY = False  # experimental: skip calm detection/light and unneeded drop turns
 HAIKU_MODEL = 'claude-haiku-5-5'

@@ -58,6 +58,10 @@ Rules that matter (NetHack 3.6.7 source):
 - Only these actions exist: wear, wield, put_on, read, quaff, drop, remove, take_off, put_in. Do not invent others.
 List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one."""
 
+SELECTIVE_SYSTEM = SYSTEM.replace(
+    'List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one.',
+    '''Each intervention interrupts the bot's ongoing exploration plan. Choose at most ONE high-confidence change with a clear survival or progression benefit NOW; otherwise return an empty actions list. The candidate menu contains permissive guard-approved actions, not recommendations. Do not copy the menu into your answer. Prioritize an important equipment improvement, a useful identification, removing harmful worn equipment, or relieving actual burden. Do not propose cosmetic tidying, bagging while unburdened merely to organize items, switching equivalent equipment, or placeholders. Explain the concrete benefit of the one selected change.''')
+
 BAD_POTIONS = ('sleeping', 'blindness', 'hallucination', 'confusion', 'sickness', 'booze', 'polymorph', 'acid', 'oil',
                'paralysis', 'amnesia', 'water')   # never quaffed on Haiku's say-so
 _KEY = None
@@ -198,6 +202,7 @@ class HaikuItems:
                        '\nThis is a candidate menu, not a to-do list. Select only beneficial changes using these '
                        'exact action/letter/bag tuples. Return an empty actions list if nothing improves. '
                        'Never include placeholders or already-completed actions.')
+        self._system_text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
         if self.client is None:
             self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
         t0 = time.time()
@@ -206,7 +211,7 @@ class HaikuItems:
                 model=jf_config.HAIKU_MODEL, max_tokens=3000, output_config={'effort': 'low'},
                 # (2026-10-10) thinking off: 1.5 s vs 2.6 s a call, held-out FIX 79% vs 76%, harm 0 both (disc142)
                 **({'thinking': {'type': 'disabled'}} if jf_config.HAIKU_NO_THINKING else {}),
-                system=[{'type': 'text', 'text': SYSTEM, 'cache_control': {'type': 'ephemeral'}}],
+                system=[{'type': 'text', 'text': self._system_text, 'cache_control': {'type': 'ephemeral'}}],
                 messages=[{'role': 'user', 'content': prompt}])
         except Exception as e:  # noqa: BLE001
             self._record_decision(prompt, None, None)
@@ -233,7 +238,7 @@ class HaikuItems:
             with open(path, 'a') as f:
                 f.write(json.dumps({'schema': 1, 't': int(self.agent.blstats.time), 'call': self.calls,
                                     'model': jf_config.HAIKU_MODEL,
-                                    'system_sha256': hashlib.sha256(SYSTEM.encode()).hexdigest(),
+                                    'system_sha256': hashlib.sha256(self.__dict__.get('_system_text', SYSTEM).encode()).hexdigest(),
                                     'menu_rng_unchanged': self.__dict__.get('_menu_rng_unchanged'),
                                     'prompt': prompt, 'actions': plan, 'response': response}) + '\n')
         except OSError:
@@ -283,6 +288,17 @@ class HaikuItems:
         if act == 'put_on' and name in ('regeneration', 'hunger', 'conflict', 'teleportation', 'aggravate monster',
                                         'polymorph', 'levitation', 'strangulation', 'restful sleep', 'change'):
             return f'bad ring/amulet ({name})'
+        if act == 'read' and known and name == 'enchant weapon':
+            weapon = self.agent.inventory.items.main_hand
+            if weapon is None or weapon.modifier is None or weapon.modifier > 5:
+                return 'enchant weapon needs a known wielded enchantment <= +5'
+        if act == 'read' and known and name == 'enchant armor':
+            armor = [i for i in self.agent.inventory.items if i.is_armor() and i.equipped]
+            if not armor or any(i.modifier is None or i.modifier >
+                    (5 if i.is_unambiguous() and 'elven' in i.object.name else 3) for i in armor):
+                return 'enchant armor has no safely enchanted worn target'
+        if act == 'quaff' and cursed and name in ('gain ability', 'gain level'):
+            return 'cursed gain potion gives no calm attribute/XP benefit'
         if act == 'read' and (not known or (cursed and name in ('enchant armor', 'enchant weapon'))):
             return 'unidentified or cursed enchant scroll'
         if act == 'read' and name in ('amnesia', 'fire', 'punishment', 'create monster', 'teleportation',
@@ -384,7 +400,7 @@ class HaikuItems:
         """the plan's actions that would pass the safety filter and resolve to an item, without touching the game
         (bag contents count as resolvable; they are taken out only at execution)"""
         a, out = self.agent, []
-        for p in plan[:8]:
+        for p in plan[:1 if jf_config.HAIKU_SELECTIVE else 8]:
             self._normalize(p)
             if p.get('action') == 'put_in' and self._checked_bag(p) is None:
                 a.log('HAIKU refused put_in before takeover: no checked, unlocked bag')
@@ -477,7 +493,7 @@ class HaikuItems:
         from nle.nethack import actions as A
         a = self.agent
         did = 0
-        for p in plan[:8]:
+        for p in plan[:1 if jf_config.HAIKU_SELECTIVE else 8]:
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
             try:
                 item = self._resolve(ident)
