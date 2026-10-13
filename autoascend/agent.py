@@ -3314,6 +3314,16 @@ class Agent:
         while cont and (self.blstats.y, self.blstats.x) != (y, x):
             dis = self.bfs()
             if dis[y, x] == -1:
+                if os.environ.get('JF_PATH_FAILURE_TRACE') == '1':
+                    count = self.__dict__.get('_path_failure_trace_count', 0) + 1
+                    self._path_failure_trace_count = count
+                    if count <= 20 or count % 100 == 0:
+                        self.log(f'PATHFAIL n={count} target=({int(y)},{int(x)}) '
+                                 f'from=({int(self.blstats.y)},{int(self.blstats.x)}) '
+                                 f'walkable={bool(self._bfs_walkable[y, x])} '
+                                 f'monster={bool(self.monster_tracker.monster_mask[y, x])} '
+                                 f'peaceful={bool(self.monster_tracker.peaceful_monster_mask[y, x])} '
+                                 f'caller={"/".join(getattr(self.env, "dbg_stack", [])[-6:])}')
                 raise AgentPanic('end point is no longer accessible')
             path = self.path(self.blstats.y, self.blstats.x, y, x)
             orig_path = path
