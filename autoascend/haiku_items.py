@@ -161,14 +161,7 @@ class HaikuItems:
         except Exception as e:  # noqa: BLE001
             a.log(f'HAIKU call failed: {type(e).__name__}: {str(e)[:120]}')
             return None
-        u = r.usage
-        try:
-            with open(os.path.join(os.environ.get('JF_LOG_DIR', '.'), f'haiku-{os.getpid()}.jsonl'), 'a') as f:
-                f.write(json.dumps({'t': int(bl.time), 'secs': round(time.time() - t0, 2), 'in': u.input_tokens,
-                                    'out': u.output_tokens, 'cache_read': u.cache_read_input_tokens or 0,
-                                    'cache_write': u.cache_creation_input_tokens or 0}) + '\n')
-        except OSError:
-            pass
+        self._log_usage(r, t0)
         text = ''.join(b.text for b in r.content if b.type == 'text')
         m = re.search(r'```json\s*(.*?)```', text, re.S) or re.search(r'(\{.*\})', text, re.S)
         try:
@@ -179,6 +172,17 @@ class HaikuItems:
         a.log(f'HAIKU plan ({time.time() - t0:.1f}s): ' +
               '; '.join(f"{p.get('action')} {p.get('letter')} ({str(p.get('why', ''))[:60]})" for p in plan))
         return plan
+
+    def _log_usage(self, r, t0, kind='plan'):
+        a = self.agent
+        u = r.usage
+        try:
+            with open(os.path.join(os.environ.get('JF_LOG_DIR', '.'), f'haiku-{os.getpid()}.jsonl'), 'a') as f:
+                f.write(json.dumps({'t': int(a.blstats.time), 'kind': kind, 'secs': round(time.time() - t0, 2), 'in': u.input_tokens,
+                                    'out': u.output_tokens, 'cache_read': u.cache_read_input_tokens or 0,
+                                    'cache_write': u.cache_creation_input_tokens or 0}) + '\n')
+        except OSError:
+            pass
 
     # --- do -----------------------------------------------------------------------------------------------------
     def _refuse(self, act, item):
@@ -244,6 +248,9 @@ class HaikuItems:
                          getattr(i.objs[0], 'sub', None) == sub), None)
             if act == 'wear' and same is not None and same.status == Item.CURSED:
                 return f'slot holds cursed {same.text!r}'
+            main = self.agent.inventory.items.main_hand
+            if sub == O.ARM_GLOVES and main is not None and main.status == Item.CURSED:
+                return 'welded weapon blocks gloves'
             if self.agent.hands_welded():
                 return 'welded weapon blocks armour changes'
             if sub == O.ARM_SHIRT and self.agent.inventory.items.suit is not None and \
@@ -318,10 +325,19 @@ class HaikuItems:
                       "charge (best: a wand of wishing, then death/digging/teleportation/sleep/striking, or a magic marker "
                       "or bag of tricks); for genocide by name: the single most dangerous monster for this character "
                       "(e.g. master mind flayer, mind flayer, disenchanter, green slime); for a class: one monster letter "
-                      "(L for liches, ; for sea monsters, h for mind flayers and dwarves).")
+                      "(L for liches or ; for sea monsters). Never genocide h (includes our dwarven race) or @ (our role).")
+            if self.calls >= jf_config.HAIKU_MAX_CALLS:
+                a.log('HAIKU follow-up refused: call cap reached')
+                a.step(A.Command.ESC)
+                return
+            self.calls += 1
+            t0 = time.time()
             try:
                 r = self.client.messages.create(model=jf_config.HAIKU_MODEL, max_tokens=2000, output_config={'effort': 'low'},
+                                                system=[{'type': 'text', 'text': SYSTEM,
+                                                         'cache_control': {'type': 'ephemeral'}}],
                                                 messages=[{'role': 'user', 'content': prompt}])
+                self._log_usage(r, t0, 'follow_up')
                 text = ''.join(b.text for b in r.content if b.type == 'text')
                 m = re.search(r'"answer"\s*:\s*"([^"]{1,40})"', text)
                 ans = m.group(1) if m else None
@@ -329,6 +345,14 @@ class HaikuItems:
                 a.log(f'HAIKU follow-up failed: {type(e).__name__}')
                 ans = None
             a.log(f'HAIKU follow-up {msg.strip()[:60]!r} -> {ans!r}')
+            if ans and 'genocide' in q:
+                # Fixed dwarven Valkyrie: never trust model text for self-genocide.
+                # read.c:2124-2127,2232-2249; only known safe suggested targets.
+                safe = ('L', ';') if 'class' in q else (
+                    'master mind flayer', 'mind flayer', 'disenchanter', 'green slime')
+                if ans not in safe:
+                    a.log('HAIKU follow-up refused: unsafe genocide target')
+                    ans = None
             if not ans:
                 a.step(A.Command.ESC)
                 return
