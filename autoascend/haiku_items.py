@@ -174,7 +174,10 @@ class HaikuItems:
         # (2026-10-11) never in Sokoban: a Haiku turn mid-puzzle resets the solver's plan (disc149: Sokoban top 40 -> 30)
         if a.current_level().dungeon_number == 4:   # Level.SOKOBAN
             return False
-        if a.character.prop.polymorph or a.character.prop.blind or a.get_visible_monsters() or \
+        # Eligibility must not call get_visible_monsters(): it invokes bfs(), which
+        # writes shared routing caches even when this strategy never claims a turn.
+        hostile = a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask
+        if a.character.prop.polymorph or a.character.prop.blind or hostile.any() or \
                 bl.hitpoints < 0.5 * bl.max_hitpoints:
             return False
         cond = int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
