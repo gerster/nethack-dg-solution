@@ -319,6 +319,19 @@ class HaikuItems:
                     all(i is not freed for freed in freeing_accessories)]
             if len(worn) >= (2 if item.category == nh.RING_CLASS else 1):
                 return 'accessory slots occupied; remove explicitly first'
+        if act in ('put_on', 'remove') and item.category == nh.RING_CLASS:
+            items = self.agent.inventory.items
+            gloves = getattr(items, 'gloves', None)
+            if gloves is not None and gloves.status == Item.CURSED:
+                return 'cursed gloves block ring access'
+            main = getattr(items, 'main_hand', None)
+            if main is not None and main.status == Item.CURSED:
+                both = bool(main.objs[0].bi)
+                left_full = any(i.equipped and i.category == nh.RING_CLASS and 'left' in i.text and
+                                all(i is not freed for freed in freeing_accessories) for i in items)
+                if both or (act == 'put_on' and left_full) or \
+                        (act == 'remove' and 'right' in item.text):
+                    return 'welded weapon blocks required ring hand'
         if act == 'read' and item.category != nh.SCROLL_CLASS:
             return 'not scroll'
         if act == 'quaff' and item.category != nh.POTION_CLASS:
@@ -674,7 +687,9 @@ class HaikuItems:
                             return
                         yield let
                         if 'Which ring-finger' in a.single_message:
-                            yield 'l' if any('right' in (i.text or '') for i in rings) else 'r'
+                            main = a.inventory.items.main_hand
+                            welded = main is not None and main.status == Item.CURSED
+                            yield 'l' if welded or any('right' in (i.text or '') for i in rings) else 'r'
 
                     with a.atom_operation():
                         a.step(cmd, gen())
