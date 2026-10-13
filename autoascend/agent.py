@@ -2799,11 +2799,21 @@ class Agent:
         if x is None:
             x = self.blstats.x
 
-        if not force_squeeze and self.last_bfs_step == self.step_count and y == self.blstats.y and \
-                x == self.blstats.x:
-            return self.last_bfs_dis.copy()
-
         level = self.current_level()
+        signature = (level.key(), int(y), int(x), self.inventory.items.total_weight,
+                     self.inventory.items.gloves is None, self._last_turn,
+                     self._allow_walking_through_traps_turn,
+                     *(array.tobytes() for array in (self.glyphs, level.walkable, level.objects,
+                       level.forbidden, level.forbidden_until, level.petrify_until, level.intact_doors,
+                       self.monster_tracker.peaceful_monster_mask)))
+        if not force_squeeze and self.last_bfs_step == self.step_count and y == self.blstats.y and \
+                x == self.blstats.x and signature == getattr(self, '_last_bfs_signature', None):
+            return self.last_bfs_dis.copy()
+        if os.environ.get('JF_PATH_FAILURE_TRACE') == '1' and self.last_bfs_step == self.step_count:
+            count = self.__dict__.get('_bfs_refresh_trace_count', 0) + 1
+            self._bfs_refresh_trace_count = count
+            if count <= 20 or count % 100 == 0:
+                self.log(f'BFS cache refresh n={count}: same-step route inputs changed')
 
         boulders = utils.isin(self.glyphs, G.BOULDER)
         if os.environ.get("JF_SOKO_GUARD") == "1" and level.dungeon_number == Level.SOKOBAN:
@@ -2895,6 +2905,7 @@ class Agent:
         if y == self.blstats.y and x == self.blstats.x and not force_squeeze:
             self.last_bfs_dis = dis
             self.last_bfs_step = self.step_count
+            self._last_bfs_signature = signature
 
         return dis.copy()
 
