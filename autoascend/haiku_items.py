@@ -589,6 +589,7 @@ class HaikuItems:
                 a.log(f'HAIKU refused {act} {item.text!r}: {why}'); continue
             try:
                 ok = True
+                before_count = getattr(item, 'count', None)
                 if act in ('wear', 'take_off'):
                     from . import objects as O
                     sub = getattr(item.objs[0], 'sub', -1)
@@ -678,9 +679,13 @@ class HaikuItems:
                     ok = current is not None and a.inventory.items.main_hand is current
                 elif act in ('take_off', 'remove'):
                     ok = current is None or not current.equipped
+                elif act in ('read', 'quaff', 'drop', 'put_in') and before_count is not None:
+                    # Cancelled menus/macros are attempts, not successful item use.
+                    ok = current is None or current.count < before_count
                 self.__dict__.setdefault('_outcomes', []).append({
                     't': int(a.blstats.time), 'action': act, 'item': item.text,
                     'verified_equipment_result': bool(ok) if act in ('wear', 'put_on', 'wield', 'take_off', 'remove') else None,
+                    'verified_inventory_result': bool(ok) if act in ('read', 'quaff', 'drop', 'put_in') else None,
                     'message': message_before_refresh})
                 self._outcomes = self._outcomes[-4:]
                 if ok is False:
