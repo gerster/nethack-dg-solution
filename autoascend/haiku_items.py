@@ -86,7 +86,13 @@ class HaikuItems:
         obs = self.agent.last_observation
         strs = [bytes(r).split(b'\0')[0].decode('latin-1') for r in obs['inv_strs']]
         lets = [chr(int(c)) for c in obs['inv_letters']]
-        out = [(l, s) for l, s in zip(lets, strs) if s]
+        by_letter = {self.agent.inventory.items.get_letter(i): i for i in self.agent.inventory.items}
+        def describe(item, text):
+            # Agent knowledge learned from game observations, never a native-memory probe.
+            if item is not None and item.is_unambiguous() and item.object.name not in text:
+                text += f' [bot-known type: {item.object.name}]'
+            return text
+        out = [(l, describe(by_letter.get(l), s)) for l, s in zip(lets, strs) if s]
         for it in self.agent.inventory.items:
             if not it.is_container():
                 continue
@@ -95,7 +101,7 @@ class HaikuItems:
                 out.append((f'{let}.?', '(contents not yet seen)'))
                 continue
             for n, sub in enumerate(it.content.items, 1):
-                out.append((f'{let}.{n}', f'(in {let}) {sub.text}'))
+                out.append((f'{let}.{n}', f'(in {let}) {describe(sub, sub.text)}'))
         return out
 
     def _resolve(self, ident):
@@ -148,6 +154,9 @@ class HaikuItems:
         lvl = a.current_level()
         prompt = (f"Dlvl {bl.depth} (dungeon {lvl.dungeon_number}), XL {bl.experience_level}, HP {bl.hitpoints}/"
                   f"{bl.max_hitpoints}, AC {bl.armor_class}, hunger state {bl.hunger_state}, gold {bl.gold}, turn {bl.time}.\n"
+                  f"Burden status {bl.carrying_capacity} (0=unencumbered, 1=burdened, 2=stressed, 3=strained, "
+                  f"4=overtaxed, 5=overloaded); free inventory slots {a.inventory.items.free_slots()}.\n"
+                  "Bracketed bot-known types are the bot's inference from public observations, not hidden engine truth.\n"
                   "Inventory:\n" + '\n'.join(f'{l} - {s}' for l, s in inv))
         if jf_config.HAIKU_HIGH_VALUE_ONLY:
             prompt += ('\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless '
