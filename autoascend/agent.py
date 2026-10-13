@@ -2580,7 +2580,17 @@ class Agent:
 
         else:
             from_y, from_x = self.blstats.y, self.blstats.x
+            turn_before = self.blstats.time
+            was_in_pit = self.in_pit()
             self.direction(dir)
+
+            # hack.c:1227-1233: climbing consumes movement without displacement,
+            # including the successful climb. The route must retry from this square.
+            if was_in_pit and (self.blstats.y, self.blstats.x) == (from_y, from_x) and \
+                    self.blstats.time > turn_before and any(text in (self.message or '') for text in
+                    ('You are still in a pit', 'You crawl to the edge of the pit', 'You climb from the pit')):
+                self.log('MOVE pit climb spent turn without displacement: re-plan from current square')
+                return False
 
             if self.blstats.y != expected_y or self.blstats.x != expected_x:
                 # the map thought this was a doorless doorway, but the door is intact: remember it as a
@@ -3363,12 +3373,15 @@ class Agent:
                     if not self.current_level().walkable[y, x]:
                         cont = True
                         break
-                    self.move(y, x)
+                    moved = self.move(y, x)
                     if callback():
                         return
                     steps_taken += 1
                     if max_steps is not None and steps_taken >= max_steps:
                         cont = False
+                        break
+                    if moved is False:
+                        cont = True
                         break
                 else:
                     cont = False
