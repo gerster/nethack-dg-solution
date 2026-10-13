@@ -91,7 +91,13 @@ class ExplorationLogic:
             path.pop()
 
     def get_path_to_level(self, dungeon_number, level_number):
-        return self._level_dfs(self.agent.current_level().key(), (dungeon_number, level_number), [], set())
+        path = self._level_dfs(self.agent.current_level().key(), (dungeon_number, level_number), [], set())
+        if path:
+            y, x = path[0][0]
+            if (self.agent.blstats.y, self.agent.blstats.x) != (y, x) and self.agent.bfs()[y, x] == -1:
+                self.agent.log('LEVEL_ROUTE first stair unreachable: no current route')
+                return None
+        return path
 
     def get_achievable_levels(self, dungeon_number=None, level_number=None):
         assert (dungeon_number is None) == (level_number is None)
@@ -181,10 +187,18 @@ class ExplorationLogic:
     def follow_level_path_strategy(self, path, go_to_strategy):
         if not path:
             yield False
+        first_y, first_x = path[0][0]
+        if (self.agent.blstats.y, self.agent.blstats.x) != (first_y, first_x) and \
+                self.agent.bfs()[first_y, first_x] == -1:
+            self.agent.log('LEVEL_ROUTE first stair unreachable: declining route')
+            yield False
         yield True
         for (y, x), _, dir in path:
+            origin_level = self.agent.current_level().key()
             go_to_strategy(y, x).run()
-            assert (self.agent.blstats.y, self.agent.blstats.x) == (y, x)
+            if self.agent.current_level().key() != origin_level or \
+                    (self.agent.blstats.y, self.agent.blstats.x) != (y, x):
+                raise AgentPanic('level route changed before stair arrival: re-plan')
             while self.agent.has_pet:
                 if utils.any_in(self.agent.glyphs[max(self.agent.blstats.y - 1, 0) : self.agent.blstats.y + 2,
                                                 max(self.agent.blstats.x - 1, 0) : self.agent.blstats.x + 2],
