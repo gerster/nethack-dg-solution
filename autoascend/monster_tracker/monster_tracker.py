@@ -21,6 +21,7 @@ class MonsterTracker:
         self.on_panic()
 
     def on_panic(self):
+        self.agent.last_bfs_step = -1
         self._last_glyphs = None
         self.peaceful_monster_mask = np.zeros((C.SIZE_Y, C.SIZE_X), bool)
         self.monster_mask = np.zeros((C.SIZE_Y, C.SIZE_X), bool)
@@ -60,6 +61,8 @@ class MonsterTracker:
         return new_monster_mask, pet_mask
 
     def update(self):
+        previous_monsters = self.monster_mask.copy()
+        previous_peaceful = self.peaceful_monster_mask.copy()
         new_monster_mask, _ = self._get_current_masks()
 
         if self._last_glyphs is None:
@@ -127,4 +130,9 @@ class MonsterTracker:
                                 MON.permonst(self.agent.glyphs[y, x]).mname in attackers:
                             self.peaceful_monster_mask[y, x] = False
         assert (~self.peaceful_monster_mask | self.monster_mask).all()
+        # Monster-list inspection can build a BFS during this same input step.
+        # Its result must not survive a changed blocker classification.
+        if not np.array_equal(previous_monsters, self.monster_mask) or \
+                not np.array_equal(previous_peaceful, self.peaceful_monster_mask):
+            self.agent.last_bfs_step = -1
         self._last_glyphs = self.agent.glyphs.copy()
