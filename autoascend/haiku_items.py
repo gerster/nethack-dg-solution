@@ -45,6 +45,9 @@ Rules that matter (NetHack 3.6.7 source):
   hand is free and the ring is not cursed (a cursed ring can't be removed). EXCEPTION: slow digestion and free action
   work fully even when cursed (do_wear.c Ring_on / youprop.h: the property ignores BUC) and are worn permanently anyway
   -- put them on cursed or not. Regeneration, hunger, conflict and teleportation rings stay off. Nothing else cursed.
+- Protection rings of ANY enchantment also add +1 magic cancellation (MC), capped at 3, without stacking.
+  Negative protection worsens AC but can still improve MC; do not toggle blindly. Skip nonpositive protection
+  when worn armour already provides MC3. Other known nonpositive stat/damage/accuracy rings give no benefit.
 - Never drop or put on unidentified rings/amulets; keep escape items (teleportation, digging, levitation, unicorn horn).
 - Bags: carry spare scrolls, potions and spellbooks inside a bag (protects them from fire, cold and shattering; a bag
   of holding also cuts their weight). Keep out, for instant use: wands, the emergency potions (healing kinds), escape
@@ -133,6 +136,12 @@ class HaikuItems:
                     'take_off': 5, 'remove': 6, 'put_in': 7, 'drop': 8}
         return sorted(out, key=lambda p: priority[p['action']])[:120]
 
+    def _armor_mc_range(self):
+        worn = [i for i in self.agent.inventory.items if i.is_armor() and i.equipped]
+        lower = max((min(getattr(o, 'can', 0) for o in i.objs) for i in worn), default=0)
+        upper = max((max(getattr(o, 'can', 0) for o in i.objs) for i in worn), default=0)
+        return lower, upper
+
     def _resolve(self, ident):
         """an inventory letter or '<bag letter>.<n>' -> Item (bag contents come out of the bag first)"""
         a = self.agent
@@ -189,6 +198,9 @@ class HaikuItems:
                   f"4=overtaxed, 5=overloaded); free inventory slots {a.inventory.items.free_slots()}.\n"
                   "Bracketed bot-known types are the bot's inference from public observations, not hidden engine truth.\n"
                   "Inventory:\n" + '\n'.join(f'{l} - {s}' for l, s in inv))
+        prompt += f'\nArmour-only MC range from known/possible worn types: {self._armor_mc_range()} (excludes rings/divine protection).'
+        if self.__dict__.get('_outcomes'):
+            prompt += '\nRecent item outcomes (history; current facts take precedence): ' + json.dumps(self._outcomes[-4:])
         if jf_config.HAIKU_HIGH_VALUE_ONLY:
             prompt += ('\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless '
                        'burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items.')
@@ -287,6 +299,11 @@ class HaikuItems:
         # a cursed ring of slow digestion / free action works fully (do_wear.c Ring_on; youprop.h) -- only stuck on
         if act in ('put_on', 'wear', 'wield') and cursed and not (act == 'put_on' and name in ('slow digestion', 'free action')):
             return 'cursed'
+        if act == 'put_on' and known and item.modifier is not None and item.modifier <= 0:
+            if name in ('gain strength', 'gain constitution', 'adornment', 'increase accuracy', 'increase damage'):
+                return 'known nonpositive ring bonus'
+            if name == 'protection' and self._armor_mc_range()[0] >= 3:
+                return 'nonpositive protection gives no MC gain over MC3 armour'
         if act == 'put_on' and name in ('regeneration', 'hunger', 'conflict', 'teleportation', 'aggravate monster',
                                         'polymorph', 'levitation', 'strangulation', 'restful sleep', 'change'):
             return f'bad ring/amulet ({name})'
@@ -589,6 +606,26 @@ class HaikuItems:
 
                     with a.atom_operation():
                         a.step(cmd, gen())
+                # Capture the action/macro message before bag inspection overwrites it.
+                message_before_refresh = (a.message or '')[:240]
+                a.inventory.items.update(force=True)
+                current = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), None)
+                if act in ('wear', 'put_on'):
+                    ok = current is not None and current.equipped
+                elif act == 'wield':
+                    ok = current is not None and a.inventory.items.main_hand is current
+                elif act in ('take_off', 'remove'):
+                    ok = current is None or not current.equipped
+                self.__dict__.setdefault('_outcomes', []).append({
+                    't': int(a.blstats.time), 'action': act, 'item': item.text,
+                    'verified_equipment_result': bool(ok) if act in ('wear', 'put_on', 'wield', 'take_off', 'remove') else None,
+                    'message': message_before_refresh})
+                self._outcomes = self._outcomes[-4:]
+                if ok is False:
+                    a.log(f'HAIKU no change {act} {item.text!r}: {message_before_refresh!r}')
+                    continue
+                if current is not None and act in ('wear', 'put_on', 'wield', 'take_off', 'remove'):
+                    item = current
                 from .item.inventory import haiku_key
                 k = haiku_key(item)
                 if act == 'drop':
@@ -603,10 +640,9 @@ class HaikuItems:
                     a.__dict__.setdefault('_haiku_stashed', set()).add(k)
                 elif '.' in ident:          # Haiku used something from a bag: it no longer has to stay inside
                     a.__dict__.setdefault('_haiku_stashed', set()).discard(k)
-                a.inventory.items.update(force=True)
                 did += 1
                 a.log(f'HAIKU did {act} {item.text!r} -> {"ok" if ok is not False else "refused by game"}: '
-                      f'{(a.message or "")[:80]!r}')
+                      f'{message_before_refresh[:80]!r}')
             except (AgentPanic, AssertionError) as e:
                 a.log(f'HAIKU {act} {item.text!r} failed: {type(e).__name__}: {str(e)[:100]}')
                 try:
