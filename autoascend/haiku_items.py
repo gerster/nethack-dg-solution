@@ -230,8 +230,11 @@ class HaikuItems:
             mh = self.agent.inventory.items.main_hand
             if mh is not None:
                 mt = mh.text or ''
-                if (mt.startswith('the ') or ' named ' in mt or 'long sword' in mt) and \
-                        not (t.startswith('the ') or ' named ' in t or 'long sword' in t):
+                main_artifact = mt.startswith('the ') or ' named ' in mt
+                candidate_artifact = t.startswith('the ') or ' named ' in t
+                if main_artifact and not candidate_artifact:
+                    return f'downgrade from artifact {mt!r}'
+                if 'long sword' in mt and not (candidate_artifact or 'long sword' in t):
                     return f'downgrade from {mt!r}'
                 try:
                     # Raw base dice omit artifact bonus and ignore a digging tool's role.
