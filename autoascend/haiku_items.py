@@ -195,6 +195,12 @@ class HaikuItems:
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
         if act in ('wear', 'take_off') and not item.is_armor():
             return 'not armour (rings/amulets: put_on/remove)'
+        if act in ('put_on', 'remove') and item.category not in (nh.RING_CLASS, nh.AMULET_CLASS):
+            return 'not ring/amulet'
+        if act == 'read' and item.category != nh.SCROLL_CLASS:
+            return 'not scroll'
+        if act == 'quaff' and item.category != nh.POTION_CLASS:
+            return 'not potion'
         cursed = item.status == Item.CURSED
         known = item.is_unambiguous()
         name = item.object.name if known else None
@@ -325,6 +331,8 @@ class HaikuItems:
         item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
         if item is not None and item.category in (nh.RING_CLASS, nh.AMULET_CLASS):
             p['action'] = {'wear': 'put_on', 'take_off': 'remove'}.get(p.get('action'), p.get('action'))
+        elif item is not None and item.is_armor():
+            p['action'] = {'put_on': 'wear', 'remove': 'take_off'}.get(p.get('action'), p.get('action'))
 
     FOLLOW_UPS = ('What do you want to charge?', 'What monster do you want to genocide?',
                   'What class of monsters do you wish to genocide?')
