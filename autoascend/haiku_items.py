@@ -545,6 +545,11 @@ class HaikuItems:
                 a.log(f'HAIKU follow-up failed: {type(e).__name__}')
                 ans = None
             a.log(f'HAIKU follow-up {msg.strip()[:60]!r} -> {ans!r}')
+            if ans and q == 'What do you want to charge?':
+                target = self._peek(ans) if re.fullmatch(r'[A-Za-z]', ans) else None
+                if target is None or target.category not in (nh.WAND_CLASS, nh.RING_CLASS, nh.TOOL_CLASS):
+                    a.log('HAIKU follow-up refused: invalid current charging reference')
+                    ans = None
             if ans and 'genocide' in q:
                 # Fixed dwarven Valkyrie: never trust model text for self-genocide.
                 # read.c:2124-2127,2232-2249; only known safe suggested targets.
@@ -557,10 +562,14 @@ class HaikuItems:
                 a.step(A.Command.ESC)
                 return
             if q == 'What do you want to charge?':
-                a.type_text(ans[:1])
+                a.type_text(ans)
             else:
                 a.type_text(ans)
                 a.step('\r')
+        # Never return control with a recognized scroll question still unanswered.
+        if any(q in (a.single_message or a.message or '') for q in self.FOLLOW_UPS):
+            a.log('HAIKU follow-up refused: question persists after bounded answers')
+            a.step(A.Command.ESC)
 
     def execute(self, plan):
         from .exceptions import AgentPanic
