@@ -9,6 +9,7 @@ valuable is dropped, no cursed enchant scrolls, no harmful potions -- then the b
 Logs: 'HAIKU plan ...' / 'HAIKU did ...' / 'HAIKU refused ...'; usage per call in $JF_LOG_DIR/haiku-<pid>.jsonl.
 Key: the Keychain entry anthropic-personal (personal API org, never the claude CLI)."""
 import json
+import hashlib
 import os
 import re
 import subprocess
@@ -162,6 +163,7 @@ class HaikuItems:
                 system=[{'type': 'text', 'text': SYSTEM, 'cache_control': {'type': 'ephemeral'}}],
                 messages=[{'role': 'user', 'content': prompt}])
         except Exception as e:  # noqa: BLE001
+            self._record_decision(prompt, None, None)
             a.log(f'HAIKU call failed: {type(e).__name__}: {str(e)[:120]}')
             return None
         self._log_usage(r, t0)
@@ -170,11 +172,25 @@ class HaikuItems:
         try:
             plan = json.loads(m.group(1)).get('actions', [])
         except Exception:  # noqa: BLE001
+            self._record_decision(prompt, None, text)
             a.log(f'HAIKU unparsed: {text[-200:]!r}')
             return None
+        self._record_decision(prompt, plan, text)
         a.log(f'HAIKU plan ({time.time() - t0:.1f}s): ' +
               '; '.join(f"{p.get('action')} {p.get('letter')} ({str(p.get('why', ''))[:60]})" for p in plan))
         return plan
+
+    def _record_decision(self, prompt, plan, response):
+        """Public game-view evidence for offline decision audit; never API credentials or engine memory."""
+        try:
+            path = os.path.join(os.environ.get('JF_LOG_DIR', '.'), f'item-decisions-{os.getpid()}.jsonl')
+            with open(path, 'a') as f:
+                f.write(json.dumps({'schema': 1, 't': int(self.agent.blstats.time), 'call': self.calls,
+                                    'model': jf_config.HAIKU_MODEL,
+                                    'system_sha256': hashlib.sha256(SYSTEM.encode()).hexdigest(),
+                                    'prompt': prompt, 'actions': plan, 'response': response}) + '\n')
+        except OSError:
+            self.agent.log('HAIKU decision log unavailable')
 
     def _log_usage(self, r, t0, kind='plan'):
         a = self.agent
