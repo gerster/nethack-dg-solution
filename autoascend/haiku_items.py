@@ -104,6 +104,31 @@ class HaikuItems:
                 out.append((f'{let}.{n}', f'(in {let}) {describe(sub, sub.text)}'))
         return out
 
+    def _candidate_actions(self):
+        """Pure proposal inspection: never resolve/move an item or query a stateful pathfinder."""
+        items = self.agent.inventory.items
+        refs = [(items.get_letter(i), i) for i in items]
+        bags = [(items.get_letter(i), i) for i in items if i.is_container() and
+                i.content is not None and not i.content.locked]
+        for letter, bag in bags:
+            refs.extend((f'{letter}.{n}', i) for n, i in enumerate(bag.content.items, 1))
+        out = []
+        for ident, item in refs:
+            acts = ['drop']
+            if item.is_armor(): acts += ['wear', 'take_off']
+            if item.category in (nh.RING_CLASS, nh.AMULET_CLASS): acts += ['put_on', 'remove']
+            if item.category == nh.SCROLL_CLASS: acts += ['read']
+            if item.category == nh.POTION_CLASS: acts += ['quaff']
+            if item.category == nh.WEAPON_CLASS: acts += ['wield']
+            for act in acts:
+                if self._refuse(act, item) is None:
+                    out.append({'action': act, 'letter': ident})
+            if '.' not in ident and self._refuse('put_in', item) is None:
+                out.extend({'action': 'put_in', 'letter': ident, 'bag': letter} for letter, _ in bags)
+        priority = {'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
+                    'take_off': 5, 'remove': 6, 'put_in': 7, 'drop': 8}
+        return sorted(out, key=lambda p: priority[p['action']])[:120]
+
     def _resolve(self, ident):
         """an inventory letter or '<bag letter>.<n>' -> Item (bag contents come out of the bag first)"""
         a = self.agent
@@ -161,6 +186,11 @@ class HaikuItems:
         if jf_config.HAIKU_HIGH_VALUE_ONLY:
             prompt += ('\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless '
                        'burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items.')
+        if jf_config.HAIKU_ACTION_MENU:
+            prompt += ('\nGuard-approved candidate actions: ' + json.dumps(self._candidate_actions()) +
+                       '\nThis is a candidate menu, not a to-do list. Select only beneficial changes using these '
+                       'exact action/letter/bag tuples. Return an empty actions list if nothing improves. '
+                       'Never include placeholders or already-completed actions.')
         if self.client is None:
             self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
         t0 = time.time()
