@@ -179,6 +179,22 @@ class HaikuItems:
         # Every forced refresh replaces Item identities, including the extracted object.
         return next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == letter), None)
 
+    def _peek(self, ident):
+        """Resolve a current public reference without extracting or refreshing anything."""
+        top, dot, index = ident.partition('.')
+        item = next((i for i in self.agent.inventory.items
+                     if self.agent.inventory.items.get_letter(i) == top), None)
+        if not dot:
+            return item
+        if item is None or not item.is_container() or item.content is None or item.content.locked or \
+                not index.isdigit() or not (1 <= int(index) <= len(item.content.items)):
+            return None
+        return item.content.items[int(index) - 1]
+
+    @staticmethod
+    def _reference_text(item):
+        return re.sub(r' \((?:being worn|weapon in hands?|on (?:left|right) hand)\)', '', item.text or '')
+
     def _sig(self):
         """what matters for an item decision: the non-gold, non-food items without stack counts"""
         out = []
@@ -467,6 +483,7 @@ class HaikuItems:
                 item = item.content.items[int(n) - 1]
             why = self._refuse(act, item, freeing_accessories)
             if why is None:
+                p['_expected_item_text'] = self._reference_text(item)
                 out.append(p)
                 if act == 'remove':
                     freeing_accessories.append(item)
@@ -550,6 +567,13 @@ class HaikuItems:
         did = 0
         for p in plan[:1 if jf_config.HAIKU_SELECTIVE else 8]:
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
+            # Earlier actions can shift bag indices or reuse freed inventory letters.
+            # Refuse stale references before extraction rather than acting on a new item.
+            if '_expected_item_text' in p:
+                current = self._peek(ident)
+                if current is None or self._reference_text(current) != p['_expected_item_text']:
+                    a.log(f'HAIKU refused {act} {ident}: reference changed since preflight')
+                    continue
             try:
                 item = self._resolve(ident)
             except (AgentPanic, AssertionError) as e:
