@@ -288,7 +288,15 @@ class HaikuItems:
                 return 'a cursed cloak is worn over it'
         # escapes and the Valkyrie's missiles must stay in the main pack (the bot's fight code only looks there --
         # disc147 stashed teleportation scrolls and a wand of digging, and dropped / stashed every dagger)
-        escape = name in ('teleportation', 'digging', 'healing', 'extra healing', 'full healing', 'unicorn horn',
+        from .glyph import MON
+        lizard = item.is_corpse() and item.monster_id == MON.from_name('lizard') - nh.GLYPH_MON_OFF
+        digging_tool = name in ('pick-axe', 'dwarvish mattock')
+        if act == 'drop' and digging_tool:
+            tools = [i for i in self.agent.inventory.items if i.is_unambiguous() and
+                     i.object.name in ('pick-axe', 'dwarvish mattock')]
+            if len(tools) <= 1:
+                return 'last accessible digging tool retained'
+        escape = lizard or digging_tool or name in ('teleportation', 'digging', 'healing', 'extra healing', 'full healing', 'unicorn horn',
                           'lizard corpse', 'scare monster') or (item.category == nh.WAND_CLASS)
         missile = 'dagger' in (item.text or '') or 'knife' in (item.text or '')
         if act == 'put_in' and (escape or missile):
