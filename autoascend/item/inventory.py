@@ -857,7 +857,10 @@ class Inventory:
 
             ret = []
             for item in items:
-                ret.append(find_equivalent_item(item, filter(lambda i: i not in ret, self.items.all_items)))
+                current = find_equivalent_item(item, filter(lambda i: i not in ret, self.items.all_items))
+                if current.text != item.text:
+                    self.agent.log(f'INVENTORY merged stack reference resolved: {item.text!r} -> {current.text!r}')
+                ret.append(current)
         else:
             ret = items
 

@@ -7,12 +7,44 @@ def flatten_items(iterable):
     return ret
 
 
+def _merged_text_matches(before, after):
+    import re
+    def words(text):
+        text = re.sub(r'^(?:a|an|the|\d+) ', '', text)
+        text = re.sub(r' \((?:at the ready|in quiver|weapon in hands?|being worn)\)', '', text)
+        return text.split()
+    old, new = words(before), words(after)
+    if len(old) != len(new):
+        return False
+    changed = 0
+    for first, second in zip(old, new):
+        if first == second:
+            continue
+        plurals = {first + 's', first + 'es'}
+        if first.endswith('y'): plurals.add(first[:-1] + 'ies')
+        if first.endswith('f'): plurals.add(first[:-1] + 'ves')
+        if first.endswith('fe'): plurals.add(first[:-2] + 'ves')
+        if second not in plurals:
+            return False
+        changed += 1
+    return changed <= 1
+
+
 def find_equivalent_item(item, iterable):
     assert item.text
-    for i in iterable:
+    candidates = list(iterable)
+    for i in candidates:
         assert i.text
         if i.text == item.text:
             return i
+    # Extraction can merge into a carried stack, changing count and plural text.
+    # Use only parsed public attributes, and reject ambiguous matches.
+    fields = ('category', 'glyphs', 'objs', 'status', 'modifier', 'uses', 'monster_id',
+              'shop_status', 'price', 'dmg_bonus', 'to_hit_bonus', 'naming', 'comment')
+    merged = [i for i in candidates if i.count > item.count and _merged_text_matches(item.text, i.text) and
+              all(getattr(i, name, None) == getattr(item, name, None) for name in fields)]
+    if len(merged) == 1:
+        return merged[0]
     assert 0, (item, iterable)
 
 
