@@ -1187,9 +1187,10 @@ class GlobalLogic:
         if hi is None:
             hi = self._haiku = HaikuItems(self.agent)
         bl = self.agent.blstats
-        stamp = (bl.time, bl.x, bl.y, bl.dungeon_number, bl.level_number, bl.hitpoints)
+        stamp = (bl.time, bl.x, bl.y, bl.dungeon_number, bl.level_number, bl.hitpoints,
+                 getattr(bl, 'prop_mask', None), hi._sig())
         pending = getattr(hi, '_pending_handoff', None)
-        if pending is not None and pending[0] != stamp:
+        if pending is not None and (pending[0] != stamp or not hi._calm()):
             hi._pending_handoff = None
             pending = None
         # (2026-10-10) ask BEFORE claiming the turn: disc146 claimed it for every call (49/game), which interrupted the
