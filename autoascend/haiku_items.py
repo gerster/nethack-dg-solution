@@ -745,9 +745,7 @@ class HaikuItems:
         t0 = time.time()
         try:
             r = self.client.messages.create(
-                model=jf_config.HAIKU_MODEL, max_tokens=3000, output_config={'effort': 'low'},
-                # (2026-10-10) thinking off: 1.5 s vs 2.6 s a call, held-out FIX 79% vs 76%, harm 0 both (disc142)
-                **({'thinking': {'type': 'disabled'}} if jf_config.HAIKU_NO_THINKING else {}),
+                **self._request_options(3000),
                 system=[{'type': 'text', 'text': self._system_text, 'cache_control': {'type': 'ephemeral'}}],
                 messages=[{'role': 'user', 'content': prompt}])
         except Exception as e:  # noqa: BLE001
@@ -771,7 +769,7 @@ class HaikuItems:
         return plan
 
     @staticmethod
-    def _decode_action_response(text):
+    def _decode_json_response(text):
         # A final correction supersedes earlier proposed actions. Never fall back
         # to an earlier executable block when the final block is malformed.
         blocks = re.findall(r'```json\s*(.*?)```', text, re.S)
@@ -783,9 +781,24 @@ class HaikuItems:
                 raise ValueError('missing action JSON')
             payload = match.group(1)
         decoded = json.loads(payload)
-        if not isinstance(decoded, dict) or 'actions' not in decoded:
+        if not isinstance(decoded, dict):
+            raise ValueError('final response must be an object')
+        return decoded
+
+    @staticmethod
+    def _decode_action_response(text):
+        decoded = HaikuItems._decode_json_response(text)
+        if 'actions' not in decoded:
             raise ValueError('missing actions in final response')
         return decoded
+
+    @staticmethod
+    def _request_options(max_tokens):
+        options = {'model': jf_config.HAIKU_MODEL, 'max_tokens': max_tokens,
+                   'output_config': {'effort': 'low'}}
+        if jf_config.HAIKU_NO_THINKING:
+            options['thinking'] = {'type': 'disabled'}
+        return options
 
     def record_interruption(self, error):
         action = getattr(self, '_interrupted_action', None)
@@ -1167,14 +1180,15 @@ class HaikuItems:
             self.calls += 1
             t0 = time.time()
             try:
-                r = self.client.messages.create(model=jf_config.HAIKU_MODEL, max_tokens=2000, output_config={'effort': 'low'},
+                r = self.client.messages.create(**self._request_options(2000),
                                                 system=[{'type': 'text', 'text': cached_system(),
                                                          'cache_control': {'type': 'ephemeral'}}],
                                                 messages=[{'role': 'user', 'content': prompt}])
                 self._log_usage(r, t0, 'follow_up')
                 text = ''.join(b.text for b in r.content if b.type == 'text')
-                m = re.search(r'"answer"\s*:\s*"([^"]{1,40})"', text)
-                ans = m.group(1) if m else None
+                ans = self._decode_json_response(text).get('answer')
+                if not isinstance(ans, str) or not 1 <= len(ans) <= 40 or any(ord(c) < 32 for c in ans):
+                    ans = None
             except Exception as e:  # noqa: BLE001
                 a.log(f'HAIKU follow-up failed: {type(e).__name__}')
                 ans = None
