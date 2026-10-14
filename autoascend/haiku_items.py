@@ -388,7 +388,7 @@ class HaikuItems:
         text = item.text or ''
         damage = max((3 if match.group(1) == 'thoroughly ' else 2 if match.group(1) == 'very ' else 1
                       for match in re.finditer(r'\b(thoroughly |very )?(?:rusty|corroded|burnt|rotted)\b', text)), default=0)
-        return item.get_ac() + min(damage, 10 - item.object.ac)
+        return item.get_ac() + min(damage, -item.object.ac)
 
     def _uncertain_armor_swap_refusal(self, item, worn):
         if worn is None or not item.is_unambiguous() or not worn.is_unambiguous():
