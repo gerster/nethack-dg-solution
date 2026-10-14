@@ -291,6 +291,8 @@ class HaikuItems:
         return target, water
 
     def _dip_holy_water(self, p):
+        if not self._bound_references_match(p):
+            return False
         from nle.nethack import actions as A
         pair = self._holy_water_pair(p)
         if pair is None:
@@ -325,6 +327,8 @@ class HaikuItems:
         main = items.main_hand
         main_letter = items.get_letter(main) if main is not None else None
         main_text = self._reference_text(main) if main is not None else None
+        from .item.references import ItemReference
+        main_ref = ItemReference.capture(main_letter, main) if main is not None else None
         letter = items.get_letter(item)
         original_text = self._reference_text(item)
         try:
@@ -337,12 +341,12 @@ class HaikuItems:
         finally:
             items.update(force=True)
             if main_letter is not None:
-                old = self._peek(main_letter)
-                if old is not None and self._reference_text(old) == main_text and items.main_hand is not old:
+                old = main_ref.resolve(self._peek)
+                if old is not None and items.main_hand is not old:
                     self.agent.inventory.wield(old)
                     self.agent.log('HAIKU rub restored combat weapon')
         current = self._peek(letter)
-        restored = items.main_hand is not None and self._reference_text(items.main_hand) == main_text
+        restored = main_ref is not None and main_ref.matches(items.main_hand)
         converted = current is not None and ((current.is_unambiguous() and current.object.name == 'oil lamp') or
                     self._reference_text(current) == original_text.replace('magic lamp', 'lamp', 1))
         return restored and converted
@@ -423,8 +427,7 @@ class HaikuItems:
         pending = getattr(self, '_amulet_restore', None)
         if pending is None:
             return False
-        ref, expected = pending
-        old = self._peek(ref)
+        old = pending.resolve(self._peek)
         worn = [i for i in self.agent.inventory.items if i.category == nh.AMULET_CLASS and i.equipped]
         if worn:
             # REMOVE may have been interrupted before inventory refresh. Do not
@@ -432,7 +435,7 @@ class HaikuItems:
             if any(i is not old for i in worn):
                 self._amulet_restore = None
             return False
-        if old is None or self._reference_text(old) != expected:
+        if old is None:
             self._amulet_restore = None
             return False
         return self._calm() and self._refuse('put_on', old) is None
@@ -441,28 +444,32 @@ class HaikuItems:
         from nle.nethack import actions as A
         if not self.amulet_recovery_ready():
             return False
-        ref, expected = self._amulet_restore
+        binding = self._amulet_restore
+        ref = binding.address
         self._amulet_restore_attempts = getattr(self, '_amulet_restore_attempts', 0) + 1
         if self._amulet_restore_attempts > 3:
             self._amulet_restore = None
             self.agent.log('HAIKU amulet restoration stopped after three failed attempts')
             return False
         self._amulet_command(A.Command.PUTON, ref, 'What do you want to put on?')
-        old = self._peek(ref)
-        restored = old is not None and self._reference_text(old) == expected and old.equipped
+        old = binding.resolve(self._peek)
+        restored = old is not None and old.equipped
         if restored:
             self._amulet_restore = None
             self.agent.log('HAIKU restored interrupted amulet replacement')
         return restored
 
     def _swap_amulet(self, p):
+        if not self._bound_references_match(p):
+            return False
         from nle.nethack import actions as A
         pair = self._amulet_swap_pair(p)
         if pair is None or self._reference_text(pair[1]) != p.get('_expected_replace_text') or \
                 self._reference_text(pair[0]) != p.get('_expected_item_text'):
             return False
         # Record before REMOVE: emergency callbacks can interrupt its return.
-        self._amulet_restore = (p['replace'], p['_expected_replace_text'])
+        from .item.references import ItemReference
+        self._amulet_restore = ItemReference.capture(p['replace'], pair[1])
         self._amulet_restore_attempts = 0
         try:
             if not self._amulet_command(A.Command.REMOVE, p['replace'], 'What do you want to remove?'):
@@ -470,7 +477,7 @@ class HaikuItems:
             old, target = self._peek(p['replace']), self._peek(p['letter'])
             if old is None or old.equipped or target is None or not self._calm():
                 return False
-            if self._reference_text(target) != p.get('_expected_item_text'):
+            if not self._bound_references_match(p) or self._reference_text(target) != p.get('_expected_item_text'):
                 return False
             self._amulet_command(A.Command.PUTON, p['letter'], 'What do you want to put on?')
             target = self._peek(p['letter'])
@@ -520,10 +527,12 @@ class HaikuItems:
         return (marker, paper) if recipes is not None and recipe in recipes else None
 
     def _write_scroll(self, p):
+        if not self._bound_references_match(p):
+            return False
         from nle.nethack import actions as A
         # Refresh actual discoveries, never turn inferred identification into recipe permission.
         self.agent.item_manager.update_object_glyph_mapping()
-        if not self._calm():
+        if not self._bound_references_match(p) or not self._calm():
             return False
         pair = self._writing_pair(p)
         if pair is None:
@@ -609,10 +618,13 @@ class HaikuItems:
             return None
         sub = item.content.items[int(n) - 1]
         moved = a.inventory.move_to_inventory(sub)
+        from .item.references import ItemReference
         letter = a.inventory.items.get_letter(moved)
+        # move_to_inventory owns native stack merging and returns the resulting stack.
+        # Bind THAT stack before refreshing; never trust a reused letter afterward.
+        extracted = ItemReference.capture(letter, moved)
         a.inventory.items.update(force=True)
-        # Every forced refresh replaces Item identities, including the extracted object.
-        return next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == letter), None)
+        return extracted.resolve(self._peek)
 
     def _peek(self, ident):
         """Resolve a current public reference without extracting or refreshing anything."""
@@ -628,7 +640,32 @@ class HaikuItems:
 
     @staticmethod
     def _reference_text(item):
-        return re.sub(r' \((?:being worn|weapon in hands?|on (?:left|right) hand)\)', '', item.text or '')
+        from .item.references import reference_text
+        return reference_text(item)
+
+    def _bind_plan_references(self, plan):
+        from .item.references import ItemReference
+        bindings = {}
+        for key in ('letter', 'replace', '_armor_replace_ref', 'water', 'paper', 'bag', 'identify_target'):
+            address = plan.get(key)
+            if address is None:
+                continue
+            item = self._peek(address)
+            if item is None:
+                return False
+            bindings[key] = ItemReference.capture(address, item)
+        address = plan.get('letter', '')
+        if '.' in address:
+            source = address.partition('.')[0]
+            bindings['_source'] = ItemReference.capture(source, self._peek(source))
+        plan['_item_references'] = bindings
+        return True
+
+    def _bound_references_match(self, plan):
+        return all((binding.address == (plan.get('letter', '').partition('.')[0]
+                       if key == '_source' else plan.get(key))) and
+                   binding.resolve(self._peek) is not None
+                   for key, binding in plan.get('_item_references', {}).items())
 
     def _strategic_context(self):
         from . import objects as O
@@ -1152,6 +1189,9 @@ class HaikuItems:
             why = self._refuse(act, item, freeing_accessories + ([replacement] if replacement is not None else []))
             if why is None:
                 p['_expected_item_text'] = self._reference_text(item)
+                if not self._bind_plan_references(p):
+                    a.log('HAIKU refused unresolved compound reference before takeover')
+                    continue
                 out.append(p)
                 if act == 'remove':
                     freeing_accessories.append(item)
@@ -1255,6 +1295,9 @@ class HaikuItems:
                 a.log('HAIKU handback: situation no longer calm; remaining actions abandoned')
                 break
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
+            if not self._bound_references_match(p):
+                a.log('HAIKU refused changed item binding before execution')
+                continue
             # Earlier actions can shift bag indices or reuse freed inventory letters.
             # Refuse stale references before extraction rather than acting on a new item.
             if '_expected_item_text' in p:
@@ -1281,6 +1324,16 @@ class HaikuItems:
             let = a.inventory.items.get_letter(item) if item is not None and item in a.inventory.items else ident[:1]
             if item is None:
                 a.log(f'HAIKU refused {act} {let}: no such item'); continue
+            if '.' in ident and '_item_references' in p:
+                from .item.references import ItemReference
+                # Extraction intentionally changes the primary address and source contents.
+                # Other operands must still match their original approval.
+                p['_item_references']['letter'] = ItemReference.capture(let, item)
+                p['letter'] = let
+                p['_item_references'].pop('_source', None)
+            if not self._bound_references_match(p):
+                a.log('HAIKU handback: compound reference changed during extraction')
+                continue
             pair = self._amulet_swap_pair(p) if 'replace' in p else None
             why = self._refuse(act, item, (pair[1],) if pair else ())
             if why:
@@ -1290,6 +1343,8 @@ class HaikuItems:
                 ok = True
                 equipment_blocker = None
                 before_count = getattr(item, 'count', None)
+                from .item.references import ItemReference
+                acted_on = ItemReference.capture(let, item)
                 if act in ('wear', 'take_off'):
                     from . import objects as O
                     sub = getattr(item.objs[0], 'sub', -1)
@@ -1305,17 +1360,20 @@ class HaikuItems:
                             if outer is None:
                                 continue
                             outer_let = a.inventory.items.get_letter(outer)
+                            outer_ref = ItemReference.capture(outer_let, outer)
                             if not a.inventory.takeoff(outer):
                                 equipment_blocker = a.message
                                 ok = False
                                 break
-                            outer_letters.append(outer_let)
+                            outer_letters.append(outer_ref)
                             a.inventory.items.update(force=True)
                         if ok is not False:
                             item = next((i for i in a.inventory.items
                                          if a.inventory.items.get_letter(i) == let), None)
                             if item is None:
                                 raise AgentPanic('armour disappeared during layer change')
+                            if not self._bound_references_match(p):
+                                raise AgentPanic('item binding changed during armour layer change')
                             if act == 'take_off':
                                 ok = a.inventory.takeoff(item)
                                 if ok is False:
@@ -1332,14 +1390,15 @@ class HaikuItems:
                                              if a.inventory.items.get_letter(i) == let), None)
                                 if item is None:
                                     raise AgentPanic('armour disappeared during slot change')
+                                if not self._bound_references_match(p):
+                                    raise AgentPanic('item binding changed during armour slot change')
                                 if ok is not False and not item.equipped:
                                     ok = a.inventory.wear(item)
                     finally:
                         # Restore inner to outer even if the requested action panicked.
-                        for outer_let in reversed(outer_letters):
+                        for outer_ref in reversed(outer_letters):
                             a.inventory.items.update(force=True)
-                            outer = next((i for i in a.inventory.items
-                                          if a.inventory.items.get_letter(i) == outer_let), None)
+                            outer = outer_ref.resolve(self._peek)
                             if outer is not None and not outer.equipped:
                                 a.inventory.wear(outer)
                 elif act == 'write':
@@ -1405,14 +1464,14 @@ class HaikuItems:
                 a.inventory.items.update(force=True)
                 current = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), None)
                 if act in ('wear', 'put_on'):
-                    ok = current is not None and current.equipped
+                    ok = acted_on.matches(current) and current.equipped
                 elif act == 'wield':
-                    ok = current is not None and a.inventory.items.main_hand is current
+                    ok = acted_on.matches(current) and a.inventory.items.main_hand is current
                 elif act in ('take_off', 'remove'):
-                    ok = current is None or not current.equipped
+                    ok = current is None or (acted_on.matches(current) and not current.equipped)
                 elif act in ('read', 'quaff', 'drop', 'put_in') and before_count is not None:
                     # Cancelled menus/macros are attempts, not successful item use.
-                    ok = current is None or current.count < before_count
+                    ok = current is None or (acted_on.same_stack_kind(current, allow_identification=act == 'read') and current.count < before_count)
                 self.__dict__.setdefault('_outcomes', []).append({
                     't': int(a.blstats.time), 'action': act, 'item': item.text,
                     'verified_equipment_result': bool(ok) if act in ('wear', 'put_on', 'wield', 'take_off', 'remove') else None,
