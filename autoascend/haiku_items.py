@@ -825,6 +825,12 @@ class HaikuItems:
                     ('bag' in p and not isinstance(p['bag'], str)):
                 a.log('HAIKU refused malformed action before takeover')
                 continue
+            reason = p.get('why', '')
+            if isinstance(reason, str) and re.search(
+                    r'\b(?:choosing no action|recommendation is to skip|better to hold|'
+                    r'return(?:ing)? (?:an? )?empty (?:actions )?list)\b', reason, re.I):
+                a.log('HAIKU refused contradictory abstention before takeover')
+                continue
             self._normalize(p)
             if p.get('action') == 'put_in' and self._checked_bag(p) is None:
                 a.log('HAIKU refused put_in before takeover: no checked, unlocked bag')
