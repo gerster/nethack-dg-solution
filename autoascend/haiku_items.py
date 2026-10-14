@@ -115,7 +115,7 @@ def cached_system():
     text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
     text += "\n" + ITEM_STRATEGY
     text += "\nBurden status codes: 0=unencumbered, 1=burdened, 2=stressed, 3=strained, 4=overtaxed, 5=overloaded."
-    text += "\nBracketed bot-known types are inferred from public observations, not hidden engine truth."
+    text += "\nBracketed bot-known types are inferred from public observations, not hidden engine truth. Public possible types are alternatives, not confirmed properties."
     text += "\nArmour-only MC excludes rings/divine protection. Recent outcomes are history; current facts take precedence."
     if jf_config.HAIKU_HIGH_VALUE_ONLY:
         text += "\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items."
@@ -157,6 +157,11 @@ class HaikuItems:
             # Agent knowledge learned from game observations, never a native-memory probe.
             if item is not None and item.is_unambiguous() and item.object.name not in text:
                 text += f' [bot-known type: {item.object.name}]'
+            elif item is not None and not item.is_unambiguous() and item.category in \
+                    (nh.RING_CLASS, nh.AMULET_CLASS, nh.WAND_CLASS, nh.POTION_CLASS):
+                names = sorted({obj.name for obj in item.objs})
+                if 1 < len(names) <= 6:
+                    text += ' [public possible types: ' + ', '.join(names) + ']'
             return text
         out = [(l, describe(by_letter.get(l), s)) for l, s in zip(lets, strs) if s]
         for it in self.agent.inventory.items:
