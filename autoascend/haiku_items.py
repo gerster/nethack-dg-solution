@@ -370,8 +370,12 @@ class HaikuItems:
             return False
         ref, expected = pending
         old = self._peek(ref)
-        if any(i.category == nh.AMULET_CLASS and i.equipped for i in self.agent.inventory.items):
-            self._amulet_restore = None
+        worn = [i for i in self.agent.inventory.items if i.category == nh.AMULET_CLASS and i.equipped]
+        if worn:
+            # REMOVE may have been interrupted before inventory refresh. Do not
+            # erase recovery merely because the old public snapshot still says worn.
+            if any(i is not old for i in worn):
+                self._amulet_restore = None
             return False
         if old is None or self._reference_text(old) != expected:
             self._amulet_restore = None
@@ -383,6 +387,11 @@ class HaikuItems:
         if not self.amulet_recovery_ready():
             return False
         ref, expected = self._amulet_restore
+        self._amulet_restore_attempts = getattr(self, '_amulet_restore_attempts', 0) + 1
+        if self._amulet_restore_attempts > 3:
+            self._amulet_restore = None
+            self.agent.log('HAIKU amulet restoration stopped after three failed attempts')
+            return False
         self._amulet_command(A.Command.PUTON, ref, 'What do you want to put on?')
         old = self._peek(ref)
         restored = old is not None and self._reference_text(old) == expected and old.equipped
@@ -399,6 +408,7 @@ class HaikuItems:
             return False
         # Record before REMOVE: emergency callbacks can interrupt its return.
         self._amulet_restore = (p['replace'], p['_expected_replace_text'])
+        self._amulet_restore_attempts = 0
         try:
             if not self._amulet_command(A.Command.REMOVE, p['replace'], 'What do you want to remove?'):
                 return False
