@@ -336,6 +336,18 @@ class HaikuItems:
 
     WRITE_COSTS = {'identify': 14, 'enchant armor': 16, 'enchant weapon': 16, 'remove curse': 16}
 
+    def _armor_replace_pair(self, p):
+        refs = (p.get('letter'), p.get('replace'))
+        if p.get('action') != 'wear' or not all(isinstance(r, str) and re.fullmatch('[A-Za-z]', r) for r in refs) or refs[0] == refs[1]:
+            return None
+        target, old = (self._peek(r) for r in refs)
+        if target is None or old is None or not target.is_armor() or not old.is_armor() or \
+                target.equipped or not old.equipped or old.status == Item.CURSED:
+            return None
+        if target.objs[0].sub != old.objs[0].sub or self._refuse('wear', target) is not None:
+            return None
+        return target, old
+
     def _amulet_swap_pair(self, p):
         refs = (p.get('letter'), p.get('replace'))
         if p.get('action') != 'put_on' or not all(isinstance(r, str) and re.fullmatch('[A-Za-z]', r) for r in refs) or refs[0] == refs[1]:
@@ -986,6 +998,13 @@ class HaikuItems:
                 continue
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
             replacement = None
+            if 'replace' in p and act == 'wear':
+                pair = self._armor_replace_pair(p)
+                if pair is None:
+                    a.log('HAIKU refused armor replacement before takeover: prerequisites')
+                    continue
+                p['_armor_replace_ref'] = p.pop('replace')
+                p['_expected_armor_replace_text'] = self._reference_text(pair[1])
             if 'replace' in p:
                 pair = self._amulet_swap_pair(p)
                 if pair is None:
@@ -1129,6 +1148,11 @@ class HaikuItems:
                 current = self._peek(ident)
                 if current is None or self._reference_text(current) != p['_expected_item_text']:
                     a.log(f'HAIKU refused {act} {ident}: reference changed since preflight')
+                    continue
+            if '_armor_replace_ref' in p:
+                old = self._peek(p['_armor_replace_ref'])
+                if old is None or not old.equipped or self._reference_text(old) != p['_expected_armor_replace_text']:
+                    a.log('HAIKU refused armor replacement: worn reference changed')
                     continue
             try:
                 item = self._resolve(ident)
