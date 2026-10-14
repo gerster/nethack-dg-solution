@@ -880,6 +880,50 @@ class Inventory:
         return self.eat(item, quaff=True, smart=smart)
 
     def eat(self, item, quaff=False, smart=True):
+        # eat.c:1481-1502: only a wielded opener speeds tin opening. Slow
+        # opening is stopped by adjacent attackers (allmain.c:374-395).
+        # Use carried, publicly non-cursed gear; preserve the old weapon and
+        # normal update callbacks so combat can still preempt the meal.
+        opener = None
+        old = self.items.main_hand
+        if (not quaff and item in self.items.all_items
+                and item.is_unambiguous() and item.object.name == 'tin'
+                and not self.agent.character.prop.polymorph
+                and (old is None or re.search(r'\b(?:uncursed|blessed)\b', old.text))):
+            opener = next((i for i in self.items.all_items
+                           if i.is_unambiguous() and i.object.name == 'tin opener'
+                           and re.search(r'\b(?:uncursed|blessed)\b', i.text)), None)
+        if opener is None or opener is old:
+            return self._eat(item, quaff=quaff, smart=smart)
+
+        # Inventory refresh replaces Item instances. Resolve the saved letters
+        # only while their public identity (excluding equipment suffix) matches.
+        def identity(i):
+            return re.sub(r' \((?:weapon in hands?|alternate weapon; not wielded)\)', '', i.text)
+
+        saved = [(self.items.get_letter(i), identity(i)) for i in (opener, item, old) if i is not None]
+
+        def resolve(index):
+            letter, expected = saved[index]
+            return next((i for i in self.items.all_items
+                         if self.items.get_letter(i) == letter and identity(i) == expected), None)
+
+        try:
+            if not self.wield(opener, smart=False):
+                return False
+            self.agent.log('TIN using known-safe carried opener')
+            current_tin = resolve(1)
+            if current_tin is None:
+                return False
+            return self._eat(current_tin, quaff=quaff, smart=smart)
+        finally:
+            current_opener = resolve(0)
+            if current_opener is not None and self.items.main_hand is current_opener:
+                previous = resolve(2) if old is not None else None
+                if old is None or previous is not None:
+                    self.wield(previous, smart=False)
+
+    def _eat(self, item, quaff=False, smart=True):
         if not quaff and item.is_corpse() and self.agent.character.role == Character.MONK and \
                 ord(MON.permonst(item.monster_id).mlet) not in \
                 [MON.S_BLOB, MON.S_JELLY, MON.S_FUNGUS]:
