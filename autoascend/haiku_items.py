@@ -761,6 +761,17 @@ class HaikuItems:
             raise ValueError('missing actions in final response')
         return decoded
 
+    def record_interruption(self, error):
+        action = getattr(self, '_interrupted_action', None)
+        if action is None:
+            return
+        outcome = dict(action, t=int(getattr(self.agent.blstats, 'time', 0)),
+                       interrupted=type(error).__name__, stage=getattr(self, '_execution_stage', 'unknown'),
+                       verified_equipment_result=None, verified_inventory_result=None,
+                       message=(getattr(self, '_native_action_message', None) or '')[:240])
+        self._outcomes = (getattr(self, '_outcomes', []) + [outcome])[-4:]
+        self.agent.log('HAIKU interrupted outcome retained; result unverified')
+
     def _record_decision(self, prompt, plan, response):
         """Public game-view evidence for offline decision audit; never API credentials or engine memory."""
         try:
@@ -1181,6 +1192,8 @@ class HaikuItems:
                 if old is None or not old.equipped or self._reference_text(old) != p['_expected_armor_replace_text']:
                     a.log('HAIKU refused armor replacement: worn reference changed')
                     continue
+            self._interrupted_action = {"action": act, "ref": ident}
+            self._native_action_message = None
             self._execution_stage = f"resolve {act} {ident}"
             try:
                 item = self._resolve(ident)
@@ -1287,6 +1300,7 @@ class HaikuItems:
                             if 'What do you want to read?' in (a.single_message or a.message):
                                 self._execution_stage = f"read selection {let}"
                                 a.type_text(let)
+                                self._native_action_message = a.message
                                 self._execution_stage = f"read selected {let}"
                             else:
                                 a.step(A.Command.ESC)
