@@ -46,6 +46,9 @@ Rules that matter (NetHack 3.6.7 source):
   work fully even when cursed (do_wear.c Ring_on / youprop.h: the property ignores BUC) and are worn permanently anyway
   -- put them on cursed or not. Regeneration, hunger, conflict and teleportation rings stay off. Nothing else cursed.
 - Protection rings of ANY enchantment also add +1 magic cancellation (MC), capped at 3, without stacking.
+  AC is lower-is-better: a worn -1 protection ring raises AC by 1; removing it lowers AC by 1.
+  Do not describe removing negative protection as an AC loss. Evaluate that AC improvement separately
+  from losing its possible MC bonus; keeping it can still be worthwhile for MC, not for AC.
   Negative protection worsens AC but can still improve MC; do not toggle blindly. Skip nonpositive protection
   when worn armour already provides MC3. Other known nonpositive stat/damage/accuracy rings give no benefit.
 - Never drop or put on unidentified rings/amulets; keep escape items (teleportation, digging, levitation, unicorn horn).
