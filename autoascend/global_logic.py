@@ -1212,7 +1212,7 @@ class GlobalLogic:
             did = hi.execute(plan)
             self.agent.log(f'HAIKU handoff completed: {did} actions')
         except Exception as error:
-            self.agent.log(f'HAIKU handoff interrupted: {type(error).__name__}')
+            self.agent.log(f'HAIKU handoff interrupted: {type(error).__name__}; stage={getattr(hi, "_execution_stage", "unknown")}')
             raise
         finally:
             self.agent._haiku_item_transaction = previous

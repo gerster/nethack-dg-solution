@@ -1181,6 +1181,7 @@ class HaikuItems:
                 if old is None or not old.equipped or self._reference_text(old) != p['_expected_armor_replace_text']:
                     a.log('HAIKU refused armor replacement: worn reference changed')
                     continue
+            self._execution_stage = f"resolve {act} {ident}"
             try:
                 item = self._resolve(ident)
             except (AgentPanic, AssertionError) as e:
@@ -1197,6 +1198,7 @@ class HaikuItems:
             if why:
                 a.log(f'HAIKU refused {act} {item.text!r}: {why}'); continue
             try:
+                self._execution_stage = f"execute {act} {let}"
                 ok = True
                 equipment_blocker = None
                 before_count = getattr(item, 'count', None)
@@ -1280,11 +1282,15 @@ class HaikuItems:
                     a._haiku_identify_target = (target_ref, p['_expected_identify_text']) if target_ref else None
                     try:
                         with a.atom_operation():
+                            self._execution_stage = f"read command {let}"
                             a.step(A.Command.READ)
                             if 'What do you want to read?' in (a.single_message or a.message):
+                                self._execution_stage = f"read selection {let}"
                                 a.type_text(let)
+                                self._execution_stage = f"read selected {let}"
                             else:
                                 a.step(A.Command.ESC)
+                            self._execution_stage = f"read follow-up {let}"
                             self._follow_up(A)
                     finally:
                         a._haiku_identify_target = previous
