@@ -5307,6 +5307,8 @@ class Agent:
                 and not (self.blstats.hunger_state >= Hunger.WEAK and self._eat_before_praying()):
             yield False
         for item in self.edible_carried_food():
+            if self.inventory.interrupted_tin_blocked(item):
+                continue
             yield True
             self.inventory.eat(item)
             return

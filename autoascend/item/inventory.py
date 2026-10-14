@@ -879,20 +879,34 @@ class Inventory:
     def quaff(self, item, smart=True):
         return self.eat(item, quaff=True, smart=smart)
 
+    def _safe_tin_opener(self, item):
+        old = self.items.main_hand
+        if (item in self.items.all_items and item.is_unambiguous()
+                and item.object.name == 'tin' and not self.agent.character.prop.polymorph
+                and (old is None or old.status != Item.CURSED)):
+            return next((i for i in self.items.all_items
+                         if i.is_unambiguous() and i.object.name == 'tin opener'
+                         and re.search(r'\b(?:uncursed|blessed)\b', i.text)), None)
+        return None
+
+    def interrupted_tin_blocked(self, item):
+        """Retry slow interrupted opening after moving or clearing nearby attackers."""
+        if not item.is_unambiguous() or item.object.name != 'tin':
+            return False
+        bl = self.agent.blstats
+        where = (bl.dungeon_number, bl.level_number, bl.y, bl.x)
+        failure = getattr(self.agent, '_interrupted_tin_at', None)
+        return (failure == (self.items.get_letter(item), item.text, where)
+                and self._safe_tin_opener(item) is None
+                and self.agent._mobile_hostile_adjacent(radius=2))
+
     def eat(self, item, quaff=False, smart=True):
         # eat.c:1481-1502: only a wielded opener speeds tin opening. Slow
         # opening is stopped by adjacent attackers (allmain.c:374-395).
         # Use carried, publicly non-cursed gear; preserve the old weapon and
         # normal update callbacks so combat can still preempt the meal.
-        opener = None
         old = self.items.main_hand
-        if (not quaff and item in self.items.all_items
-                and item.is_unambiguous() and item.object.name == 'tin'
-                and not self.agent.character.prop.polymorph
-                and (old is None or old.status != Item.CURSED)):
-            opener = next((i for i in self.items.all_items
-                           if i.is_unambiguous() and i.object.name == 'tin opener'
-                           and re.search(r'\b(?:uncursed|blessed)\b', i.text)), None)
+        opener = self._safe_tin_opener(item) if not quaff else None
         if opener is None or opener is old:
             return self._eat(item, quaff=quaff, smart=smart)
 
@@ -991,6 +1005,15 @@ class Inventory:
                 while re.search(r'There (is|are) .* here; eat (it|one)\?', self.agent.message):
                     self.agent.type_text('n')
                 self.agent.type_text(letter)
+                if not quaff and item.is_unambiguous() and item.object.name == 'tin' \
+                        and 'You stop opening the tin.' in self.agent.message:
+                    # allmain.c:392-395: nearby attackers stop the occupation.
+                    # Do not let repeated doomed opening preempt survival forever.
+                    bl = self.agent.blstats
+                    self.agent._interrupted_tin_at = (
+                        letter, item.text, (bl.dungeon_number, bl.level_number, bl.y, bl.x))
+                    self.agent.log('TIN interrupted opening; wait for clear space or safe opener')
+                    return False
                 return True
 
             elif item in self.items_below_me:
