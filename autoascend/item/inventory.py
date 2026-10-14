@@ -891,7 +891,7 @@ class Inventory:
 
     def interrupted_tin_blocked(self, item):
         """Retry slow interrupted opening after moving or clearing nearby attackers."""
-        if not item.is_unambiguous() or item.object.name != 'tin':
+        if item not in self.items.all_items or not item.is_unambiguous() or item.object.name != 'tin':
             return False
         bl = self.agent.blstats
         where = (bl.dungeon_number, bl.level_number, bl.y, bl.x)

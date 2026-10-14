@@ -1763,7 +1763,8 @@ class DiveLogic:
         if os.environ.get("JF_EAT_WHEN_HUNGRY") == "1" and bl.hunger_state >= Hunger.HUNGRY:
             # (ours) resting on Elbereth is the safe moment to eat; the rest loop never let the (lower-priority) eating
             # strategy run, and bots fainted on their Elbereth square with food rations in the pack
-            food = agent.edible_carried_food()
+            food = [i for i in agent.edible_carried_food()
+                    if not agent.inventory.interrupted_tin_blocked(i)]
             if food:
                 agent.log(f'ELBERETH rest: eating {food[0].text!r} while the monsters keep away')
                 agent.inventory.eat(food[0])

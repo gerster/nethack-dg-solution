@@ -3707,7 +3707,8 @@ class Agent:
                 # Dlvl 3 with a food ration in the pack between eyes at (6,44) and (6,46). Eat what we carry
                 # when Hungry; else take the freeze (~100 turns, nothing else in view) rather than wait forever
                 bl = self.blstats
-                food = self.edible_carried_food()
+                food = [i for i in self.edible_carried_food()
+                        if not self.inventory.interrupted_tin_blocked(i)]
                 if food and bl.hunger_state >= Hunger.HUNGRY:
                     self.log(f'FEYE_UNSTICK eating {food[0].text!r} between floating eyes')
                     self.inventory.eat(food[0])
