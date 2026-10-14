@@ -1777,6 +1777,26 @@ class Inventory:
         return sum(self.BUY_FOOD_NUTRITION.get(item.object.name, 0) * item.count
                    for item in self.agent.edible_carried_food() if item.is_unambiguous())
 
+    def _look_at_shop_food(self, y, x):
+        agent = self.agent
+        level = agent.current_level()
+        inspected = False
+        try:
+            agent.go_to(y, x)
+            if agent.current_level() is not level or (agent.blstats.y, agent.blstats.x) != (y, x):
+                return False
+            self.get_items_below_me()
+            level.__dict__.setdefault('shop_food_looked', set()).add((y, x))
+            agent.log(f'SHOP food price inspected at {(y, x)} after arrival')
+            inspected = True
+            return True
+        except (AgentPanic, AssertionError):
+            agent.log(f'SHOP food inspection interrupted at {(y, x)}: remains available to retry')
+            return False
+        finally:
+            if not inspected:
+                level.__dict__.setdefault('shop_food_retry_after', {})[(y, x)] = agent.blstats.time + 50
+
     def _food_for_sale(self, dis):
         level = self.agent.current_level()
         gold = self.agent.blstats.gold
@@ -2133,20 +2153,17 @@ class Inventory:
             looked = level.__dict__.setdefault('shop_food_looked', set())
             cands = []
             for y, x in zip(*(level.shop_interior & (level.item_count > 0)).nonzero()):
-                if (y, x) in looked or dis[y, x] == -1 or int(level.shop_type[y, x]) not in self._FOOD_SHOPS:
+                if (y, x) in looked or dis[y, x] == -1 or int(level.shop_type[y, x]) not in self._FOOD_SHOPS or \
+                        level.__dict__.get('shop_food_retry_after', {}).get((y, x), -1) > bl.time:
                     continue
                 if any(i.category == nh.FOOD_CLASS and not i.price for i in (level.items[y, x] or [])):
                     cands.append((int(dis[y, x]), int(y), int(x)))
             if cands and len(looked) < 30:
                 _, y, x = min(cands)
-                looked.add((y, x))
                 yield True
-                if len(looked) == 1:
+                if not looked:
                     agent.log(f'SHOP looking at the food for sale ({len(cands)} unpriced food squares, gold {bl.gold})')
-                try:
-                    agent.go_to(y, x)
-                except (AgentPanic, AssertionError):
-                    pass
+                self._look_at_shop_food(y, x)
                 return
         if target is None:
             si = level.shop_interior
