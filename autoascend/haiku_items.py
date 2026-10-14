@@ -114,6 +114,8 @@ A guard-approved wear action is not proof that unknown-BUC worn armor can be rem
 Public BUC unknown stays unknown even if internal scoring assumes uncursed; a failed removal
 can reveal a curse. Never promise to remove a cursed item without an actual curse-removal method.
 An occupied noncursed slot is not automatically impossible; require a real improvement to swap.
+For an armor replacement, choose wear on the new armor directly. Do not take off the old
+armor as a separate consultation: the wear executor handles that prerequisite and layers.
 Supported dip format: {"action":"dip","letter":"<target letter>","water":"<holy water letter>","why":"..."}.
 Both items must be in the main pack and match the candidate menu. Holy water uncurses a cursed target;
 it blesses an uncursed target. A cursed target needs a second dip to become blessed. Prefer freeing
@@ -985,6 +987,13 @@ class HaikuItems:
         if not isinstance(plan, list):
             a.log('HAIKU refused malformed plan before takeover')
             return out
+        if jf_config.HAIKU_SELECTIVE and len(plan) >= 2 and all(isinstance(p, dict) for p in plan[:2]) and \
+                plan[0].get('action') == 'take_off' and plan[1].get('action') == 'wear':
+            combined = dict(plan[1], replace=plan[0].get('letter'))
+            if self._armor_replace_pair(combined) is None:
+                a.log('HAIKU refused incomplete armor replacement pair before takeover')
+                return []
+            plan = [combined]
         for p in plan[:1 if jf_config.HAIKU_SELECTIVE else 8]:
             if not isinstance(p, dict) or not isinstance(p.get('action'), str) or \
                     not isinstance(p.get('letter'), str) or \
