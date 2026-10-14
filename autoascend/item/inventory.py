@@ -898,7 +898,20 @@ class Inventory:
         failure = getattr(self.agent, '_interrupted_tin_at', None)
         return (failure == (self.items.get_letter(item), item.text, where)
                 and self._safe_tin_opener(item) is None
-                and self.agent._mobile_hostile_adjacent(radius=2))
+                and self._tin_mobile_hostile_nearby())
+
+    def _tin_mobile_hostile_nearby(self):
+        # Native occupations check proximity, not path reachability
+        # (hack.c:2882-2901). Do not invoke BFS during food candidate checks.
+        bl = self.agent.blstats
+        mt = self.agent.monster_tracker
+        mask = mt.monster_mask & ~mt.peaceful_monster_mask
+        y0, x0 = max(0, bl.y - 2), max(0, bl.x - 2)
+        for dy, dx in zip(*mask[y0:bl.y + 3, x0:bl.x + 3].nonzero()):
+            glyph = self.agent.glyphs[y0 + dy, x0 + dx]
+            if not MON.is_monster(glyph) or MON.permonst(glyph).mmove > 3:
+                return True
+        return False
 
     def eat(self, item, quaff=False, smart=True):
         # eat.c:1481-1502: only a wielded opener speeds tin opening. Slow
