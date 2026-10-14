@@ -216,7 +216,7 @@ class Inventory:
             return False
 
         if (self.items.main_hand is not None and self.items.main_hand.status == Item.CURSED) or \
-                (item is not None and item.objs[0].bi and self.items.off_hand is not None):
+                (item is not None and getattr(item.objs[0], 'bi', False) and self.items.off_hand is not None):
             return False
 
         with self.agent.atom_operation():
@@ -889,7 +889,7 @@ class Inventory:
         if (not quaff and item in self.items.all_items
                 and item.is_unambiguous() and item.object.name == 'tin'
                 and not self.agent.character.prop.polymorph
-                and (old is None or re.search(r'\b(?:uncursed|blessed)\b', old.text))):
+                and (old is None or old.status != Item.CURSED)):
             opener = next((i for i in self.items.all_items
                            if i.is_unambiguous() and i.object.name == 'tin opener'
                            and re.search(r'\b(?:uncursed|blessed)\b', i.text)), None)
