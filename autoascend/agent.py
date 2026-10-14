@@ -1204,6 +1204,18 @@ class Agent:
                 level.shop_type[mask] = shop_type
             level.shop_interior[mask & ~utils.dilate(entry, radius=1, with_diagonal=False)] = True
 
+    @staticmethod
+    def _corpse_species_ok(name):
+        # Named monsters can have lowercase names; only native species names
+        # are valid for species-based corpse age tracking (monnam.c x_monnam).
+        if not name or (name[0].isupper() and not jf_config.KILL_NAME_FIX):
+            return False
+        try:
+            pm = MON.permonst(MON.from_name(name))
+            return not (pm.geno & 0x1000)  # G_UNIQ (monflag.h)
+        except AssertionError:
+            return False
+
     def _update_level_corpses(self):
         # (2026-10-09, character_improvement.md #1) names have hyphens (Woodland-elf, Uruk-hai, orc-captain, elf-lord):
         # without '-' in the class those kills were never recorded -- 2980 elf/orc kills, 0 meals in disc100/101
@@ -1217,17 +1229,7 @@ class Agent:
                           mnames))
         # a capitalised name is a pet's name or a unique ('You kill Fido!') -- unless it is a real species name
         # (Woodland-elf, Green-elf, Grey-elf, Uruk-hai, Mordor orc, Elvenking) of a non-unique monster
-        def _species_ok(name):
-            if name[0].lower() == name[0]:
-                return True
-            if not jf_config.KILL_NAME_FIX:
-                return False
-            try:
-                pm = MON.permonst(MON.from_name(name))
-                return not (pm.geno & 0x1000)   # G_UNIQ (monflag.h)
-            except Exception:  # noqa: BLE001
-                return False
-        mnames = list(filter(_species_ok, mnames))
+        mnames = list(filter(self._corpse_species_ok, mnames))
 
         level = self.current_level()
 
