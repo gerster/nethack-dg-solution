@@ -86,6 +86,12 @@ ITEM_STRATEGY = """Item strategy priorities, in order:
    Blessed raises all increasable attributes, uncursed tries one, cursed raises none; fixed abilities
    or attribute caps can prevent gains. Unknown BUC is not guaranteed noncursed. Consider blessing
    for more value only when actual holy water is available; do not invent caps or fixed abilities.
+   Full healing can convert surplus into max HP: healing overflow gives +8 blessed, +4 uncursed,
+   +0 cursed max HP (400 healing); extra healing overflow gives +5/+2/+0. Full HP does not
+   erase this benefit. Compare it with retaining emergency healing; do not spend the only
+   reserve merely for HP growth. Unknown BUC gives no guaranteed bonus. While polymorphed,
+   overflow raises that temporary form's max HP, not the normal body's. Blessing may improve
+   value only with actual available holy water; never invent a reserve or need to consume all.
 4. Preserve consumable options. Do not drink scarce emergency healing merely because HP is full and
    quaffing is legal. Distinguish a current benefit from hypothetical future usefulness. Keep dangerous
    unidentified consumables for identification; do not experiment blindly.
