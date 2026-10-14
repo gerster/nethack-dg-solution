@@ -887,7 +887,7 @@ class HaikuItems:
                 return 'cursed gloves block ring access'
             main = getattr(items, 'main_hand', None)
             if main is not None and main.status == Item.CURSED:
-                both = bool(main.objs[0].bi)
+                both = bool(getattr(main.objs[0], 'bi', False))
                 left_full = any(i.equipped and i.category == nh.RING_CLASS and 'left' in i.text and
                                 all(i is not freed for freed in freeing_accessories) for i in items)
                 if both or (act == 'put_on' and left_full) or \
@@ -961,10 +961,14 @@ class HaikuItems:
         # (disc149: Haiku wielded daggers 11x, pick-axes 10x, a mattock 5x, some over Excalibur) never a weapon downgrade:
         # daggers/knives/picks/mattocks are not the main weapon, and nothing with lower base damage than the wielded one
         if act == 'wield':
+            # Ordinary tools lack weapon fields; WepTool retains bimanual/damage.
+            # obj.h:194-196; wield.c:154-157; do_wear.c:1745-1751.
+            if not hasattr(item.objs[0], 'sdam'):
+                return 'not a combat weapon'
             current_weapon = self.agent.inventory.items.main_hand
             if current_weapon is not None and current_weapon.status == Item.CURSED and current_weapon is not item:
                 return 'cursed wielded weapon blocks switching; uncurse first'
-            if item.objs[0].bi and getattr(self.agent.inventory.items, 'off_hand', None) is not None:
+            if getattr(item.objs[0], 'bi', False) and getattr(self.agent.inventory.items, 'off_hand', None) is not None:
                 return 'worn shield blocks two-handed weapon'
             t = item.text or ''
             if any(k in t for k in ('dagger', 'knife', 'pick-axe', 'mattock')):
@@ -1003,7 +1007,7 @@ class HaikuItems:
                 if risk_reason is not None:
                     return risk_reason
             main = self.agent.inventory.items.main_hand
-            if act == 'wear' and sub == O.ARM_SHIELD and main is not None and main.objs[0].bi:
+            if act == 'wear' and sub == O.ARM_SHIELD and main is not None and getattr(main.objs[0], 'bi', False):
                 return 'two-handed weapon blocks shield'
             if sub == O.ARM_GLOVES and main is not None and main.status == Item.CURSED:
                 return 'welded weapon blocks gloves'
