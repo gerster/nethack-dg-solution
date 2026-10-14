@@ -93,6 +93,10 @@ ITEM_STRATEGY = """Item strategy priorities, in order:
 Evaluate the whole inventory, including bag contents, as a resource portfolio. Compare each action
 with keeping the item. A guard-approved action is only legal, not necessarily valuable. Use current
 public facts; do not invent intrinsics, curse status, charges, terrain or future access to shops/altars.
+Every object in actions is a command, even if its why says skip or hold. If you reject a choice,
+return an empty actions list; never include that rejected choice as an executable action.
+Wear can remove replaceable worn armor and outer layers automatically, then restore outer layers.
+An occupied noncursed slot is not automatically impossible; require a real improvement to swap.
 Supported dip format: {"action":"dip","letter":"<target letter>","water":"<holy water letter>","why":"..."}.
 Both items must be in the main pack and match the candidate menu. Holy water uncurses a cursed target;
 it blesses an uncursed target. A cursed target needs a second dip to become blessed. Prefer freeing
