@@ -382,6 +382,32 @@ class HaikuItems:
         upper = max((max(getattr(o, 'can', 0) for o in i.objs) for i in worn), default=0)
         return lower, upper
 
+    @staticmethod
+    def _armor_ac_with_public_erosion(item):
+        # ARM_BONUS, hack.h:489-491. Item.get_ac omits greatest_erosion.
+        text = item.text or ''
+        damage = max((3 if match.group(1) == 'thoroughly ' else 2 if match.group(1) == 'very ' else 1
+                      for match in re.finditer(r'\b(thoroughly |very )?(?:rusty|corroded|burnt|rotted)\b', text)), default=0)
+        return item.get_ac() + min(damage, 10 - item.object.ac)
+
+    def _uncertain_armor_swap_refusal(self, item, worn):
+        if worn is None or not item.is_unambiguous() or not worn.is_unambiguous():
+            return None
+        uncertain = item.modifier is None or not re.search(r'\b(?:uncursed|blessed)\b', item.text or '')
+        if not uncertain:
+            return None
+        # Distinct magical properties remain strategic choices for Haiku.
+        if getattr(item.object, 'mgc', 0) and item.object.name != worn.object.name:
+            return None
+        if min(getattr(o, 'can', 0) for o in item.objs) > self._armor_mc_range()[1]:
+            return None
+        if worn.modifier is None:
+            return 'uncertain armour swap needs known current enchantment'
+        gain = self._armor_ac_with_public_erosion(worn) - self._armor_ac_with_public_erosion(item)
+        if gain < 2:
+            return 'uncertain armour swap lacks 2 AC or a new MC/property benefit'
+        return None
+
     def _resolve(self, ident):
         """an inventory letter or '<bag letter>.<n>' -> Item (bag contents come out of the bag first)"""
         a = self.agent
@@ -710,6 +736,10 @@ class HaikuItems:
                          getattr(i.objs[0], 'sub', None) == sub), None)
             if act == 'wear' and same is not None and same.status == Item.CURSED:
                 return f'slot holds cursed {same.text!r}'
+            if act == 'wear':
+                risk_reason = self._uncertain_armor_swap_refusal(item, same)
+                if risk_reason is not None:
+                    return risk_reason
             main = self.agent.inventory.items.main_hand
             if act == 'wear' and sub == O.ARM_SHIELD and main is not None and main.objs[0].bi:
                 return 'two-handed weapon blocks shield'
