@@ -86,6 +86,8 @@ ITEM_STRATEGY = """Item strategy priorities, in order:
 4. Preserve consumable options. Do not drink scarce emergency healing merely because HP is full and
    quaffing is legal. Distinguish a current benefit from hypothetical future usefulness. Keep dangerous
    unidentified consumables for identification; do not experiment blindly.
+   Confuse monster is situational melee preparation, not a permanent upgrade. A cursed copy can
+   confuse you; do not call unknown-BUC copies harmless. Save it for a concrete tactical purpose.
 5. Relieve actual burden or slot pressure by removing low-value redundant gear first. Plain sacks do
    not reduce weight; a bag of holding can. Avoid accumulating spare heavy armour and weapons that
    neither improve equipment nor solve an upcoming need. Do not discard the sole digging tool or
@@ -678,7 +680,7 @@ class HaikuItems:
         # Strategy experiment, off by default. read.c:1450-1477 provides light/detection,
         # not permanent character improvement. Low-value turns still interrupt current plans.
         if jf_config.HAIKU_HIGH_VALUE_ONLY:
-            if act == 'read' and name in ('light', 'gold detection', 'food detection', 'monster detection'):
+            if act == 'read' and name in ('light', 'gold detection', 'food detection', 'monster detection', 'confuse monster'):
                 return 'high-value mode keeps situational scroll'
             if act == 'drop' and self.agent.blstats.carrying_capacity == 0 and \
                     self.agent.inventory.items.free_slots() >= 4:
