@@ -442,11 +442,17 @@ class HaikuItems:
 
     def _strategic_context(self):
         a = self.agent
-        accessible, stored, unchecked = [], [], []
+        accessible, stored, unchecked, armor = [], [], [], []
         for item in a.inventory.items:
             letter = a.inventory.items.get_letter(item)
             if item.category == nh.FOOD_CLASS:
                 accessible.append({'ref': letter, 'text': item.text, 'count': item.count})
+            if item.category == nh.ARMOR_CLASS and item.is_unambiguous():
+                armor.append({'ref': letter, 'type': item.object.name, 'worn': bool(item.equipped),
+                              'slot': int(item.object.sub), 'enchantment': item.modifier,
+                              'ac_delta_if_worn': int(self._armor_ac_with_public_erosion(item)),
+                              'ac_estimate_assumes_plus_zero': item.modifier is None,
+                              'armor_mc': int(getattr(item.object, 'can', 0))})
             if item.is_container():
                 if item.content is None or item.content.locked:
                     unchecked.append(letter)
@@ -462,6 +468,8 @@ class HaikuItems:
                 'game_discovered_scroll_recipes': sorted(recipes) if recipes is not None else None,
                 'recipe_observation_step': getattr(manager, 'discovery_observed_step', None), 'confirmed_message_tracked_properties': tracked,
                 'food_accessible': accessible, 'food_in_checked_bags': stored,
+                'public_armor_comparisons': armor,
+                'armor_comparison_limits': 'AC delta is lower-is-better and includes public erosion. Unknown enchantment is estimated as +0, not guaranteed. Armor MC uses the maximum worn value, not a sum; properties and BUC still require separate assessment.',
                 'unchecked_or_locked_bags': unchecked,
                 'limits': 'Omitted properties are unknown, not absent. Food counts are not nutrition; corpses may be unsafe.'}
 
