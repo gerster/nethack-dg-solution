@@ -1011,6 +1011,10 @@ class HaikuItems:
                 a.log('HAIKU refused put_in before takeover: no checked, unlocked bag')
                 continue
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
+            if act == 'take_off' and isinstance(reason, str) and re.search(
+                    r'\b(?:swap(?:ped|ping)?|replace(?:ment|d)?|prerequisite|then\s+wear|make room)\b', reason, re.I):
+                a.log('HAIKU refused standalone replacement removal: choose wear on the new armor')
+                continue
             replacement = None
             if 'replace' in p and act == 'wear':
                 pair = self._armor_replace_pair(p)
