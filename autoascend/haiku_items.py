@@ -462,10 +462,19 @@ class HaikuItems:
         return re.sub(r' \((?:being worn|weapon in hands?|on (?:left|right) hand)\)', '', item.text or '')
 
     def _strategic_context(self):
+        from . import objects as O
         a = self.agent
         accessible, stored, unchecked, armor = [], [], [], []
+        gear_properties = []
+        properties = {O.ANTIMAGIC: 'magic resistance', O.REFLECTING: 'reflection',
+                      O.FREE_ACTION: 'free action', O.SLOW_DIGESTION: 'slow digestion',
+                      O.POISON_RES: 'poison resistance', O.FIRE_RES: 'fire resistance'}
         for item in a.inventory.items:
             letter = a.inventory.items.get_letter(item)
+            if getattr(item, 'equipped', False) and item.is_unambiguous():
+                property_name = properties.get(getattr(item.object, 'power', None))
+                if property_name is not None:
+                    gear_properties.append({'ref': letter, 'type': item.object.name, 'property': property_name})
             if item.category == nh.FOOD_CLASS:
                 accessible.append({'ref': letter, 'text': item.text, 'count': item.count})
             if item.category == nh.ARMOR_CLASS and item.is_unambiguous():
@@ -490,6 +499,8 @@ class HaikuItems:
                 'recipe_observation_step': getattr(manager, 'discovery_observed_step', None), 'confirmed_message_tracked_properties': tracked,
                 'food_accessible': accessible, 'food_in_checked_bags': stored,
                 'public_armor_comparisons': armor,
+                'known_worn_gear_properties': gear_properties,
+                'gear_property_limits': 'Only selected properties of known equipped item types are listed. Omitted intrinsics, artifact effects and unlisted gear properties are unknown, not absent. Magic resistance, reflection and armor MC are different defenses.',
                 'armor_comparison_limits': 'AC delta is lower-is-better and includes public erosion. Unknown enchantment is estimated as +0, not guaranteed. Armor MC uses the maximum worn value, not a sum; properties and BUC still require separate assessment.',
                 'unchecked_or_locked_bags': unchecked,
                 'limits': 'Omitted properties are unknown, not absent. Food counts are not nutrition; corpses may be unsafe.'}
