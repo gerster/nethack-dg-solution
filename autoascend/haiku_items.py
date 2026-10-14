@@ -226,8 +226,7 @@ class HaikuItems:
         """Pure proposal inspection: never resolve/move an item or query a stateful pathfinder."""
         items = self.agent.inventory.items
         refs = [(items.get_letter(i), i) for i in items]
-        bags = [(items.get_letter(i), i) for i in items if i.is_container() and
-                i.content is not None and not i.content.locked]
+        bags = [(items.get_letter(i), i) for i in items if self._stash_bag_safe(i)]
         for letter, bag in bags:
             refs.extend((f'{letter}.{n}', i) for n, i in enumerate(bag.content.items, 1))
         out = []
@@ -1040,12 +1039,21 @@ class HaikuItems:
                 return 'unidentified or cancellation wand (bag of holding explodes, pickup.c mbag_explodes)'
         return None
 
+    @staticmethod
+    def _stash_bag_safe(bag):
+        if not bag.is_container() or bag.content is None or bag.content.locked:
+            return False
+        # pickup.c:2105-2122,2565-2573: opening a cursed magical bag
+        # can destroy each existing stack. Checked/unlocked is not BUC safety.
+        if any(obj.name == 'bag of holding' for obj in bag.objs):
+            return bool(re.search(r'\b(?:uncursed|blessed)\b', bag.text or ''))
+        return True
+
     def _checked_bag(self, p):
         letter = str(p.get('bag') or '')[:1]
         bag = next((i for i in self.agent.inventory.items
                     if self.agent.inventory.items.get_letter(i) == letter), None)
-        return bag if bag is not None and bag.is_container() and bag.content is not None and \
-            not bag.content.locked else None
+        return bag if bag is not None and self._stash_bag_safe(bag) else None
 
     def executable(self, plan):
         """the plan's actions that would pass the safety filter and resolve to an item, without touching the game
