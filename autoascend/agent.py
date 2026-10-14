@@ -727,6 +727,17 @@ class Agent:
         > other, more possibilities first. None when nothing listed maps to an inventory item."""
         rank = {nh.RING_CLASS: 0, nh.WAND_CLASS: 1, nh.AMULET_CLASS: 2, nh.POTION_CLASS: 3, nh.SCROLL_CLASS: 4}
         listed = {l[0] for l in (self.single_popup or []) if re.match(r'^[a-zA-Z] - ', l)}
+        preference = getattr(self, '_haiku_identify_target', None)
+        if preference:
+            letter, expected_text = preference
+            if letter in listed:
+                from .haiku_items import HaikuItems
+                current = next((it for it in self.inventory.items
+                                if self.inventory.items.get_letter(it) == letter), None)
+                if current is not None and HaikuItems._reference_text(current) == expected_text:
+                    self._haiku_identify_target = None
+                    self.log(f'IDMENU Haiku target {letter!r} matched public reference')
+                    return letter
         best = None
         try:
             for it in self.inventory.items:

@@ -96,6 +96,10 @@ holy water before rubbing; uncurse and bless are separate stages. Rubbing may ta
 and can release a non-wishing djinni. An oil lamp is spent for wishes. Never rub an unknown lamp.
 The existing bot answers any actual wish prompt; do not invent a wish action or claim a wish occurred.
 Other applying, writing and eating are not implemented actions; do not invent them.
+For an identify scroll, choose the item whose identification could change a decision now, rather
+than blindly preferring all rings over all wands. Use optional "identify_target":"<main-pack letter>"
+on the read action, only from its candidate tuple. The bot prefers that still-matching item if visible
+on the identification menu page, then falls back to its normal selection. No invented item types.
 For each chosen action, state its concrete benefit and why doing it now beats retaining the option."""
 
 
@@ -186,6 +190,12 @@ class HaikuItems:
             for act in acts:
                 if self._refuse(act, item) is None:
                     out.append({'action': act, 'letter': ident})
+                    if act == 'read' and item.is_unambiguous() and item.object.name == 'identify':
+                        out.extend({'action': act, 'letter': ident, 'identify_target': ref}
+                                   for ref, candidate in refs if '.' not in ref and candidate is not item and
+                                   candidate.category != nh.COIN_CLASS and
+                                   (not candidate.is_unambiguous() or candidate.status == Item.UNKNOWN or
+                                    (candidate.category == nh.WAND_CLASS and candidate.uses is None)))
             if '.' not in ident and self._refuse('put_in', item) is None:
                 out.extend({'action': 'put_in', 'letter': ident, 'bag': letter} for letter, _ in bags)
         for ident, target in refs:
@@ -674,6 +684,16 @@ class HaikuItems:
                     a.log('HAIKU refused dip before takeover: invalid holy-water pair')
                     continue
                 p['_expected_water_text'] = self._reference_text(pair[1])
+            if 'identify_target' in p:
+                target_ref = p['identify_target']
+                if (act != 'read' or not item.is_unambiguous() or item.object.name != 'identify' or
+                        not isinstance(target_ref, str) or not re.fullmatch(r'[A-Za-z]', target_ref)):
+                    a.log('HAIKU refused invalid identify target before takeover')
+                    continue
+                target = self._peek(target_ref)
+                if target is None or target is item:
+                    continue
+                p['_expected_identify_text'] = self._reference_text(target)
             why = self._refuse(act, item, freeing_accessories)
             if why is None:
                 p['_expected_item_text'] = self._reference_text(item)
@@ -858,14 +878,25 @@ class HaikuItems:
                     if bag is None:
                         a.log(f'HAIKU refused put_in {item.text!r}: no checked, unlocked bag {p.get("bag")!r}'); continue
                     a.inventory.use_container(bag, [item], [])
-                elif act == 'read':     # as calm_items reads: the identify menu is answered by the agent's popups
-                    with a.atom_operation():
-                        a.step(A.Command.READ)
-                        if 'What do you want to read?' in (a.single_message or a.message):
-                            a.type_text(let)
-                        else:
-                            a.step(A.Command.ESC)
-                        self._follow_up(A)
+                elif act == 'read':
+                    target_ref = p.get('identify_target')
+                    if target_ref:
+                        target = self._peek(target_ref)
+                        if target is None or self._reference_text(target) != p.get('_expected_identify_text'):
+                            a.log('HAIKU refused read: identification target changed since preflight')
+                            continue
+                    previous = getattr(a, '_haiku_identify_target', None)
+                    a._haiku_identify_target = (target_ref, p['_expected_identify_text']) if target_ref else None
+                    try:
+                        with a.atom_operation():
+                            a.step(A.Command.READ)
+                            if 'What do you want to read?' in (a.single_message or a.message):
+                                a.type_text(let)
+                            else:
+                                a.step(A.Command.ESC)
+                            self._follow_up(A)
+                    finally:
+                        a._haiku_identify_target = previous
                 elif act in ('put_on', 'remove'):
                     cmd = A.Command.PUTON if act == 'put_on' else A.Command.REMOVE
                     rings = [i for i in a.inventory.items if i.equipped and i.category == nh.RING_CLASS]
