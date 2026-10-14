@@ -76,6 +76,10 @@ ITEM_STRATEGY = """Item strategy priorities, in order:
 3. Realize lasting benefits in calm conditions: better AC/MC, useful ring/amulet properties, weapon
    upgrades, safe enchantment and useful known potions. Check the actual worn/wielded target before
    enchantment. Do not remove good equipment without a concrete replacement or curse-removal need.
+   Gain ability is a permanent attribute opportunity, not emergency healing: full HP does not waste it.
+   Blessed raises all increasable attributes, uncursed tries one, cursed raises none; fixed abilities
+   or attribute caps can prevent gains. Unknown BUC is not guaranteed noncursed. Consider blessing
+   for more value only when actual holy water is available; do not invent caps or fixed abilities.
 4. Preserve consumable options. Do not drink scarce emergency healing merely because HP is full and
    quaffing is legal. Distinguish a current benefit from hypothetical future usefulness. Keep dangerous
    unidentified consumables for identification; do not experiment blindly.
