@@ -475,19 +475,12 @@ class Agent:
         # (port 2026-09-29) uhitm.c attack_checks(): no 'Really attack?' while Confused, Stunned or Hallucinating, and
         # hack.c domove(): a stunned step (a confused one 1 in 5) goes in a random direction -- smoke2 s10053 stepped into
         # Yawolloh while disoriented by a barrow wight's spell ('Yawolloh gets angry!', then the Watch: 2x 'You murderer!').
-        # While stunned/confused with a peaceful next to us, search instead of moving or attacking.
-        if jf_config.DISORIENTED_PEACEFUL_GUARD and isinstance(action, A.CompassDirection) and \
-                getattr(self, 'blstats', None) is not None and self.last_observation is not None and \
-                not any(w in (self.single_message or '') + ' '.join(self.single_popup or [])
-                        for w in ('direction', 'Where do you want', 'Pick ', 'instructions', 'pick ')) and \
-                not any(self._observation['misc']) and \
-                int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]) & (nh.BL_MASK_STUN | nh.BL_MASK_CONF):
-            y0, x0 = self.blstats.y, self.blstats.x
-            if self.monster_tracker.peaceful_monster_mask[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2].any():
-                if getattr(self, '_disoriented_logged', None) != self.blstats.time:
-                    self._disoriented_logged = self.blstats.time
-                    self.log('DISORIENTED next to a peaceful: searching instead of moving')
-                action = A.Command.SEARCH
+        reason = self._disoriented_move_reason(action)
+        if reason is not None:
+            if getattr(self, '_disoriented_logged', None) != self.blstats.time:
+                self._disoriented_logged = self.blstats.time
+                self.log(f'DISORIENTED next to {reason}: searching instead of moving')
+            action = A.Command.SEARCH
         _sa = os.environ.get("JF_SCREEN_AT")
         if _sa and getattr(self, 'blstats', None) is not None and self.blstats.time >= int(_sa) and \
                 not getattr(self, '_screen_dumped', False):
@@ -2190,6 +2183,40 @@ class Agent:
                 return self.fire(junk, self.calc_direction(self.blstats.y, self.blstats.x, y, x))
         return False
 
+    def _disoriented_move_reason(self, action):
+        """A requested safe direction can still attack a different adjacent tile."""
+        if (not jf_config.DISORIENTED_PEACEFUL_GUARD or not isinstance(action, A.CompassDirection)
+                or getattr(self, 'blstats', None) is None or self.last_observation is None
+                or any(w in (self.single_message or '') + ' '.join(self.single_popup or [])
+                       for w in ('direction', 'Where do you want', 'Pick ', 'instructions', 'pick '))
+                or any(self._observation['misc'])
+                or not int(self._observation['blstats'][nh.NLE_BL_CONDITION])
+                & (nh.BL_MASK_STUN | nh.BL_MASK_CONF)):
+            return None
+        y, x = self.blstats.y, self.blstats.x
+        area = np.s_[max(0, y - 1):y + 2, max(0, x - 1):x + 2]
+        if self.monster_tracker.peaceful_monster_mask[area].any():
+            return 'a peaceful'
+        # hack.c:1443-1455 randomizes steps; uhitm.c:2876-2904 then
+        # applies the eye's passive gaze. Reflection/free action/blindness
+        # permit movement; no route search or RNG is needed for this check.
+        if not self._gaze_protected() and any(
+                MON.is_monster(glyph) and MON.permonst(glyph).mname == 'floating eye'
+                for glyph in self.glyphs[area].flat):
+            return 'an unprotected floating eye'
+        return None
+
+    def _filter_disoriented_fight_actions(self, actions):
+        if self._disoriented_move_reason(A.CompassDirection.N) != 'an unprotected floating eye':
+            return actions
+        # Keep healing, ranged attacks and escape candidates in contention;
+        # replacing the winning movement with SEARCH would hide those options.
+        safe = [entry for entry in actions if entry[1][0] not in ('move', 'go_to', 'melee')]
+        if len(safe) != len(actions) and getattr(self, '_disoriented_filtered_turn', None) != self.blstats.time:
+            self._disoriented_filtered_turn = self.blstats.time
+            self.log('DISORIENTED filtering random movement/melee near an unprotected floating eye')
+        return safe
+
     _GAZE_PROTECT = ('amulet of reflection', 'shield of reflection', 'silver dragon scale mail',
                      'silver dragon scales', 'free action')
 
@@ -3635,6 +3662,7 @@ class Agent:
 
             move_priority_heatmap, actions = combat.fight_heur.get_priorities(self)
             actions.extend(combat.fight_heur.get_move_actions(self, dis, move_priority_heatmap))
+            actions = self._filter_disoriented_fight_actions(actions)
 
             if self.character.prop.polymorph:
                 actions = list(filter(lambda x: x[1][0] != 'ranged', actions))

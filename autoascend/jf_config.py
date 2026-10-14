@@ -515,7 +515,8 @@ SACRIFICE_TIMEOUT_SIGNAL = True
 # LUCK_LEDGER (ON, port 2026-09-29): Luck-loss messages block prayer until Luck times out (600 turns per point)
 LUCK_LEDGER = True
 
-# DISORIENTED_PEACEFUL_GUARD (ON, port 2026-09-29): stunned/confused next to a peaceful -> search, never step
+# Stunned/confused movement can hit adjacent peacefuls or an unprotected floating eye.
+# Preserve nondirectional fight alternatives before the final step safety guard.
 DISORIENTED_PEACEFUL_GUARD = True
 
 # WERE_REFETCH (ON 2026-09-29): walk back and pick up what an Overloaded were form dropped, once ourselves again
