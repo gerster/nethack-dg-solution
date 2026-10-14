@@ -1186,36 +1186,27 @@ class GlobalLogic:
         hi = self.__dict__.get('_haiku')
         if hi is None:
             hi = self._haiku = HaikuItems(self.agent)
-        bl = self.agent.blstats
-        stamp = (bl.time, bl.x, bl.y, bl.dungeon_number, bl.level_number, bl.hitpoints,
-                 getattr(bl, 'prop_mask', None), hi._sig())
-        pending = getattr(hi, '_pending_handoff', None)
-        if pending is not None and (pending[0] != stamp or not hi._calm()):
-            hi._pending_handoff = None
-            pending = None
-        # (2026-10-10) ask BEFORE claiming the turn: disc146 claimed it for every call (49/game), which interrupted the
-        # running plan (exploration, Sokoban, grind) even when Haiku answered 'nothing to do' -- seeds with no Haiku
-        # action at all fell from depth 26 to 2-3. Now an empty or all-refused plan leaves the flow untouched.
-        if pending is not None:
-            plan = pending[1]
-        else:
-            if not hi.due():
-                yield False
-                return
-            plan = hi.ask()
-            plan = hi.executable(plan) if plan else []
+        if not hi.due():
+            yield False
+            return
+        plan = hi.ask()
+        plan = hi.executable(plan) if plan else []
         if not plan or jf_config.HAIKU_DRY:
             yield False
             return
-        # Strategy.check_condition discards its generator; run creates a new one.
-        # Preserve the accepted plan so the consultation timer cannot erase execution.
-        hi._pending_handoff = (stamp, plan)
         self.agent.log('HAIKU handoff eligible')
         yield True
-        hi._pending_handoff = None
         self.agent.log('HAIKU handoff executing')
-        did = hi.execute(plan)
-        self.agent.log(f'HAIKU handoff completed: {did} actions')
+        previous = getattr(self.agent, '_haiku_item_transaction', False)
+        self.agent._haiku_item_transaction = True
+        try:
+            did = hi.execute(plan)
+            self.agent.log(f'HAIKU handoff completed: {did} actions')
+        except Exception as error:
+            self.agent.log(f'HAIKU handoff interrupted: {type(error).__name__}')
+            raise
+        finally:
+            self.agent._haiku_item_transaction = previous
 
     @utils.debug_log('calm_items')
     @Strategy.wrap
@@ -5308,7 +5299,8 @@ class GlobalLogic:
                 self.excal_seek().every(50),
                 self.agent.buy_protection(),
                 self.agent.inventory.wear_best_stuff().condition(
-                    lambda: jf_config.REWEAR and not self.agent.character.prop.polymorph and
+                    lambda: jf_config.REWEAR and not getattr(self.agent, '_haiku_item_transaction', False) and
+                    not self.agent.character.prop.polymorph and
                     not self.agent._mobile_hostile_adjacent(radius=2)).every(5),
                 # (2026-10-09) STALL_EAT: fresh floor corpses within STALL_EAT_DIST outrank the fight too while no mobile
                 # hostile is within 3. disc30: 13/44 deaths were Weak/Fainting; dev180 s10375 sat 24-81-turn fight2 stalls
