@@ -218,10 +218,7 @@ class HaikuItems:
                         out.extend({'action': act, 'letter': ident, 'identify_target': ref}
                                    for ref, candidate in refs if '.' not in ref and candidate is not item and
                                    candidate.category != nh.COIN_CLASS and
-                                   (not candidate.is_unambiguous() or candidate.status == Item.UNKNOWN or
-                                    (candidate.category == nh.WAND_CLASS and candidate.uses is None) or
-                                    (candidate.category == nh.TOOL_CLASS and candidate.is_unambiguous() and
-                                     candidate.object.name == 'magic marker' and candidate.uses is None)))
+                                   self._needs_identification(candidate))
             if '.' not in ident and self._refuse('put_in', item) is None:
                 out.extend({'action': 'put_in', 'letter': ident, 'bag': letter} for letter, _ in bags)
         for ident, target in refs:
@@ -319,6 +316,25 @@ class HaikuItems:
         return restored and converted
 
     WRITE_COSTS = {'identify': 14, 'enchant armor': 16, 'enchant weapon': 16, 'remove curse': 16}
+
+    @staticmethod
+    def _needs_identification(item):
+        """Public useful unknowns, not native object flags (objnam.c:1344-1374)."""
+        if item.category == nh.COIN_CLASS:
+            return False
+        if not item.is_unambiguous():
+            return True
+        if not re.search(r'\b(?:cursed|uncursed|blessed)\b', item.text or ''):
+            return True
+        name = item.object.name
+        if name not in (item.text or ''):
+            return True  # Bot-inferred type is not native discovery by name.
+        if item.category == nh.WAND_CLASS or (item.category == nh.TOOL_CLASS and name == 'magic marker'):
+            return item.uses is None
+        if item.category in (nh.ARMOR_CLASS, nh.WEAPON_CLASS) or (item.category == nh.RING_CLASS and name in
+                ('protection', 'gain strength', 'gain constitution', 'adornment', 'increase accuracy', 'increase damage')):
+            return item.modifier is None
+        return False
 
     def _writing_pair(self, p):
         marker_ref, paper_ref, recipe = p.get('letter', ''), p.get('paper', ''), p.get('recipe', '')
@@ -684,6 +700,9 @@ class HaikuItems:
             weapon = self.agent.inventory.items.main_hand
             if weapon is None or weapon.modifier is None or weapon.modifier > 5:
                 return 'enchant weapon needs a known wielded enchantment <= +5'
+        if act == 'read' and known and name == 'identify' and not any(
+                i is not item and self._needs_identification(i) for i in self.agent.inventory.items):
+            return 'identify has no useful public unknown in the main pack'
         if act == 'read' and known and name == 'enchant armor':
             armor = armor_enchantment_targets(self.agent.inventory.items)
             if not armor or any(i.modifier is None or i.modifier >
@@ -839,7 +858,8 @@ class HaikuItems:
                     a.log('HAIKU refused invalid identify target before takeover')
                     continue
                 target = self._peek(target_ref)
-                if target is None or target is item:
+                if target is None or target is item or not self._needs_identification(target):
+                    a.log('HAIKU refused identify target before takeover: already publicly known')
                     continue
                 p['_expected_identify_text'] = self._reference_text(target)
             why = self._refuse(act, item, freeing_accessories)
