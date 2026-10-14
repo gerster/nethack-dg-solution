@@ -365,6 +365,10 @@ class HaikuItems:
             return None
         return 'unsupported bounded charging target'
 
+    def _charging_targets(self):
+        return [{'ref': self.agent.inventory.items.get_letter(i), 'type': i.object.name, 'text': i.text}
+                for i in self.agent.inventory.items if self._charging_refusal(i) is None]
+
     def _armor_replace_pair(self, p):
         refs = (p.get('letter'), p.get('replace'))
         if p.get('action') != 'wear' or not all(isinstance(r, str) and re.fullmatch('[A-Za-z]', r) for r in refs) or refs[0] == refs[1]:
@@ -1149,6 +1153,13 @@ class HaikuItems:
             inv = self._inv()
             prompt = (f"The game asks: {msg.strip()!r}\nInventory:\n" + '\n'.join(f'{l} - {x}' for l, x in inv) +
                       f"\nDlvl {a.blstats.depth}, XL {a.blstats.experience_level}.\nTask: scroll follow-up.")
+            if q == 'What do you want to charge?':
+                targets = self._charging_targets()
+                if not targets:
+                    a.log('HAIKU follow-up refused: no supported charging target')
+                    a.step(A.Command.ESC)
+                    return
+                prompt += '\nGuard-approved charging targets: ' + json.dumps(targets)
             if self.calls >= jf_config.HAIKU_MAX_CALLS:
                 a.log('HAIKU follow-up refused: call cap reached')
                 a.step(A.Command.ESC)
