@@ -889,9 +889,16 @@ class Inventory:
                          and re.search(r'\b(?:uncursed|blessed)\b', i.text)), None)
         return None
 
-    def interrupted_tin_blocked(self, item):
-        """Retry slow interrupted opening after moving or clearing nearby attackers."""
-        if item not in self.items.all_items or not item.is_unambiguous() or item.object.name != 'tin':
+    def tin_eating_blocked(self, item):
+        """Preserve ambiguous tins; retry slow opening after clearing attackers."""
+        if not item.is_unambiguous() or item.object.name != 'tin':
+            return False
+        if self.agent._tin_smell_unreliable() and 'tin of spinach' not in item.text:
+            if not getattr(self.agent, '_tin_hallu_notice', False):
+                self.agent.log('TIN preserving closed tin while hallucinating')
+                self.agent._tin_hallu_notice = True
+            return True  # Preserve the closed tin until smells are reliable.
+        if item not in self.items.all_items:
             return False
         bl = self.agent.blstats
         where = (bl.dungeon_number, bl.level_number, bl.y, bl.x)
@@ -914,6 +921,8 @@ class Inventory:
         return False
 
     def eat(self, item, quaff=False, smart=True):
+        if not quaff and self.tin_eating_blocked(item):
+            return False
         # eat.c:1481-1502: only a wielded opener speeds tin opening. Slow
         # opening is stopped by adjacent attackers (allmain.c:374-395).
         # Use carried, publicly non-cursed gear; preserve the old weapon and

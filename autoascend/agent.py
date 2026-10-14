@@ -3708,7 +3708,7 @@ class Agent:
                 # when Hungry; else take the freeze (~100 turns, nothing else in view) rather than wait forever
                 bl = self.blstats
                 food = [i for i in self.edible_carried_food()
-                        if not self.inventory.interrupted_tin_blocked(i)]
+                        if not self.inventory.tin_eating_blocked(i)]
                 if food and bl.hunger_state >= Hunger.HUNGRY:
                     self.log(f'FEYE_UNSTICK eating {food[0].text!r} between floating eyes')
                     self.inventory.eat(food[0])
@@ -5308,7 +5308,7 @@ class Agent:
                 and not (self.blstats.hunger_state >= Hunger.WEAK and self._eat_before_praying()):
             yield False
         for item in self.edible_carried_food():
-            if self.inventory.interrupted_tin_blocked(item):
+            if self.inventory.tin_eating_blocked(item):
                 continue
             yield True
             self.inventory.eat(item)
@@ -5435,7 +5435,19 @@ class Agent:
                                                                     'Grey-el', 'Elvenking'),
                        Character.GNOME: ('gnom',), Character.ORC: ()}
 
+    def _tin_smell_unreliable(self):
+        observation = getattr(self, '_observation', None)
+        flags = (int(observation['blstats'][nh.NLE_BL_CONDITION])
+                 if observation is not None and 'blstats' in observation
+                 else int(getattr(getattr(self, 'blstats', None), 'prop_mask', 0)))
+        return bool(flags & nh.BL_MASK_HALLU)
+
     def _bad_tin(self, message):
+        # eat.c:1330-1335 randomizes meat smells while hallucinating;
+        # footrice smells like "chicken" even without stone resistance.
+        # Spinach has its own explicit, non-randomized message (1391-1398).
+        if self._tin_smell_unreliable() and 'It contains spinach.' not in message:
+            return True
         m = self._TIN_SMELL.search(message)
         if m is None:
             return False

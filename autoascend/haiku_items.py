@@ -140,6 +140,11 @@ For an identify scroll, choose the item whose identification could change a deci
 than blindly preferring all rings over all wands. Use optional "identify_target":"<main-pack letter>"
 on the read action, only from its candidate tuple. The bot prefers that still-matching item if visible
 on the identification menu page, then falls back to its normal selection. No invented item types.
+When tins are carried, identifying an unknown-BUC tin opener can unlock safe food use.
+An opener speeds opening only while wielded; the food executor temporarily wields a known
+noncursed carried opener and restores the combat weapon. Do not equip it as a combat upgrade.
+Cursed openers weld to the hand. Unknown meat tins stay closed while hallucinating because
+their smells are randomized; do not treat a "chicken" smell then as safe meat.
 For each chosen action, state its concrete benefit and why doing it now beats retaining the option."""
 
 
