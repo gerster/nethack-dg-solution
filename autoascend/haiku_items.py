@@ -115,7 +115,7 @@ def cached_system():
     text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
     text += "\n" + ITEM_STRATEGY
     text += "\nBurden status codes: 0=unencumbered, 1=burdened, 2=stressed, 3=strained, 4=overtaxed, 5=overloaded."
-    text += "\nBracketed bot-known types are inferred from public observations, not hidden engine truth. Public possible types are alternatives, not confirmed properties."
+    text += "\nBracketed bot-known types are inferred from public observations, not hidden engine truth. Public possible types are alternatives, not confirmed properties. Do not assume a narrowed but ambiguous item is safe or that candidates are equally likely. Identifying one appearance reveals its type for other matching appearances, not their individual BUC or charges."
     text += "\nArmour-only MC excludes rings/divine protection. Recent outcomes are history; current facts take precedence."
     if jf_config.HAIKU_HIGH_VALUE_ONLY:
         text += "\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items."
@@ -351,12 +351,16 @@ class HaikuItems:
                 'limits': 'Omitted properties are unknown, not absent. Food counts are not nutrition; corpses may be unsafe.'}
 
     def _sig(self):
-        """what matters for an item decision: the non-gold, non-food items without stack counts"""
+        """non-food inventory plus small public type constraints, without stack counts"""
         out = []
         for i in self.agent.inventory.items:
             if i.category in (nh.COIN_CLASS, nh.FOOD_CLASS):
                 continue
-            out.append(re.sub(r'^\d+ ', '', i.text or ''))
+            text = re.sub(r'^\d+ ', '', i.text or '')
+            names = sorted({obj.name for obj in i.objs})
+            if i.is_unambiguous() or 1 < len(names) <= 6:
+                text += '|public-types=' + ','.join(names)
+            out.append(text)
         return tuple(sorted(out))
 
     def due(self):
