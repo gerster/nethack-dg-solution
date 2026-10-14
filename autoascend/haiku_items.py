@@ -702,9 +702,8 @@ class HaikuItems:
             return None
         self._log_usage(r, t0)
         text = ''.join(b.text for b in r.content if b.type == 'text')
-        m = re.search(r'```json\s*(.*?)```', text, re.S) or re.search(r'(\{.*\})', text, re.S)
         try:
-            decoded = json.loads(m.group(1))
+            decoded = self._decode_action_response(text)
             plan = decoded.get('actions', [])
             if not isinstance(plan, list) or any(not isinstance(p, dict) for p in plan):
                 raise ValueError('actions must be a list of objects')
@@ -716,6 +715,23 @@ class HaikuItems:
         a.log(f'HAIKU plan ({time.time() - t0:.1f}s): ' +
               '; '.join(f"{p.get('action')} {p.get('letter')} ({str(p.get('why', ''))[:60]})" for p in plan))
         return plan
+
+    @staticmethod
+    def _decode_action_response(text):
+        # A final correction supersedes earlier proposed actions. Never fall back
+        # to an earlier executable block when the final block is malformed.
+        blocks = re.findall(r'```json\s*(.*?)```', text, re.S)
+        if blocks:
+            payload = blocks[-1]
+        else:
+            match = re.search(r'(\{.*\})', text, re.S)
+            if match is None:
+                raise ValueError('missing action JSON')
+            payload = match.group(1)
+        decoded = json.loads(payload)
+        if not isinstance(decoded, dict) or 'actions' not in decoded:
+            raise ValueError('missing actions in final response')
+        return decoded
 
     def _record_decision(self, prompt, plan, response):
         """Public game-view evidence for offline decision audit; never API credentials or engine memory."""
