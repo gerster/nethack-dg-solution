@@ -144,8 +144,10 @@ For each chosen action, state its concrete benefit and why doing it now beats re
 
 
 FOLLOW_UP_RULES = """When the current task is a scroll follow-up, answer with ONE ```json block: {"answer": "..."}.
-For charge: give the inventory letter (prefer a wand of wishing, then death/digging/teleportation/sleep/striking,
-or a magic marker or bag of tricks). For genocide by name: choose master mind flayer, mind flayer,
+For charge: give the inventory letter only for a known empty wand, magic marker or bag of tricks
+with public (0:0) or wand (0:-1) counts. Identify unknown counts first. Never recharge a previously
+recharged wand of wishing; it explodes. This bounded executor rejects all previously recharged
+wands, charged targets and rings. Prefer wishing, then useful escape/attack wands or an empty marker. For genocide by name: choose master mind flayer, mind flayer,
 disenchanter or green slime; for class: L (liches) or ; (sea monsters). Never genocide h (our dwarven race)
 or @ (our role). Follow-up answer format overrides the normal inventory actions format."""
 
@@ -342,6 +344,26 @@ class HaikuItems:
         return restored and converted
 
     WRITE_COSTS = {'identify': 14, 'enchant armor': 16, 'enchant weapon': 16, 'remove curse': 16}
+
+    @staticmethod
+    def _charging_refusal(item):
+        if item is None or not item.is_unambiguous():
+            return 'charging needs a known type'
+        state = re.search(r'\((\d+):(-?\d+)\)', item.text or '')
+        if state is None:
+            return 'charging needs public recharge and charge counts'
+        recharges, charges = map(int, state.groups())
+        if item.category == nh.WAND_CLASS:
+            if recharges != 0:
+                return 'bounded charging refuses previously recharged wands'
+            if charges > 0:
+                return 'use remaining wand charges before charging'
+            return None
+        if item.category == nh.TOOL_CLASS and item.object.name in ('magic marker', 'bag of tricks'):
+            if recharges != 0 or charges != 0:
+                return 'bounded tool charging needs empty never-recharged marker or bag of tricks'
+            return None
+        return 'unsupported bounded charging target'
 
     def _armor_replace_pair(self, p):
         refs = (p.get('letter'), p.get('replace'))
@@ -901,6 +923,8 @@ class HaikuItems:
         # genocide / charging: Haiku answers the follow-up (_follow_up); a cursed (or unknown-BUC) one backfires --
         # reverse genocide surrounds us with the monster, cursed charging drains the wand
         # (the game's own text: item.status turns unknown BUC into UNCURSED -- see global_logic buc_seen)
+        if act == 'read' and name == 'charging' and not any(self._charging_refusal(i) is None for i in self.agent.inventory.items):
+            return 'charging has no supported public safe target'
         if act == 'read' and name in ('genocide', 'charging') and not re.search(r'\b(uncursed|blessed)\b', item.text or ''):
             return f'{name} of unknown or cursed BUC'
         if act == 'quaff' and (not known or name in BAD_POTIONS):
@@ -1146,7 +1170,7 @@ class HaikuItems:
             a.log(f'HAIKU follow-up {msg.strip()[:60]!r} -> {ans!r}')
             if ans and q == 'What do you want to charge?':
                 target = self._peek(ans) if re.fullmatch(r'[A-Za-z]', ans) else None
-                if target is None or target.category not in (nh.WAND_CLASS, nh.RING_CLASS, nh.TOOL_CLASS):
+                if self._charging_refusal(target) is not None:
                     a.log('HAIKU follow-up refused: invalid current charging reference')
                     ans = None
             if ans and 'genocide' in q:
