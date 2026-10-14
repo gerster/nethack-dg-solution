@@ -1176,6 +1176,7 @@ class HaikuItems:
                 a.log(f'HAIKU refused {act} {item.text!r}: {why}'); continue
             try:
                 ok = True
+                equipment_blocker = None
                 before_count = getattr(item, 'count', None)
                 if act in ('wear', 'take_off'):
                     from . import objects as O
@@ -1193,6 +1194,7 @@ class HaikuItems:
                                 continue
                             outer_let = a.inventory.items.get_letter(outer)
                             if not a.inventory.takeoff(outer):
+                                equipment_blocker = a.message
                                 ok = False
                                 break
                             outer_letters.append(outer_let)
@@ -1204,11 +1206,15 @@ class HaikuItems:
                                 raise AgentPanic('armour disappeared during layer change')
                             if act == 'take_off':
                                 ok = a.inventory.takeoff(item)
+                                if ok is False:
+                                    equipment_blocker = a.message
                             else:
                                 old = next((i for i in a.inventory.items if i.is_armor() and i.equipped and
                                             getattr(i.objs[0], 'sub', None) == sub), None)
                                 if old is not None:
                                     ok = a.inventory.takeoff(old)
+                                    if ok is False:
+                                        equipment_blocker = a.message
                                     a.inventory.items.update(force=True)
                                 item = next((i for i in a.inventory.items
                                              if a.inventory.items.get_letter(i) == let), None)
@@ -1278,7 +1284,7 @@ class HaikuItems:
                     with a.atom_operation():
                         a.step(cmd, gen())
                 # Capture the action/macro message before bag inspection overwrites it.
-                message_before_refresh = (a.message or '')[:240]
+                message_before_refresh = (equipment_blocker or a.message or '')[:240]
                 a.inventory.items.update(force=True)
                 current = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), None)
                 if act in ('wear', 'put_on'):
