@@ -43,6 +43,9 @@ Rules that matter (NetHack 3.6.7 source):
 - Read only scrolls that are identified by name (never 'scroll labeled ...').
 - Weapons: Excalibur, Mjollnir or a long sword (Valkyrie Expert skill) beat daggers, axes and picks as the main weapon;
   an artifact weapon you already wield is fine.
+  A cursed weapon in hand blocks switching: uncurse it first using an available supported method.
+  A worn shield blocks wielding a two-handed weapon. Resolve the prerequisite rather than retrying
+  an unchanged failed wield; prior failure does not make the same impossible command useful.
 - Put on a known amulet of life saving, reflection, ESP or versus poison when no amulet is worn (not a cursed one).
 - Known-good rings (free action, slow digestion, poison resistance, protection +N, see invisible) go on when a ring
   hand is free and the ring is not cursed (a cursed ring can't be removed). EXCEPTION: slow digestion and free action
@@ -733,6 +736,11 @@ class HaikuItems:
         # (disc149: Haiku wielded daggers 11x, pick-axes 10x, a mattock 5x, some over Excalibur) never a weapon downgrade:
         # daggers/knives/picks/mattocks are not the main weapon, and nothing with lower base damage than the wielded one
         if act == 'wield':
+            current_weapon = self.agent.inventory.items.main_hand
+            if current_weapon is not None and current_weapon.status == Item.CURSED and current_weapon is not item:
+                return 'cursed wielded weapon blocks switching; uncurse first'
+            if item.objs[0].bi and getattr(self.agent.inventory.items, 'off_hand', None) is not None:
+                return 'worn shield blocks two-handed weapon'
             t = item.text or ''
             if any(k in t for k in ('dagger', 'knife', 'pick-axe', 'mattock')):
                 return 'dagger / pick / mattock is not the main weapon'
