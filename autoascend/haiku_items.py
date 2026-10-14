@@ -19,6 +19,7 @@ import nle.nethack as nh
 
 from . import jf_config
 from .item import Item
+from .item.enchantment import armor_enchantment_targets
 
 SYSTEM = """You manage the inventory of a NetHack 3.6.7 bot playing a lawful dwarven Valkyrie (intrinsic cold
 resistance, stealth). You get the inventory exactly as the game shows it (with inventory letters), plus status. Propose
@@ -32,6 +33,8 @@ Rules that matter (NetHack 3.6.7 source):
   amulet, potion or scroll is carried ('unlabeled' scrolls are blank paper, not unidentified).
 - Enchant armor / enchant weapon: read only if not cursed (cursed lowers the item by 1). Enchant weapon is safe on a
   wielded weapon up to +5; enchant armor needs worn armour, safe up to +3 (+5 for elven pieces).
+  Enchant armor targets only the outermost torso layer (cloak else suit else shirt), plus helm,
+  gloves, boots or shield. Covered suit/shirt cannot be selected; keep their protective covering on.
 - Remove curse: read only when a worn or wielded item is cursed.
 - Armour whose curse status is unknown (no 'cursed', 'uncursed' or 'blessed' in its name) is cursed only ~10% of the
   time (mksobj.c): wear it into an empty slot, or to replace a worn piece when it is at least 2 AC better (base AC plus
@@ -644,7 +647,7 @@ class HaikuItems:
             if weapon is None or weapon.modifier is None or weapon.modifier > 5:
                 return 'enchant weapon needs a known wielded enchantment <= +5'
         if act == 'read' and known and name == 'enchant armor':
-            armor = [i for i in self.agent.inventory.items if i.is_armor() and i.equipped]
+            armor = armor_enchantment_targets(self.agent.inventory.items)
             if not armor or any(i.modifier is None or i.modifier >
                     (5 if i.is_unambiguous() and 'elven' in i.object.name else 3) for i in armor):
                 return 'enchant armor has no safely enchanted worn target'

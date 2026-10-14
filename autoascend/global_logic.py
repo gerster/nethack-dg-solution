@@ -17,6 +17,7 @@ from .dive_logic import DiveLogic
 from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
 from .glyph import Hunger, G, MON, SS
 from .item import Item, flatten_items
+from .item.enchantment import armor_enchantment_targets
 from .item.item_priority_base import ItemPriorityBase
 from .level import Level
 from .strategy import Strategy
@@ -1239,7 +1240,7 @@ class GlobalLogic:
         yielded_early = False
         if act is None and jf_config.ITEM_USE:
             ea = self._known(nh.SCROLL_CLASS, ('enchant armor',))
-            worn = [i for i in agent.inventory.items if i.is_armor() and i.equipped]
+            worn = armor_enchantment_targets(agent.inventory.items)
             lim = lambda i: 5 if 'elven' in (i.text or '') else 3
             over = [i for i in worn if i.modifier is not None and i.modifier > lim(i)]
             # (2026-10-10) doctrine: take the over-limit piece off, read, wear it again (wear_best_stuff/REWEAR puts it
@@ -1258,7 +1259,7 @@ class GlobalLogic:
                         agent.log(f'ITEMUSE enchant armor: takeoff failed: {e}')
                     agent.inventory.items.update(force=True)
                 # read now, in the same action (REWEAR would put the piece back before the next calm_items call)
-                worn = [i for i in agent.inventory.items if i.is_armor() and i.equipped]
+                worn = armor_enchantment_targets(agent.inventory.items)
                 over = [i for i in worn if i.modifier is not None and i.modifier > lim(i)]
                 ea = self._known(nh.SCROLL_CLASS, ('enchant armor',))
                 if over or not worn or not ea:
