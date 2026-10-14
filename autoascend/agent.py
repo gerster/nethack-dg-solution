@@ -1207,7 +1207,7 @@ class Agent:
     @staticmethod
     def _corpse_species_ok(name):
         # Named monsters can have lowercase names; only native species names
-        # are valid for species-based corpse age tracking (monnam.c x_monnam).
+        # are valid for species-based corpse age tracking (do_name.c:1757-1772 x_monnam).
         if not name or (name[0].isupper() and not jf_config.KILL_NAME_FIX):
             return False
         try:
