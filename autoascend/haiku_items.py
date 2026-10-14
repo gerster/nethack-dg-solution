@@ -940,6 +940,8 @@ class HaikuItems:
         # genocide / charging: Haiku answers the follow-up (_follow_up); a cursed (or unknown-BUC) one backfires --
         # reverse genocide surrounds us with the monster, cursed charging drains the wand
         # (the game's own text: item.status turns unknown BUC into UNCURSED -- see global_logic buc_seen)
+        if act == 'read' and name in ('charging', 'genocide') and getattr(self, 'calls', 0) >= jf_config.HAIKU_MAX_CALLS:
+            return 'no call allowance for required scroll follow-up'
         if act == 'read' and name == 'charging' and not any(self._charging_refusal(i) is None for i in self.agent.inventory.items):
             return 'charging has no supported public safe target'
         if act == 'read' and name in ('genocide', 'charging') and not re.search(r'\b(uncursed|blessed)\b', item.text or ''):
