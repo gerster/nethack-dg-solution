@@ -24,7 +24,7 @@ SYSTEM = """You manage the inventory of a NetHack 3.6.7 bot playing a lawful dwa
 resistance, stealth). You get the inventory exactly as the game shows it (with inventory letters), plus status. Propose
 the item actions to take NOW, following standard expert play: wear better armour, wield the best weapon, read useful
 identified scrolls, put on known-good rings/amulets, keep escape and utility items. Avoid needless risk.
-Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off|put_in|dip|rub",
+Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off|put_in|dip|rub|write",
 "letter": "<inventory letter, or x.N for item N inside bag x>", "water": "<holy water letter, dip only>", "bag": "<bag letter, put_in only>", "why": "<short>"}]} -- an empty list if nothing should change.
 
 Rules that matter (NetHack 3.6.7 source):
@@ -58,7 +58,7 @@ Rules that matter (NetHack 3.6.7 source):
   drop or bag them. Never wield a pick-axe or dwarvish mattock as the weapon (pick-axe skill, mattock is two-handed
   and costs the shield); the bot applies the pick to dig by itself.
 - Keep wands, scrolls of teleportation, healing potions, unicorn horn and lizard corpses in the main pack, not in a bag.
-- Only these actions exist: wear, wield, put_on, read, quaff, drop, remove, take_off, put_in, dip, rub. Do not invent others.
+- Only these actions exist: wear, wield, put_on, read, quaff, drop, remove, take_off, put_in, dip, rub, write. Do not invent others.
 List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one."""
 
 SELECTIVE_SYSTEM = SYSTEM.replace(
@@ -97,8 +97,13 @@ and can release a non-wishing djinni. An oil lamp is spent for wishes. Never rub
 The existing bot answers any actual wish prompt; do not invent a wish action or claim a wish occurred.
 Marker prerequisites: a known magic marker with sufficient visible ink, known noncursed blank paper,
 and a genuinely game-discovered recipe (not merely bot inference). Identify a marker whose charges
-are unknown when writing would be useful. Recipe snapshots can be old; the executor must refresh
-before writing. Other applying, writing and eating are not implemented actions; do not invent them.
+are unknown when writing would be useful. Recipe snapshots can be old; the executor refreshes before writing.
+Supported format: {"action":"write","letter":"<marker>","paper":"<blank scroll>","recipe":"<known recipe>","why":"..."}.
+Only identify, enchant armor, enchant weapon and remove curse are supported; both items stay in the
+main pack. Require a concrete useful outcome: identify an important unknown, strengthen safe worn/
+wielded equipment, or remove harmful curses. Do not write redundant scrolls merely because ink exists.
+Keep ink as a resource for the highest-value current need. No blind unknown-recipe attempts.
+Other applying and eating are not implemented actions; do not invent them.
 For an identify scroll, choose the item whose identification could change a decision now, rather
 than blindly preferring all rings over all wands. Use optional "identify_target":"<main-pack letter>"
 on the read action, only from its candidate tuple. The bot prefers that still-matching item if visible
@@ -213,7 +218,13 @@ class HaikuItems:
                 p = {'action': 'dip', 'letter': ident, 'water': water_ident}
                 if self._holy_water_pair(p) is not None:
                     out.append(p)
-        priority = {'rub': 3, 'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
+        for ident, marker in refs:
+            for paper_ref, paper in refs:
+                for recipe in self.WRITE_COSTS:
+                    p = {'action': 'write', 'letter': ident, 'paper': paper_ref, 'recipe': recipe}
+                    if self._writing_pair(p) is not None:
+                        out.append(p)
+        priority = {'write': 3, 'rub': 3, 'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
                     'take_off': 5, 'remove': 6, 'put_in': 7, 'drop': 8}
         return sorted(out, key=lambda p: priority[p['action']])[:120]
 
@@ -295,6 +306,64 @@ class HaikuItems:
         converted = current is not None and ((current.is_unambiguous() and current.object.name == 'oil lamp') or
                     self._reference_text(current) == original_text.replace('magic lamp', 'lamp', 1))
         return restored and converted
+
+    WRITE_COSTS = {'identify': 14, 'enchant armor': 16, 'enchant weapon': 16, 'remove curse': 16}
+
+    def _writing_pair(self, p):
+        marker_ref, paper_ref, recipe = p.get('letter', ''), p.get('paper', ''), p.get('recipe', '')
+        if not all(isinstance(ref, str) and re.fullmatch(r'[A-Za-z]', ref) for ref in (marker_ref, paper_ref)) or marker_ref == paper_ref:
+            return None
+        if not isinstance(recipe, str) or recipe not in self.WRITE_COSTS:
+            return None
+        marker, paper = self._peek(marker_ref), self._peek(paper_ref)
+        if marker is None or paper is None or self._refuse('write', marker) is not None:
+            return None
+        if (paper.category != nh.SCROLL_CLASS or not paper.is_unambiguous() or paper.object.name != 'blank paper'
+                or paper.status not in (Item.UNCURSED, Item.BLESSED) or paper.shop_status == Item.UNPAID
+                or marker.shop_status == Item.UNPAID):
+            return None
+        if not marker.uses or len(marker.uses) != 2 or marker.uses[1] < self.WRITE_COSTS[recipe]:
+            return None
+        recipes = getattr(getattr(self.agent, 'item_manager', None), 'game_discovered_scrolls', None)
+        return (marker, paper) if recipes is not None and recipe in recipes else None
+
+    def _write_scroll(self, p):
+        from nle.nethack import actions as A
+        # Refresh actual discoveries, never turn inferred identification into recipe permission.
+        self.agent.item_manager.update_object_glyph_mapping()
+        if not self._calm():
+            return False
+        pair = self._writing_pair(p)
+        if pair is None:
+            return False
+        marker, paper = pair
+        if (self._reference_text(marker) != p.get('_expected_item_text') or
+                self._reference_text(paper) != p.get('_expected_paper_text')):
+            return False
+        before_ink = marker.uses[1]
+        before_scrolls = sum(i.count for i in self.agent.inventory.items if i.category == nh.SCROLL_CLASS
+                             and i.is_unambiguous() and i.object.name == p['recipe'])
+        def keys():
+            if 'What do you want to use or apply?' not in self.agent.single_message:
+                yield A.Command.ESC
+                return
+            yield p['letter']
+            if 'What do you want to write on?' not in self.agent.single_message:
+                yield A.Command.ESC
+                return
+            yield p['paper']
+            if 'What type of scroll do you want to write?' not in self.agent.single_message:
+                yield A.Command.ESC
+                return
+            yield from p['recipe'] + '\r'
+        with self.agent.atom_operation():
+            self.agent.step(A.Command.APPLY, keys())
+        self.agent.inventory.items.update(force=True)
+        current = self._peek(p['letter'])
+        after_scrolls = sum(i.count for i in self.agent.inventory.items if i.category == nh.SCROLL_CLASS
+                            and i.is_unambiguous() and i.object.name == p['recipe'])
+        return (current is not None and current.uses is not None and current.uses[1] < before_ink
+                and after_scrolls > before_scrolls)
 
     def _armor_mc_range(self):
         worn = [i for i in self.agent.inventory.items if i.is_armor() and i.equipped]
@@ -488,8 +557,14 @@ class HaikuItems:
     def _refuse(self, act, item, freeing_accessories=()):
         """None if the action is allowed, else the reason (the offline harm rules + the bot's hard safety rules)"""
         from . import item_values as IV
-        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub'):
+        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub', 'write'):
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
+        if act == 'write':
+            if not item.is_unambiguous() or item.object.name != 'magic marker' or item.status not in (Item.UNCURSED, Item.BLESSED):
+                return 'write requires known noncursed marker'
+            if self.agent.blstats.hunger_state >= 3:
+                return 'writing deferred while weak or worse'
+            return None
         if act == 'rub':
             if (not item.is_unambiguous() or item.object.name != 'magic lamp' or item.status != Item.BLESSED
                     or 'magic lamp' not in (item.text or '')):
@@ -696,6 +771,12 @@ class HaikuItems:
                         not (1 <= int(n) <= len(item.content.items)):
                     continue
                 item = item.content.items[int(n) - 1]
+            if act == 'write':
+                pair = self._writing_pair(p)
+                if pair is None:
+                    a.log('HAIKU refused writing before takeover: recipe/ink/paper prerequisites')
+                    continue
+                p['_expected_paper_text'] = self._reference_text(pair[1])
             if act == 'dip':
                 pair = self._holy_water_pair(p)
                 if pair is None:
@@ -881,6 +962,8 @@ class HaikuItems:
                                           if a.inventory.items.get_letter(i) == outer_let), None)
                             if outer is not None and not outer.equipped:
                                 a.inventory.wear(outer)
+                elif act == 'write':
+                    ok = self._write_scroll(p)
                 elif act == 'rub':
                     ok = self._rub_lamp(item)
                 elif act == 'dip':
