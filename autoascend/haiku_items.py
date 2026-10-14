@@ -110,6 +110,9 @@ For a guard-approved amulet replacement, use {"action":"put_on","letter":"<new>"
 "replace":"<worn old>","why":"<specific benefit>"}. This is one remove-and-put-on operation,
 not separate consultations. Compare lost protection with gained protection; do not swap just to tidy.
 Wear can remove replaceable worn armor and outer layers automatically, then restore outer layers.
+A guard-approved wear action is not proof that unknown-BUC worn armor can be removed.
+Public BUC unknown stays unknown even if internal scoring assumes uncursed; a failed removal
+can reveal a curse. Never promise to remove a cursed item without an actual curse-removal method.
 An occupied noncursed slot is not automatically impossible; require a real improvement to swap.
 Supported dip format: {"action":"dip","letter":"<target letter>","water":"<holy water letter>","why":"..."}.
 Both items must be in the main pack and match the candidate menu. Holy water uncurses a cursed target;
@@ -603,6 +606,8 @@ class HaikuItems:
             if item.category == nh.ARMOR_CLASS and item.is_unambiguous():
                 armor.append({'ref': letter, 'type': item.object.name, 'worn': bool(item.equipped),
                               'slot': int(item.object.sub), 'enchantment': item.modifier,
+                              'public_buc': (re.search(r'\b(blessed|uncursed|cursed)\b', item.text or '').group(1)
+                                             if re.search(r'\b(blessed|uncursed|cursed)\b', item.text or '') else 'unknown'),
                               'ac_delta_if_worn': int(self._armor_ac_with_public_erosion(item)),
                               'ac_estimate_assumes_plus_zero': item.modifier is None,
                               'armor_mc': int(getattr(item.object, 'can', 0))})
