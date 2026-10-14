@@ -544,11 +544,10 @@ class HaikuItems:
     def _uncertain_armor_swap_refusal(self, item, worn):
         if worn is None or not item.is_unambiguous() or not worn.is_unambiguous():
             return None
-        # Known mundane armor must not trade AC for hypothetical burden relief.
+        # Armor with no new property must not trade AC for hypothetical burden relief.
         burden = getattr(getattr(self.agent, 'blstats', None), 'carrying_capacity', None)
         if burden == 0 and item.modifier is not None and worn.modifier is not None and \
-                not getattr(item.object, 'mgc', 0) and not getattr(worn.object, 'mgc', 0) and \
-                not getattr(item.object, 'power', 0) and not getattr(worn.object, 'power', 0) and \
+                not getattr(item.object, 'mgc', 0) and not getattr(item.object, 'power', 0) and \
                 self._armor_ac_with_public_erosion(item) > self._armor_ac_with_public_erosion(worn) and \
                 getattr(item.object, 'can', 0) <= self._armor_mc_range()[1]:
             return 'unburdened mundane armor swap loses AC without a new MC/property benefit'
