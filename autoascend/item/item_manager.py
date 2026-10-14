@@ -89,6 +89,8 @@ class ItemManager:
         # (2026-10-09) item_id.py: 'this appearance is one of these object names' from use-test messages, sinks, pets...
         self._glyph_to_allowed_names = {}
         self._already_engraved_glyphs = set()
+        self.game_discovered_scrolls = None
+        self.discovery_observed_step = None
 
     def on_panic(self):
         self.update_object_glyph_mapping()
@@ -98,9 +100,26 @@ class ItemManager:
                 self._last_object_glyph_mapping_update_step + 200 < self.agent.step_count:
             self.update_object_glyph_mapping()
 
+    @staticmethod
+    def _scroll_recipe_names(lines):
+        names = set()
+        for line in lines:
+            match = re.match(r'^scroll of (.+?)(?: called | \(|$)', line.lstrip('* '))
+            if match:
+                name = match.group(1)
+                try:
+                    obj = O.from_name(name, nh.SCROLL_CLASS)
+                    if O.get_category(obj) == nh.SCROLL_CLASS:
+                        names.add(name)
+                except (KeyError, AssertionError, ValueError):
+                    continue
+        return names
+
     def update_object_glyph_mapping(self):
         with self.agent.atom_operation():
             self.agent.step(A.Command.KNOWN)
+            self.game_discovered_scrolls = self._scroll_recipe_names(self.agent.popup)
+            self.discovery_observed_step = self.agent.step_count
             for line in self.agent.popup:
                 if line.startswith('*'):
                     assert line[1] == ' ' and line[-1] == ')' and line.count('(') == 1 and line.count(')') == 1, line

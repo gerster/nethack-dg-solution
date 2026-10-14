@@ -95,7 +95,10 @@ Blessed/uncursed/cursed djinni wish chances are 80%/20%/5%. Prepare an uncursed 
 holy water before rubbing; uncurse and bless are separate stages. Rubbing may take several attempts
 and can release a non-wishing djinni. An oil lamp is spent for wishes. Never rub an unknown lamp.
 The existing bot answers any actual wish prompt; do not invent a wish action or claim a wish occurred.
-Other applying, writing and eating are not implemented actions; do not invent them.
+Marker prerequisites: a known magic marker with sufficient visible ink, known noncursed blank paper,
+and a genuinely game-discovered recipe (not merely bot inference). Identify a marker whose charges
+are unknown when writing would be useful. Recipe snapshots can be old; the executor must refresh
+before writing. Other applying, writing and eating are not implemented actions; do not invent them.
 For an identify scroll, choose the item whose identification could change a decision now, rather
 than blindly preferring all rings over all wands. Use optional "identify_target":"<main-pack letter>"
 on the read action, only from its candidate tuple. The bot prefers that still-matching item if visible
@@ -200,7 +203,9 @@ class HaikuItems:
                                    for ref, candidate in refs if '.' not in ref and candidate is not item and
                                    candidate.category != nh.COIN_CLASS and
                                    (not candidate.is_unambiguous() or candidate.status == Item.UNKNOWN or
-                                    (candidate.category == nh.WAND_CLASS and candidate.uses is None)))
+                                    (candidate.category == nh.WAND_CLASS and candidate.uses is None) or
+                                    (candidate.category == nh.TOOL_CLASS and candidate.is_unambiguous() and
+                                     candidate.object.name == 'magic marker' and candidate.uses is None)))
             if '.' not in ident and self._refuse('put_in', item) is None:
                 out.extend({'action': 'put_in', 'letter': ident, 'bag': letter} for letter, _ in bags)
         for ident, target in refs:
@@ -345,7 +350,11 @@ class HaikuItems:
         tracked = [name for name in ('telepathic', 'teleportitis', 'teleport_control')
                    if getattr(a.character, name, False)]
         goal = getattr(getattr(a.global_logic, 'milestone', None), 'name', 'unknown')
-        return {'current_bot_objective': goal, 'confirmed_message_tracked_properties': tracked,
+        manager = getattr(a, 'item_manager', None)
+        recipes = getattr(manager, 'game_discovered_scrolls', None)
+        return {'current_bot_objective': goal,
+                'game_discovered_scroll_recipes': sorted(recipes) if recipes is not None else None,
+                'recipe_observation_step': getattr(manager, 'discovery_observed_step', None), 'confirmed_message_tracked_properties': tracked,
                 'food_accessible': accessible, 'food_in_checked_bags': stored,
                 'unchecked_or_locked_bags': unchecked,
                 'limits': 'Omitted properties are unknown, not absent. Food counts are not nutrition; corpses may be unsafe.'}
