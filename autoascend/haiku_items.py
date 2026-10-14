@@ -603,7 +603,9 @@ class HaikuItems:
         item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
         if item is None or not n:
             return item
-        if not item.is_container() or item.content is None or item.content.locked or not n.isdigit() or not (1 <= int(n) <= len(item.content.items)):
+        # Match the proposal menu at the irreversible container-access boundary.
+        # pickup.c:2105-2122,2565-2573: cursed magical bags can lose contents on opening.
+        if not self._stash_bag_safe(item) or not n.isdigit() or not (1 <= int(n) <= len(item.content.items)):
             return None
         sub = item.content.items[int(n) - 1]
         moved = a.inventory.move_to_inventory(sub)
@@ -1091,6 +1093,11 @@ class HaikuItems:
                 a.log('HAIKU refused put_in before takeover: no checked, unlocked bag')
                 continue
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
+            if '.' in ident:
+                source = self._peek(ident.partition('.')[0])
+                if source is None or not self._stash_bag_safe(source):
+                    a.log('HAIKU refused extraction before takeover: unsafe source bag')
+                    continue
             if act == 'take_off' and isinstance(reason, str) and re.search(
                     r'\b(?:swap(?:ped|ping)?|replace(?:ment|d)?|prerequisite|then\s+wear|make room)\b', reason, re.I):
                 a.log('HAIKU refused standalone replacement removal: choose wear on the new armor')
