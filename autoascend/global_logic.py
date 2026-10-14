@@ -1186,17 +1186,35 @@ class GlobalLogic:
         hi = self.__dict__.get('_haiku')
         if hi is None:
             hi = self._haiku = HaikuItems(self.agent)
-        if not hi.due():
-            yield False
+        bl = self.agent.blstats
+        stamp = (bl.time, bl.x, bl.y, bl.dungeon_number, bl.level_number, bl.hitpoints)
+        pending = getattr(hi, '_pending_handoff', None)
+        if pending is not None and pending[0] != stamp:
+            hi._pending_handoff = None
+            pending = None
         # (2026-10-10) ask BEFORE claiming the turn: disc146 claimed it for every call (49/game), which interrupted the
         # running plan (exploration, Sokoban, grind) even when Haiku answered 'nothing to do' -- seeds with no Haiku
         # action at all fell from depth 26 to 2-3. Now an empty or all-refused plan leaves the flow untouched.
-        plan = hi.ask()
-        plan = hi.executable(plan) if plan else []
+        if pending is not None:
+            plan = pending[1]
+        else:
+            if not hi.due():
+                yield False
+                return
+            plan = hi.ask()
+            plan = hi.executable(plan) if plan else []
         if not plan or jf_config.HAIKU_DRY:
             yield False
+            return
+        # Strategy.check_condition discards its generator; run creates a new one.
+        # Preserve the accepted plan so the consultation timer cannot erase execution.
+        hi._pending_handoff = (stamp, plan)
+        self.agent.log('HAIKU handoff eligible')
         yield True
-        hi.execute(plan)
+        hi._pending_handoff = None
+        self.agent.log('HAIKU handoff executing')
+        did = hi.execute(plan)
+        self.agent.log(f'HAIKU handoff completed: {did} actions')
 
     @utils.debug_log('calm_items')
     @Strategy.wrap
