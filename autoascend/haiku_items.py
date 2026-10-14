@@ -815,7 +815,8 @@ class HaikuItems:
             if name == 'protection' and self._armor_mc_range()[0] >= 3:
                 return 'nonpositive protection gives no MC gain over MC3 armour'
         if act == 'put_on' and name in ('regeneration', 'hunger', 'conflict', 'teleportation', 'aggravate monster',
-                                        'polymorph', 'levitation', 'strangulation', 'restful sleep', 'change'):
+                                        'polymorph', 'levitation', 'strangulation', 'restful sleep', 'change',
+                                        'amulet of strangulation', 'amulet of restful sleep', 'amulet of change'):
             return f'bad ring/amulet ({name})'
         if act == 'read' and known and name == 'enchant weapon':
             weapon = self.agent.inventory.items.main_hand
