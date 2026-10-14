@@ -337,6 +337,7 @@ class HaikuItems:
         target, old = (self._peek(r) for r in refs)
         if target is None or old is None or any(i.category != nh.AMULET_CLASS or not i.is_unambiguous()
                 or i.status not in (Item.UNCURSED, Item.BLESSED)
+                or getattr(i, 'shop_status', None) in (Item.UNPAID, Item.FOR_SALE)
                 or not re.search(r'\b(?:uncursed|blessed)\b', i.text or '') for i in (target, old)):
             return None
         if target.equipped or not old.equipped or target.object.name.casefold() not in (
@@ -346,37 +347,75 @@ class HaikuItems:
             return None
         return target, old
 
+    def _amulet_command(self, cmd, ref, prompt):
+        from nle.nethack import actions as A
+        a = self.agent
+        accepted = False
+        with a.atom_operation():
+            a.step(cmd)
+            if prompt in a.single_message:
+                a.type_text(ref)
+                accepted = True
+            elif cmd == A.Command.REMOVE and 'You were wearing' in a.single_message:
+                # NetHack automatically removes the sole accessory (do_wear.c).
+                accepted = True
+            else:
+                a.step(A.Command.ESC)
+        a.inventory.items.update(force=True)
+        return accepted
+
+    def amulet_recovery_ready(self):
+        pending = getattr(self, '_amulet_restore', None)
+        if pending is None:
+            return False
+        ref, expected = pending
+        old = self._peek(ref)
+        if any(i.category == nh.AMULET_CLASS and i.equipped for i in self.agent.inventory.items):
+            self._amulet_restore = None
+            return False
+        if old is None or self._reference_text(old) != expected:
+            self._amulet_restore = None
+            return False
+        return self._calm() and self._refuse('put_on', old) is None
+
+    def recover_amulet(self):
+        from nle.nethack import actions as A
+        if not self.amulet_recovery_ready():
+            return False
+        ref, expected = self._amulet_restore
+        self._amulet_command(A.Command.PUTON, ref, 'What do you want to put on?')
+        old = self._peek(ref)
+        restored = old is not None and self._reference_text(old) == expected and old.equipped
+        if restored:
+            self._amulet_restore = None
+            self.agent.log('HAIKU restored interrupted amulet replacement')
+        return restored
+
     def _swap_amulet(self, p):
         from nle.nethack import actions as A
         pair = self._amulet_swap_pair(p)
-        if pair is None or self._reference_text(pair[1]) != p.get('_expected_replace_text'):
+        if pair is None or self._reference_text(pair[1]) != p.get('_expected_replace_text') or \
+                self._reference_text(pair[0]) != p.get('_expected_item_text'):
             return False
-        a = self.agent
-        def command(cmd, ref, prompt):
-            with a.atom_operation():
-                a.step(cmd)
-                if prompt not in a.single_message:
-                    a.step(A.Command.ESC)
-                    return False
-                a.type_text(ref)
-            a.inventory.items.update(force=True)
-            return True
+        # Record before REMOVE: emergency callbacks can interrupt its return.
+        self._amulet_restore = (p['replace'], p['_expected_replace_text'])
         try:
-            if not command(A.Command.REMOVE, p['replace'], 'What do you want to remove?'):
+            if not self._amulet_command(A.Command.REMOVE, p['replace'], 'What do you want to remove?'):
                 return False
             old, target = self._peek(p['replace']), self._peek(p['letter'])
             if old is None or old.equipped or target is None or not self._calm():
                 return False
             if self._reference_text(target) != p.get('_expected_item_text'):
                 return False
-            command(A.Command.PUTON, p['letter'], 'What do you want to put on?')
+            self._amulet_command(A.Command.PUTON, p['letter'], 'What do you want to put on?')
             target = self._peek(p['letter'])
-            return target is not None and target.equipped
+            success = target is not None and target.equipped
+            if success:
+                self._amulet_restore = None
+            return success
         finally:
-            old = self._peek(p['replace'])
-            worn = any(i.category == nh.AMULET_CLASS and i.equipped for i in a.inventory.items)
-            if old is not None and not old.equipped and not worn and self._calm():
-                command(A.Command.PUTON, p['replace'], 'What do you want to put on?')
+            # Keep pending state through emergencies; scheduler retries without an API call.
+            self.recover_amulet()
 
     @staticmethod
     def _needs_identification(item):

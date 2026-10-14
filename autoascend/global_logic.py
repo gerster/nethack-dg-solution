@@ -1186,6 +1186,15 @@ class GlobalLogic:
         hi = self.__dict__.get('_haiku')
         if hi is None:
             hi = self._haiku = HaikuItems(self.agent)
+        if not jf_config.HAIKU_DRY and hi.amulet_recovery_ready():
+            yield True
+            previous = getattr(self.agent, '_haiku_item_transaction', False)
+            self.agent._haiku_item_transaction = True
+            try:
+                hi.recover_amulet()
+            finally:
+                self.agent._haiku_item_transaction = previous
+            return
         if not hi.due():
             yield False
             return
