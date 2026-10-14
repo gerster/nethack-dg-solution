@@ -100,6 +100,9 @@ with keeping the item. A guard-approved action is only legal, not necessarily va
 public facts; do not invent intrinsics, curse status, charges, terrain or future access to shops/altars.
 Every object in actions is a command, even if its why says skip or hold. If you reject a choice,
 return an empty actions list; never include that rejected choice as an executable action.
+For a guard-approved amulet replacement, use {"action":"put_on","letter":"<new>",
+"replace":"<worn old>","why":"<specific benefit>"}. This is one remove-and-put-on operation,
+not separate consultations. Compare lost protection with gained protection; do not swap just to tidy.
 Wear can remove replaceable worn armor and outer layers automatically, then restore outer layers.
 An occupied noncursed slot is not automatically impossible; require a real improvement to swap.
 Supported dip format: {"action":"dip","letter":"<target letter>","water":"<holy water letter>","why":"..."}.
@@ -237,6 +240,11 @@ class HaikuItems:
                     p = {'action': 'write', 'letter': ident, 'paper': paper_ref, 'recipe': recipe}
                     if self._writing_pair(p) is not None:
                         out.append(p)
+        for ident, target in refs:
+            for old_ref, old in refs:
+                p = {'action': 'put_on', 'letter': ident, 'replace': old_ref}
+                if self._amulet_swap_pair(p) is not None:
+                    out.append(p)
         priority = {'write': 3, 'rub': 3, 'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
                     'take_off': 5, 'remove': 6, 'put_in': 7, 'drop': 8}
         return sorted(out, key=lambda p: priority[p['action']])[:120]
@@ -321,6 +329,54 @@ class HaikuItems:
         return restored and converted
 
     WRITE_COSTS = {'identify': 14, 'enchant armor': 16, 'enchant weapon': 16, 'remove curse': 16}
+
+    def _amulet_swap_pair(self, p):
+        refs = (p.get('letter'), p.get('replace'))
+        if p.get('action') != 'put_on' or not all(isinstance(r, str) and re.fullmatch('[A-Za-z]', r) for r in refs) or refs[0] == refs[1]:
+            return None
+        target, old = (self._peek(r) for r in refs)
+        if target is None or old is None or any(i.category != nh.AMULET_CLASS or not i.is_unambiguous()
+                or i.status not in (Item.UNCURSED, Item.BLESSED)
+                or not re.search(r'\b(?:uncursed|blessed)\b', i.text or '') for i in (target, old)):
+            return None
+        if target.equipped or not old.equipped or target.object.name.casefold() not in (
+                'amulet of reflection', 'amulet of life saving', 'amulet of esp', 'amulet versus poison'):
+            return None
+        if self._refuse('remove', old) is not None or self._refuse('put_on', target, (old,)) is not None:
+            return None
+        return target, old
+
+    def _swap_amulet(self, p):
+        from nle.nethack import actions as A
+        pair = self._amulet_swap_pair(p)
+        if pair is None or self._reference_text(pair[1]) != p.get('_expected_replace_text'):
+            return False
+        a = self.agent
+        def command(cmd, ref, prompt):
+            with a.atom_operation():
+                a.step(cmd)
+                if prompt not in a.single_message:
+                    a.step(A.Command.ESC)
+                    return False
+                a.type_text(ref)
+            a.inventory.items.update(force=True)
+            return True
+        try:
+            if not command(A.Command.REMOVE, p['replace'], 'What do you want to remove?'):
+                return False
+            old, target = self._peek(p['replace']), self._peek(p['letter'])
+            if old is None or old.equipped or target is None or not self._calm():
+                return False
+            if self._reference_text(target) != p.get('_expected_item_text'):
+                return False
+            command(A.Command.PUTON, p['letter'], 'What do you want to put on?')
+            target = self._peek(p['letter'])
+            return target is not None and target.equipped
+        finally:
+            old = self._peek(p['replace'])
+            worn = any(i.category == nh.AMULET_CLASS and i.equipped for i in a.inventory.items)
+            if old is not None and not old.equipped and not worn and self._calm():
+                command(A.Command.PUTON, p['replace'], 'What do you want to put on?')
 
     @staticmethod
     def _needs_identification(item):
@@ -857,6 +913,14 @@ class HaikuItems:
                 a.log('HAIKU refused put_in before takeover: no checked, unlocked bag')
                 continue
             act, ident = p.get('action'), str(p.get('letter') or '').strip()[:6]
+            replacement = None
+            if 'replace' in p:
+                pair = self._amulet_swap_pair(p)
+                if pair is None:
+                    a.log('HAIKU refused amulet swap before takeover: prerequisites')
+                    continue
+                replacement = pair[1]
+                p['_expected_replace_text'] = self._reference_text(replacement)
             top, _, n = ident.partition('.')
             item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == top), None)
             if item is None:
@@ -889,7 +953,7 @@ class HaikuItems:
                     a.log('HAIKU refused identify target before takeover: already publicly known')
                     continue
                 p['_expected_identify_text'] = self._reference_text(target)
-            why = self._refuse(act, item, freeing_accessories)
+            why = self._refuse(act, item, freeing_accessories + ([replacement] if replacement is not None else []))
             if why is None:
                 p['_expected_item_text'] = self._reference_text(item)
                 out.append(p)
@@ -1005,7 +1069,8 @@ class HaikuItems:
             let = a.inventory.items.get_letter(item) if item is not None and item in a.inventory.items else ident[:1]
             if item is None:
                 a.log(f'HAIKU refused {act} {let}: no such item'); continue
-            why = self._refuse(act, item)
+            pair = self._amulet_swap_pair(p) if 'replace' in p else None
+            why = self._refuse(act, item, (pair[1],) if pair else ())
             if why:
                 a.log(f'HAIKU refused {act} {item.text!r}: {why}'); continue
             try:
@@ -1094,6 +1159,8 @@ class HaikuItems:
                             self._follow_up(A)
                     finally:
                         a._haiku_identify_target = previous
+                elif act == 'put_on' and 'replace' in p:
+                    ok = self._swap_amulet(p)
                 elif act in ('put_on', 'remove'):
                     cmd = A.Command.PUTON if act == 'put_on' else A.Command.REMOVE
                     rings = [i for i in a.inventory.items if i.equipped and i.category == nh.RING_CLASS]
