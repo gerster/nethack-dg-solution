@@ -111,6 +111,8 @@ For a guard-approved amulet replacement, use {"action":"put_on","letter":"<new>"
 not separate consultations. Compare lost protection with gained protection; do not swap just to tidy.
 Wear can remove replaceable worn armor and outer layers automatically, then restore outer layers.
 A guard-approved wear action is not proof that unknown-BUC worn armor can be removed.
+At burden 0, hypothetical future weight pressure is not a present benefit worth losing AC.
+Compare the actual worn armor contribution and global MC; do not alternate armor for cosmetic weight.
 Public BUC unknown stays unknown even if internal scoring assumes uncursed; a failed removal
 can reveal a curse. Never promise to remove a cursed item without an actual curse-removal method.
 An occupied noncursed slot is not automatically impossible; require a real improvement to swap.
@@ -542,6 +544,14 @@ class HaikuItems:
     def _uncertain_armor_swap_refusal(self, item, worn):
         if worn is None or not item.is_unambiguous() or not worn.is_unambiguous():
             return None
+        # Known mundane armor must not trade AC for hypothetical burden relief.
+        burden = getattr(getattr(self.agent, 'blstats', None), 'carrying_capacity', None)
+        if burden == 0 and item.modifier is not None and worn.modifier is not None and \
+                not getattr(item.object, 'mgc', 0) and not getattr(worn.object, 'mgc', 0) and \
+                not getattr(item.object, 'power', 0) and not getattr(worn.object, 'power', 0) and \
+                self._armor_ac_with_public_erosion(item) > self._armor_ac_with_public_erosion(worn) and \
+                getattr(item.object, 'can', 0) <= self._armor_mc_range()[1]:
+            return 'unburdened mundane armor swap loses AC without a new MC/property benefit'
         uncertain = item.modifier is None or not re.search(r'\b(?:uncursed|blessed)\b', item.text or '')
         if not uncertain:
             return None
