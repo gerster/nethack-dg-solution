@@ -4538,8 +4538,21 @@ class Agent:
             with self.env.debug_tiles([[target_y, target_x]], (0, 0, 255, 255), mode='frame'):
                 dir = self.calc_direction(self.blstats.y, self.blstats.x, target_y, target_x,
                                           allow_nonunit_distance=True)
+                reserve_shot = (launcher is None and self.current_level().dungeon_number == Level.SOKOBAN
+                                and ammo in self.inventory.items and not getattr(self, '_soko_prize_logged', False)
+                                and self.blstats.hitpoints >= 0.5 * self.blstats.max_hitpoints
+                                and sum(i.count for i in self.inventory.items if i.is_thrown_projectile())
+                                <= jf_config.SOKO_AMMO_RESERVE)
+                reserve_letter = self.inventory.items.get_letter(ammo) if reserve_shot else None
+                reserve_text = ammo.text
                 fired = self.fire(ammo, dir)
                 assert fired, (ammo, dir)
+                if reserve_shot:
+                    observed = {chr(int(l)): bytes(t).split(b'\0')[0].decode(errors='replace')
+                                for l, t in zip(self.last_observation['inv_letters'], self.last_observation['inv_strs'])
+                                if l}
+                    self.log(f'SOKO ammo reserve shot {reserve_letter}: {reserve_text!r} -> '
+                             f'{observed.get(reserve_letter)!r}; observed {self.message[:180]!r}')
                 return wait_counter
 
         elif best_action[0] == 'elbereth':
