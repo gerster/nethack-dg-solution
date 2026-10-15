@@ -873,8 +873,13 @@ class HaikuItems:
 
     @staticmethod
     def _request_options(max_tokens):
+        effort = jf_config.HAIKU_EFFORT
+        if effort not in ('low', 'medium', 'high', 'xhigh', 'max'):
+            raise ValueError(f'unsupported Haiku effort: {effort!r}')
+        if jf_config.HAIKU_NO_THINKING and effort in ('xhigh', 'max'):
+            raise ValueError('Haiku xhigh/max effort requires adaptive thinking')
         options = {'model': jf_config.HAIKU_MODEL, 'max_tokens': max_tokens,
-                   'output_config': {'effort': 'low'}}
+                   'output_config': {'effort': effort}}
         if jf_config.HAIKU_NO_THINKING:
             options['thinking'] = {'type': 'disabled'}
         return options
@@ -897,6 +902,8 @@ class HaikuItems:
             with open(path, 'a') as f:
                 f.write(json.dumps({'schema': 1, 't': int(self.agent.blstats.time), 'call': self.calls,
                                     'model': jf_config.HAIKU_MODEL,
+                                    'effort': jf_config.HAIKU_EFFORT,
+                                    'thinking': 'disabled' if jf_config.HAIKU_NO_THINKING else 'adaptive',
                                     'system_sha256': hashlib.sha256(self.__dict__.get('_system_text', SYSTEM).encode()).hexdigest(),
                                     'menu_rng_unchanged': self.__dict__.get('_menu_rng_unchanged'),
                                     'prompt': prompt, 'actions': plan, 'response': response}) + '\n')
@@ -909,6 +916,9 @@ class HaikuItems:
         try:
             with open(os.path.join(os.environ.get('JF_LOG_DIR', '.'), f'haiku-{os.getpid()}.jsonl'), 'a') as f:
                 f.write(json.dumps({'t': int(a.blstats.time), 'kind': kind, 'secs': round(time.time() - t0, 2), 'in': u.input_tokens,
+                                    'effort': jf_config.HAIKU_EFFORT,
+                                    'thinking': 'disabled' if jf_config.HAIKU_NO_THINKING else 'adaptive',
+                                    'stop_reason': getattr(r, 'stop_reason', None),
                                     'out': u.output_tokens, 'cache_read': u.cache_read_input_tokens or 0,
                                     'cache_write': u.cache_creation_input_tokens or 0}) + '\n')
         except OSError:
