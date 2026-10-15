@@ -18,7 +18,9 @@ def observe(agent, observation):
     position = (int(raw[nh.NLE_BL_Y]), int(raw[nh.NLE_BL_X]))
     text = (agent.message or '') + '\n' + '\n'.join(agent.popup)
     kind = agent.__dict__.setdefault('_soko_engraving_kind', {})
-    if 'Something is ' in text:
+    if 'Some text has been burned' in text:
+        kind[position] = 'burned'
+    elif 'Something is ' in text:
         kind[position] = 'burned' if 'burned' in text else 'other'
     if kind.get(position) == 'burned' and re.search(r'You read: "Elbereth"', text):
         marks = agent.__dict__.setdefault('_soko_reward_marks', set())
