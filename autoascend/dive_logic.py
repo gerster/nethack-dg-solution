@@ -3846,8 +3846,12 @@ class DiveLogic:
         """The tour's Dlvl 1 grind ends at XL 8 (DT6A), or earlier for a tool run."""
         xl = self.agent.blstats.experience_level
         # DIVE_FED / DIVE_PRAYER_GAP hold the grind (the milestone would otherwise move on to the Mines tour)
-        return (xl >= int(os.environ.get("JF_GRIND_END_XL", 8)) or (TOOL_RUN_XL is not None and xl >= TOOL_RUN_XL)) and self.fed_for_dive() and \
+        ready = (xl >= int(jf_config.GRIND_END_XL) or (TOOL_RUN_XL is not None and xl >= TOOL_RUN_XL)) and self.fed_for_dive() and \
             self.prayer_ready_for_dive() and self.hp_ready_for_dive()
+        if ready and not getattr(self, '_grind_exit_logged', False):
+            self._grind_exit_logged = True
+            self.agent.log(f'TOUR grind exit ready: XL {xl}, target {jf_config.GRIND_END_XL}; food/prayer/HP gates passed')
+        return ready
 
     def hp_ready_for_dive(self):
         """DIVE_START_HP: at least that fraction of max HP, or DIVE_START_HP_WAIT turns spent waiting. Logs the wait."""

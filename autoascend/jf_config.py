@@ -82,6 +82,8 @@ PICK_TRIP_END_XL = 0
 # '>' to Dlvl 5 and met soldier ants at XL 7 (the old rule takes any unexplored staircase, 50/50)
 UPWARD_RETURN = True   # ON 2026-09-30: dbg120 s10295 scroll-teleported Dlvl 3 -> 6 at XL6, explored down to 7, died
 # from this XL the Dlvl 1 grind moves to Dlvl GRIND_DEEP_LEVEL (0: never)
+# Preserve the legacy environment default, but let JF_CFG_EXTRA control experiments.
+GRIND_END_XL = int(os.environ.get('JF_GRIND_END_XL', 8))
 GRIND_DEEP_XL = 0
 GRIND_DEEP_LEVEL = 3
 # no Excalibur dips while carrying a digging tool (a dip's silent curse welds the sword and locks the pick out)
