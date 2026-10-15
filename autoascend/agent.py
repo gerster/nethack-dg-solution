@@ -601,7 +601,7 @@ class Agent:
 
     def _soko_progress_log(self):
         """(ours, 2026-09-29) explicit Sokoban milestones in the bot log: every level entered, the top level, and the prize
-        (a new amulet or bag in the pack on the top level; 'at a prize square' when it came from BotHack's known spots)."""
+        (a selected reward picked up on the mapped burned-Elbereth square, with inventory count increase)."""
         bl = self.blstats
         lv = self.current_level()
         if lv.dungeon_number != Level.SOKOBAN:
@@ -614,30 +614,8 @@ class Agent:
                 self.log(f'SOKO TOP reached the top level at T{bl.time}')
         if lv.level_number != 1 or getattr(self, '_soko_prize_logged', False):
             return
-        held = [i.text for i in self.inventory.items if ' amulet' in i.text or 'amulet of' in i.text or
-                i.text.endswith(' bag') or ' bag ' in i.text or 'bag of' in i.text]
-        base = self.__dict__.setdefault('_soko_top_items', None)
-        if base is None:
-            self._soko_top_items = held
-            return
-        new = [t for t in held if t not in base]
-        if not new and len(held) > len(base):
-            # (bug fix 2026-09-30) same text as a bag/amulet we arrived with ('a bag'): the count went up, that's new
-            # (dev34 s10?: ended holding the prize bag, 'SOKO PRIZE' never fired, the level burned its 8000-turn budget)
-            new = [held[-1]]
-        if new:
-            self._soko_prize_logged = True
-            tag = self.global_logic.__dict__.get('_bh_tags', {}).get(lv.key())
-            here = (bl.x, bl.y + 1)
-            at_prize = here in self._SOKO_PRIZE_SQUARES.get(tag, [])
-            # sokoban.des: the prize lies on $place[0], which also gets a burned 'Elbereth' (and a cursed scare monster)
-            engr = (self.inventory.engraving_below_me or '').lower()
-            confirmed = 'elbereth' in engr
-            where = 'CONFIRMED on the Elbereth prize square' if confirmed else \
-                ('at a known prize square' if at_prize else 'picked up elsewhere on the top level (maybe not the prize)')
-            self.log(f'SOKO PRIZE secured: {new[0]!r} at T{bl.time} ({where})')
-            if jf_config.BAG_OF_HOLDING and (confirmed or at_prize) and 'amulet' not in new[0]:
-                self._learn_prize_bag(new[0])
+        from .soko_prize import confirm
+        confirm(self, self._observation)
 
     def _learn_prize_bag(self, text):
         """BAG_OF_HOLDING: the bag on a Sokoban prize square is the bag of holding (sokoban.des); teach the item

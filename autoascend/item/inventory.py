@@ -738,6 +738,8 @@ class Inventory:
         with self.panic_if_items_below_me_change():
             self.get_items_below_me()
 
+        from autoascend.soko_prize import arm
+        arm(self.agent, items, counts)
         one_item = len(self.items_below_me) == 1
         with self.agent.atom_operation():
             if one_item:
@@ -770,6 +772,7 @@ class Inventory:
 
         self.get_items_below_me()
 
+        self.agent.__dict__.pop('_soko_prize_pending', None)
         return True
 
     def drop(self, items, counts=None, smart=True):
