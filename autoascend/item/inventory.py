@@ -911,9 +911,19 @@ class Inventory:
         bl = self.agent.blstats
         where = (bl.dungeon_number, bl.level_number, bl.y, bl.x)
         failure = getattr(self.agent, '_interrupted_tin_at', None)
-        return (failure == (self.items.get_letter(item), item.text, where)
+        # One step does not clear the occupation's nearby-hostile interruption.
+        # allmain.c:392-395; eat.c:1469-1485: blessed tins/known safe openers
+        # can still open immediately and must retain that option.
+        blocked = (failure is not None and failure[:2] == (self.items.get_letter(item), item.text)
+                and failure[2][:2] == where[:2] and item.status != Item.BLESSED
                 and self._safe_tin_opener(item) is None
                 and self._tin_mobile_hostile_nearby())
+        if blocked and failure[2] != where:
+            token = (failure[:2], where[:2])
+            if getattr(self.agent, '_tin_retry_notice', None) != token:
+                self.agent._tin_retry_notice = token
+                self.agent.log('TIN deferred slow retry after movement: nearby attackers remain')
+        return blocked
 
     def _tin_mobile_hostile_nearby(self):
         # Native occupations check proximity, not path reachability
