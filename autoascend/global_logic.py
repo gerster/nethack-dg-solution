@@ -5418,6 +5418,7 @@ class GlobalLogic:
                 self.agent.engulfed_fight(),
             ])
             .preempt(self.agent, [
+                self.agent.critical_healing(),
                 self.agent.unihorn(),
                 self.agent.unseen_threat(),
                 self.agent.emergency_strategy(),
