@@ -3092,6 +3092,8 @@ class Agent:
         self.log(f'CRITICAL healing before status maintenance: {potion.text!r} '
                  f'hp {self.blstats.hitpoints}/{self.blstats.max_hitpoints}, condition {condition:#x}')
         self.inventory.quaff(potion)
+        self.log(f'CRITICAL healing result: hp {self.blstats.hitpoints}/{self.blstats.max_hitpoints}, '
+                 f'condition {int(self.last_observation["blstats"][nh.NLE_BL_CONDITION]):#x}')
 
     @utils.debug_log('unihorn')
     @Strategy.wrap
