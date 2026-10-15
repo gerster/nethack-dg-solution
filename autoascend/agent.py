@@ -2745,6 +2745,15 @@ class Agent:
     def _engrave_impl(self, text):
         assert '\r' not in text
         ret = False
+        def refresh_engraving():
+            # invent.c:3567,3573-3585: ':' takes a turn while blind.
+            # Don't spend an extra attacked turn inside this atomic action
+            # before emergency healing can regain control (seed34128).
+            if self.character.prop.blind:
+                self.inventory.engraving_below_me = ''  # unverified, not success
+                self.log('ELBERETH blind verification deferred: return control without floor LOOK')
+            else:
+                self.inventory.get_items_below_me()
         wand = self._elbereth_wand() if text == 'Elbereth' else None
         if wand is not None:
             letter = self.inventory.items.get_letter(wand)
@@ -2775,7 +2784,7 @@ class Agent:
                 self.step(A.Command.ENGRAVE, wgen())
                 if 'Nothing happens' in (self.message or '') or 'too worn out' in (self.message or ''):
                     self.inventory.mark_empty(wand)
-                self.inventory.get_items_below_me()
+                refresh_engraving()
             self.log(f'ELBERETH engraved with {wand.text!r}: ok={ret} msg={(self.message or "")[:80]!r}')
             if ret:
                 if wand.object.name in ('fire', 'lightning'):
@@ -2805,7 +2814,7 @@ class Agent:
 
         with self.atom_operation():
             self.step(A.Command.ENGRAVE, gen())
-            self.inventory.get_items_below_me()
+            refresh_engraving()
 
         if ret and text.lower() == 'elbereth':
             self.stats_logger.log_event('elbereth_write')
