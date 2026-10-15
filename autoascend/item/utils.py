@@ -37,6 +37,16 @@ def find_equivalent_item(item, iterable):
         assert i.text
         if i.text == item.text:
             return i
+    # Taking contents out changes a bag's "containing N items"/"empty"
+    # text (objnam.c:1000-1013,1069), not its public bot-assigned identity.
+    # Only accept one already checked container sharing both that identity
+    # and its tracked content object; never guess by appearance alone.
+    if item.is_container() and item.comment:
+        containers = [i for i in candidates if i.is_container() and
+                      i.comment == item.comment and i.container_id == item.container_id and
+                      i.content is item.content]
+        if len(containers) == 1:
+            return containers[0]
     # Extraction can merge into a carried stack, changing count and plural text.
     # Use only parsed public attributes, and reject ambiguous matches.
     fields = ('category', 'glyphs', 'objs', 'status', 'modifier', 'uses', 'monster_id',

@@ -885,6 +885,17 @@ class Agent:
             self._nutrition_update()
 
         self._is_reading_message_or_popup = True
+        # detect.c:58-72/442/563 and do_name.c:716-721: detection maps
+        # enter an unflagged getpos; ESC closes it without choosing a target.
+        # Match its current receipt, not accumulated text: deliberate far-look
+        # and travel also use getpos and must retain their cursor commands.
+        if '(For instructions type a ' in self.single_message and re.search(
+                r'You feel (?:very greedy|entrapped)|'
+                r'Your .*?(?:tingles|to tingle|continues to tingle).*?you smell|'
+                r'You detect the presence of|You sense your surroundings', self.single_message):
+            self.log('PROTOCOL detection map closed before queued input')
+            self.step(A.Command.ESC)
+            return
         # teleport.c:519-523: ESC aborts controlled teleport selection.
         # Handle this before queued command letters AND automatic More. A More
         # space can enter getpos and erase the current message; later armor
