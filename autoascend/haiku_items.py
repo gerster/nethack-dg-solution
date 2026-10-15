@@ -164,10 +164,52 @@ disenchanter or green slime; for class: L (liches) or ; (sea monsters). Never ge
 or @ (our role). Follow-up answer format overrides the normal inventory actions format."""
 
 
+
+IDENTIFICATION_RULES = """Identification policy:
+Knowing an item's type does not reveal that individual item's charges, BUC or enchantment.
+Public charge_knowledge records distinguish unknown counts from zero; never invent counts.
+Choose identification when its result can change a useful decision: safe equipment, a reliable
+escape resource, or a concrete writing plan. Prefer that to identifying redundant spare tools.
+A known marker with unknown ink, blank paper and a useful game-discovered recipe can be an
+identification priority because learning ink can unlock writing. Require all other prerequisites.
+An unconfused cursed identify scroll still identifies one item. Do not spend holy water merely
+to uncurse it when one useful identification suffices. Compare blessing with its other uses.
+Do not identify already fully known items or consume a scroll just because a target is offered.
+Before selecting a target, explicitly check WHAT remains unknown and WHAT decision its result changes.
+The inventory's confirmed name or single bot-known type fixes the type. Identification does not reroll
+it into a different item. A known amulet versus poison cannot turn out to be reflection or life saving;
+identifying it can at most learn missing individual properties such as BUC. A known wand of speed
+monster cannot become teleportation; unknown charge count is its identification benefit. Describe
+that actual benefit instead of calling every not-fully-identified item an unknown type.
+Examples of useful information:
+- Known digging or teleportation wand with unknown charges: learn whether a reliable escape charge
+  remains; do not claim that knowing the count itself adds charges or makes an illegal escape legal.
+- A wand narrowed to cancellation, invisibility or teleportation: resolving TYPE can reveal an escape.
+- Known wishing wand: learn charges and recharge count before considering recharging; prior recharge
+  is a separate safety constraint. Identification itself neither wishes nor recharges.
+- Unknown marker ink plus blank paper: learn whether ink can fund a useful KNOWN recipe. If recipe
+  history is missing, say so; do not assume all recipes are available or that writing is already enabled.
+- Unknown BUC on a useful accessory: learn whether safely trying or removing it is possible. Compare
+  its known property with current gear; do not spend a scroll solely on a redundant spare's BUC.
+The structured charge_knowledge.known_type is authoritative for TYPE, even if counts_known is false.
+If known_type is speed monster, do not describe that wand as an unknown possible escape type.
+Calm consultation is preparation time. A foreseeable escape, recharge or writing decision is a useful
+benefit even before combat starts; do not require visible danger or an immediate equipment swap.
+When useful escape/wishing counts are unknown, compare learning them now against saving the scroll.
+Do not automatically defer every known-type wand to a hypothetical future unknown item: knowing
+which carried resource is dependable can prevent spending a lethal turn on an empty escape wand.
+This does not mean identifying every duplicate: one confirmed usable escape can make the next
+unknown spare less urgent. Explicitly distinguish first usable coverage from redundant coverage.
+Rank the actual information gain and near-term use, not item-class stereotypes. Preserve the resource
+when the expected information would not change a useful supported action.
+Use only candidate identification tuples and public evidence; appearance is not proof of type,
+charges or curse status. Return no actions when no concrete benefit justifies the resource."""
+
+
 def cached_system():
     """Constant for a fixed configuration, shared by planning and scroll follow-ups."""
     text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
-    text += "\n" + ITEM_STRATEGY
+    text += "\n" + ITEM_STRATEGY + "\n" + IDENTIFICATION_RULES
     text += "\nBurden status codes: 0=unencumbered, 1=burdened, 2=stressed, 3=strained, 4=overtaxed, 5=overloaded."
     text += "\nBracketed bot-known types are inferred from public observations, not hidden engine truth. Public possible types are alternatives, not confirmed properties. Do not assume a narrowed but ambiguous item is safe or that candidates are equally likely. Identifying one appearance reveals its type for other matching appearances, not their individual BUC or charges."
     text += "\nArmour-only MC excludes rings/divine protection. Recent outcomes are history; current facts take precedence."
@@ -513,7 +555,7 @@ class HaikuItems:
         if name not in (item.text or ''):
             return True  # Bot-inferred type is not native discovery by name.
         if item.category == nh.WAND_CLASS or (item.category == nh.TOOL_CLASS and name == 'magic marker'):
-            return item.uses is None
+            return Item.parse_charge_counts(item.uses) is None
         if item.category in (nh.ARMOR_CLASS, nh.WEAPON_CLASS) or (item.category == nh.RING_CLASS and name in
                 ('protection', 'gain strength', 'gain constitution', 'adornment', 'increase accuracy', 'increase damage')):
             return item.modifier is None
@@ -568,9 +610,10 @@ class HaikuItems:
                 or paper.status not in (Item.UNCURSED, Item.BLESSED) or paper.shop_status == Item.UNPAID
                 or marker.shop_status == Item.UNPAID):
             return None
-        if not marker.uses or len(marker.uses) != 2 or marker.uses[1] < self.WRITE_COSTS[recipe]:
+        ink = Item.parse_charge_counts(marker.uses)
+        if ink is None or ink[1] < self.WRITE_COSTS[recipe]:
             return None
-        recipes = getattr(getattr(self.agent, 'item_manager', None), 'game_discovered_scrolls', None)
+        recipes = getattr(self.agent.inventory.item_manager, 'game_discovered_scrolls', None)
         return (marker, paper) if recipes is not None and recipe in recipes else None
 
     def _write_scroll(self, p):
@@ -578,7 +621,7 @@ class HaikuItems:
             return False
         from nle.nethack import actions as A
         # Refresh actual discoveries, never turn inferred identification into recipe permission.
-        self.agent.item_manager.update_object_glyph_mapping()
+        self.agent.inventory.item_manager.update_object_glyph_mapping()
         if not self._bound_references_match(p) or not self._calm():
             return False
         pair = self._writing_pair(p)
@@ -588,7 +631,7 @@ class HaikuItems:
         if (self._reference_text(marker) != p.get('_expected_item_text') or
                 self._reference_text(paper) != p.get('_expected_paper_text')):
             return False
-        before_ink = marker.uses[1]
+        before_ink = Item.parse_charge_counts(marker.uses)[1]
         before_scrolls = sum(i.count for i in self.agent.inventory.items if i.category == nh.SCROLL_CLASS
                              and i.is_unambiguous() and i.object.name == p['recipe'])
         def keys():
@@ -610,7 +653,8 @@ class HaikuItems:
         current = self._peek(p['letter'])
         after_scrolls = sum(i.count for i in self.agent.inventory.items if i.category == nh.SCROLL_CLASS
                             and i.is_unambiguous() and i.object.name == p['recipe'])
-        return (current is not None and current.uses is not None and current.uses[1] < before_ink
+        after_ink = Item.parse_charge_counts(current.uses) if current is not None else None
+        return (after_ink is not None and after_ink[1] < before_ink
                 and after_scrolls > before_scrolls)
 
     def _armor_mc_range(self):
@@ -719,11 +763,20 @@ class HaikuItems:
         a = self.agent
         accessible, stored, unchecked, armor = [], [], [], []
         gear_properties = []
+        charge_knowledge = []
         properties = {O.ANTIMAGIC: 'magic resistance', O.REFLECTING: 'reflection',
                       O.FREE_ACTION: 'free action', O.SLOW_DIGESTION: 'slow digestion',
                       O.POISON_RES: 'poison resistance', O.FIRE_RES: 'fire resistance'}
         for item in a.inventory.items:
             letter = a.inventory.items.get_letter(item)
+            if item.category == nh.WAND_CLASS or (item.is_unambiguous() and item.object.name == 'magic marker'):
+                counts = Item.parse_charge_counts(item.uses)
+                charge_knowledge.append({'ref': letter,
+                                         'known_type': item.object.name if item.is_unambiguous() else None,
+                                         'possible_types': sorted({o.name for o in item.objs}) if not item.is_unambiguous() else [],
+                                         'counts_known': counts is not None,
+                                         'recharges': counts[0] if counts is not None else None,
+                                         'charges': counts[1] if counts is not None else None})
             if getattr(item, 'equipped', False) and item.is_unambiguous():
                 property_name = properties.get(getattr(item.object, 'power', None))
                 if property_name is not None:
@@ -747,13 +800,14 @@ class HaikuItems:
         tracked = [name for name in ('telepathic', 'teleportitis', 'teleport_control')
                    if getattr(a.character, name, False)]
         goal = getattr(getattr(a.global_logic, 'milestone', None), 'name', 'unknown')
-        manager = getattr(a, 'item_manager', None)
+        manager = a.inventory.item_manager
         recipes = getattr(manager, 'game_discovered_scrolls', None)
         return {'current_bot_objective': goal,
                 'game_discovered_scroll_recipes': sorted(recipes) if recipes is not None else None,
                 'recipe_observation_step': getattr(manager, 'discovery_observed_step', None), 'confirmed_message_tracked_properties': tracked,
                 'food_accessible': accessible, 'food_in_checked_bags': stored,
                 'public_armor_comparisons': armor,
+                'charge_knowledge': charge_knowledge,
                 'known_worn_gear_properties': gear_properties,
                 'gear_property_limits': 'Only selected properties of known equipped item types are listed. Omitted intrinsics, artifact effects and unlisted gear properties are unknown, not absent. Magic resistance, reflection and armor MC are different defenses.',
                 'armor_comparison_limits': 'AC delta is lower-is-better and includes public erosion. Unknown enchantment is estimated as +0, not guaranteed. Armor MC uses the maximum worn value, not a sum; properties and BUC still require separate assessment.',
@@ -811,7 +865,7 @@ class HaikuItems:
         a, bl = self.agent, self.agent.blstats
         inv = self._inv()
         if self.calls == 0:
-            a.log('HAIKU item strategy doctrine v1: survival/identification/upgrades/reserves/burden')
+            a.log('HAIKU item strategy doctrine v2: explicit knowledge/ID decision rules; public charge counts and native recipe history')
         self.last_sig, self.last_t = self._sig(), bl.time
         self.calls += 1
         lvl = a.current_level()

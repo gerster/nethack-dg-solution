@@ -2237,13 +2237,16 @@ class GlobalLogic:
         # ever read the rest). Rings/wands/amulets first; the menu handler below picks the target.
         known_id = None
         if jf_config.READ_KNOWN_IDENTIFY:
-            worth = [i for i in agent.inventory.items if i.category in (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS,
-                                                                        nh.POTION_CLASS, nh.SCROLL_CLASS)
-                     and not i.is_unambiguous()]
+            worth = [i for i in agent.inventory.items if
+                     (i.category in (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS,
+                                     nh.POTION_CLASS, nh.SCROLL_CLASS) and not i.is_unambiguous()) or
+                     (i.is_unambiguous() and (i.category == nh.WAND_CLASS or
+                       (i.category == nh.TOOL_CLASS and i.object.name == 'magic marker'))
+                      and Item.parse_charge_counts(i.uses) is None)]
             if worth:
                 known_id = next((i for i in flatten_items(agent.inventory.items)
                                  if i.category == nh.SCROLL_CLASS and i.is_unambiguous() and
-                                 i.object.name == 'identify' and i.status != Item.CURSED), None)
+                                 i.object.name == 'identify'), None)
         if known_id is not None:
             scroll = known_id
         if scroll is None:

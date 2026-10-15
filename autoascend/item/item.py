@@ -220,11 +220,19 @@ class Item:
     def wand_charges_left(self, item):
         assert item.is_wand()
 
+    @staticmethod
+    def parse_charge_counts(uses):
+        """Decode public counts; parser absence is '', not necessarily None."""
+        if isinstance(uses, str) and re.fullmatch(r'\d+:-?\d+', uses):
+            return tuple(map(int, uses.split(':')))
+        if isinstance(uses, (tuple, list)) and len(uses) == 2 and all(type(v) is int for v in uses):
+            return tuple(uses)
+        return None
+
     def has_known_empty_charges(self):
         """Public (recharges:charges), including cancelled wands at -1."""
-        return (self.category == nh.WAND_CLASS and isinstance(self.uses, str)
-                and re.fullmatch(r'\d+:-?\d+', self.uses) is not None
-                and int(self.uses.split(':')[1]) <= 0)
+        counts = self.parse_charge_counts(self.uses)
+        return self.category == nh.WAND_CLASS and counts is not None and counts[1] <= 0
 
     def is_offensive_usable_wand(self):
         if len(self.objs) != 1:
