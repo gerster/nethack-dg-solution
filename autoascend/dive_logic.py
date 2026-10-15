@@ -74,7 +74,10 @@ ELBERETH_REST_BELOW = 0.4
 ELBERETH_REST_UNTIL = 0.85
 # breathers, spitters and casters: Elbereth doesn't stop them hurting you from a distance
 # monmove.c onscary(): never scared by Elbereth (besides @, minotaurs, shopkeepers/guards/priests at home, peacefuls)
-ONSCARY_IMMUNE = frozenset({'Wizard of Yendor', 'Angel', 'Death', 'Famine', 'Pestilence'})
+# monmove.c:142 and mondata.h:30-31 exempt lawful minion species, not just
+# Angels. An omitted Aleax attacked while we waited on Elbereth.
+ONSCARY_IMMUNE = frozenset({'Wizard of Yendor', 'Angel', 'Aleax', 'Archon', 'couatl', 'ki-rin',
+                            'Death', 'Famine', 'Pestilence'})
 RANGED_MONSTERS = frozenset((
     'winter wolf cub', 'winter wolf', 'hell hound pup', 'hell hound', 'red naga', 'black naga',
     'golden naga', 'guardian naga', 'cobra', 'lich', 'demilich', 'master lich', 'arch-lich',

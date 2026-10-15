@@ -698,15 +698,15 @@ def get_move_actions(agent, dis, move_priority_heatmap):
 def _soko_reserve_holds(agent):
     """(2026-09-30) SOKO_AMMO_RESERVE: until Sokoban is done, keep the last few thrown missiles for it -- a monster pinned
     behind a boulder can only be reached by a throw (zap.c bhit: objects pass boulders), and dev48 lost 7 of 15
-    Sokoban levels to pinned monsters with nothing left to throw. Spend this reserve inside Sokoban;
-    outside it, below half HP we throw anyway."""
+    Sokoban levels to pinned monsters with nothing left to throw. Spend this reserve on Sokoban's top;
+    on lower floors and outside the branch, below half HP we throw anyway."""
     gl = agent.global_logic
     from ..global_logic import Milestone
     from ..level import Level
-    # Save missiles for this branch, not until after its prize. Keeping the
-    # reserve here suppressed ordinary ranged combat until HP fell below half.
-    # The ranged-set chooser still excludes the wielded/best melee weapon.
-    if agent.current_level().dungeon_number == Level.SOKOBAN:
+    # Preserve ammunition for lower-floor blockers, then spend it in the top
+    # floor's prize fight. Keeping it until the prize suppressed those shots
+    # until HP fell below half. Best/wielded melee exclusions remain intact.
+    if agent.current_level().key() == (Level.SOKOBAN, 1):
         return False
     if gl.milestone > Milestone.SOLVE_SOKOBAN or getattr(agent, '_soko_prize_logged', False):
         return False
