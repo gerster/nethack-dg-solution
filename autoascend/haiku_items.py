@@ -347,8 +347,12 @@ class HaikuItems:
                     self.agent.log('HAIKU rub restored combat weapon')
         current = self._peek(letter)
         restored = main_ref is not None and main_ref.matches(items.main_hand)
+        # Publicly inferred magic lamps can still be displayed simply as "lamp".
+        # Unchanged display text is never evidence of a djinni release.
+        # NetHack 3.6.7 apply.c:1484-1499 transforms to oil before the release.
         converted = current is not None and ((current.is_unambiguous() and current.object.name == 'oil lamp') or
-                    self._reference_text(current) == original_text.replace('magic lamp', 'lamp', 1))
+                    ('magic lamp' in original_text and
+                     self._reference_text(current) == original_text.replace('magic lamp', 'lamp', 1)))
         return restored and converted
 
     WRITE_COSTS = {'identify': 14, 'enchant armor': 16, 'enchant weapon': 16, 'remove curse': 16}
@@ -947,8 +951,7 @@ class HaikuItems:
                 return 'writing deferred while weak or worse'
             return None
         if act == 'rub':
-            if (not item.is_unambiguous() or item.object.name != 'magic lamp' or item.status != Item.BLESSED
-                    or 'magic lamp' not in (item.text or '')):
+            if (not item.is_unambiguous() or item.object.name != 'magic lamp' or item.status != Item.BLESSED):
                 return 'rub only known blessed magic lamp'
             main = self.agent.inventory.items.main_hand
             if main is None or main.category != nh.WEAPON_CLASS:
