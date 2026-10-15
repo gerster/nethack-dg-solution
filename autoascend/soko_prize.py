@@ -10,6 +10,23 @@ from collections import Counter
 import nle.nethack as nh
 
 
+def observe(agent, observation):
+    """Keep the burned inscription across LOOK/MORE pages, before parsing loses it."""
+    raw = observation['blstats']
+    if (int(raw[nh.NLE_BL_DNUM]), int(raw[nh.NLE_BL_DLEVEL])) != (4, 1):
+        return
+    position = (int(raw[nh.NLE_BL_Y]), int(raw[nh.NLE_BL_X]))
+    text = (agent.message or '') + '\n' + '\n'.join(agent.popup)
+    kind = agent.__dict__.setdefault('_soko_engraving_kind', {})
+    if 'Something is ' in text:
+        kind[position] = 'burned' if 'burned' in text else 'other'
+    if kind.get(position) == 'burned' and re.search(r'You read: "Elbereth"', text):
+        marks = agent.__dict__.setdefault('_soko_reward_marks', set())
+        if position not in marks:
+            marks.add(position)
+            agent.log(f'SOKO reward mark observed: burned Elbereth at {position}')
+
+
 def inventory_counts(observation):
     counts = Counter()
     seen_letters = set()
@@ -34,8 +51,8 @@ def arm(agent, items, counts):
     official = agent.global_logic.__dict__.get('_soko_official', {}).get((4, 1))
     known = (int(bl.y), int(bl.x)) in official[5] if official else \
         here in agent._SOKO_PRIZE_SQUARES.get(tag, [])
-    engraving = (agent.inventory.engraving_below_me or '').lower()
-    if not known or 'elbereth' not in engraving:
+    marked = (int(bl.y), int(bl.x)) in getattr(agent, '_soko_reward_marks', ())
+    if not known or not marked:
         if known and getattr(agent, '_soko_receipt_missing_mark', None) != here:
             agent._soko_receipt_missing_mark = here
             agent.log(f'SOKO PRIZE receipt withheld: reward-square engraving not observed at {here}')
