@@ -885,6 +885,15 @@ class Agent:
             self._nutrition_update()
 
         self._is_reading_message_or_popup = True
+        # teleport.c:519-523: ESC aborts controlled teleport selection.
+        # Handle this before queued command letters AND automatic More. A More
+        # space can enter getpos and erase the current message; later armor
+        # restoration keys then become cursor commands (seed34041).
+        if 'Where do you want to be teleported?' in self.single_message and self._teleport_prompt_escapes < 3:
+            self._teleport_prompt_escapes += 1
+            self.log('PROTOCOL controlled teleport canceled before queued input')
+            self.step(A.Command.ESC)
+            return
         # (bug fix 2026-09-29) the naming prompt check must come before queued keys: they went into the prompt
         # ('a potion called #te' in b22, 'a kobold corpse named #old' ended rep2 s10053) -- escape it and drop the
         # rest of the queue (continuing it after ESC would run its letters as commands)
@@ -963,12 +972,6 @@ class Agent:
         if not observation['misc'][1]:
             self._text_prompt_escapes = 0
 
-        if 'Where do you want to be teleported?' in self.single_message and self._teleport_prompt_escapes < 3:
-            # TODO: teleport control. Checking the accumulated self.message (it keeps the prompt text
-            # after ESC answered it) recursed update->step->update into a RecursionError mid-dive.
-            self._teleport_prompt_escapes += 1
-            self.step(A.Command.ESC)
-            return
         self._teleport_prompt_escapes = 0
 
         if b'[yn]' in bytes(observation['tty_chars'].reshape(-1)):
