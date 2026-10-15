@@ -20,6 +20,18 @@ def buc_category_selector(menu_lines, status):
     return key if any(re.fullmatch(pattern, line, re.I) for line in menu_lines) else None
 
 
+def traditional_buc_selector(menu_lines, status):
+    """invent.c:3200-3251: only a VISIBLE B/U/C option on the exact I prompt.
+
+    Never select hidden U: native I can interpret it as unpaid inventory when no
+    known-uncursed objects exist. Full-menu categories use their explicit labels.
+    """
+    key = _BUC_CATEGORIES.get(status)
+    text = ' '.join(line.strip() for line in menu_lines if line.strip())
+    match = re.search(r'What type of object do you want an inventory of\?\s*\[([^\]]+)\]', text)
+    return key if key is not None and match is not None and key in match[1] else None
+
+
 @dataclass(frozen=True)
 class BUCObservation:
     item: ItemReference

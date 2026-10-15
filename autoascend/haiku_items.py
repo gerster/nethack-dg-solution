@@ -368,7 +368,7 @@ class HaikuItems:
         item = self._peek(p['letter'])
         value = self._public_buc(item) if item is not None and self._bound_references_match(p) else None
         self._reconsult_after_information = value is not None
-        self.agent.log(f"HAIKU inspected public BUC {p['letter']}: {value or 'still unknown'}; no native knowledge invented")
+        self.agent.log(f"HAIKU inspected public BUC {p['letter']}: {value or 'not established'}; no native knowledge invented")
         return value is not None
 
     def execute_consultation(self, plan):

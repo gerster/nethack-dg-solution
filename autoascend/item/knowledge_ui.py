@@ -6,7 +6,7 @@ normal SPACE drain. This reader owns that iterator through cancellation/normal i
 """
 import re
 import nle.nethack as nh
-from .knowledge import buc_category_selector, observe_buc_rows
+from .knowledge import buc_category_selector, traditional_buc_selector, observe_buc_rows
 
 _PROMPT = 'What type of object do you want an inventory of?'
 _PAGE = re.compile(r'^\((end|\d+ of \d+)\)$')
@@ -28,7 +28,7 @@ def read_public_buc(agent, status, lookup):
         lines = [bytes(row).split(b'\0')[0].decode('latin-1').strip()
                  for row in obs['tty_chars']]
         markers = [line for line in lines if _PAGE.fullmatch(line)]
-        normal = not any(obs['misc']) and not markers and _PROMPT not in lines
+        normal = not any(obs['misc']) and not markers and not any(_PROMPT in line for line in lines)
         same_turn = int(obs['blstats'][nh.NLE_BL_TIME]) == turn
         return lines, markers, normal, same_turn
 
@@ -46,8 +46,12 @@ def read_public_buc(agent, status, lookup):
     def actions():
         lines, markers, normal, same_turn = screen()
         key = buc_category_selector(lines, status)
-        # Only the verified full-menu category protocol is supported here.
-        if not same_turn or _PROMPT not in lines or markers != ['(end)'] or key is None:
+        full_menu = key is not None and _PROMPT in lines and markers == ['(end)']
+        traditional_key = traditional_buc_selector(lines, status) if not markers else None
+        traditional = traditional_key is not None and any(_PROMPT in line for line in lines)
+        if traditional:
+            key = traditional_key
+        if not same_turn or not (full_menu or traditional):
             yield from cancel()
             return
         yield key
@@ -57,8 +61,8 @@ def read_public_buc(agent, status, lookup):
             return
         # PICK_ONE may advance immediately. Confirm only while the verified
         # category menu is still present; never send Enter into the result screen.
-        if _PROMPT in lines:
-            if buc_category_selector(lines, status) != key:
+        if any(_PROMPT in line for line in lines):
+            if not full_menu or buc_category_selector(lines, status) != key:
                 yield from cancel()
                 return
             yield '\n'
