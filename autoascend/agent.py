@@ -4407,6 +4407,10 @@ class Agent:
             dir = self.calc_direction(self.blstats.y, self.blstats.x, self.blstats.y + dy, self.blstats.x + dx,
                                       allow_nonunit_distance=True)
 
+            # Publicly identified species only: postmortem charge-use audit, no action changes.
+            targets = sorted((int(my), int(mx), mon[3].mname, int(mon[3].mresists))
+                             for my, mx, mon in targeted_monsters)
+            self.log(f'WAND combat chosen {wand.text!r} dir={dir} targets={targets}')
             with self.env.debug_tiles([[my, mx] for my, mx, _ in targeted_monsters],
                                       (255, 0, 255, 255), mode='frame'):
                 self.zap(wand, dir)
