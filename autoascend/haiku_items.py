@@ -973,6 +973,9 @@ class HaikuItems:
             if len(worn) >= (2 if item.category == nh.RING_CLASS else 1):
                 return 'accessory slots occupied; remove explicitly first'
         if act in ('put_on', 'remove') and item.category == nh.RING_CLASS:
+            logic = getattr(self.agent, 'global_logic', None)
+            if act == 'put_on' and logic is not None and getattr(logic, '_ring_access_blocked', lambda i: False)(item):
+                return 'ring access already failed with unchanged worn equipment'
             items = self.agent.inventory.items
             gloves = getattr(items, 'gloves', None)
             if gloves is not None and gloves.status == Item.CURSED:
@@ -1539,6 +1542,8 @@ class HaikuItems:
                     'message': message_before_refresh})
                 self._outcomes = self._outcomes[-4:]
                 if ok is False:
+                    if act == 'put_on' and item.category == nh.RING_CLASS:
+                        a.global_logic._record_ring_access_failure(item, message_before_refresh)
                     a.log(f'HAIKU no change {act} {item.text!r}: {message_before_refresh!r}')
                     continue
                 if current is not None and act in ('wear', 'put_on', 'wield', 'take_off', 'remove'):

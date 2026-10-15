@@ -1734,6 +1734,27 @@ class GlobalLogic:
         (('increase accuracy', 'gain strength', 'gain constitution', 'warning', 'see invisible', 'fire resistance',
           'shock resistance', 'searching') if jf_config.ITEM_USE else ())   # searching: ~half our turns are search
 
+    def _ring_access_state(self):
+        # Public worn equipment only. Learn from the failed command, and permit
+        # another attempt after gloves, weapon or ring occupancy changes.
+        return tuple(sorted((i.category, i.text or '', i.status)
+                            for i in self.agent.inventory.items if i.equipped))
+
+    def _ring_access_blocked(self, ring):
+        failures = self.__dict__.get('_ring_access_failures', {})
+        return bool(ring.glyphs and ring.glyphs[0] in failures and
+                    failures[ring.glyphs[0]][0] == self._ring_access_state() and
+                    self.agent.blstats.time < failures[ring.glyphs[0]][1])
+
+    def _record_ring_access_failure(self, ring, message):
+        # do_wear.c:1934-1959: curse/welding persists with this equipment;
+        # other failures may be transient, so retry after a bounded cooldown.
+        persistent = bool(re.search(r'cannot (?:remove your .* to put on the ring|free your weapon)', message))
+        until = float('inf') if persistent else self.agent.blstats.time + 300
+        self.__dict__.setdefault('_ring_access_failures', {})[ring.glyphs[0]] = (self._ring_access_state(), until)
+        self.agent.log('RING access failure remembered; retry after equipment change' if persistent else
+                       'RING access failure remembered; retry after equipment change or 300 turns')
+
     @utils.debug_log('wear_good_rings')
     @Strategy.wrap
     def wear_good_rings(self):
@@ -1751,7 +1772,7 @@ class GlobalLogic:
         cands = []
         for i in rings:
             if i.equipped or not i.is_unambiguous() or i.object.name not in self._GOOD_RINGS or \
-                    i.object.name in worn_names or i.status == Item.CURSED:   # doctrine audit R1: a cursed ring sticks
+                    i.object.name in worn_names or i.status == Item.CURSED or self._ring_access_blocked(i):
                 continue
             if i.object.name in ('protection', 'increase damage', 'increase accuracy', 'gain strength',
                                  'gain constitution') and not (i.modifier is not None and i.modifier > 0):
@@ -1817,16 +1838,19 @@ class GlobalLogic:
                 return
             yield letter
             if 'Which ring-finger' in agent.single_message:
-                yield 'r'
+                main = agent.inventory.items.main_hand
+                yield 'l' if main is not None and main.status == Item.CURSED else 'r'
 
         with agent.atom_operation():
             agent.step(A.Command.PUTON, gen())
         agent.log(f'RING put on {ring.text!r}{" (trial)" if trial_ring else ""}: {(agent.message or "")[:80]!r}')
+        put_on_message = agent.message or ''
         agent.inventory.items.update(force=True)
-        # (2026-10-09) the put-on can fail ('You cannot remove your gloves...', cursed gloves, no free hand): disc100
-        # s12542 retried it 2517 times. Not worn afterwards -> never try this ring again
+        # A failed known ring needs the same rejection memory as a trial ring.
+        # disc188 seed34025 retried 37332 times despite logging "giving up".
         if not any(i.category == nh.RING_CLASS and i.equipped and i.glyphs and i.glyphs[0] == ring.glyphs[0]
                    for i in agent.inventory.items):
+            self._record_ring_access_failure(ring, put_on_message)
             self._ring_rejected.add(ring.glyphs[0])
             agent.log(f'RING put-on failed, giving up on {ring.text!r}: {(agent.message or "")[-80:]!r}')
             return
