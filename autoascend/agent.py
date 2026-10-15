@@ -3439,6 +3439,13 @@ class Agent:
                 if os.environ.get('JF_PATH_FAILURE_TRACE') == '1':
                     count = self.__dict__.get('_path_failure_trace_count', 0) + 1
                     self._path_failure_trace_count = count
+                    if os.environ.get('JF_PATH_FAILURE_CAPTURE') == '1':
+                        try:
+                            from .path_capture import capture
+                            with self.disallow_step_calling():
+                                capture(self, (y, x), dis, count)
+                        except Exception as error:
+                            self.log(f'PATH capture failed: {type(error).__name__}: {error}')
                     if count <= 20 or count % 100 == 0:
                         self.log(f'PATHFAIL n={count} target=({int(y)},{int(x)}) '
                                  f'from=({int(self.blstats.y)},{int(self.blstats.x)}) '
