@@ -4233,28 +4233,40 @@ class Agent:
 
     @utils.debug_log('soko_exit_break')
     @Strategy.wrap
-    def soko_exit_break(self):
+    def soko_exit_break(self, stair_target=None):
         """(2026-10-10) SOKO_EXIT_BREAK: leaving a dropped Sokoban level, the way back to its '>' is sealed by boulders
         (hunt4 s10923: 'return to main dungeon' stuck 30000 turns on Sokoban level 1 with a pick-axe and a wand of
         striking in the pack; UNBOX only acts when boxed into one square). After 300 turns with the stairs unreachable,
         plan a path through boulders, walk to the first one and break it (dig.c / zap.c fracture_rock, Luck -1)."""
+        # Reuse this bounded executor for a directly blocked ordinary staircase.
+        # Never use that shortcut on Sokoban: its solver/recovery owns the boulders.
+        label = 'DIVE stair' if stair_target is not None else 'SOKO exit'
         level = self.current_level()
-        if not jf_config.SOKO_EXIT_BREAK or level.dungeon_number != Level.SOKOBAN or \
-                not self.global_logic.dive.diving or self.character.prop.polymorph or self.hands_welded():
+        targeted = stair_target is not None
+        if self.character.prop.polymorph or self.hands_welded():
             yield False
-        stairs = utils.isin(level.objects, G.STAIR_DOWN)
-        if not stairs.any():
-            yield False
-        dis = self.bfs()
-        if (dis[stairs] != -1).any():
-            self._soko_exit_since = None
-            yield False
-        since = getattr(self, '_soko_exit_since', None)
-        if since is None or since[0] != level.key():
-            self._soko_exit_since = (level.key(), self.blstats.time)
-            yield False
-        if self.blstats.time - since[1] < 300:
-            yield False
+        if targeted:
+            if level.dungeon_number == Level.SOKOBAN or not utils.adjacent(
+                    (self.blstats.y, self.blstats.x), stair_target) or self.glyphs[stair_target] not in G.BOULDER:
+                yield False
+            stairs = np.zeros(level.objects.shape, dtype=bool)
+            stairs[stair_target] = True
+        else:
+            if not jf_config.SOKO_EXIT_BREAK or level.dungeon_number != Level.SOKOBAN or not self.global_logic.dive.diving:
+                yield False
+            stairs = utils.isin(level.objects, G.STAIR_DOWN)
+            if not stairs.any():
+                yield False
+            dis = self.bfs()
+            if (dis[stairs] != -1).any():
+                self._soko_exit_since = None
+                yield False
+            since = getattr(self, '_soko_exit_since', None)
+            if since is None or since[0] != level.key():
+                self._soko_exit_since = (level.key(), self.blstats.time)
+                yield False
+            if self.blstats.time - since[1] < 300:
+                yield False
         pick = next((i for i in self.inventory.items if i.is_unambiguous() and i.status != Item.CURSED and
                      i.object.name == 'pick-axe'), None)
         wand = next((i for i in self.inventory.items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
@@ -4289,13 +4301,14 @@ class Agent:
         yield True
         stand, (by, bx) = path[first - 1], path[first]
         if stand != (y0, x0):
-            self.log(f'SOKO exit: walking to {stand} to break the boulder at {(by, bx)} on the way to {(ty, tx)}')
+            self.log(f'{label}: walking to {stand} to break the boulder at {(by, bx)} on the way to {(ty, tx)}')
             self.go_to(*stand)
             return
         d = self.calc_direction(y0, x0, by, bx)
-        self._soko_exit_since = (level.key(), self.blstats.time - 250)   # try again soon if it didn't break
+        if not targeted:
+            self._soko_exit_since = (level.key(), self.blstats.time - 250)   # retry after 50 turns
         if pick is not None:
-            self.log(f'SOKO exit: breaking the boulder at {(by, bx)} with {pick.text!r}')
+            self.log(f'{label}: breaking the boulder at {(by, bx)} with {pick.text!r}')
             try:
                 with self.atom_operation():
                     self.step(A.Command.APPLY)
@@ -4310,18 +4323,18 @@ class Agent:
                         else:
                             break
             except (AgentPanic, AssertionError) as e:
-                self.log(f'SOKO exit: dig failed: {e}')
+                self.log(f'{label}: dig failed: {e}')
             self.inventory.items.update(force=True)
             try:
                 self.wield_best_melee_weapon()
             except (AgentPanic, AssertionError):
                 pass
         else:
-            self.log(f'SOKO exit: zapping {wand.text!r} at the boulder at {(by, bx)}')
+            self.log(f'{label}: zapping {wand.text!r} at the boulder at {(by, bx)}')
             try:
                 self.zap(wand, d)
             except (AgentPanic, AssertionError) as e:
-                self.log(f'SOKO exit: zap failed: {e}')
+                self.log(f'{label}: zap failed: {e}')
 
     def _fight2_perform_action(self, best_action, wait_counter):
         if best_action[0] == 'move':

@@ -5740,6 +5740,13 @@ class DiveLogic:
         if agent.monster_tracker.monster_mask[y, x]:
             agent.search()  # a peaceful is on the stairs: wait for it to move
             return True
+        if agent.glyphs[y, x] in G.BOULDER:
+            agent.log(f'DIVE stair boulder at {(y, x)}: using bounded exit recovery')
+            before = agent.blstats.time
+            acted = agent.soko_exit_break(stair_target=(y, x)).run(return_condition=True)
+            if acted and agent.blstats.time == before:
+                agent.search(1)  # a refused dig must not spin at one native turn
+            return bool(acted)  # no tool / Sokoban: let exploration or the solver act
         agent.move(agent.calc_direction(pos[0], pos[1], y, x))
         return True
 
