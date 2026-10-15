@@ -32,7 +32,7 @@ def safe_striking_path(agent, dy, dx):
             return False
         if remembered in G.WALL:
             return True
-        if remembered in G.STONE or displayed in G.INVISIBLE_MON or not level.walkable[y, x]:
+        if remembered < 0 or remembered in G.STONE or displayed in G.INVISIBLE_MON or not level.walkable[y, x]:
             return False
         if any(any(g in G.BOULDER or g in G.STATUES for g in item.display_glyphs())
                for item in level.items[y, x]):
@@ -41,3 +41,15 @@ def safe_striking_path(agent, dy, dx):
         if displayed in G.MONS and not any(m[1] == y and m[2] == x for m in agent.get_visible_monsters()):
             return False
     return True
+
+
+def striking_affects_species(mon):
+    """Known innate magic immunity; unknown carried defenses remain unknown.
+
+    mondata.c:114-125 resists_magm: AD_MAGM, baby gray dragon, AD_RBRE.
+    This is not the separate probabilistic monster MR saving throw.
+    """
+    return getattr(mon, 'mname', '') not in {
+        'gray dragon', 'baby gray dragon', 'Angel', 'Oracle', 'Yeenoghu',
+        'Chromatic Dragon',
+    }
