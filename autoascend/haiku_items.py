@@ -23,14 +23,14 @@ from .item.enchantment import armor_enchantment_targets
 
 SYSTEM = """You manage the inventory of a NetHack 3.6.7 bot playing a lawful dwarven Valkyrie (intrinsic cold
 resistance, stealth). You get the inventory exactly as the game shows it (with inventory letters), plus status. Propose
-the item actions to take NOW, following standard expert play: wear better armour, wield the best weapon, read useful
+the item actions to execute at this calm stop, including useful preparation for later danger, following standard expert play: wear better armour, wield the best weapon, read useful
 identified scrolls, put on known-good rings/amulets, keep escape and utility items. Avoid needless risk.
 Answer with ONE ```json block: {"actions": [{"action": "wear|wield|put_on|read|quaff|drop|remove|take_off|put_in|dip|rub|write",
 "letter": "<inventory letter, or x.N for item N inside bag x>", "water": "<holy water letter, dip only>", "bag": "<bag letter, put_in only>", "why": "<short>"}]} -- an empty list if nothing should change.
 
 Rules that matter (NetHack 3.6.7 source):
-- A cursed scroll of identify still identifies one item: read identify (any BUC) whenever an unidentified ring, wand,
-  amulet, potion or scroll is carried ('unlabeled' scrolls are blank paper, not unidentified).
+- A cursed scroll of identify still identifies one item: consider identify (any BUC) when a missing fact about a ring, wand,
+  amulet, potion or scroll would change a useful decision ('unlabeled' scrolls are blank paper, not unidentified).
 - Enchant armor / enchant weapon: read only if not cursed (cursed lowers the item by 1). Enchant weapon is safe on a
   wielded weapon up to +5; enchant armor needs worn armour, safe up to +3 (+5 for elven pieces).
   Enchant armor targets only the outermost torso layer (cloak else suit else shirt), plus helm,
@@ -73,7 +73,7 @@ List EVERY action that should be taken now (weapon, each armour slot, scrolls, a
 
 SELECTIVE_SYSTEM = SYSTEM.replace(
     'List EVERY action that should be taken now (weapon, each armour slot, scrolls, amulet, rings), not just the first one.',
-    '''Each intervention interrupts the bot's ongoing exploration plan. Choose at most ONE high-confidence change with a clear survival or progression benefit NOW; otherwise return an empty actions list. The candidate menu contains permissive guard-approved actions, not recommendations. Do not copy the menu into your answer. Prioritize an important equipment improvement, a useful identification, removing harmful worn equipment, or relieving actual burden. Do not propose cosmetic tidying, bagging while unburdened merely to organize items, switching equivalent equipment, or placeholders. Explain the concrete benefit of the one selected change.''')
+    '''Each intervention interrupts the bot's ongoing exploration plan. Choose at most ONE high-confidence action executable now with a clear survival, preparation or progression benefit. Learning whether the first escape resource has usable charges is preparation worth doing before combat, even at full HP. Do not require the resulting escape or equipment change to happen in this consultation; otherwise return an empty actions list. The candidate menu contains permissive guard-approved actions, not recommendations. Do not copy the menu into your answer. Prioritize an important equipment improvement, a useful identification, removing harmful worn equipment, or relieving actual burden. Do not propose cosmetic tidying, bagging while unburdened merely to organize items, switching equivalent equipment, or placeholders. Explain the concrete benefit of the one selected change.''')
 
 
 ITEM_STRATEGY = """Item strategy priorities, in order:
@@ -202,6 +202,30 @@ This does not mean identifying every duplicate: one confirmed usable escape can 
 unknown spare less urgent. Explicitly distinguish first usable coverage from redundant coverage.
 Rank the actual information gain and near-term use, not item-class stereotypes. Preserve the resource
 when the expected information would not change a useful supported action.
+Identification comparison at each calm stop:
+1. Compare the best supported information action with the best equipment action and with saving the scroll.
+   Rejecting an armor swap does NOT finish this comparison: still check useful ID targets before abstaining.
+2. For each serious ID target, distinguish the missing fact from facts already printed, then name the
+   different next decisions possible after the result. A printed +0 or +1 is known enchantment. Learning
+   BUC cannot improve that number. Merely making an inferior spare fully known is not a survival gain.
+3. Before calling a wand the first reliable escape, check charge_knowledge and inventory text for EVERY
+   carried escape of that type. If one digging wand already shows positive charges, identifying another
+   digging wand merely to establish reliable digging coverage is redundant: that coverage already exists.
+   For example, a known (0:6) escape is not empty or uncertain because a second wand lacks a count.
+   Spend ID on the duplicate only for a concrete additional need such as expected depletion or recharge;
+   otherwise compare a useful unknown type/enchantment or save the scroll. With no confirmed charged
+   escape, preparing first dependable coverage normally beats ordinary worn armor BUC when no removal
+   or beneficial replacement is planned. Unknown accessory TYPE can instead unlock
+   a missing defense or reveal harmful worn equipment, so do not always prefer a wand over a ring.
+4. Preserve valuable equipped properties. Gray dragon scale mail grants magic resistance; ordinary
+   elven/dwarvish mithril-coats do not grant stealth or magic resistance. Elven cloak/boots are different
+   items. More armor MC alone does not justify losing magic resistance and substantial AC. Unknown
+   enchantment on a genuinely competitive piece is different from BUC on a known inferior +0 spare.
+5. A known wishing wand's counts/recharge history can inform safe future recharge and reserve planning;
+   identifying it does not create wishes, and the normal bot may already use available wishes. Explain
+   that limited planning value instead of spending ID on a clearly inferior backup suit by default.
+Conclude with exactly one final JSON block. Do not emit an action you then retract in prose or a second
+JSON block. An empty equipment recommendation is not automatically an empty identification recommendation.
 Use only candidate identification tuples and public evidence; appearance is not proof of type,
 charges or curse status. Return no actions when no concrete benefit justifies the resource."""
 
@@ -938,7 +962,7 @@ class HaikuItems:
         self._preparation = None
         self._preparation_refused = None
         if self.calls == 0:
-            a.log('HAIKU item strategy doctrine v2: explicit knowledge/ID decision rules; public charge counts and native recipe history')
+            a.log('HAIKU item strategy doctrine v3: calm preparation counts; compare ID information gain and existing escape coverage')
         self.last_sig, self.last_t = self._sig(), bl.time
         self.calls += 1
         lvl = a.current_level()
