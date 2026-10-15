@@ -2879,14 +2879,37 @@ class Agent:
             x = self.blstats.x
 
         level = self.current_level()
+        # These public memories also change the masks below, sometimes without
+        # another native step. A distance-only cache must not overlook them.
+        routing_memory = (
+            tuple(sorted(getattr(level, 'sessile', {}))),
+            tuple(sorted(getattr(level, 'soko_holes', set()))),
+            getattr(level, 'dig_tool_refused', None),
+            tuple(sorted(getattr(level, 'refused_doors', {}).items())),
+            self._carries_digging_tool() if getattr(level, 'dig_tool_refused', None) is not None else False,
+            bool(getattr(level, 'angry_shk', False)),
+            *((getattr(level, key).tobytes() for key in ('shop', 'shop_interior'))
+              if getattr(level, 'angry_shk', False) else ()),
+        )
         signature = (level.key(), int(y), int(x), self.inventory.items.total_weight,
                      self.inventory.items.gloves is None, self._last_turn,
-                     self._allow_walking_through_traps_turn,
+                     self._allow_walking_through_traps_turn, routing_memory,
                      *(array.tobytes() for array in (self.glyphs, level.walkable, level.objects,
                        level.forbidden, level.forbidden_until, level.petrify_until, level.intact_doors,
                        self.monster_tracker.peaceful_monster_mask)))
         if not force_squeeze and self.last_bfs_step == self.step_count and y == self.blstats.y and \
-                x == self.blstats.x and signature == getattr(self, '_last_bfs_signature', None):
+                x == self.blstats.x and signature == getattr(self, '_last_bfs_signature', None) and \
+                hasattr(self, '_last_bfs_walkable'):
+            # A query from another origin replaces the working masks. Restore
+            # the masks belonging to this cached distance map before path().
+            if os.environ.get('JF_PATH_FAILURE_TRACE') == '1' and \
+                    not np.array_equal(self._bfs_walkable, self._last_bfs_walkable):
+                count = self.__dict__.get('_bfs_mask_restore_count', 0) + 1
+                self._bfs_mask_restore_count = count
+                if count <= 5:
+                    self.log(f'BFS cached route masks restored n={count}')
+            self._bfs_walkable = self._last_bfs_walkable.copy()
+            self._bfs_walkable_diagonally = self._last_bfs_walkable_diagonally.copy()
             return self.last_bfs_dis.copy()
         if os.environ.get('JF_PATH_FAILURE_TRACE') == '1' and self.last_bfs_step == self.step_count:
             count = self.__dict__.get('_bfs_refresh_trace_count', 0) + 1
@@ -2985,6 +3008,8 @@ class Agent:
             self.last_bfs_dis = dis
             self.last_bfs_step = self.step_count
             self._last_bfs_signature = signature
+            self._last_bfs_walkable = self._bfs_walkable.copy()
+            self._last_bfs_walkable_diagonally = self._bfs_walkable_diagonally.copy()
 
         return dis.copy()
 
