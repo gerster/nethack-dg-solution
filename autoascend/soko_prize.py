@@ -31,9 +31,14 @@ def arm(agent, items, counts):
     bl = agent.blstats
     tag = agent.global_logic.__dict__.get('_bh_tags', {}).get((4, 1))
     here = (int(bl.x), int(bl.y) + 1)
-    known = here in agent._SOKO_PRIZE_SQUARES.get(tag, [])
+    official = agent.global_logic.__dict__.get('_soko_official', {}).get((4, 1))
+    known = (int(bl.y), int(bl.x)) in official[5] if official else \
+        here in agent._SOKO_PRIZE_SQUARES.get(tag, [])
     engraving = (agent.inventory.engraving_below_me or '').lower()
     if not known or 'elbereth' not in engraving:
+        if known and getattr(agent, '_soko_receipt_missing_mark', None) != here:
+            agent._soko_receipt_missing_mark = here
+            agent.log(f'SOKO PRIZE receipt withheld: reward-square engraving not observed at {here}')
         return
     candidates = []
     for item, count in zip(items, counts):

@@ -610,10 +610,11 @@ class Inventory:
                     # LOOK is necessary even when 'Things that are here' popup is present for some very rare cases
                     self._look()
 
-                if 'Something is ' in self.agent.message and 'You read: "' in self.agent.message:
-                    index = self.agent.message.index('You read: "') + len('You read: "')
-                    assert '"' in self.agent.message[index:]
-                    engraving = self.agent.message[index: index + self.agent.message[index:].index('"')]
+                look_text = self.agent.message + '\n' + '\n'.join(self.agent.popup)
+                if 'Something is ' in look_text and 'You read: "' in look_text:
+                    index = look_text.index('You read: "') + len('You read: "')
+                    assert '"' in look_text[index:]
+                    engraving = look_text[index: index + look_text[index:].index('"')]
                     self.engraving_below_me = engraving
                 else:
                     self.engraving_below_me = ''
@@ -735,11 +736,11 @@ class Inventory:
         letters = [self.letters_below_me[self.items_below_me.index(item)] for item in items]
         screens = [max(self.letters_below_me[:self.items_below_me.index(item) + 1].count('a') - 1, 0) for item in items]
 
+        from autoascend.soko_prize import arm
+        arm(self.agent, items, counts)
         with self.panic_if_items_below_me_change():
             self.get_items_below_me()
 
-        from autoascend.soko_prize import arm
-        arm(self.agent, items, counts)
         one_item = len(self.items_below_me) == 1
         with self.agent.atom_operation():
             if one_item:
