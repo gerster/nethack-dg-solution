@@ -789,6 +789,7 @@ CERTAIN_DEATH_LUCK_BYPASS = True   # strangling/stoning: pray even inside a Luck
 FEYE_BLOCKER_SOKO_ONLY = False   # disc110: hunger deaths 29 -> 35 (the melee existed for eye-pinned starvation); off
 GOAL_KEEP = True    # key items (horn, digging, marker, lamp, bag, good rings/amulets) kept ahead of daggers/food; no dagger cap (the cap was the disc105 cost)
 GOAL_DAGGER_CAP = None
+GOAL_DUPLICATES_AFTER_FOOD = False  # defer surplus horns/same-type armor until food is packed
 POWER_CORPSES = True   # detour for wraith / floating eye (until telepathic) / giant corpses when safe
 KILL_NAME_FIX = True   # record kills of capitalised species (Woodland-elf, Uruk-hai...) so their corpses get eaten
 GAZE_OUTLOOK = True   # pyrolisk gaze in the fight outlook; melee the pyrolisk first

@@ -193,10 +193,33 @@ class ItemPriority(ItemPriorityBase):
             # of daggers and food
             from . import item_values
             keep = [(item_values.value(i), i) for i in items]
-            for v, item in sorted((t for t in keep if t[0] >= 6), key=lambda t: (-t[0], t[1].unit_weight(with_content=False))):
+            deferred_gear = []
+            armor_seen = {i.object.name for i, n in ret_inv.items() if n and i.is_armor() and i.is_unambiguous()}
+            horns_kept = sum(n for i, n in ret_inv.items() if i.is_unambiguous() and i.object.name == 'unicorn horn')
+            def goal_key(t):
+                v, item = t
+                horn_rank = ({Item.BLESSED: 0, Item.UNCURSED: 1, Item.UNKNOWN: 2, Item.CURSED: 3}
+                             .get(item.status, 2) if jf_config.GOAL_DUPLICATES_AFTER_FOOD and item.is_unambiguous() and item.object.name == 'unicorn horn' else 0)
+                return (-v, item.unit_weight(with_content=False), horn_rank)
+            for v, item in sorted((t for t in keep if t[0] >= 6), key=goal_key):
                 if item.is_corpse() and v < 8:
                     continue      # corpses rot; only the lizard is kept here (lichens go with the food reserve)
+                if jf_config.GOAL_DUPLICATES_AFTER_FOOD and item.is_unambiguous():
+                    if item.object.name == 'unicorn horn' and not ret_inv.get(item, 0):
+                        if horns_kept >= 2:
+                            deferred_gear.append(item)
+                            continue
+                        add_item(item, count=min(item.count, 2 - horns_kept))
+                        horns_kept += ret_inv.get(item, 0)
+                        if ret_inv.get(item, 0) < item.count:
+                            deferred_gear.append(item)
+                        continue
+                    if item.is_armor() and item.object.name in armor_seen and not ret_inv.get(item, 0):
+                        deferred_gear.append(item)
+                        continue
                 add_item(item)
+                if item.is_armor() and item.is_unambiguous() and ret_inv.get(item, 0):
+                    armor_seen.add(item.object.name)
         thrown_left = jf_config.GOAL_DAGGER_CAP if jf_config.GOAL_KEEP else None
         for item in sorted(filter(lambda i: i.is_thrown_projectile(), items),
                            key=lambda i: -utils.calc_dps(*self.agent.character.get_ranged_bonus(None, i))):
@@ -231,6 +254,14 @@ class ItemPriority(ItemPriorityBase):
                     break
                 add_item(item, count=left)
                 left -= min(item.count, left)
+
+        if jf_config.GOAL_KEEP and jf_config.GOAL_DUPLICATES_AFTER_FOOD:
+            for item in deferred_gear:
+                add_item(item)  # keep useful spares if capacity remains after food
+            if deferred_gear and not getattr(self.agent, '_duplicate_goal_logged', False):
+                self.agent.log('PACK deferred surplus goal gear until after food: ' +
+                               '; '.join(i.text for i in deferred_gear))
+                self.agent._duplicate_goal_logged = True
 
         if self._take_sacrificial_corpses:
             for item in filter(self.agent.global_logic.can_sacrify, items):
