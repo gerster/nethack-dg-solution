@@ -3063,6 +3063,36 @@ class Agent:
 
     ######## NON-TRIVIAL ACTIONS
 
+    def _critical_healing_potion(self):
+        """Existing emergency HP threshold, shared with the early priority guard."""
+        if jf_config.LYCAN_FIXES and self.character.poly_hp_is_buffer():
+            return None
+        bl = self.blstats
+        if not (bl.hitpoints < bl.max_hitpoints / 3 or bl.hitpoints < 8):
+            return None
+        return next((item for item in flatten_items(self.inventory.items)
+                     if item.is_unambiguous() and item.category == nh.POTION_CLASS and
+                     item.object.name in ('healing', 'extra healing', 'full healing')), None)
+
+    @utils.debug_log('critical_healing')
+    @Strategy.wrap
+    def critical_healing(self):
+        """Do not repeatedly cure blindness while a carried heal goes unused.
+
+        potion.c:993-1011,1162-1185: healing restores HP; noncursed healing also
+        cures timed blindness. Leave deadly-status horn/prayer ordering intact.
+        """
+        condition = int(self.last_observation['blstats'][nh.NLE_BL_CONDITION])
+        deadly = condition & (nh.BL_MASK_STONE | nh.BL_MASK_SLIME | nh.BL_MASK_STRNGL |
+                              nh.BL_MASK_FOODPOIS | nh.BL_MASK_TERMILL)
+        potion = self._critical_healing_potion() if not deadly else None
+        if potion is None:
+            yield False
+        yield True
+        self.log(f'CRITICAL healing before status maintenance: {potion.text!r} '
+                 f'hp {self.blstats.hitpoints}/{self.blstats.max_hitpoints}, condition {condition:#x}')
+        self.inventory.quaff(potion)
+
     @utils.debug_log('unihorn')
     @Strategy.wrap
     def unihorn(self):
@@ -4987,14 +5017,10 @@ class Agent:
         # a full healing as a 6-HP jackal)
         poly_buffer = jf_config.LYCAN_FIXES and self.character.poly_hp_is_buffer()
 
-        items = [item for item in flatten_items(self.inventory.items) if item.is_unambiguous() and
-                 item.category == nh.POTION_CLASS and item.object.name in ['healing', 'extra healing', 'full healing']]
-        if (
-                (self.blstats.hitpoints < 1 / 3 * self.blstats.max_hitpoints
-                 or self.blstats.hitpoints < 8) and items and not poly_buffer
-        ):
+        healing = self._critical_healing_potion()
+        if healing is not None:
             yield True
-            self.inventory.quaff(items[0])
+            self.inventory.quaff(healing)
             return
 
         items = [item for item in flatten_items(self.inventory.items) if item.is_unambiguous() and

@@ -5485,6 +5485,7 @@ class GlobalLogic:
                 self.agent.engulfed_fight(),
             ])
             .preempt(self.agent, [
+                self.agent.critical_healing(),
                 self.agent.unihorn(),
                 self.agent.emergency_strategy(),
                 # At critical HP the existing healing/deadly-status response
