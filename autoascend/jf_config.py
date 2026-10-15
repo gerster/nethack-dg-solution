@@ -615,6 +615,7 @@ HAIKU_SELECTIVE = False  # experimental: at most one high-confidence interventio
 HAIKU_ACTION_MENU = False  # experimental: show guard-approved candidate action/letter/bag tuples
 HAIKU_HIGH_VALUE_ONLY = False  # experimental: skip calm detection/light and unneeded drop turns
 HAIKU_MODEL = 'claude-haiku-5-5'
+HAIKU_ENV_SNAPSHOT = False  # capture public scene for offline comparison; never changes the live prompt
 HAIKU_DRY = False          # ask Haiku but never act (flow-invariance check: must replay the no-Haiku game exactly)
 HAIKU_NO_THINKING = True  # 1.5 s vs 2.6 s per call, same held-out quality
 HAIKU_EFFORT = 'low'      # preserve baseline; high/adaptive is a separate experiment

@@ -900,13 +900,20 @@ class HaikuItems:
         try:
             path = os.path.join(os.environ.get('JF_LOG_DIR', '.'), f'item-decisions-{os.getpid()}.jsonl')
             with open(path, 'a') as f:
-                f.write(json.dumps({'schema': 1, 't': int(self.agent.blstats.time), 'call': self.calls,
+                record = {'schema': 1, 't': int(self.agent.blstats.time), 'call': self.calls,
                                     'model': jf_config.HAIKU_MODEL,
                                     'effort': jf_config.HAIKU_EFFORT,
                                     'thinking': 'disabled' if jf_config.HAIKU_NO_THINKING else 'adaptive',
                                     'system_sha256': hashlib.sha256(self.__dict__.get('_system_text', SYSTEM).encode()).hexdigest(),
                                     'menu_rng_unchanged': self.__dict__.get('_menu_rng_unchanged'),
-                                    'prompt': prompt, 'actions': plan, 'response': response}) + '\n')
+                                    'prompt': prompt, 'actions': plan, 'response': response}
+                if jf_config.HAIKU_ENV_SNAPSHOT:
+                    try:
+                        from .public_snapshot import environment_snapshot
+                        record['environment_snapshot'] = environment_snapshot(self.agent)
+                    except Exception as error:
+                        record['environment_snapshot_error'] = type(error).__name__
+                f.write(json.dumps(record) + '\n')
         except OSError:
             self.agent.log('HAIKU decision log unavailable')
 
