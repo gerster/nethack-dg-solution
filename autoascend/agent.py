@@ -2214,6 +2214,13 @@ class Agent:
             if i.equipped or i.shop_status == Item.UNPAID or not i.objs:
                 continue
             name = i.objs[0].name
+            # Artifact throwing needs its own wield/strength/return handling;
+            # Mjollnir must not become expendable ammunition (dothrow.c:73-81).
+            if 'Mjollnir' in (i.text or ''):
+                if not getattr(self, '_junk_mjollnir_logged', False):
+                    self.log('JUNK retained Mjollnir: not expendable throwable ammunition')
+                    self._junk_mjollnir_logged = True
+                continue
             if i.category == nh.WEAPON_CLASS and name not in ('pick-axe', 'dwarvish mattock') or \
                     name in ('rock', 'flint stone'):
                 return i
@@ -2318,6 +2325,9 @@ class Agent:
         return True
 
     def fire(self, item, direction):
+        if 'Mjollnir' in (item.text or '') and item is not self.inventory.items.main_hand:
+            self.log('FIRE refused unwielded Mjollnir before native action')
+            return False
         if self.character.prop.polymorph:
             # TODO: throwing is not possible if you don't have hands
             # it may be possible depending on creature
