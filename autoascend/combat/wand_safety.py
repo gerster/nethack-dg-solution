@@ -1,0 +1,43 @@
+"""Conservative mapped paths for immediate striking bolts in Sokoban."""
+from ..glyph import G
+
+
+def safe_striking_path(agent, dy, dx):
+    """Check the full maximum bolt range, not just the adjacent target.
+
+    NetHack 3.6.7 zap.c:3047 uses rn1(8,6), at most thirteen squares.
+    bhit can continue beyond a monster and bhito at zap.c:1950-1960 breaks
+    boulders/statues. Closed doors can also break; never assume they stop it.
+    Unknown cells fail closed. This is public map knowledge, not engine truth.
+    """
+    if (dy, dx) == (0, 0) or dy not in (-1, 0, 1) or dx not in (-1, 0, 1):
+        return False
+    if agent.character.prop.blind or agent.character.prop.hallu:
+        return False
+    level = agent.current_level()
+    y, x = agent.blstats.y, agent.blstats.x
+    for _ in range(13):
+        y, x = y + dy, x + dx
+        if not (0 <= y < agent.glyphs.shape[0] and 0 <= x < agent.glyphs.shape[1]):
+            return False
+        remembered, displayed = level.objects[y, x], agent.glyphs[y, x]
+        if remembered in G.BOULDER or displayed in G.BOULDER or \
+                remembered in G.STATUES or displayed in G.STATUES:
+            return False
+        if remembered in G.DOOR_CLOSED or displayed in G.DOOR_CLOSED or \
+                remembered in G.BARS or displayed in G.BARS:
+            return False
+        if level.shop[y, x] or level.shop_interior[y, x] or \
+                agent.monster_tracker.peaceful_monster_mask[y, x] or displayed in G.PETS:
+            return False
+        if remembered in G.WALL:
+            return True
+        if remembered in G.STONE or displayed in G.INVISIBLE_MON or not level.walkable[y, x]:
+            return False
+        if any(any(g in G.BOULDER or g in G.STATUES for g in item.display_glyphs())
+               for item in level.items[y, x]):
+            return False
+        # Do not shoot through an unclassified displayed monster.
+        if displayed in G.MONS and not any(m[1] == y and m[2] == x for m in agent.get_visible_monsters()):
+            return False
+    return True

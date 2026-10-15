@@ -269,8 +269,9 @@ def _simulate_wand_path(agent, wand, monsters, y, x, dy, dx, range_left, hit_tar
         if monster:
             assert len(monster) == 1
             monster = monster[0]
-            # For each monster hit, range decreases by 2.
-            range_left -= 2
+            # Immediate bhit bolts lose three additional range on a monster;
+            # rays use the existing two-point estimate (zap.c:3406).
+            range_left -= 2 if wand.is_ray_wand() else 3
         elif inside(agent, y, x) and agent.glyphs[y, x] in G.PETS:
             monster = 'pet'
             # For each monster hit, range decreases by 2.
@@ -298,7 +299,10 @@ def simulate_wand_path(agent, wand, monsters, dy, dx):
 
     # TODO: random range left from 6 or 7 to 13
     hit_targets = defaultdict(int)
-    _simulate_wand_path(agent, wand, monsters, y, x, dy, dx, 13, hit_targets, 1.0)
+    # Striking's native random reach is 6..13. Score only its minimum reach;
+    # the Sokoban safety guard separately checks the entire maximum path.
+    reach = 13 if wand.is_ray_wand() else 5
+    _simulate_wand_path(agent, wand, monsters, y, x, dy, dx, reach, hit_targets, 1.0)
     for (y, x, hit_object), expected_hit_count in hit_targets.items():
         yield y, x, hit_object, expected_hit_count
 
@@ -311,7 +315,14 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
     # TODO: also get items recursively from bags
     for item in agent.inventory.items:
         targeted_monsters = set()
-        if not item.is_offensive_usable_wand() or agent.inventory.is_known_empty(item):
+        # Striking is immediate, not a bouncing ray. Previously absent from
+        # ordinary combat and blanket-banned by the Sokoban emergency path.
+        from ..level import Level
+        from .wand_safety import safe_striking_path
+        soko_striking = (agent.current_level().dungeon_number == Level.SOKOBAN and
+                         item.is_unambiguous() and item.object.name == 'striking' and
+                         safe_striking_path(agent, dy, dx))
+        if not (item.is_offensive_usable_wand() or soko_striking) or agent.inventory.is_known_empty(item):
             continue
         priority = 0
         # print('--------------', dy, dx)

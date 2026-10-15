@@ -2158,7 +2158,11 @@ class DiveLogic:
             # (ours) zap.c bhit(): an IMMEDIATE bolt doesn't stop at the monster (range -= 3) and bhitpile() applies
             # it to every object on its path -- striking fractures a boulder, polymorph/teleportation/make
             # invisible change or move it. Rays (dobuzz) pass boulders untouched. Round 4b: diedInSoko 9 -> 15.
-            order = [w for w in order if w not in ('striking', 'teleportation', 'polymorph', 'make invisible')]
+            from .combat.wand_safety import safe_striking_path
+            dy, dx = target[1] - bl.y, target[2] - bl.x
+            safe_striking = safe_striking_path(agent, dy, dx)
+            order = [w for w in order if w not in ('teleportation', 'polymorph', 'make invisible')
+                     and (w != 'striking' or safe_striking)]
             if not order:
                 yield False
         # (ours) a wand of digging zapped down is the one escape that works even when held (owlbear): a hole to the
