@@ -5413,6 +5413,7 @@ class GlobalLogic:
                 self.agent.engulfed_fight(),
             ])
             .preempt(self.agent, [
+                self.agent.blind_combat_escape(),
                 self.agent.unihorn(),
                 self.agent.unseen_threat(),
                 self.agent.emergency_strategy(),
