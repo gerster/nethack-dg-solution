@@ -206,6 +206,39 @@ Use only candidate identification tuples and public evidence; appearance is not 
 charges or curse status. Return no actions when no concrete benefit justifies the resource."""
 
 
+
+CONSULT_BOUNDARY_RULES = """Bot/Haiku consultation contract:
+The bot supplies public facts, native legality, blocked prerequisites and observed receipts. You choose
+calm item priorities. Emergency combat remains with the bot. Its automatic item skills may already
+have used resources; inspect recent_bot_receipts before proposing a redundant preparation.
+Explain the plan, not only an immediate command. You may include optional
+"preparation": {"target":"<ref>","missing":["type"|"buc"|"charges"|"enchantment"],
+"intended_use":"concrete useful next decision", "first_action":<one exact candidate tuple or null>}.
+The actions list still contains at most ONE supported first step. A preparation is not an executed
+macro. If first_action is null, explain the unavailable prerequisite and do not invent a command.
+After identification, inspect the newly observed type/BUC/counts before choosing use; do not promise
+a desired random identity. A useful identify target should unlock a concrete possible decision.
+Use structured missing facts: a known item's type is fixed even if other properties remain unknown.
+A known stealth ring has no charges or enchantment counter and cannot gain additional ring powers.
+A marker plan needs public noncursed marker AND paper, enough ink AND an actually known recipe.
+A missing recipe cannot be replaced with general NetHack knowledge. Distinguish partial progress
+from all prerequisites being met. Identification may reveal insufficient ink; do not guarantee writing.
+New inspect_buc action reads the public inventory's known blessed/uncursed/cursed categories at no
+native turn cost. It can recover already-known BUC omitted by display options, never genuinely
+unknown BUC. It does not identify a type, add ink or bless/uncurse anything. If it reveals useful
+knowledge the bot permits ONE fresh consultation before any further action, within the same call cap.
+Visible charges/enchantment with no BUC adjective can be the implicit_uncursed display option,
+not genuinely unknown BUC (NetHack3.6.7 objnam.c1015-1045). If known ink, paper and a game-known
+useful recipe are ready and only omitted BUC blocks writing, first inspect the public categories.
+This is preferable to spending an identify scroll or waiting indefinitely for information already
+available. The positive category receipt, not a guess from charges, authorizes the next action.
+Choose it when missing BUC blocks a useful supported action; do not use it for cosmetic inventory
+completion. If native BUC is genuinely unknown, an altar/identify resource is still needed.
+Blocked-action reasons distinguish state/access, information/safety and bot policy. Do not relax
+those guards yourself. Request only executable first steps from the candidate menu; unsupported
+shop/altar routing or unknown-consumable testing remains a deferred plan, not an invented action."""
+
+
 def cached_system():
     """Constant for a fixed configuration, shared by planning and scroll follow-ups."""
     text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
@@ -217,7 +250,7 @@ def cached_system():
         text += "\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items."
     if jf_config.HAIKU_ACTION_MENU:
         text += "\nThe candidate menu is not a to-do list. Select only beneficial changes using its exact action/letter/bag tuples. Return empty actions if nothing improves. Never include placeholders or already-completed actions."
-    return text + "\n" + FOLLOW_UP_RULES
+    return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES
 
 
 BAD_POTIONS = ('sleeping', 'blindness', 'hallucination', 'confusion', 'sickness', 'booze', 'polymorph', 'acid', 'oil',
@@ -287,6 +320,7 @@ class HaikuItems:
             if item.category == nh.POTION_CLASS: acts += ['quaff']
             if item.category == nh.WEAPON_CLASS: acts += ['wield']
             if item.category == nh.TOOL_CLASS: acts += ['rub']
+            if self._refuse('inspect_buc', item) is None: acts += ['inspect_buc']
             for act in acts:
                 if self._refuse(act, item) is None:
                     out.append({'action': act, 'letter': ident})
@@ -313,9 +347,42 @@ class HaikuItems:
                 p = {'action': 'put_on', 'letter': ident, 'replace': old_ref}
                 if self._amulet_swap_pair(p) is not None:
                     out.append(p)
-        priority = {'write': 3, 'rub': 3, 'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
+        priority = {'inspect_buc': 5, 'write': 3, 'rub': 3, 'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
                     'take_off': 5, 'remove': 6, 'put_in': 7, 'drop': 8}
         return sorted(out, key=lambda p: priority[p['action']])[:120]
+
+    def _public_buc(self, item):
+        from .item.consultation import public_buc
+        return public_buc(self.agent, self.agent.inventory.items.get_letter(item), item)
+
+    def _inspect_buc(self, p):
+        from .item.knowledge_ui import read_public_buc
+        if not self._bound_references_match(p) or not self._calm():
+            return False
+        item = self._peek(p['letter'])
+        self.__dict__.setdefault('_buc_inspections', {})[(p['letter'], self._reference_text(item))] = int(self.agent.blstats.time)
+        receipts = []
+        for status in ('uncursed', 'blessed', 'cursed'):
+            receipts.extend(read_public_buc(self.agent, status, self._peek))
+        self.agent._item_buc_receipts = tuple(receipts)
+        item = self._peek(p['letter'])
+        value = self._public_buc(item) if item is not None and self._bound_references_match(p) else None
+        self._reconsult_after_information = value is not None
+        self.agent.log(f"HAIKU inspected public BUC {p['letter']}: {value or 'still unknown'}; no native knowledge invented")
+        return value is not None
+
+    def execute_consultation(self, plan):
+        # Information-only operations may leave the native turn unchanged. Consume
+        # the new same-turn receipt in ONE fresh bounded decision, never a loop.
+        self._reconsult_after_information = False
+        total = self.execute(plan)
+        if self._reconsult_after_information and self.calls < jf_config.HAIKU_MAX_CALLS and self._calm():
+            self._reconsult_after_information = False
+            self.agent.log('HAIKU reconsult after observed public information')
+            follow = self.ask()
+            total += self.execute(self.executable(follow)) if follow else 0
+        self._reconsult_after_information = False
+        return total
 
     def _holy_water_pair(self, p):
         target_ref, water_ref = p.get('letter', ''), p.get('water', '')
@@ -327,6 +394,8 @@ class HaikuItems:
                 not water.is_unambiguous() or water.object.name != 'water' or water.status != Item.BLESSED:
             return None
         if target.shop_status == Item.UNPAID or water.shop_status == Item.UNPAID:
+            return None
+        if self._public_buc(target) not in ('uncursed', 'cursed') or self._public_buc(water) != 'blessed':
             return None
         items = self.agent.inventory.items
         if getattr(target, 'equipped', False):
@@ -610,6 +679,8 @@ class HaikuItems:
                 or paper.status not in (Item.UNCURSED, Item.BLESSED) or paper.shop_status == Item.UNPAID
                 or marker.shop_status == Item.UNPAID):
             return None
+        if self._public_buc(marker) not in ('uncursed', 'blessed') or self._public_buc(paper) not in ('uncursed', 'blessed'):
+            return None
         ink = Item.parse_charge_counts(marker.uses)
         if ink is None or ink[1] < self.WRITE_COSTS[recipe]:
             return None
@@ -864,6 +935,8 @@ class HaikuItems:
         import anthropic
         a, bl = self.agent, self.agent.blstats
         inv = self._inv()
+        self._preparation = None
+        self._preparation_refused = None
         if self.calls == 0:
             a.log('HAIKU item strategy doctrine v2: explicit knowledge/ID decision rules; public charge counts and native recipe history')
         self.last_sig, self.last_t = self._sig(), bl.time
@@ -886,6 +959,8 @@ class HaikuItems:
                     before[1].tobytes() == after[1].tobytes() and before[2:] == after[2:])
                 a.log(f'HAIKU candidate bot RNG unchanged: {self._menu_rng_unchanged}')
             prompt += '\nGuard-approved candidate actions: ' + json.dumps(candidates)
+        from .item.consultation import boundary
+        prompt += '\nItem consultation boundary: ' + json.dumps(boundary(self, candidates if jf_config.HAIKU_ACTION_MENU else []))
         self._system_text = cached_system()
         if self.client is None:
             self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
@@ -910,10 +985,35 @@ class HaikuItems:
             self._record_decision(prompt, None, text)
             a.log(f'HAIKU unparsed: {text[-200:]!r}')
             return None
+        self._preparation, self._preparation_refused = self._validate_preparation(decoded.get('preparation'), plan, candidates if jf_config.HAIKU_ACTION_MENU else [])
         self._record_decision(prompt, plan, text)
         a.log(f'HAIKU plan ({time.time() - t0:.1f}s): ' +
               '; '.join(f"{p.get('action')} {p.get('letter')} ({str(p.get('why', ''))[:60]})" for p in plan))
         return plan
+
+    def _validate_preparation(self, preparation, actions, candidates):
+        if preparation is None:
+            return None, None
+        from .item.consultation import facts
+        if not isinstance(preparation, dict):
+            return None, 'preparation must be an object'
+        target = preparation.get('target')
+        known = next((f for f in facts(self.agent) if f['ref'] == target), None)
+        missing = preparation.get('missing')
+        if known is None or not isinstance(missing, list) or not missing or any(m not in known['missing'] for m in missing):
+            return None, 'requested fact is not a current public unknown'
+        if not isinstance(preparation.get('intended_use'), str) or not preparation['intended_use'].strip():
+            return None, 'preparation needs a concrete intended use'
+        first = preparation.get('first_action')
+        if first is not None:
+            if not isinstance(first, dict):
+                return None, 'invalid first action'
+            clean = lambda a: {k:v for k,v in a.items() if k != 'why'}
+            if clean(first) not in candidates or not actions or clean(actions[0]) != clean(first):
+                return None, 'first action must match the chosen candidate tuple'
+        elif actions:
+            return None, 'deferred plan must not execute an unrelated first action'
+        return preparation, None
 
     @staticmethod
     def _decode_json_response(text):
@@ -974,7 +1074,11 @@ class HaikuItems:
                                     'thinking': 'disabled' if jf_config.HAIKU_NO_THINKING else 'adaptive',
                                     'system_sha256': hashlib.sha256(self.__dict__.get('_system_text', SYSTEM).encode()).hexdigest(),
                                     'menu_rng_unchanged': self.__dict__.get('_menu_rng_unchanged'),
-                                    'prompt': prompt, 'actions': plan, 'response': response}
+                                    'prompt': prompt, 'actions': plan, 'response': response,
+                                    'preparation': self.__dict__.get('_preparation'),
+                                    'preparation_refused': self.__dict__.get('_preparation_refused')}
+                from .item.consultation import observation_state
+                record['native_public_state'] = observation_state(self.agent)
                 if jf_config.HAIKU_ENV_SNAPSHOT:
                     try:
                         from .public_snapshot import environment_snapshot
@@ -1003,11 +1107,25 @@ class HaikuItems:
     def _refuse(self, act, item, freeing_accessories=()):
         """None if the action is allowed, else the reason (the offline harm rules + the bot's hard safety rules)"""
         from . import item_values as IV
-        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub', 'write'):
+        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub', 'write', 'inspect_buc'):
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
+        if act == 'inspect_buc':
+            ref = self.agent.inventory.items.get_letter(item)
+            if ref is None or item.category not in (nh.RING_CLASS, nh.AMULET_CLASS, nh.WAND_CLASS, nh.ARMOR_CLASS, nh.TOOL_CLASS):
+                return 'public BUC inspection requires a useful main-pack item'
+            if self._public_buc(item) is not None:
+                return 'BUC already publicly known'
+            if item.category == nh.TOOL_CLASS and not (item.is_unambiguous() and item.object.name == 'magic marker'):
+                return 'tool has no supported BUC-dependent preparation'
+            last = self.__dict__.get('_buc_inspections', {}).get((ref, self._reference_text(item)), -10**9)
+            if int(getattr(self.agent.blstats, 'time', 0)) - last < 1000:
+                return 'same public BUC inspection recently made'
+            return None
         if act == 'write':
             if not item.is_unambiguous() or item.object.name != 'magic marker' or item.status not in (Item.UNCURSED, Item.BLESSED):
                 return 'write requires known noncursed marker'
+            if self._public_buc(item) not in ('uncursed', 'blessed'):
+                return 'write requires public noncursed marker BUC'
             if self.agent.blstats.hunger_state >= 3:
                 return 'writing deferred while weak or worse'
             return None
@@ -1444,6 +1562,9 @@ class HaikuItems:
                 if old is None or not old.equipped or self._reference_text(old) != p['_expected_armor_replace_text']:
                     a.log('HAIKU refused armor replacement: worn reference changed')
                     continue
+            from .item.consultation import observation_state, record_action_state
+            before_observation = observation_state(a)
+            ok = None
             self._interrupted_action = {"action": act, "ref": ident}
             self._native_action_message = None
             self._execution_stage = f"resolve {act} {ident}"
@@ -1535,6 +1656,8 @@ class HaikuItems:
                             outer = outer_ref.resolve(self._peek)
                             if outer is not None and not outer.equipped:
                                 a.inventory.wear(outer)
+                elif act == 'inspect_buc':
+                    ok = self._inspect_buc(p)
                 elif act == 'write':
                     ok = self._write_scroll(p)
                 elif act == 'rub':
@@ -1646,4 +1769,9 @@ class HaikuItems:
                     a.inventory.items.update(force=True)
                 except Exception:  # noqa: BLE001
                     pass
+            finally:
+                try:
+                    record_action_state(a, act, ident, before_observation, ok if 'ok' in locals() else None)
+                except Exception as error:
+                    a.log(f'HAIKU native state receipt unavailable: {type(error).__name__}')
         return did

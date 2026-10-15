@@ -997,6 +997,8 @@ class GlobalLogic:
         # TODO: move chunking to inventory.drop
         items_to_drop = items_to_drop[:self.agent.inventory.items.free_slots()]
 
+        from .item.consultation import inventory_snapshot, record_bot_receipt
+        before_public = inventory_snapshot(self.agent)
         self.agent.log(f'ALTAR BUC-testing {len(items_to_drop)} items: {[i.text for i in items_to_drop][:6]}')
         tested.update(key(i) for i in items_to_drop)
         self.agent.inventory.drop(items_to_drop)
@@ -1017,6 +1019,9 @@ class GlobalLogic:
                 raise
             except Exception as e:  # noqa: BLE001
                 self.agent.log(f'ALTAR pickup back failed: {type(e).__name__}: {str(e)[:80]}')
+
+        self.agent.inventory.items.update(force=True)
+        record_bot_receipt(self.agent, 'altar BUC testing', before_public, self.agent.message or '')
 
     def _test_on_elbereth(self, what):
         """(2026-10-09, early_deaths.md B') TEST_ON_ELBERETH: use-tests that can leave us helpless (paralysis / sleeping
@@ -1245,7 +1250,7 @@ class GlobalLogic:
         previous = getattr(self.agent, '_haiku_item_transaction', False)
         self.agent._haiku_item_transaction = True
         try:
-            did = hi.execute(plan)
+            did = hi.execute_consultation(plan)
             self.agent.log(f'HAIKU handoff completed: {did} actions')
         except Exception as error:
             hi.record_interruption(error)
@@ -1341,6 +1346,8 @@ class GlobalLogic:
         kind, item, why = act
         item = agent.inventory.move_to_inventory(item)
         letter = agent.inventory.items.get_letter(item)
+        from .item.consultation import inventory_snapshot, record_bot_receipt
+        before_public = inventory_snapshot(agent)
         agent.log(f'ITEMUSE {why}: {item.text!r}')
         if kind == 'read':
             with agent.atom_operation():
@@ -1356,8 +1363,10 @@ class GlobalLogic:
             if 'faster' in (agent.message or '') or 'Your legs' in (agent.message or ''):
                 agent._fast_intrinsic = True
             agent._fast_intrinsic = True     # once either way: a second zap only wastes charges
-        agent.log(f'ITEMUSE result: {(agent.message or "")[:90]!r}')
+        message = agent.message or ''
+        agent.log(f'ITEMUSE result: {message[:90]!r}')
         agent.inventory.items.update(force=True)
+        record_bot_receipt(agent, why, before_public, message)
 
     @utils.debug_log('regen_ring_manage')
     @Strategy.wrap
@@ -2129,6 +2138,8 @@ class GlobalLogic:
             return
         look = (pot.text or '').split(' (')[0].split(' ', 1)[-1]
         done.add(look)
+        from .item.consultation import inventory_snapshot, record_bot_receipt
+        before_public = inventory_snapshot(agent)
         agent.log(f'QUAFF testing {pot.text!r}')
         try:
             agent.inventory.quaff(pot)
@@ -2140,6 +2151,7 @@ class GlobalLogic:
             from . import item_id
             item_id.learn(agent, pot, agent.message or '')
         agent.inventory.items.update(force=True)
+        record_bot_receipt(agent, 'potion use-identification', before_public, agent.message or '')
 
     @utils.debug_log('read_unknown_scrolls')
     @Strategy.wrap
@@ -2257,6 +2269,8 @@ class GlobalLogic:
             done.add(label)
         scroll = agent.inventory.move_to_inventory(scroll)
         letter = agent.inventory.items.get_letter(scroll)
+        from .item.consultation import inventory_snapshot, record_bot_receipt
+        before_public = inventory_snapshot(agent)
         agent.log(f'READ testing {scroll.text!r}')
         agent._unbox_now = False
 
@@ -2329,6 +2343,7 @@ class GlobalLogic:
         if 'ceiling rumbles' in (agent.message or ''):
             agent._unbox_now = True     # scroll of earth: boulders all around -- push one out right away
         agent.inventory.items.update(force=True)
+        record_bot_receipt(agent, 'scroll read test', before_public, agent.message or '')
 
     @utils.debug_log('dip_for_excalibur')
     @Strategy.wrap
