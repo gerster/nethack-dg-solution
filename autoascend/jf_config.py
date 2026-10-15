@@ -808,13 +808,6 @@ READ_EVERYWHERE = True   # scroll reading in the dive too (it ran only in explor
 READ_STACKS = True   # pre-Sokoban: read a label held 2+ (most likely identify)
 READ_BY_PRICE = True   # disc93 neutral; ID doctrine -> on
 
-# (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
-# disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
-if _raw:
-    for _name, _value in json.loads(_raw).items():
-        if _name not in _applied and _name in globals() and not _name.startswith('_'):
-            globals()[_name] = _value
-
 # (2026-10-10) turns_on_level = turns spent on the level over all visits (was: since first seen)
 TURNS_ON_LEVEL_FIX = True
 BEARTRAP_ROCK = True   # bear trap escape: diagonal attempts into rock count too (hack.c trapmove before test_move)
@@ -845,3 +838,11 @@ NO_DIG_UNDER_ATTACK = True   # no pick digging with an adjacent hostile that ign
 # ammo policy; no change to model, call caps or ordinary missile safety.
 SOKO_TOP_AMMO_USE = True
 ELBERETH_LAWFUL_MINIONS = True
+
+# (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
+# disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
+if _raw:
+    for _name, _value in json.loads(_raw).items():
+        if _name not in _applied and _name in globals() and not _name.startswith('_'):
+            globals()[_name] = _value
+

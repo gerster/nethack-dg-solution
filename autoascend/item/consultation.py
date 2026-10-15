@@ -93,6 +93,9 @@ def boundary(haiku, candidates):
                               paper_noncursed=public_buc(agent, paper_ref, paper) in ('uncursed', 'blessed'),
                               ink_sufficient=ink is not None and ink[1] >= minimum,
                               recipe_discovered=recipes is not None and recipe in recipes)
+                # NLE hunger comparisons can produce numpy.bool_; the actual
+                # cached prompt must be JSON-serializable, not just constructible.
+                checks = {key: bool(value) for key, value in checks.items()}
                 opportunities.append(dict(operation='write', marker=marker_ref, paper=paper_ref, recipe=recipe,
                                           minimum_ink=minimum, prerequisite_checks=checks,
                                           unresolved=[k for k,v in checks.items() if not v],
