@@ -5308,6 +5308,16 @@ class Agent:
         # first 'Hungry' left every one of 1170 disc36 Fainting checks with nothing carried ('carried nutrition 0')
         grind = jf_config.GRIND_HOARD and self.global_logic.milestone == self.global_logic.milestone.__class__.BE_ON_FIRST_LEVEL
         diving = self.global_logic.dive.diving or (os.environ.get("JF_EAT_WHEN_HUNGRY") == "1" and not grind)
+        # pray.c:365-371 replenishes hunger; :1220 gives a random rnz(350) cooldown.
+        # Test retaining food as a bridge over unsafe cooldowns beyond the grind.
+        # Existing weak/faint and food-before-risky-prayer rules still apply.
+        reserve = jf_config.FOOD_RESERVE_NORMAL and not self.global_logic.dive.diving
+        if reserve:
+            diving = False
+            if self.blstats.hunger_state == Hunger.HUNGRY and self.edible_carried_food() and \
+                    not getattr(self, '_food_reserve_logged', False):
+                self._food_reserve_logged = True
+                self.log('FOOD reserve normal: deferring early meal; food available for unsafe prayer gaps')
         if os.environ.get("JF_EAT_DEBUG") == "1" and self.blstats.hunger_state >= Hunger.WEAK:
             self.log(f'EATDBG hunger={self.blstats.hunger_state} diving={diving} '
                      f'food={[str(i) for i in self.edible_carried_food()]}')
