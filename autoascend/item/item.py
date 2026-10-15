@@ -1,3 +1,4 @@
+import re
 import nle.nethack as nh
 
 from autoascend import objects as O
@@ -219,13 +220,18 @@ class Item:
     def wand_charges_left(self, item):
         assert item.is_wand()
 
+    def has_known_empty_charges(self):
+        """Public (recharges:charges), including cancelled wands at -1."""
+        return (self.category == nh.WAND_CLASS and isinstance(self.uses, str)
+                and re.fullmatch(r'\d+:-?\d+', self.uses) is not None
+                and int(self.uses.split(':')[1]) <= 0)
+
     def is_offensive_usable_wand(self):
         if len(self.objs) != 1:
             return False
         if not self.is_ray_wand():
             return False
-        if jf_config.LATE_FIXES and self.uses and ':' in self.uses and self.uses.split(':')[1].isdigit() and \
-                int(self.uses.split(':')[1]) <= 0:
+        if self.has_known_empty_charges():
             return False  # "(n:0)" -- known to be empty (the old 'no charges' test never matched)
         if self.objs[0] == O.from_name('sleep', nh.WAND_CLASS):
             return False

@@ -89,6 +89,15 @@ class Inventory:
         self.empty_wands.add(self.wand_key(item))
 
     def is_known_empty(self, item):
+        # zap.c:2134-2142: public zero charges offer only a 1/121 wrest,
+        # not a normal escape. Do not require another failed zap to learn this.
+        if item.has_known_empty_charges():
+            key = self.wand_key(item)
+            notices = self.__dict__.setdefault('_public_empty_notices', set())
+            if key not in notices:
+                notices.add(key)
+                self.agent.log(f'WAND public empty charges excluded: {item.text!r}')
+            return True
         return self.wand_key(item) in self.empty_wands
 
     # ---- scare monster (jf_config.SCARE_KEEP, power.py): picked up a second time it turns to dust
