@@ -5474,8 +5474,10 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.agent.unihorn(),
-                self.agent.unseen_threat(),
                 self.agent.emergency_strategy(),
+                # At critical HP the existing healing/deadly-status response
+                # must precede another unseen-threat engraving (seed34128).
+                self.agent.unseen_threat(),
                 self.agent.fight_or_flight(),
                 self.conflict_ring_off(),
                 self.combat_items(),
