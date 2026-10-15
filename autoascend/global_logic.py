@@ -453,7 +453,12 @@ class GlobalLogic:
             q = (int(y), int(x))
             if q in holes or tries.get((lv.key(), q), 0) >= 2 or int(agent.glyphs[q]) in G.BOULDER:
                 continue
-            if any(i.category == nh.FOOD_CLASS and i.objs and 'corpse' not in i.objs[0].name and
+            if any(i.is_glob() for i in lv.items[q]):
+                skipped = self.__dict__.setdefault('_soko_glob_skipped', set())
+                if (lv.key(), q) not in skipped:
+                    skipped.add((lv.key(), q))
+                    agent.log(f'FOOD SAFETY skipping Sokoban glob at {q}: freshness unknown')
+            if any(i.category == nh.FOOD_CLASS and i.objs and not i.is_glob() and 'corpse' not in i.objs[0].name and
                    not agent.inventory.dropped_here(i, q) for i in lv.items[q]):
                 cand.append(q)
         if not cand:
@@ -465,7 +470,7 @@ class GlobalLogic:
             agent.go_to(*q)
         if (int(agent.blstats.y), int(agent.blstats.x)) == q:
             food = [i for i in agent.inventory.items_below_me if i.category == nh.FOOD_CLASS and i.objs and
-                    'corpse' not in i.objs[0].name]
+                    not i.is_glob() and 'corpse' not in i.objs[0].name]
             if food:
                 agent.log(f'SOKO_GATHER picking up {[i.text for i in food]}')
                 agent.inventory.pickup(food)

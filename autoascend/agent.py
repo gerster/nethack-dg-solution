@@ -2019,7 +2019,7 @@ class Agent:
         # 1044 holding a food ration, failed, then ate the ration)
         if jf_config.EAT_BEFORE_RISKY_PRAYER and self.last_prayer_turn is not None and \
                 self.blstats.time - self.last_prayer_turn < 1500 and \
-                any(item.category == nh.FOOD_CLASS and item.objs and item.objs[0].name != 'sprig of wolfsbane' and
+                any(item.category == nh.FOOD_CLASS and item.objs and not item.is_glob() and item.objs[0].name != 'sprig of wolfsbane' and
                     not item.is_corpse() and item.status != Item.CURSED for item in flatten_items(self.inventory.items)):
             return True
         # hypothesis: at XL < 5 the emergency prayer is the only answer to a bad fight (an XL2 elite
@@ -2027,7 +2027,7 @@ class Agent:
         # food we carry instead of praying for hunger while that weak.
         if self.blstats.experience_level >= 5 or not jf_config.EARLY_FIXES:
             return False
-        return any(item.category == nh.FOOD_CLASS and item.objs[0].name != 'sprig of wolfsbane' and
+        return any(item.category == nh.FOOD_CLASS and not item.is_glob() and item.objs[0].name != 'sprig of wolfsbane' and
                    not item.is_corpse() for item in flatten_items(self.inventory.items))
 
     def pray(self):
@@ -5499,7 +5499,7 @@ class Agent:
             sum(i.count for i in flatten_items(self.inventory.items) if i.is_corpse() and i.monster_id == lizard) <= 1
         items = list(flatten_items(self.inventory.items))
         food = [item for item in items
-                if item.category == nh.FOOD_CLASS and item.objs[0].name != 'sprig of wolfsbane' and
+                if item.category == nh.FOOD_CLASS and not item.is_glob() and item.objs[0].name != 'sprig of wolfsbane' and
                 (not item.is_corpse() or
                  item.monster_id in [MON.from_name(n) - nh.GLYPH_MON_OFF for n in ['lizard', 'lichen']]) and
                 not (keep_lizard and item.is_corpse() and item.monster_id == lizard)]

@@ -240,6 +240,10 @@ class Item:
             assert self.is_unambiguous()
             return True
 
+    def is_glob(self):
+        # Public object type; globs use corpse spoilage, not ration handling.
+        return self.category == nh.FOOD_CLASS and any(o.name.startswith('glob of ') for o in self.objs)
+
     def nutrition_per_weight(self):
         # TODO: corpses/tins
         assert self.is_food()

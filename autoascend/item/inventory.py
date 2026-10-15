@@ -921,6 +921,11 @@ class Inventory:
         return False
 
     def eat(self, item, quaff=False, smart=True):
+        # eat.c:1598-1635: globby food can cause fatal food poisoning.
+        # No public freshness proof is bound to globs yet; do not use them as rations.
+        if not quaff and item.is_glob():
+            self.agent.log('FOOD SAFETY refused glob without a public freshness proof')
+            return False
         if not quaff and self.tin_eating_blocked(item):
             return False
         # eat.c:1481-1502: only a wielded opener speeds tin opening. Slow
