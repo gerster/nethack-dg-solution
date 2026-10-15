@@ -1648,12 +1648,11 @@ class GlobalLogic:
     @utils.debug_log('wear_unknown_amulet')
     @Strategy.wrap
     def wear_unknown_amulet(self):
-        """(ours) WEAR_UNKNOWN_AMULETS: put on an unidentified amulet. objects.c probabilities: ESP 17.5%, life
-        saving 7.5%, reflection 7.5%, versus poison 16.5%, magical breathing 6.5%, unchanging 4.5% (all good or
-        harmless) against strangulation 13.5%, restful sleep 13.5% and change 13% (used up, harmless). mkobj.c curses
-        strangulation / sleep / change 90% of the time, so an amulet of unknown BUC goes on only while a prayer is
-        safe: pray.c fixes TROUBLE_STRANGLED (and the EMERGENCY prayer in agent.py fires on the Strngl status).
-        A non-cursed strangulation comes straight off again (6 turns to live)."""
+        """Try an unidentified amulet only after public noncurse evidence.
+        mkobj.c:970-975 heavily curses sleep/strangulation; do_wear.c:774-788
+        starts six-turn strangulation or recurring sleep. Prayer eligibility is
+        an estimate, not curse safety (seeds34020/34074 died after failed prayer).
+        """
         agent = self.agent
         bl = agent.blstats
         tested = self.__dict__.setdefault('_amulet_bad', set())
@@ -1684,11 +1683,16 @@ class GlobalLogic:
         if agent.character.prop.polymorph or any(i.category == nh.AMULET_CLASS and i.equipped for i in items) or \
                 agent.get_visible_monsters() or bl.hitpoints < 0.8 * bl.max_hitpoints:
             yield False
-        cand = next((i for i in items if i.category == nh.AMULET_CLASS and not i.is_unambiguous() and
-                     i.status != Item.CURSED and i.glyphs[0] not in tested and
-                     ((i.status in (Item.UNCURSED, Item.BLESSED) and getattr(i, 'buc_seen', True)) or
-                      (i.glyphs[0], agent.inventory.items.get_letter(i)) in getattr(agent, '_pet_ok', ()) or
-                      agent.is_safe_to_pray())), None)
+        candidates = [i for i in items if i.category == nh.AMULET_CLASS and not i.is_unambiguous() and
+                      i.status != Item.CURSED and i.glyphs[0] not in tested]
+        cand = next((i for i in candidates if self._amulet_trial_safe(i)), None)
+        if cand is None and candidates:
+            deferred = self.__dict__.setdefault('_amulet_unsafe_logged', set())
+            for item in candidates:
+                key = (item.glyphs[0], agent.inventory.items.get_letter(item))
+                if key not in deferred:
+                    agent.log(f'AMULET deferred unknown BUC: {item.text!r}; identify or prove noncursed first')
+                    deferred.add(key)
         # (2026-10-09) buc_seen: item_manager rewrites unknown BUC to UNCURSED, so every unknown amulet passed the
         # 'uncursed' test -- disc94 s10449 put one on 76 turns after a prayer: cursed strangulation, dead at Dlvl 3
         if cand is None or self._elb_test_cooldown():
@@ -1718,6 +1722,14 @@ class GlobalLogic:
                 agent.step(A.Command.REMOVE, gen2())
             agent.log(f'AMULET strangulation: removing -> {(agent.message or "")[:80]!r}')
         agent.inventory.items.update(force=True)
+
+    def _amulet_trial_safe(self, item):
+        """Unknown parser defaults must never count as an observed noncurse."""
+        if item.status == Item.CURSED:
+            return False
+        public_noncurse = item.status in (Item.UNCURSED, Item.BLESSED) and getattr(item, 'buc_seen', False)
+        pet_tested = (item.glyphs[0], self.agent.inventory.items.get_letter(item)) in getattr(self.agent, '_pet_ok', ())
+        return public_noncurse or pet_tested
 
     def _amulet_prayer_gap_ok(self):
         """(2026-10-09) disc35 s10360 put on an unknown amulet 345 turns after a prayer: cursed strangulation, the
