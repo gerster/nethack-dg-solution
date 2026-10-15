@@ -1132,6 +1132,12 @@ class Agent:
         assert all((func in self.on_update for func in funcs))
 
         with self.disallow_step_calling():
+            if os.environ.get('JF_DANGER_CAPTURE') == '1':
+                from .danger_capture import capture
+                try:
+                    capture(self)
+                except Exception as error:
+                    self.log(f'DANGER capture failed: {type(error).__name__}: {error}')
             for func in funcs:
                 func()
 
