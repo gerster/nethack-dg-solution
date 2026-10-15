@@ -33,7 +33,7 @@ def read_public_buc(agent, status, lookup):
         return lines, markers, normal, same_turn
 
     if not screen()[2]:
-        return ()
+        raise RuntimeError('public BUC reader requires normal input')
 
     def cancel():
         for _ in range(3):

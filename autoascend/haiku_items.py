@@ -490,13 +490,13 @@ class HaikuItems:
             self.recover_amulet()
 
     @staticmethod
-    def _needs_identification(item):
+    def _needs_identification(item, *, public_buc_known=False):
         """Public useful unknowns, not native object flags (objnam.c:1344-1374)."""
         if item.category == nh.COIN_CLASS:
             return False
         if not item.is_unambiguous():
             return True
-        if not re.search(r'\b(?:cursed|uncursed|blessed)\b', item.text or ''):
+        if not public_buc_known and not re.search(r'\b(?:cursed|uncursed|blessed)\b', item.text or ''):
             return True
         name = item.object.name
         if name not in (item.text or ''):
@@ -507,6 +507,42 @@ class HaikuItems:
                 ('protection', 'gain strength', 'gain constitution', 'adornment', 'increase accuracy', 'increase damage')):
             return item.modifier is None
         return False
+
+    def _identify_target_useful(self, p):
+        """Claimed transaction only: resolve an implicit BUC gap before consumption.
+
+        objnam.c:1015-1045 omits uncursed on known charged objects; public category
+        knowledge is separate from charges/type/full identification (:1344-1380).
+        Initially query only charged wands with no other useful unknown. Other
+        categories retain their conservative eligibility until separately supported.
+        """
+        target_ref = p.get('identify_target')
+        target = self._peek(target_ref)
+        if target is None or not self._bound_references_match(p):
+            return False
+        if not self._needs_identification(target):
+            return False
+        if (target.category != nh.WAND_CLASS or
+                self._needs_identification(target, public_buc_known=True)):
+            return True
+        if not self._calm():
+            return False
+        from .item.knowledge_ui import read_public_buc
+        receipts = read_public_buc(self.agent, 'uncursed', self._peek)
+        # Menu observation refreshes Item instances. Never transfer the receipt or
+        # the approved scroll/target binding across changed state or addresses.
+        if not self._bound_references_match(p) or not self._calm():
+            return False
+        target = self._peek(target_ref)
+        if target is None:
+            return False
+        known = any(r.item.address == target_ref and
+                    r.value(self._peek, int(self.agent.blstats.time)) == 'uncursed'
+                    for r in receipts)
+        if not self._needs_identification(target, public_buc_known=known):
+            self.agent.log(f'HAIKU public BUC {target_ref}: target already useful-known; retaining identify')
+            return False
+        return True
 
     def _writing_pair(self, p):
         marker_ref, paper_ref, recipe = p.get('letter', ''), p.get('paper', ''), p.get('recipe', '')
@@ -1425,6 +1461,8 @@ class HaikuItems:
                         if target is None or self._reference_text(target) != p.get('_expected_identify_text'):
                             a.log('HAIKU refused read: identification target changed since preflight')
                             continue
+                    if target_ref and not self._identify_target_useful(p):
+                        continue
                     previous = getattr(a, '_haiku_identify_target', None)
                     a._haiku_identify_target = (target_ref, p['_expected_identify_text']) if target_ref else None
                     try:
