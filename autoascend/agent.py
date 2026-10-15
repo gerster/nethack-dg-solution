@@ -5319,6 +5319,8 @@ class Agent:
             if self.inventory.tin_eating_blocked(item):
                 continue
             yield True
+            if item.objs[0].name == 'sprig of wolfsbane':
+                self.log(f'HUNGER emergency wolfsbane: hunger={self.blstats.hunger_state}')
             self.inventory.eat(item)
             return
         yield False
@@ -5480,16 +5482,23 @@ class Agent:
         return total
 
     def edible_carried_food(self):
-        """What eat_from_inventory eats: food, but not wolfsbane or corpses other than lizard/lichen."""
+        """Normal food first; retain wolfsbane until Weak, then use it as an emergency reserve."""
         lizard = MON.from_name('lizard') - nh.GLYPH_MON_OFF
         # (2026-10-09, doctrine audit gap 2) the last lizard corpse is the stoning cure, not food -- unless Fainting
         keep_lizard = jf_config.KEEP_LIZARD and self.blstats.hunger_state < Hunger.FAINTING and \
             sum(i.count for i in flatten_items(self.inventory.items) if i.is_corpse() and i.monster_id == lizard) <= 1
-        return [item for item in flatten_items(self.inventory.items)
+        items = list(flatten_items(self.inventory.items))
+        food = [item for item in items
                 if item.category == nh.FOOD_CLASS and item.objs[0].name != 'sprig of wolfsbane' and
                 (not item.is_corpse() or
                  item.monster_id in [MON.from_name(n) - nh.GLYPH_MON_OFF for n in ['lizard', 'lichen']]) and
                 not (keep_lizard and item.is_corpse() and item.monster_id == lizard)]
+        # objects.c:765: 40 nutrition; eat.c:2191-2194 also cures lycanthropy.
+        # Reserve the cure normally, but never exclude our last food while Weak.
+        if self.blstats.hunger_state >= Hunger.WEAK:
+            food.extend(i for i in items if i.category == nh.FOOD_CLASS and
+                        i.objs[0].name == 'sprig of wolfsbane')
+        return food
 
     @utils.debug_log('cure_disease')
     @Strategy.wrap
