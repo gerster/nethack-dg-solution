@@ -2913,6 +2913,18 @@ class GlobalLogic:
             return None
         bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else utils.isin(agent.glyphs, G.BOULDER)
         B0 = frozenset((int(y), int(x)) for y, x in zip(*bmap.nonzero()))
+        # Use the same board key as soko_recover.solve/observation. A remembered
+        # hole under a boulder is stale (hack.c:235-239 removes both on filling).
+        # Otherwise a successful plan never matches the executor's cache lookup,
+        # and the strategy can re-solve forever without issuing a game action.
+        overlap = holes0 & B0
+        if overlap:
+            holes0 -= B0
+            if getattr(self, '_recover_overlap_logged', None) != (lv.key(), overlap):
+                self._recover_overlap_logged = (lv.key(), overlap)
+                agent.log(f'SOKO RECOVER canonical board: ignoring covered hole memory {sorted(overlap)}')
+        if not holes0 and exit_to is None:
+            return None
         stairs = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP | G.STAIR_DOWN).nonzero()))
         fail_key = (lv.key(), B0, holes0, (int(agent.blstats.y), int(agent.blstats.x)))
         # (bug fix 2026-09-29) follow a found plan push by push instead of re-searching before every push (a 25-push plan
@@ -3205,6 +3217,10 @@ class GlobalLogic:
                     agent.search()      # one game turn: the watchdog restarts, the long search runs next step
                     return False
                 if plan:
+                    if (B0, holes0) not in plan:
+                        tried.add(rkey)
+                        agent.log('SOKO RECOVER rejected: plan has no first push for the current board')
+                        return None
                     self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = plan
                     return False
                 if getattr(lv, 'soko_blocks', None):
@@ -3276,6 +3292,9 @@ class GlobalLogic:
                               f'floor as floor: (square, glyph, object) {what}')
                     if plan:
                         tried.add(rkey)
+                        if (B0, holes0) not in plan:
+                            agent.log('SOKO RECOVER rejected: fallback plan has no first push for the current board')
+                            return None
                         self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = plan
                         return False
                 tried.add(rkey)
