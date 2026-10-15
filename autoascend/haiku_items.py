@@ -1096,8 +1096,11 @@ class HaikuItems:
                 return 'two-handed weapon blocks shield'
             if sub == O.ARM_GLOVES and main is not None and main.status == Item.CURSED:
                 return 'welded weapon blocks gloves'
-            if self.agent.hands_welded():
-                return 'welded weapon blocks armour changes'
+            # do_wear.c:1719-1724,2371-2384: only a welded two-hander
+            # blocks suits/shirts. Full hands do not block helmets/cloaks/boots.
+            if sub in (O.ARM_SUIT, O.ARM_SHIRT) and main is not None and \
+                    main.status == Item.CURSED and getattr(main.objs[0], 'bi', False):
+                return 'welded two-handed weapon blocks body armour'
             if sub == O.ARM_SHIRT and self.agent.inventory.items.suit is not None and \
                     self.agent.inventory.items.suit.status == Item.CURSED:
                 return 'a cursed suit is worn over it'

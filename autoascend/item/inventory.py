@@ -242,6 +242,9 @@ class Inventory:
             item = self.move_to_inventory(item)
             # TODO: smart should be more than that (taking off the armor for shirts, etc)
         letter = self.items.get_letter(item)
+        main = self.items.main_hand
+        if main is not None and main.status == Item.CURSED:
+            self.agent.log(f'WEAR welded-compatible armor: {item.text!r}')
 
         if item.equipped:
             return True
@@ -1700,9 +1703,6 @@ class Inventory:
     @utils.debug_log('inventory.wear_best_stuff')
     @Strategy.wrap
     def wear_best_stuff(self):
-        if self.agent.hands_welded():
-            yield False   # armor can't come off (or go on over it) with the hands welded
-            return
         yielded = False
         while 1:
             best_armorset = self.get_best_armorset()
@@ -1725,6 +1725,9 @@ class Inventory:
                     additional_cond &= self.items.main_hand is None or self.items.main_hand.status != Item.CURSED
                 if slot == O.ARM_SHIRT or slot == O.ARM_SUIT:
                     additional_cond &= self.items.cloak is None or self.items.cloak.status != Item.CURSED
+                    main = self.items.main_hand
+                    additional_cond &= not (main is not None and main.status == Item.CURSED and
+                                            getattr(main.objs[0], 'bi', False))
                 if slot == O.ARM_SHIRT:
                     additional_cond &= self.items.suit is None or self.items.suit.status != Item.CURSED
 
