@@ -30,6 +30,29 @@ class ItemReference:
     def matches(self, item):
         return item is not None and self.text == reference_text(item) and self.public_state == self.state(item)
 
+    def matches_after_wear(self, item):
+        """Postcondition only: wearing known armour reveals its enchantment.
+
+        Pre-action bindings remain exact. do_wear.c:690-699 (and the other
+        armour-on callbacks) sets known after equipping, changing public text.
+        """
+        if self.matches(item):
+            return True
+        if item is None or not getattr(item, 'is_armor', lambda: False)():
+            return False
+        state = self.state(item)
+        if (self.known_type is None or not item.is_unambiguous() or
+                self.known_type != (item.category, item.object.name) or
+                self.public_state[2] is not None or
+                not isinstance(state[2], int) or
+                self.public_state[:2] != state[:2] or
+                self.public_state[3:] != state[3:]):
+            return False
+        def without_enchantment(text):
+            text = re.sub(r'^(?:an?|the) ', '', text)
+            return re.sub(r'(?<!\S)[+-]\d+ ', '', text)
+        return without_enchantment(self.text) == without_enchantment(reference_text(item))
+
     def same_stack_kind(self, item, allow_identification=False):
         from .utils import _merged_text_matches
         return item is not None and self.public_state == self.state(item) and (

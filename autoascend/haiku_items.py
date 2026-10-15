@@ -1501,7 +1501,9 @@ class HaikuItems:
                 message_before_refresh = (equipment_blocker or a.message or '')[:240]
                 a.inventory.items.update(force=True)
                 current = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == let), None)
-                if act in ('wear', 'put_on'):
+                if act == 'wear':
+                    ok = acted_on.matches_after_wear(current) and current.equipped
+                elif act == 'put_on':
                     ok = acted_on.matches(current) and current.equipped
                 elif act == 'wield':
                     ok = acted_on.matches(current) and a.inventory.items.main_hand is current
