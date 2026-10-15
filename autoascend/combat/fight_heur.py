@@ -706,7 +706,7 @@ def _soko_reserve_holds(agent):
     # Preserve ammunition for lower-floor blockers, then spend it in the top
     # floor's prize fight. Keeping it until the prize suppressed those shots
     # until HP fell below half. Best/wielded melee exclusions remain intact.
-    if agent.current_level().key() == (Level.SOKOBAN, 1):
+    if jf_config.SOKO_TOP_AMMO_USE and agent.current_level().key() == (Level.SOKOBAN, 1):
         return False
     if gl.milestone > Milestone.SOLVE_SOKOBAN or getattr(agent, '_soko_prize_logged', False):
         return False

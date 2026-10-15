@@ -840,3 +840,8 @@ TRIAL_RING_NO_PET = True   # no trial-wearing of unknown rings with the pet with
 ANGRY_SHK_AVOID = False   # WRONG signal: sounds.c -- "cursing shoplifters" is a random ambient sound of any tended shop (1/200 per turn), not anger. Off.
 NO_DIG_UNDER_ATTACK = True   # no pick digging with an adjacent hostile that ignores Elbereth
 
+
+# Same-source controls for source-correct ward behavior and the prize-floor
+# ammo policy; no change to model, call caps or ordinary missile safety.
+SOKO_TOP_AMMO_USE = True
+ELBERETH_LAWFUL_MINIONS = True

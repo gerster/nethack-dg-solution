@@ -74,10 +74,10 @@ ELBERETH_REST_BELOW = 0.4
 ELBERETH_REST_UNTIL = 0.85
 # breathers, spitters and casters: Elbereth doesn't stop them hurting you from a distance
 # monmove.c onscary(): never scared by Elbereth (besides @, minotaurs, shopkeepers/guards/priests at home, peacefuls)
+ONSCARY_IMMUNE = frozenset({'Wizard of Yendor', 'Angel', 'Death', 'Famine', 'Pestilence'})
 # monmove.c:142 and mondata.h:30-31 exempt lawful minion species, not just
 # Angels. An omitted Aleax attacked while we waited on Elbereth.
-ONSCARY_IMMUNE = frozenset({'Wizard of Yendor', 'Angel', 'Aleax', 'Archon', 'couatl', 'ki-rin',
-                            'Death', 'Famine', 'Pestilence'})
+LAWFUL_WARD_IMMUNE = frozenset({'Aleax', 'Archon', 'couatl', 'ki-rin'})
 RANGED_MONSTERS = frozenset((
     'winter wolf cub', 'winter wolf', 'hell hound pup', 'hell hound', 'red naga', 'black naga',
     'golden naga', 'guardian naga', 'cobra', 'lich', 'demilich', 'master lich', 'arch-lich',
@@ -1435,7 +1435,7 @@ class DiveLogic:
             return True   # (ours) a gaze needs no contact: monst.c AT_GAZE (a pyrolisk burned 3 resting bots to death)
         # (port 2026-09-29) monmove.c onscary() also exempts Rodney, Angels, the Riders and (lawful minions)
         return cls in (MON.S_HUMAN, MON.S_DRAGON) or name in ('minotaur', 'unknown') or name in RANGED_MONSTERS or \
-            name in ONSCARY_IMMUNE
+            name in ONSCARY_IMMUNE or (jf_config.ELBERETH_LAWFUL_MINIONS and name in LAWFUL_WARD_IMMUNE)
 
     def _melee_ignores_elbereth(self, mon):
         """onscary() for melee only: @ humans and elves (also shopkeepers, guards, priests) and minotaurs
@@ -1447,7 +1447,13 @@ class DiveLogic:
         name = getattr(mon, 'mname', '')
         if name == 'unknown':
             return self.agent.blstats.time - self._hurt_on_elbereth <= 3
-        return cls == MON.S_HUMAN or name == 'minotaur' or name in ONSCARY_IMMUNE
+        lawful = jf_config.ELBERETH_LAWFUL_MINIONS and name in LAWFUL_WARD_IMMUNE
+        if lawful and (self.agent.inventory.engraving_below_me or '').lower() == 'elbereth' and                 getattr(self, '_lawful_ward_notice_t', None) != self.agent.blstats.time:
+            self._lawful_ward_notice_t = self.agent.blstats.time
+            logger = getattr(self.agent, 'log', None)
+            if logger is not None:
+                logger(f'WARD lawful-minion immunity: {name}; protected waiting is not valid')
+        return cls == MON.S_HUMAN or name == 'minotaur' or name in ONSCARY_IMMUNE or lawful
 
     def on_medusa_level(self):
         return self.medusa_level is not None and self.agent.current_level().key() == self.medusa_level
