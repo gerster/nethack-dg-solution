@@ -775,6 +775,9 @@ class HaikuItems:
     def _calm(self):
         """Read-only safety state, independent of consultation timing and call caps."""
         a, bl = self.agent, self.agent.blstats
+        items = a.inventory.items
+        if getattr(items, '_refreshing', False) or not getattr(items, '_inventory_valid', True):
+            return False
         if a.last_observation is None:
             return False
         # (2026-10-11) never in Sokoban: a Haiku turn mid-puzzle resets the solver's plan (disc149: Sokoban top 40 -> 30)

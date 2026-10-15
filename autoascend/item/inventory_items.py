@@ -7,6 +7,9 @@ class InventoryItems:
     def __init__(self, agent):
         self.agent = agent
         self._previous_inv_strs = None
+        self._refreshing = False
+        self._inventory_valid = False
+        self._callbacks_pending = False
 
         self._clear()
 
@@ -57,9 +60,29 @@ class InventoryItems:
 
     def on_panic(self):
         self._previous_inv_strs = None
+        self._inventory_valid = False
         self._clear()
 
     def update(self, force=False):
+        # Container inspection issues native commands during the rebuild.
+        # Nested updates must not publish or act on the partial list.
+        if self._refreshing:
+            return
+        self._refreshing = True
+        try:
+            self._update(force)
+            self._inventory_valid = True
+        except BaseException:
+            self._previous_inv_strs = None
+            self._inventory_valid = False
+            self._clear()
+            raise
+        finally:
+            self._refreshing = False
+        if self._callbacks_pending and not self.agent._is_updating_state:
+            self.agent.call_update_functions()
+
+    def _update(self, force=False):
         if force:
             self._recheck_containers = True
 
@@ -119,7 +142,7 @@ class InventoryItems:
                     self.agent.inventory.check_container_content(item)
 
                 if (self.agent.last_observation['inv_strs'] != previous_inv_strs).any():
-                    self.update()
+                    self._update()
                     return
 
                 self.total_weight += item.weight()

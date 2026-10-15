@@ -1077,6 +1077,9 @@ class Agent:
                                    ('monsters', self.monster_tracker.update),
                                    ('terrain', partial(self.check_terrain, force=False)),
                                    ('level', self.update_level), ('global', self.global_logic.update)]:
+                    if name == 'global' and (self.inventory.items._refreshing or
+                                             not self.inventory.items._inventory_valid):
+                        continue
                     if self._suppressed_updates.get(name, -1) >= self.step_count:
                         if name == 'inventory':
                             self.inventory.set_unknown_below_me()
@@ -1105,6 +1108,14 @@ class Agent:
             self._is_updating_state = False
 
     def call_update_functions(self, funcs=None):
+        items = self.inventory.items
+        if items._refreshing or not items._inventory_valid:
+            if items._refreshing and not getattr(self, '_inventory_refresh_defer_logged', False):
+                self._inventory_refresh_defer_logged = True
+                self.log('INVENTORY deferred strategy callbacks until refresh is complete')
+            items._callbacks_pending = True
+            return
+        items._callbacks_pending = False
         if funcs is None:
             funcs = self.on_update
         assert all((func in self.on_update for func in funcs))
