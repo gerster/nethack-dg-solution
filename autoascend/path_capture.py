@@ -1,6 +1,7 @@
 """Opt-in bounded public-state routing evidence; no commands, BFS or RNG use."""
 import json
 import os
+import math
 
 
 def capture(agent, target, distance, failure_number):
@@ -25,7 +26,8 @@ def capture(agent, target, distance, failure_number):
                   step=int(agent.step_count), level=[int(x) for x in level.key()],
                   origin=list(pos), target=[int(x) for x in target],
                   weight=int(agent.inventory.items.total_weight),
-                  last_turn=int(agent._last_turn), trap_allow_turn=int(agent._allow_walking_through_traps_turn),
+                  last_turn=int(agent._last_turn), trap_allow_turn=(int(agent._allow_walking_through_traps_turn)
+                      if math.isfinite(agent._allow_walking_through_traps_turn) else str(agent._allow_walking_through_traps_turn)),
                   arrays={key: value.tolist() for key, value in rows.items()},
                   public_chars=observation['chars'].tolist())
     after = agent.rng.get_state()
