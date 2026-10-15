@@ -432,9 +432,14 @@ class Inventory:
                 is_bag_of_tricks = True
                 return
 
-            if 'Hmmm, it turns out to be locked.' in self.agent.single_message or 'It is locked.' in self.agent.single_message:
+            # pickup.c:1736 and 2534-2538 use different messages for floor
+            # and carried boxes. A locked carried box has no contents menu.
+            if re.search(r'\b(?:is|are) locked\.', self.agent.single_message) or \
+                    'turns out to be locked.' in self.agent.single_message:
                 content.locked = True
-                yield A.Command.ESC
+                self.agent.log(f'CONTAINER locked contents unavailable: {item.text!r}')
+                if self.agent.single_popup:
+                    yield A.Command.ESC
                 return
 
             if check_if_triggered_container_trap(self.agent.single_message):
