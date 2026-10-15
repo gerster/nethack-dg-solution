@@ -50,7 +50,11 @@ Rules that matter (NetHack 3.6.7 source):
 - Known-good rings (free action, slow digestion, poison resistance, protection +N, see invisible) go on when a ring
   hand is free and the ring is not cursed (a cursed ring can't be removed). EXCEPTION: slow digestion and free action
   work fully even when cursed (do_wear.c Ring_on / youprop.h: the property ignores BUC) and are worn permanently anyway
-  -- put them on cursed or not. Regeneration, hunger, conflict and teleportation rings stay off. Nothing else cursed.
+  -- put them on cursed or not. Known cursed poison/fire/shock resistance rings also grant their full resistance:
+  consider one in a free hand when useful protection outweighs being unable to remove it. Do not assume an omitted
+  intrinsic is absent, duplicate a known resistance, or displace a more useful ring. Resistance does not protect
+  carried items from elemental destruction in 3.6.7. Regeneration, hunger, conflict and teleportation rings stay off.
+  Other cursed equipment stays off.
 - Protection rings of ANY enchantment also add +1 magic cancellation (MC), capped at 3, without stacking.
   Negative protection worsens AC but can still improve MC; do not toggle blindly. Skip nonpositive protection
   when worn armour already provides MC3. Other known nonpositive stat/damage/accuracy rings give no benefit.
@@ -121,7 +125,10 @@ armor as a separate consultation: the wear executor handles that prerequisite an
 Supported dip format: {"action":"dip","letter":"<target letter>","water":"<holy water letter>","why":"..."}.
 Both items must be in the main pack and match the candidate menu. Holy water uncurses a cursed target;
 it blesses an uncursed target. A cursed target needs a second dip to become blessed. Prefer freeing
-harmful stuck equipment, enabling a known magic lamp, blessing a useful scroll, or preserving a useful bag of holding. Water-stack replication is not yet supported. Keep a reserve when no concrete benefit justifies consumption.
+harmful stuck equipment, enabling a known magic lamp, blessing a useful scroll, or preserving a useful bag of holding.
+Known gain-ability, extra-healing and full-healing potions with public BUC can also be dipped; compare the concrete
+blessing benefit with saving holy water for equipment or a lamp. This is optional, not a command to spend water
+on every healing potion. Water-stack replication is not yet supported. Keep a reserve when no concrete benefit justifies consumption.
 For a known blessed magic lamp, supported rub action uses its letter and restores the combat weapon.
 Blessed/uncursed/cursed djinni wish chances are 80%/20%/5%. Prepare an uncursed or cursed lamp with
 holy water before rubbing; uncurse and bless are separate stages. Rubbing may take several attempts
@@ -962,6 +969,11 @@ class HaikuItems:
         if act == 'dip':
             if item.status not in (Item.CURSED, Item.UNCURSED) or not item.is_unambiguous():
                 return 'dip target requires known type and BUC'
+            # potion.c:915-934,999-1013,1230-1261: blessing improves these
+            # known resources. Do not substitute UNKNOWN->UNCURSED scoring
+            # for a public BUC observation when promising the next stage.
+            if item.category == nh.POTION_CLASS and item.object.name in ('gain ability', 'extra healing', 'full healing'):
+                return None if getattr(item, 'buc_seen', False) else 'potion preparation requires public BUC'
             if item.status == Item.CURSED and item.category in (nh.ARMOR_CLASS, nh.WEAPON_CLASS, nh.TOOL_CLASS, nh.RING_CLASS, nh.AMULET_CLASS):
                 return None
             if item.object.name in ('bag of holding', 'magic lamp', 'magic marker') or \
@@ -1011,8 +1023,11 @@ class HaikuItems:
                 return 'high-value mode keeps unburdened inventory'
         if act in ('put_on',) and not known:
             return 'unidentified ring/amulet'
-        # a cursed ring of slow digestion / free action works fully (do_wear.c Ring_on; youprop.h) -- only stuck on
-        if act in ('put_on', 'wear', 'wield') and cursed and not (act == 'put_on' and name in ('slow digestion', 'free action')):
+        # Curse prevents removal, not these passive properties. Let the item brain
+        # assess the occupied-slot cost; access/known-type checks still apply.
+        # NetHack3.6.7 do_wear.c:911-920,2045-2048; worn.c:setworn.
+        if act in ('put_on', 'wear', 'wield') and cursed and not (act == 'put_on' and name in
+                ('slow digestion', 'free action', 'poison resistance', 'fire resistance', 'shock resistance')):
             return 'cursed'
         if act == 'put_on' and known and item.modifier is not None and item.modifier <= 0:
             if name in ('gain strength', 'gain constitution', 'adornment', 'increase accuracy', 'increase damage'):
