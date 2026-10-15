@@ -3120,6 +3120,44 @@ class Agent:
         self.log(f'CRITICAL healing result: hp {self.blstats.hitpoints}/{self.blstats.max_hitpoints}, '
                  f'condition {int(self.last_observation["blstats"][nh.NLE_BL_CONDITION]):#x}')
 
+    @utils.debug_log('blind_combat_escape')
+    @Strategy.wrap
+    def blind_combat_escape(self):
+        """A losing unseen fight outranks repeatedly curing combat blindness.
+
+        Reuse the existing measured-loss signal, not hallucinated monster names.
+        apply.c:1970-1973,2027-2044: a horn can fail or be immediately undone;
+        zap.c:2234-2248,2438-2440: self zaps work without sight.
+        """
+        bl = self.blstats
+        condition = int(self.last_observation['blstats'][nh.NLE_BL_CONDITION])
+        deadly = condition & (nh.BL_MASK_STONE | nh.BL_MASK_SLIME | nh.BL_MASK_STRNGL |
+                              nh.BL_MASK_FOODPOIS | nh.BL_MASK_TERMILL)
+        if (not jf_config.UNSEEN_LOSING or not self.character.prop.blind or deadly
+                or self.character.prop.polymorph or bl.carrying_capacity >= 4):
+            yield False
+        level = self.current_level()
+        if level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]:
+            yield False
+        gl = self.global_logic
+        dig = next(iter(gl._known(nh.WAND_CLASS, ('digging',), wand=True, top=True)), None) \
+            if jf_config.LAST_RESORT_DIG and self._dig_down_possible() else None
+        tele = next(iter(gl._known(nh.WAND_CLASS, ('teleportation',), wand=True, top=True)), None) \
+            if jf_config.LR_TELEPORT and self._teleport_possible() else None
+        # Reading a teleport scroll while blind cannot provide this escape.
+        item = dig or tele
+        if item is None or not self._losing_to_unseen_attacks(record=False, max_age=1):
+            yield False
+        yield True
+        self.log(f'BLIND COMBAT escape before horn: {item.text!r} '
+                 f'hp {bl.hitpoints}/{bl.max_hitpoints}')
+        before = (bl.dungeon_number, bl.level_number, bl.y, bl.x)
+        self.zap(item, '>' if dig is not None else '.')
+        after = (self.blstats.dungeon_number, self.blstats.level_number,
+                 self.blstats.y, self.blstats.x)
+        self.log(f'BLIND COMBAT escape result: moved={before != after} '
+                 f'from={before} to={after} msg={(self.message or "")[:100]!r}')
+
     @utils.debug_log('unihorn')
     @Strategy.wrap
     def unihorn(self):
@@ -3314,6 +3352,27 @@ class Agent:
         except AgentPanic:
             self._fof_cooldown_until = int(self.blstats.time) + 3   # path blocked by a monster: fight this turn
 
+    def _losing_to_unseen_attacks(self, *, record=True, max_age=2):
+        """Existing public damage-history signal, without BFS or monster prediction."""
+        if jf_config.FIGHT_OUTLOOK_BELOW is None:
+            return False
+        m = self.message or ''
+        hit_t = getattr(self, '_unseen_hit_t', -99)
+        if jf_config.UNSEEN_LOSING and re.search(r'\bIt (hits|bites|stings|butts|kicks|claws|touches|smites)', m):
+            hit_t = self.blstats.time
+            if record:
+                self._unseen_hit_t = hit_t
+        if jf_config.UNSEEN_LOSING and self.blstats.time - hit_t <= max_age:
+            hist = getattr(getattr(self.global_logic, 'dive', None), '_hp_history', None) or []
+            old = [h for t_, h in hist if self.blstats.time - 3 <= t_ < self.blstats.time]
+            if old and max(old) - self.blstats.hitpoints >= 0.2 * self.blstats.max_hitpoints and \
+                    self.blstats.hitpoints < 0.7 * self.blstats.max_hitpoints:
+                if record and getattr(self, '_outlook_logged', None) != self.blstats.time:
+                    self._outlook_logged = self.blstats.time
+                    self.log(f'OUTLOOK losing: unseen attacker, {max(old) - self.blstats.hitpoints} HP in 3 turns')
+                return True
+        return False
+
     def losing_fight(self):
         """FIGHT_OUTLOOK_BELOW: the shared 'disengage now' signal for elbereth_rest and retreat_upstairs."""
         thr = jf_config.FIGHT_OUTLOOK_BELOW
@@ -3321,18 +3380,8 @@ class Agent:
             return False
         # (2026-10-10) an unseen attacker ('It hits!') has no outlook: hunt11 s10967 went 88 -> 0 HP in 4 turns on Dlvl 2
         # without Elbereth or a wand. Heavy recent damage from 'It' counts as losing.
-        m = self.message or ''
-        if jf_config.UNSEEN_LOSING and re.search(r'\bIt (hits|bites|stings|butts|kicks|claws|touches|smites)', m):
-            self._unseen_hit_t = self.blstats.time
-        if jf_config.UNSEEN_LOSING and self.blstats.time - getattr(self, '_unseen_hit_t', -99) <= 2:
-            hist = getattr(getattr(self.global_logic, 'dive', None), '_hp_history', None) or []
-            old = [h for t_, h in hist if self.blstats.time - 3 <= t_ < self.blstats.time]
-            if old and max(old) - self.blstats.hitpoints >= 0.2 * self.blstats.max_hitpoints and \
-                    self.blstats.hitpoints < 0.7 * self.blstats.max_hitpoints:
-                if getattr(self, '_outlook_logged', None) != self.blstats.time:
-                    self._outlook_logged = self.blstats.time
-                    self.log(f'OUTLOOK losing: unseen attacker, {max(old) - self.blstats.hitpoints} HP in 3 turns')
-                return True
+        if self._losing_to_unseen_attacks():
+            return True
         o = self.fight_outlook()
         if o is not None and o < thr:
             if getattr(self, '_outlook_logged', None) != self.blstats.time:

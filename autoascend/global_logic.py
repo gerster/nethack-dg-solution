@@ -5486,6 +5486,7 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.agent.critical_healing(),
+                self.agent.blind_combat_escape(),
                 self.agent.unihorn(),
                 self.agent.emergency_strategy(),
                 # At critical HP the existing healing/deadly-status response
