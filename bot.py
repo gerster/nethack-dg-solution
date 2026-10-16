@@ -33,7 +33,7 @@ _INTR_GAIN = {"You feel a momentary chill": "fire_res", "You feel full of hot ai
               "You feel a strange mental acuity": "telepathy", "You feel very jumpy": "teleportitis",
               "You feel in control of yourself": "teleport_control", "You feel perceptive": "see_invis",
               "You feel quick": "speed", "You feel stealthy": "stealth", "You feel sensitive": "warning"}
-_INTR_LOSS = {"You feel warmer": "cold_res", "You feel cooler": "fire_res", "You feel tired": "sleep_res",
+_INTR_LOSS = {"You feel warmer": "fire_res", "You feel cooler": "cold_res", "You feel tired": "sleep_res",
               "You feel a little sick": "poison_res", "You feel less jumpy": "teleportitis",
               "You feel slower": "speed", "You feel clumsy": "stealth", "You feel conductive": "shock_res"}
 

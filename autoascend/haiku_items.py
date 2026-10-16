@@ -58,6 +58,16 @@ Rules that matter (NetHack 3.6.7 source):
 - Protection rings of ANY enchantment also add +1 magic cancellation (MC), capped at 3, without stacking.
   Negative protection worsens AC but can still improve MC; do not toggle blindly. Skip nonpositive protection
   when worn armour already provides MC3. Other known nonpositive stat/damage/accuracy rings give no benefit.
+- Passive resistances and stealth do not stack into stronger protection in 3.6.7. This Valkyrie already
+  starts with cold resistance and stealth: do not equip rings merely to duplicate either.
+  Current confirmed_passive_intrinsics includes public observed gains/losses; respect a later loss
+  rather than assuming a starting or historical benefit can never disappear. An empty ring hand
+  does not make a redundant ring useful or costless: every non-chargeable worn ring/amulet costs
+  1 nutrition per 20 game turns, even with slow digestion, and can occupy or curse-lock a slot.
+  Likewise do not add a duplicate passive resistance/free action/reflection/slow digestion/see invisible
+  already supplied by still-worn known equipment. Removing that source changes the assessment.
+  Distinguish real exceptions: intrinsic Fast is weaker than speed boots' Very_fast; timed speed
+  can gain duration, extrinsic ESP differs from intrinsic telepathy, and protection rings can add AC.
 - Never drop or put on unidentified rings/amulets; keep escape items (teleportation, digging, levitation, unicorn horn).
 - Bags: carry spare scrolls, potions and spellbooks inside a bag (protects them from fire, cold and shattering; a bag
   of holding also cuts their weight). Keep out, for instant use: wands, the emergency potions (healing kinds), escape
@@ -776,6 +786,42 @@ class HaikuItems:
                       for match in re.finditer(r'\b(thoroughly |very )?(?:rusty|corroded|burnt|rotted)\b', text)), default=0)
         return item.get_ac() + min(damage, -item.object.ac)
 
+    def _known_passive_intrinsics(self):
+        from .character import Character
+        character = getattr(self.agent, 'character', None)
+        getter = getattr(character, 'known_passive_intrinsics', None)
+        if callable(getter):
+            return getter()
+        return {'cold resistance', 'stealth'} if getattr(character, 'role', None) == Character.VALKYRIE else set()
+
+    def _accessory_redundancy_refusal(self, item, freeing_accessories=()):
+        """Reject a pure passive duplicate using public, still-active sources only."""
+        from . import objects as O
+        from .character import Character
+        if not item.is_unambiguous():
+            return None
+        power = getattr(item.object, 'power', 0)
+        # youprop.h:25-66: resistances are ORs, not additive tiers. Exclude FAST,
+        # TELEPAT and PROTECTION: speed tiers, extrinsic ESP and AC can add value.
+        passive = {getattr(O, name) for name in (
+            'FIRE_RES', 'COLD_RES', 'SLEEP_RES', 'DISINT_RES', 'SHOCK_RES',
+            'POISON_RES', 'ACID_RES', 'STONE_RES', 'ANTIMAGIC', 'REFLECTING',
+            'FREE_ACTION', 'SLOW_DIGESTION', 'STEALTH', 'SEE_INVIS')}
+        if power not in passive:
+            return None
+        intrinsic_names = {O.FIRE_RES: 'fire resistance', O.COLD_RES: 'cold resistance',
+                           O.SLEEP_RES: 'sleep resistance', O.DISINT_RES: 'disintegration resistance',
+                           O.SHOCK_RES: 'shock resistance', O.POISON_RES: 'poison resistance',
+                           O.STEALTH: 'stealth'}
+        if intrinsic_names.get(power) in self._known_passive_intrinsics():
+            return 'redundant passive property already intrinsic; accessory adds hunger'
+        for other in self.agent.inventory.items:
+            if other is item or any(other is freed for freed in freeing_accessories):
+                continue
+            if other.equipped and other.is_unambiguous() and getattr(other.object, 'power', 0) == power:
+                return 'redundant passive property already supplied by worn equipment; accessory adds hunger'
+        return None
+
     def _armor_has_new_property(self, item, worn):
         """Conservative public benefit check; unknown properties remain Haiku choices."""
         from . import objects as O
@@ -786,8 +832,7 @@ class HaikuItems:
         power = getattr(obj, 'power', 0)
         # attrib.c:80-83: 3.6.7 Valkyries have intrinsic stealth from XL1.
         # objects.c:448-455: an elven cloak's magical benefit is STEALTH.
-        character = getattr(self.agent, 'character', None)
-        if power == O.STEALTH and getattr(character, 'role', None) == Character.VALKYRIE:
+        if power == O.STEALTH and 'stealth' in self._known_passive_intrinsics():
             return False
         if power and any(i is not worn and getattr(i, 'equipped', False)
                          and i.is_unambiguous() and getattr(i.object, 'power', 0) == power
@@ -946,6 +991,12 @@ class HaikuItems:
                 'food_accessible': accessible, 'food_in_checked_bags': stored,
                 'public_armor_comparisons': armor,
                 'charge_knowledge': charge_knowledge,
+                'confirmed_passive_intrinsics': sorted(self._known_passive_intrinsics()),
+                'redundant_passive_accessories': [dict(ref=a.inventory.items.get_letter(i), reason=why)
+                    for i in a.inventory.items if i.category in (nh.RING_CLASS, nh.AMULET_CLASS)
+                    and not i.equipped
+                    and (why := self._accessory_redundancy_refusal(i)) is not None],
+                'passive_intrinsic_limits': 'Public starting role plus observed gain/loss messages only; omitted is unknown, not absent. Current loss overrides starting role. No hidden engine state.',
                 'known_worn_gear_properties': gear_properties,
                 'gear_property_limits': 'Only selected properties of known equipped item types are listed. Omitted intrinsics, artifact effects and unlisted gear properties are unknown, not absent. Magic resistance, reflection and armor MC are different defenses.',
                 'armor_comparison_limits': 'AC contribution is per item; AC delta is the change after replacing current same-slot armor, lower is better. Both include public erosion. Unknown enchantment is estimated as +0, not guaranteed. Armor MC uses the maximum worn value, not a sum; properties and BUC still require separate assessment.',
@@ -1013,7 +1064,10 @@ class HaikuItems:
                   f"{bl.max_hitpoints}, AC {bl.armor_class}, hunger state {bl.hunger_state}, gold {bl.gold}, turn {bl.time}.\n"
                   f"Burden status {bl.carrying_capacity}; free inventory slots {a.inventory.items.free_slots()}.\n"
                   "Inventory:\n" + '\n'.join(f'{l} - {s}' for l, s in inv))
-        prompt += '\nPublic strategic context: ' + json.dumps(self._strategic_context())
+        context = self._strategic_context()
+        prompt += '\nPublic strategic context: ' + json.dumps(context)
+        if context['redundant_passive_accessories']:
+            a.log('HAIKU redundant accessories withheld: ' + json.dumps(context['redundant_passive_accessories']))
         prompt += f'\nArmour-only MC range from known/possible worn types: {self._armor_mc_range()}.'
         if self.__dict__.get('_outcomes'):
             prompt += '\nRecent item outcomes (history; current facts take precedence): ' + json.dumps(self._outcomes[-4:])
@@ -1276,6 +1330,10 @@ class HaikuItems:
         if act in ('put_on', 'wear', 'wield') and cursed and not (act == 'put_on' and name in
                 ('slow digestion', 'free action', 'poison resistance', 'fire resistance', 'shock resistance')):
             return 'cursed'
+        if act == 'put_on' and known:
+            duplicate = self._accessory_redundancy_refusal(item, freeing_accessories)
+            if duplicate is not None:
+                return duplicate
         if act == 'put_on' and known and item.modifier is not None and item.modifier <= 0:
             if name in ('gain strength', 'gain constitution', 'adornment', 'increase accuracy', 'increase damage'):
                 return 'known nonpositive ring bonus'

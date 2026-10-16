@@ -293,6 +293,40 @@ class Character:
         self.teleportitis = False
         self.teleport_control = False
 
+    def _track_passive_intrinsics(self, msg):
+        # Public messages only: eat.c:864-909,2040-2044; sit.c:405-475.
+        # Process gains/losses in message order; a historical gain is not current truth.
+        events = {
+            'You feel a momentary chill.': ('fire resistance', True),
+            "You be chillin'.": ('fire resistance', True),
+            'You feel wide awake.': ('sleep resistance', True),
+            'You feel full of hot air.': ('cold resistance', True),
+            'You feel very firm.': ('disintegration resistance', True),
+            'You feel totally together, man.': ('disintegration resistance', True),
+            'Your health currently feels amplified!': ('shock resistance', True),
+            'You feel grounded in reality.': ('shock resistance', True),
+            'You feel healthy.': ('poison resistance', True),
+            'You feel especially healthy.': ('poison resistance', True),
+            'You feel stealthy.': ('stealth', True),
+            'You feel warmer.': ('fire resistance', False),
+            'You feel cooler.': ('cold resistance', False),
+            'You feel a little sick!': ('poison resistance', False),
+            'You feel clumsy.': ('stealth', False),
+        }
+        state = self.__dict__.setdefault('observed_passive_intrinsics', {})
+        for match in re.finditer('|'.join(re.escape(text) for text in events), msg):
+            name, present = events[match.group()]
+            state[name] = present
+
+    def known_passive_intrinsics(self):
+        known = {'cold resistance', 'stealth'} if self.role == self.VALKYRIE else set()
+        for name, present in getattr(self, 'observed_passive_intrinsics', {}).items():
+            if present:
+                known.add(name)
+            else:
+                known.discard(name)
+        return known
+
     def _track_telepathy(self, msg):
         # (ours) eat.c givit: 'You feel a strange mental acuity.' (a floating eye always conveys it);
         # sit.c attrcurse: 'Your senses fail!'
@@ -321,6 +355,7 @@ class Character:
     def update(self):
         from . import jf_config
         if not jf_config.LYCAN_FIXES:
+            self._track_passive_intrinsics(self.agent.message)
             if 'You feel feverish.' in self.agent.message:
                 self.is_lycanthrope = True
             if 'You feel purified.' in self.agent.message:
@@ -336,6 +371,7 @@ class Character:
             start = 0
         self._history_seen = len(history)
         msg = ' '.join(history[start:] + [self.agent.message])
+        self._track_passive_intrinsics(' '.join(history[start:]) if history[start:] else self.agent.message)
         self._track_teleport(msg)
         self._track_telepathy(msg)
         # infected while fainted or asleep the message is 'You dream that you feel feverish.' (75 of 591
