@@ -1099,6 +1099,23 @@ class GlobalLogic:
             agent.search()
         return False
 
+    def _soko_back_out_squeeze(self, stance, boulder):
+        """A native squeeze enters an occupied boulder tile; it is not a push.
+
+        hack.c:366-375 permits this with a light pack and charges Sokoban guilt.
+        Return to the prior stance so the boulder is displayed again and the
+        ordinary blocked-push logic can run instead of losing it under '@'.
+        """
+        agent = self.agent
+        if (agent.blstats.y, agent.blstats.x) != boulder or \
+                'squeeze yourself into a small opening' not in (agent.message or ''):
+            return False
+        agent.direction(agent.calc_direction(*boulder, *stance))
+        if (agent.blstats.y, agent.blstats.x) != stance or agent.glyphs[boulder] not in G.BOULDER:
+            raise AgentPanic('Sokoban squeeze rollback not publicly verified')
+        agent.log(f'SOKO squeeze rollback verified: boulder {boulder} remains; stance {stance}')
+        return True
+
     def _soko_pinned_ray(self):
         # zap.c:3656-3661: sleep has zero damage; monmove.c:404-408:
         # a sleeping blocker does not move away. It is not clearance ammunition.
@@ -3144,13 +3161,16 @@ class GlobalLogic:
                     agent.go_to(py, px)
                     return False
                 t0 = agent.blstats.time
-                with agent.atom_operation():
-                    agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
+                try:
+                    with agent.atom_operation():
+                        agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
+                finally:
+                    squeezed = self._soko_back_out_squeeze((py, px), (py + dy, px + dx))
                 self._soko_last_push_t = agent.blstats.time
                 # (bug fix 2026-09-29) a refused push ('You try to move the boulder, but in vain.') takes no turn: the
                 # cached plan replayed it ~90k times (dev5/dev1/boh2 seed games at 18 steps per turn). After 5 refusals
                 # drop the plan and give this position up like the search path does.
-                if agent.blstats.time == t0 and (agent.blstats.y, agent.blstats.x) == (py, px):
+                if (squeezed or agent.blstats.time == t0) and (agent.blstats.y, agent.blstats.x) == (py, px):
                     beyond = (py + 2 * dy, px + 2 * dx)
                     gb = agent.glyphs[beyond] if 0 <= beyond[0] < H and 0 <= beyond[1] < W else None
                     ses = getattr(lv, 'sessile', {}).get(beyond)
@@ -3193,7 +3213,7 @@ class GlobalLogic:
                         agent.inventory.items.update(force=True)
                         # an attack ray passes over the boulder (zap.c buzz) -- cold first (a Valkyrie resists its bounce),
                         # fire/lightning only with HP for a bounce (dbg123 s10287: a tengu behind it, a wand of fire unused)
-                        prefs = ['cold', 'magic missile', 'sleep'] + \
+                        prefs = ['cold', 'magic missile'] + \
                             (['fire', 'lightning'] if agent.blstats.hitpoints >= 60 else [])
                         wands = [i for i in agent.inventory.items if i.is_wand() and i.is_unambiguous() and
                                  i.object.name in prefs and not agent.inventory.is_known_empty(i)]
@@ -3893,8 +3913,14 @@ class GlobalLogic:
             if had:
                 self._bh_pending = (key, (ax, ay), (bx, by), t, holes_now)   # before the move: it may raise
             t_push = agent.blstats.time
-            with agent.atom_operation():
-                agent.direction(agent.calc_direction(ay - 1, ax, by - 1, bx))
+            try:
+                with agent.atom_operation():
+                    agent.direction(agent.calc_direction(ay - 1, ax, by - 1, bx))
+            finally:
+                if had and self._soko_back_out_squeeze((ay - 1, ax), (by - 1, bx)):
+                    self.__dict__.pop('_bh_pending', None)
+                    self._bh_just_pushed = False
+                    self._bh_last_move = False
             if (agent.blstats.x, agent.blstats.y + 1) != (bx, by) and agent.blstats.time == t_push:
                 # (bug fix 2026-09-30) a refused push takes no game time; retried every step it tripped the turn-inactivity
                 # guard (dev131 s10281: 'You try to move the boulder, but in vain.' 11k steps in 50 turns, panic walks)
