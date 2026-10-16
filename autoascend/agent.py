@@ -2681,6 +2681,18 @@ class Agent:
                 cnt.pop(key, None)
                 self.log(f'GOTO tile {(expected_y, expected_x)} blocked by a monster 20 times: avoiding it for 100 turns')
             mname = MON.permonst(g).mname if MON.is_monster(g) else 'invisible/unknown'
+            if mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS:
+                # A failed route is new public routing evidence, even if the
+                # monster disappears behind a wall on the next update. Lighting
+                # alone is not visibility (vision.c:703-728). Retain this actual
+                # obstruction briefly; do not change combat selection or remove
+                # the movement invariant. Slow species still move (monst.c:308,
+                # 1696), so this is a bounded routing cooldown, not a permanent wall.
+                until = self.blstats.time + 10
+                lv = self.current_level()
+                lv.forbidden_until[expected_y, expected_x] = max(
+                    lv.forbidden_until[expected_y, expected_x], until)
+                self.log(f'GOTO confirmed blocker {(expected_y, expected_x)} {mname}: avoiding for 10 turns')
             pea = 'peaceful ' if self.monster_tracker.peaceful_monster_mask[expected_y, expected_x] else ''
             raise AgentPanic(f'Monster on a next tile when moving: ({expected_y},{expected_x}) {pea}{mname}')
 
