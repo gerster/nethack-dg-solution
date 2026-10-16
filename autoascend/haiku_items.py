@@ -1863,6 +1863,11 @@ class HaikuItems:
                 elif act in ('read', 'quaff', 'drop', 'put_in') and before_count is not None:
                     # Cancelled menus/macros are attempts, not successful item use.
                     ok = current is None or (acted_on.same_stack_kind(current, allow_identification=act == 'read') and current.count < before_count)
+                if act == 'read' and p.get('identify_target'):
+                    identified = self._peek(p['identify_target'])
+                    target_verified = identified is not None and not self._needs_identification(identified)
+                    ok = bool(ok and target_verified)
+                    a.log(f'HAIKU identify target {p["identify_target"]!r} verified={target_verified}')
                 self.__dict__.setdefault('_outcomes', []).append({
                     't': int(a.blstats.time), 'action': act, 'item': item.text,
                     'verified_equipment_result': bool(ok) if act in ('wear', 'put_on', 'wield', 'take_off', 'remove') else None,

@@ -606,6 +606,8 @@ def decide_what_to_pickup(agent):
 
 
 def goto_action(agent, priority, monsters):
+    if not monsters:
+        return []  # no pursuit target after a fight ends; normal strategy resumes
     values = []
     walkable = agent.current_level().walkable
     for dy, dx in [(-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1)]:
@@ -617,7 +619,6 @@ def goto_action(agent, priority, monsters):
     if len(set(values)) > 1:
         return []
 
-    assert monsters
     for monster in monsters:
         _, my, mx, mon, _ = monster
         if not adjacent((agent.blstats.y, agent.blstats.x), (my, mx)):
@@ -636,12 +637,15 @@ def get_corridors_priority_map(walkable):
     return corridor_mask + corridor_dilated >= 1
 
 
-def get_priorities(agent):
+def get_priorities(agent, monsters=None):
     """ Returns a pair (move priority heatmap, other actions (with priorities) list) """
     walkable = agent.current_level().walkable
     priority = np.zeros(walkable.shape, dtype=float)
     # without the monsters a stalled fight let go of (jf_config.FIGHT_STALL_TURNS)
-    monsters = agent.fight_monsters()
+    if monsters is None:
+        monsters = agent.fight_monsters()
+    # Share one current filtered threat snapshot with fight2. A second query
+    # must not silently disagree with the caller's decision to retain combat.
     # (2026-10-09, priority redesign step 2) OUTLOOK_POSITION: when the group within 3 would beat us (agent.fight_outlook
     # on all of them at once), don't walk up to it and prefer corridor squares, so they come one at a time
     losing_group = False

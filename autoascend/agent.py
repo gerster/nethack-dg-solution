@@ -709,6 +709,14 @@ class Agent:
                     self._haiku_identify_target = None
                     self.log(f'IDMENU Haiku target {letter!r} matched public reference')
                     return letter
+        # An explicit target is a contract, including across native menu pages.
+        if preference:
+            page = re.search(r'\((\d+) of (\d+)\)', scr)
+            if letter not in listed and page and int(page[1]) < int(page[2]):
+                return None
+            self._id_menu_abort = True
+            self.log('IDMENU explicit target unavailable; cancel instead of retargeting')
+            return None
         best = None
         try:
             for it in self.inventory.items:
@@ -947,14 +955,22 @@ class Agent:
         # Select the most valuable unidentified item visible on the page, then confirm.
         if done:
             self._id_menu_picks = 0
+            self._id_menu_active = False
+            self._id_menu_abort = False
         elif jf_config.ID_MENU_PICK and getattr(self, 'inventory', None) is not None:
             scr = '\n'.join(bytes(r).decode('latin-1') for r in observation['tty_chars'])
-            if 'What would you like to identify' in scr and self._id_menu_picks < 8:
+            if 'What would you like to identify' in scr:
+                self._id_menu_active = True
+            if getattr(self, '_id_menu_active', False) and self._id_menu_picks < 8:
                 self._id_menu_picks += 1
                 letter = self._identify_menu_choice(scr)
+                if getattr(self, '_id_menu_abort', False):
+                    self.step(A.Command.ESC)
+                    return
                 if letter is not None:
                     self.log(f'IDMENU select {letter!r}')
-                    self.step(letter, iter([A.MiscAction.MORE]))
+                    # Enter commits PICK_ANY immediately; SPACE advances pages.
+                    self.step(letter, iter([ord('\r')]))
                     return
         if not done or observation['misc'][2]:
             self.step(A.TextCharacters.SPACE)
@@ -3816,9 +3832,11 @@ class Agent:
                 yielded = True
                 yield True
                 self.character.parse_enhance_view()
-                # self.character.parse_spellcast_view()
+                # UI commands can be preempted and the fight can end meanwhile.
+                # Re-enter selection with fresh state after this command boundary.
+                continue
 
-            move_priority_heatmap, actions = combat.fight_heur.get_priorities(self)
+            move_priority_heatmap, actions = combat.fight_heur.get_priorities(self, monsters=monsters)
             actions.extend(combat.fight_heur.get_move_actions(self, dis, move_priority_heatmap))
             actions = self._filter_disoriented_fight_actions(actions)
 
