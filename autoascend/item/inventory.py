@@ -1808,6 +1808,11 @@ class Inventory:
     @utils.debug_log('inventory.check_items')
     @Strategy.wrap
     def check_items(self):
+        # A newly revealed blocker can obstruct several unknown piles. Yield
+        # this inspection task briefly instead of cycling through those targets;
+        # known-item pickup, combat and the Sokoban solver are separate strategies.
+        if self.agent.blstats.time < getattr(self, '_check_items_retry_after', -1):
+            yield False
         mask = utils.isin(self.agent.glyphs, G.OBJECTS, G.BODIES, G.STATUES)
         if not mask.any():
             yield False
@@ -1847,7 +1852,8 @@ class Inventory:
                     # proceed; retry this item target after a short delay.
                     # vision.c:703-728; monst.c:308,1696 (slow is not stationary).
                     failed[(key, int(target_y), int(target_x))] = self.agent.blstats.time + 10
-                    self.agent.log(f'CHECK_ITEMS blocked fetch {(int(target_y), int(target_x))}: deferred for 10 turns')
+                    self._check_items_retry_after = self.agent.blstats.time + 10
+                    self.agent.log(f'CHECK_ITEMS blocker handoff: inspection deferred for 10 turns; target {(int(target_y), int(target_x))}')
                 raise
 
     @utils.debug_log('inventory.go_to_unchecked_containers')
