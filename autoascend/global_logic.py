@@ -1072,6 +1072,33 @@ class GlobalLogic:
                 out.append(i)
         return out
 
+    def _soko_probe_boulder(self, key, target, stance):
+        """Count a mimic probe only after native attack input advances time.
+
+        uhitm.c:150-185 reveals a contacted mimic. A failed walk is not contact
+        evidence and must not promote a suspect to a real puzzle boulder.
+        """
+        agent = self.agent
+        mx, my = target  # BotHack uses x and one-based tty row.
+        sy, sx = stance
+        try:
+            if (agent.blstats.y, agent.blstats.x) != (sy, sx):
+                agent.go_to(sy, sx)
+            if (agent.blstats.y, agent.blstats.x) != (sy, sx):
+                return False
+            before = agent.blstats.time
+            with agent.atom_operation():
+                agent.step(A.Command.FIGHT)
+                agent.direction(agent.calc_direction(sy, sx, my - 1, mx))
+            if agent.blstats.time > before:
+                hits = self.__dict__.setdefault('_bh_mimic_hits', {}).setdefault(key, {})
+                hits[target] = hits.get(target, 0) + 1
+                agent.log(f'SOKO MIMIC probe completed {target}: native turn advanced, count={hits[target]}')
+                return True
+        except (AgentPanic, AssertionError):
+            agent.search()
+        return False
+
     def _soko_pinned_ray(self):
         # zap.c:3656-3661: sleep has zero damage; monmove.c:404-408:
         # a sleeping blocker does not move away. It is not clearance ammunition.
@@ -3718,16 +3745,8 @@ class GlobalLogic:
                 if not spots:
                     continue
                 sy, sx = min(spots, key=lambda q: dis[q])
-                hits[(mx, my)] = hits.get((mx, my), 0) + 1
-                agent.log(f'SOKO BOTHACK {tag}: boulder at {(mx, my)} is not a real one (mimic): attacking')
-                try:
-                    if (agent.blstats.y, agent.blstats.x) != (sy, sx):
-                        agent.go_to(sy, sx)
-                    with agent.atom_operation():
-                        agent.step(A.Command.FIGHT)
-                        agent.direction(agent.calc_direction(sy, sx, my - 1, mx))
-                except (AgentPanic, AssertionError):
-                    agent.search()
+                agent.log(f'SOKO BOTHACK {tag}: probing suspected mimic boulder at {(mx, my)}')
+                self._soko_probe_boulder(key, (mx, my), (sy, sx))
                 return False
         if tag == 'soko-4a' and boulder(30, 15):
             n += 100   # BotHack: the one layout whose paths cross
