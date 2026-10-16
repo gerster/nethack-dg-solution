@@ -35,17 +35,43 @@ def food_fact(agent, item, ref):
         nominal = int(MON.permonst(item.monster_id + nh.GLYPH_MON_OFF).cnutrit)
     elif item.is_unambiguous() and item.object.name != 'tin':
         nominal = int(getattr(item.object, 'nutrition', 0))
-    return dict(ref=ref, text=item.text, count=int(item.count),
+    result = dict(ref=ref, text=item.text, count=int(item.count),
                 base_nutrition_per_full_unit=nominal,
                 remaining_nutrition_known=False,
                 partly_eaten='partly eaten' in item.text,
                 meal_refusal=meal_refusal(agent, item))
+    if int(agent.blstats.hunger_state) == Hunger.HUNGRY and result['meal_refusal'] is None and nominal and not result['partly_eaten']:
+        result['nominal_coverage_at_minimum_reconsultation'] = []
+        for units in (1, 2):
+            if units_refusal(item, units) is not None:
+                continue
+            lower = 51 + nominal*units - int(jf_config.HAIKU_MIN_GAP)
+            upper = 150 + nominal*units - int(jf_config.HAIKU_MIN_GAP)
+            result['nominal_coverage_at_minimum_reconsultation'].append(dict(
+                units=units, nominal_intake=nominal*units,
+                after_turns=int(jf_config.HAIKU_MIN_GAP), nutrition_range=[lower, upper],
+                bands=[hunger_band(lower), hunger_band(upper)],
+                assumptions='Ordinary base drain1/turn, no extra drains or new food. Nominal full-item nutrition, not measured remaining nutrition/freshness; no guaranteed future calm consultation.'))
+    return result
+
+def hunger_band(nutrition):
+    # NetHack 3.6.7 eat.c:newuhs, not a policy decision or hidden-state read.
+    if nutrition > 1000:
+        return 'SATIATED'
+    if nutrition > 150:
+        return 'NORMAL'
+    if nutrition > 50:
+        return 'HUNGRY'
+    if nutrition > 0:
+        return 'WEAK'
+    return 'FAINTING'
 
 def knowledge(agent):
     now = int(agent.blstats.time)
     last = getattr(agent, 'last_prayer_turn', None)
     zero = getattr(agent, '_prayer_timeout_zero_turn', None)
     return dict(hunger_state=int(agent.blstats.hunger_state),
+                public_burden_category=int(agent.blstats.carrying_capacity),
                 minimum_reconsultation_gap_turns=int(jf_config.HAIKU_MIN_GAP),
                 maximum_reconsultation_gap_turns=int(jf_config.HAIKU_MAX_GAP),
                 bot_is_diving=bool(agent.global_logic.dive.diving),
@@ -57,3 +83,14 @@ def knowledge(agent):
                 exact_nutrition_and_prayer_timeout='unknown; not read from engine',
                 food=[food_fact(agent, item, agent.inventory.items.get_letter(item))
                       for item in agent.inventory.items if item.category == nh.FOOD_CLASS])
+
+def units_refusal(item, units):
+    if type(units) is not int or units not in (1, 2):
+        return 'meal units must be integer 1 or 2'
+    if units == 1:
+        return None
+    if not item.is_corpse() or MON.permonst(item.monster_id + nh.GLYPH_MON_OFF).mname != 'lichen':
+        return 'two-unit meals initially support only nonrotting lichens'
+    if item.count < 2 or 'partly eaten' in item.text:
+        return 'two-unit meal requires two full lichen corpses'
+    return None

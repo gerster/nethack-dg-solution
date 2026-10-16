@@ -305,6 +305,22 @@ Hunger codes: 0 satiated, 1 normal, 2 hungry, 3 weak, 4 fainting, 5 fainted, 6 s
 Treat Weak/Fainting as a survival problem, even at full HP. Fainting gives monsters free attacks.
 An eat action is now supported ONLY when its exact tuple is in the candidate menu. It consumes one
 main-pack food item in this calm consultation; it is not a navigation, shopping or combat action.
+The menu can offer {"action":"eat","letter":"g","units":2} for a full two-lichen stack.
+Default units=1. A two-unit action rechecks the same stack, normal input and calm conditions after
+each corpse; it stops if interrupted. It is still one bounded item plan, not a promise to eat later.
+Estimate COVERAGE, not only calories: at ordinary drain, a Hungry character has 51..150 nutrition.
+One 200-nutrition lichen may run out before a 300-turn next consultation; never claim it necessarily
+bridges that window. Two full lichens give 400 nominal nutrition; one full ration gives800. Consider
+known burden/other drains and partial/rotten food uncertainty. If a larger appropriate meal is in
+hand, prefer enough coverage over a small snack followed by another unsafe hunger-prayer window.
+If only a small meal is available, say it is partial relief, not a complete future food plan.
+The food facts supply nominal_coverage_at_minimum_reconsultation for eligible full meals.
+Use its explicit nutrition range/bands: one lichen at Hungry projects -49..50 after300 ordinary
+turns (Fainting..Weak), while two project151..250 (Normal). A negative/Weak projected range is NOT
+coverage of the next consultation. Do not turn "200 nutrition" into "300 turns" to save a reserve.
+These are nominal base-drain projections, not hidden current nutrition or guaranteed safety:
+stressed-or-worse burden adds an extra point every odd turn, rings/amulets and other effects can
+add drain, and rotten/partial food can give less. State any unresolved coverage rather than invent it.
 Choose between eating, an actually useful preparation, and abstention using the current state.
 Do not wait for damage to justify an available meal while Weak with no dependable food rescue.
 Prayer is not guaranteed food. Successful prayer assigns randomized rnz(350) cooldown; a gap of
@@ -357,6 +373,8 @@ def cached_system():
     if jf_config.HAIKU_HUNGER_PLANNING:
         text = text.replace('Other applying and eating are not implemented actions; do not invent them.',
                             'Other applying is not implemented. Eating uses only guard-approved eat tuples.')
+        text = text.replace('Keep all food; do not stash', 'Do not discard food; eat useful meals when needed, and do not stash')
+        text = text.replace('Prioritize an important equipment improvement,', 'Prioritize a timely useful meal or an important equipment improvement,')
         text = text.replace('Only these actions exist: wear,', 'Only these actions exist: eat, wear,')
         text += "\n" + HUNGER_RULES
     return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES + INFORMATION_VALUE_RULES
@@ -434,6 +452,10 @@ class HaikuItems:
             for act in acts:
                 if self._refuse(act, item) is None:
                     out.append({'action': act, 'letter': ident})
+                    if act == 'eat':
+                        from .item.hunger import units_refusal
+                        if units_refusal(item, 2) is None:
+                            out.append({'action': 'eat', 'letter': ident, 'units': 2})
                     if act == 'read' and item.is_unambiguous() and item.object.name == 'identify':
                         out.extend({'action': act, 'letter': ident, 'identify_target': ref}
                                    for ref, candidate in refs if '.' not in ref and candidate is not item and
@@ -1666,6 +1688,9 @@ class HaikuItems:
                     continue
                 p['_expected_identify_text'] = self._reference_text(target)
             why = self._refuse(act, item, freeing_accessories + ([replacement] if replacement is not None else []))
+            if why is None and act == 'eat':
+                from .item.hunger import units_refusal
+                why = units_refusal(item, p.get('units', 1))
             if why is None:
                 p['_expected_item_text'] = self._reference_text(item)
                 if not self._bind_plan_references(p):
@@ -1764,6 +1789,31 @@ class HaikuItems:
             a.log('HAIKU follow-up refused: question persists after bounded answers')
             a.step(A.Command.ESC)
 
+    def _eat_units(self, item, units):
+        """Bounded meal macro. Recheck control and the same stack after each unit."""
+        from .item.references import ItemReference
+        a = self.agent
+        ref = a.inventory.items.get_letter(item)
+        source = ItemReference.capture(ref, item)
+        count = item.count
+        done = 0
+        for _ in range(units):
+            current = self._peek(ref)
+            if not self._calm() or current is None or not source.same_stack_kind(current) or current.count != count-done:
+                break
+            # Only the initial menu-approved two-lichen macro may continue into
+            # normal hunger; 150 + 2*200 cannot reach satiation/choking thresholds.
+            if done and int(a.blstats.hunger_state) not in (1, 2, 3, 4):
+                break
+            a.inventory.eat(current)
+            a.inventory.items.update(force=True)
+            remaining = self._peek(ref)
+            lost = count-done-(remaining.count if remaining is not None else 0)
+            if lost != 1 or (remaining is not None and not source.same_stack_kind(remaining)):
+                break
+            done += 1
+        return done
+
     def execute(self, plan):
         from .exceptions import AgentPanic
         from nle.nethack import actions as A
@@ -1818,6 +1868,9 @@ class HaikuItems:
                 continue
             pair = self._amulet_swap_pair(p) if 'replace' in p else None
             why = self._refuse(act, item, (pair[1],) if pair else ())
+            if why is None and act == 'eat':
+                from .item.hunger import units_refusal
+                why = units_refusal(item, p.get('units', 1))
             if why:
                 a.log(f'HAIKU refused {act} {item.text!r}: {why}'); continue
             try:
@@ -1895,7 +1948,7 @@ class HaikuItems:
                     ok = a.inventory.wield(item)
                 elif act == 'eat':
                     a.log(f'HAIKU hunger meal {let}: hunger={a.blstats.hunger_state} prayer_gap={None if a.last_prayer_turn is None else a.blstats.time-a.last_prayer_turn}')
-                    a.inventory.eat(item)
+                    food_units_done = self._eat_units(item, p.get('units', 1))
                 elif act == 'quaff':
                     a.inventory.quaff(item)
                 elif act == 'drop':
@@ -1960,11 +2013,12 @@ class HaikuItems:
                     ok = acted_on.matches(current) and a.inventory.items.main_hand is current
                 elif act in ('take_off', 'remove'):
                     ok = current is None or (acted_on.matches(current) and not current.equipped)
-                elif act in ('read', 'quaff', 'drop', 'put_in', 'eat') and before_count is not None:
+                elif act in ('read', 'quaff', 'drop', 'put_in') and before_count is not None:
                     # Cancelled menus/macros are attempts, not successful item use.
                     ok = current is None or (acted_on.same_stack_kind(current, allow_identification=act == 'read') and current.count < before_count)
                 if act == 'eat':
-                    consumed = bool(ok)
+                    consumed = food_units_done == p.get('units', 1)
+                    a.log(f'HAIKU meal units: consumed={food_units_done} requested={p.get("units", 1)}')
                     old_hunger = before_observation.get('state', {}).get('hunger')
                     # Consumption and improvement of the coarse hunger category are distinct.
                     if old_hunger is None:
@@ -1983,6 +2037,8 @@ class HaikuItems:
                     a.log(f'HAIKU identify target {p["identify_target"]!r} verified={target_verified}')
                 self.__dict__.setdefault('_outcomes', []).append({
                     't': int(a.blstats.time), 'action': act, 'item': item.text,
+                    'meal_units_requested': p.get('units', 1) if act == 'eat' else None,
+                    'meal_units_consumed': food_units_done if act == 'eat' else None,
                     'verified_equipment_result': bool(ok) if act in ('wear', 'put_on', 'wield', 'take_off', 'remove') else None,
                     'verified_inventory_result': bool(ok) if act in ('read', 'quaff', 'drop', 'put_in', 'eat') else None,
                     'message': message_before_refresh})
@@ -1990,7 +2046,7 @@ class HaikuItems:
                 if ok is False:
                     if act == 'put_on' and item.category == nh.RING_CLASS:
                         a.global_logic._record_ring_access_failure(item, message_before_refresh)
-                    a.log(f'HAIKU no change {act} {item.text!r}: {message_before_refresh!r}')
+                    a.log(f'HAIKU {"partial/failed meal" if act == "eat" else "no change "+act} {item.text!r}: {message_before_refresh!r}')
                     continue
                 if current is not None and act in ('wear', 'put_on', 'wield', 'take_off', 'remove'):
                     item = current
@@ -2012,6 +2068,7 @@ class HaikuItems:
                 a.log(f'HAIKU did {act} {item.text!r} -> {"ok" if ok is not False else "refused by game"}: '
                       f'{message_before_refresh[:80]!r}')
             except (AgentPanic, AssertionError) as e:
+                ok = False  # An interrupted native operation is not a verified completed action.
                 a.log(f'HAIKU {act} {item.text!r} failed: {type(e).__name__}: {str(e)[:100]}')
                 try:
                     a.inventory.items.update(force=True)
