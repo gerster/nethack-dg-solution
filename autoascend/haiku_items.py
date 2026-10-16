@@ -981,9 +981,11 @@ class HaikuItems:
         if jf_config.HAIKU_ACTION_MENU:
             before = a.rng.get_state() if jf_config.HAIKU_DRY else None
             candidates = self._candidate_actions()
-            nested = {p['letter'] for p in candidates if '.' in p.get('letter', '')}
+            nested = sum(len(b.content.items) for b in a.inventory.items
+                         if self._stash_bag_safe(b))
             if nested:
-                a.log(f'HAIKU MENU checked nested references: {len(nested)}')
+                eligible = sum('.' in p.get('letter', '') for p in candidates)
+                a.log(f'HAIKU MENU checked nested references: {nested}; eligible actions {eligible}')
             if before is not None:
                 after = a.rng.get_state()
                 self._menu_rng_unchanged = (before[0] == after[0] and
