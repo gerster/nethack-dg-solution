@@ -896,12 +896,27 @@ class Agent:
             self.log('PROTOCOL detection map closed before queued input')
             self.step(A.Command.ESC)
             return
+        # do_name.c:952 getpos has no normal input flag. Abort its explicit
+        # invalid-direction receipt before queued macro letters can livelock it.
+        if re.search(r"Unknown direction: .*\(use .*\)", self.single_message or ''):
+            self.log('PROTOCOL stale getpos canceled after invalid direction')
+            self.step(A.Command.ESC)
+            return
+        # A preceding ESC may have acknowledged More, leaving the real getpos
+        # open with an empty message. This continuation is scoped to a witnessed
+        # controlled-teleport receipt with More, never deliberate far-look.
+        if getattr(self, '_controlled_teleport_after_more', False):
+            self._controlled_teleport_after_more = False
+            self.log('PROTOCOL controlled teleport cursor closed after More')
+            self.step(A.Command.ESC)
+            return
         # teleport.c:519-523: ESC aborts controlled teleport selection.
         # Handle this before queued command letters AND automatic More. A More
         # space can enter getpos and erase the current message; later armor
         # restoration keys then become cursor commands (seed34041).
         if 'Where do you want to be teleported?' in self.single_message and self._teleport_prompt_escapes < 3:
             self._teleport_prompt_escapes += 1
+            self._controlled_teleport_after_more = bool(self._observation['misc'][2])
             self.log('PROTOCOL controlled teleport canceled before queued input')
             self.step(A.Command.ESC)
             return
