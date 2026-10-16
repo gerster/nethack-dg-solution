@@ -181,7 +181,7 @@ or @ (our role). Follow-up answer format overrides the normal inventory actions 
 
 IDENTIFICATION_RULES = """Identification policy:
 Knowing an item's type does not reveal that individual item's charges, BUC or enchantment.
-Public charge_knowledge records distinguish unknown counts from zero; never invent counts.
+Public charge_knowledge records distinguish unknown counts from zero; never invent counts. A known_empty=true flag also carries public failed-zap/empty-memory evidence when exact counts are unknown: no normal shot is available. Do not invent a zero count or recharge history from that flag. known_empty=false means emptiness is not established, not proof of a remaining charge.
 Choose identification when its result can change a useful decision: safe equipment, a reliable
 escape resource, or a concrete writing plan. Prefer that to identifying redundant spare tools.
 A known marker with unknown ink, blank paper and a useful game-discovered recipe can be an
@@ -951,6 +951,7 @@ class HaikuItems:
         accessible, stored, unchecked, armor = [], [], [], []
         gear_properties = []
         charge_knowledge = []
+        from .item.consultation import known_empty
         worn_armor = [i for i in a.inventory.items
                       if i.category == nh.ARMOR_CLASS and i.equipped]
         properties = {O.ANTIMAGIC: 'magic resistance', O.REFLECTING: 'reflection',
@@ -963,6 +964,7 @@ class HaikuItems:
                 charge_knowledge.append({'ref': letter,
                                          'known_type': item.object.name if item.is_unambiguous() else None,
                                          'possible_types': sorted({o.name for o in item.objs}) if not item.is_unambiguous() else [],
+                                         'known_empty': known_empty(a, item),
                                          'counts_known': counts is not None,
                                          'recharges': counts[0] if counts is not None else None,
                                          'charges': counts[1] if counts is not None else None})

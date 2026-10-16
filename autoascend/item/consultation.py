@@ -28,6 +28,18 @@ def public_buc(agent, ref, item):
     return None
 
 
+def known_empty(agent, item):
+    """Public zero-count or observed failed-zap knowledge, never exact hidden spe.
+
+    zap.c:2134-2142: an empty wand can only wrest a last charge; absence of
+    empty evidence is not proof that a normal charge remains.
+    """
+    if item.category == nh.WAND_CLASS:
+        return bool(agent.inventory.is_known_empty(item) or getattr(item, 'comment', '') == 'EMPT')
+    counts = Item.parse_charge_counts(item.uses)
+    return bool(counts is not None and counts[1] <= 0)
+
+
 def facts(agent):
     result = []
     for item in agent.inventory.items:
@@ -50,7 +62,7 @@ def facts(agent):
         result.append(dict(ref=ref, text=item.text, known_type=name,
                            possible_types=sorted({o.name for o in item.objs}) if not known else [],
                            public_buc=buc, counts=list(counts) if counts is not None else None,
-                           missing=missing))
+                           missing=missing, known_empty=known_empty(agent, item) if charged else None))
     return result
 
 
