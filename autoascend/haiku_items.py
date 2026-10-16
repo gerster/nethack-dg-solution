@@ -223,7 +223,9 @@ Identification comparison at each calm stop:
    a missing defense or reveal harmful worn equipment, so do not always prefer a wand over a ring.
 4. Preserve valuable equipped properties. Gray dragon scale mail grants magic resistance; ordinary
    elven/dwarvish mithril-coats do not grant stealth or magic resistance. Elven cloak/boots are different
-   items. More armor MC alone does not justify losing magic resistance and substantial AC. Unknown
+   items. This Valkyrie already has intrinsic stealth, so elven cloak/boots add no new stealth.
+   A magical label is not a defensive gain: do not worsen AC or risk a curse for redundant stealth.
+   More armor MC alone does not justify losing magic resistance and substantial AC. Unknown
    enchantment on a genuinely competitive piece is different from BUC on a known inferior +0 spare.
 5. A known wishing wand's counts/recharge history can inform safe future recharge and reserve planning;
    identifying it does not create wishes, and the normal bot may already use available wishes. Explain
@@ -774,21 +776,40 @@ class HaikuItems:
                       for match in re.finditer(r'\b(thoroughly |very )?(?:rusty|corroded|burnt|rotted)\b', text)), default=0)
         return item.get_ac() + min(damage, -item.object.ac)
 
+    def _armor_has_new_property(self, item, worn):
+        """Conservative public benefit check; unknown properties remain Haiku choices."""
+        from . import objects as O
+        from .character import Character
+        obj = item.object
+        if not getattr(obj, 'mgc', 0) or obj.name == worn.object.name:
+            return False
+        power = getattr(obj, 'power', 0)
+        # attrib.c:80-83: 3.6.7 Valkyries have intrinsic stealth from XL1.
+        # objects.c:448-455: an elven cloak's magical benefit is STEALTH.
+        character = getattr(self.agent, 'character', None)
+        if power == O.STEALTH and getattr(character, 'role', None) == Character.VALKYRIE:
+            return False
+        if power and any(i is not worn and getattr(i, 'equipped', False)
+                         and i.is_unambiguous() and getattr(i.object, 'power', 0) == power
+                         for i in getattr(getattr(self.agent, 'inventory', None), 'items', [])):
+            return False
+        return True
+
     def _uncertain_armor_swap_refusal(self, item, worn):
         if worn is None or not item.is_unambiguous() or not worn.is_unambiguous():
             return None
         # Armor with no new property must not trade AC for hypothetical burden relief.
         burden = getattr(getattr(self.agent, 'blstats', None), 'carrying_capacity', None)
         if burden == 0 and item.modifier is not None and worn.modifier is not None and \
-                not getattr(item.object, 'mgc', 0) and not getattr(item.object, 'power', 0) and \
+                not self._armor_has_new_property(item, worn) and \
                 self._armor_ac_with_public_erosion(item) > self._armor_ac_with_public_erosion(worn) and \
                 getattr(item.object, 'can', 0) <= self._armor_mc_range()[1]:
-            return 'unburdened mundane armor swap loses AC without a new MC/property benefit'
+            return 'unburdened armor swap loses AC without a new MC/property benefit'
         uncertain = item.modifier is None or not re.search(r'\b(?:uncursed|blessed)\b', item.text or '')
         if not uncertain:
             return None
         # Distinct magical properties remain strategic choices for Haiku.
-        if getattr(item.object, 'mgc', 0) and item.object.name != worn.object.name:
+        if self._armor_has_new_property(item, worn):
             return None
         if min(getattr(o, 'can', 0) for o in item.objs) > self._armor_mc_range()[1]:
             return None
