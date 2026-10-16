@@ -913,9 +913,15 @@ class Agent:
             self.log('PROTOCOL stale getpos canceled after invalid direction')
             self.step(A.Command.ESC)
             return
-        # A preceding ESC may have acknowledged More, leaving the real getpos
-        # open with an empty message. This continuation is scoped to a witnessed
-        # controlled-teleport receipt with More, never deliberate far-look.
+        # Intentional emergency teleport owns its witnessed cursor; unrelated
+        # teleport/getpos prompts retain the existing cancel-before-macro guard.
+        teleport_prompt = 'Where do you want to be teleported?' in self.single_message
+        if (teleport_prompt and getattr(self, '_escape_teleport_target', None) is not None
+                and not getattr(self, '_escape_teleport_resolving', False)):
+            from .teleport_escape import resolve
+            resolve(self, self._escape_teleport_target)
+            return
+        # A prior cancel may have acknowledged More before the real cursor.
         if getattr(self, '_controlled_teleport_after_more', False):
             self._controlled_teleport_after_more = False
             self.log('PROTOCOL controlled teleport cursor closed after More')
@@ -925,7 +931,7 @@ class Agent:
         # Handle this before queued command letters AND automatic More. A More
         # space can enter getpos and erase the current message; later armor
         # restoration keys then become cursor commands (seed34041).
-        if 'Where do you want to be teleported?' in self.single_message and self._teleport_prompt_escapes < 3:
+        if teleport_prompt and not getattr(self, '_escape_teleport_resolving', False) and self._teleport_prompt_escapes < 3:
             self._teleport_prompt_escapes += 1
             self._controlled_teleport_after_more = bool(self._observation['misc'][2])
             self.log('PROTOCOL controlled teleport canceled before queued input')
@@ -2291,6 +2297,27 @@ class Agent:
                 return i
         return None
 
+    def teleport_escape(self, item, scroll=False):
+        """Keep destination ownership through an emergency scroll/self-zap.
+
+        Source teleport.c:519-530 and read.c:398-406: canceling the cursor
+        can spend a scroll without moving. Other getpos prompts still cancel.
+        """
+        from .teleport_escape import destination
+        before = (self.current_level().key(), int(self.blstats.y), int(self.blstats.x))
+        self._escape_teleport_target = destination(self)
+        try:
+            if scroll:
+                with self.atom_operation():
+                    self.step(A.Command.READ)
+                    self.type_text(self.inventory.items.get_letter(item))
+            else:
+                self.zap(item, '.')
+        finally:
+            self._escape_teleport_target = None
+        after = (self.current_level().key(), int(self.blstats.y), int(self.blstats.x))
+        self.log(f'TELEPORT ESCAPE result moved={before != after} from={before} to={after}')
+
     def _feye_can_safe_attack(self):
         """(ours) JF_FEYE_RANGED: a floating eye can be killed without meeting its gaze."""
         if self.character.prop.polymorph or self.blstats.time < getattr(self, '_feye_pause_until', 0):
@@ -3186,7 +3213,10 @@ class Agent:
         self.log(f'BLIND COMBAT escape before horn: {item.text!r} '
                  f'hp {bl.hitpoints}/{bl.max_hitpoints}')
         before = (bl.dungeon_number, bl.level_number, bl.y, bl.x)
-        self.zap(item, '>' if dig is not None else '.')
+        if dig is not None:
+            self.zap(item, '>')
+        else:
+            self.teleport_escape(item)
         after = (self.blstats.dungeon_number, self.blstats.level_number,
                  self.blstats.y, self.blstats.x)
         self.log(f'BLIND COMBAT escape result: moved={before != after} '
@@ -5326,11 +5356,9 @@ class Agent:
                         if 'too hard to dig' in (self.message or ''):
                             self.global_logic.dive.undiggable.add(self.current_level().key())
                     elif scroll is not None:
-                        with self.atom_operation():
-                            self.step(A.Command.READ)
-                            self.type_text(self.inventory.items.get_letter(scroll))
+                        self.teleport_escape(scroll, scroll=True)
                     else:
-                        self.zap(twand, '.')
+                        self.teleport_escape(twand)
                     self.log(f'EARLY ESCAPE used {(dig or scroll or twand).text!r}: {(self.message or "")[:90]!r} '
                              f'now d{self.blstats.depth} ({self.blstats.y},{self.blstats.x})')
                     return
@@ -5446,12 +5474,10 @@ class Agent:
                         self._lr_teleport_turn = self.blstats.time
                         if scroll is not None:
                             self.log(f'LAST RESORT: reading {scroll.text!r}')
-                            with self.atom_operation():
-                                self.step(A.Command.READ)
-                                self.type_text(self.inventory.items.get_letter(scroll))
+                            self.teleport_escape(scroll, scroll=True)
                         else:
                             self.log(f'LAST RESORT: zapping {wand.text!r} at ourselves')
-                            self.zap(wand, '.')
+                            self.teleport_escape(wand)
                         return
                 if jf_config.DESPERATE_PRAYER_GAP and not self.prayer_failed and level.dungeon_number != 1 and \
                         dive.diving and self.blstats.depth >= 5 and elbereth_futile and \
