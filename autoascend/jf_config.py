@@ -189,6 +189,7 @@ KEEP_POTIONS = False
 # PROTOTYPE, keep off: in power-sell1-jf16 a ring's offer worked (100 -> the 200 zm group) but no potion
 # offer was captured, and one game (s13) looped with 4114 tracebacks before dying.
 SELL_PRICE_ID = True   # (2026-10-09, David: ID is a priority) on; SELL_AFTER_SOKO keeps it out of the Sokoban run
+SHOP_REMOTE_PRICE_ID = True  # adjacent public far-look quotes, no travel or purchases
 SELL_AFTER_SOKO = True
 # B17: price-test every unknown ring/potion/amulet in a buying shop (not only levitation candidates)
 PRICE_ID_ALL = True

@@ -1995,6 +1995,58 @@ class Inventory:
                 return
             self.drop(unpaid)
 
+    @utils.debug_log('inventory.inspect_shop_prices')
+    @Strategy.wrap
+    def inspect_shop_prices(self):
+        """Query one adjacent shop object without walking onto it or buying it.
+        pager.c:224-235,251 exposes appearance/price up close; shk.c:2008-2013
+        requires the hero and object in the same shop. No remote hidden types.
+        """
+        a = self.agent
+        level = a.current_level()
+        bl = a.blstats
+        if (a.character.prop.blind or a.character.prop.hallu or
+                not level.shop_interior[bl.y, bl.x] or a.hostile_near()):
+            yield False
+            return
+        tried = self.__dict__.setdefault('_shop_quote_attempts', {})
+        candidates = []
+        for y, x in a.neighbors(bl.y, bl.x, shuffle=False):
+            glyph = int(a.glyphs[y, x])
+            if glyph not in G.NORMAL_OBJECTS or not level.shop_interior[y, x]:
+                continue
+            category = ord(nh.objclass(nh.glyph_to_obj(glyph)).oc_class)
+            if category not in (nh.SCROLL_CLASS, nh.POTION_CLASS, nh.RING_CLASS,
+                                nh.WAND_CLASS):
+                continue
+            if len(self.item_manager.possible_objects_from_glyph(glyph)) <= 1:
+                continue
+            key = (level.key(), int(y), int(x), glyph, int(bl.charisma))
+            if tried.get(key, -1000) + 100 > bl.time:
+                continue
+            candidates.append((category != nh.SCROLL_CLASS, int(y), int(x), glyph, key))
+        if not candidates:
+            yield False
+            return
+        yield True
+        _, y, x, glyph, key = min(candidates)
+        tried[key] = int(bl.time)
+        before = sorted(o.name for o in self.item_manager.possible_objects_from_glyph(glyph))
+        text = a.farlook(y, x)
+        # Far-look prefixes a symbol/explanation and can repeat the message.
+        # Accept only a complete native quoted object, not an inferred price.
+        match = re.search(r'((?:an? |the |[0-9]+ )[^()\n]*?\(for sale, (?:[0-9]+ aum, )?[0-9]+\s*(?:zorkmids?|gold pieces?)\))', text)
+        if not match:
+            a.log(f'SHOP remote price unavailable at {(y, x)}: {text[:120]!r}')
+            return
+        quoted = self.item_manager.get_item_from_text(match[1], glyph=glyph, position=(y, x))
+        self.item_manager._buy_price_identification((quoted,))
+        after = sorted(o.name for o in self.item_manager.possible_objects_from_glyph(glyph))
+        for item in self.items:
+            if item.glyphs and glyph in item.glyphs:
+                self.item_manager.update_possible_objects(item)
+        a.log(f'SHOP remote price at {(y, x)}: {match[1]!r}; types {before} -> {after}')
+
     # ---- sell-offer price identification (jf_config.SELL_PRICE_ID)
     # Dropping an item in a shop that buys its class makes the shopkeeper offer its base price / 2, or 3/8 of it
     # from a quarter of the shopkeepers (shk.c set_cost, unidentified items). Declining leaves it ours

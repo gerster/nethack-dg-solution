@@ -144,7 +144,7 @@ class ItemManager:
         self._last_container_identifier += 1
         return str(ret)
 
-    def _buy_price_identification(self):
+    def _buy_price_identification(self, quoted_items=None):
         if self.agent.blstats.charisma <= 5:
             charisma_multiplier = 2
         elif self.agent.blstats.charisma <= 7:
@@ -172,7 +172,7 @@ class ItemManager:
         else:
             dupe_multiplier = (1, 1)
 
-        for item in self.agent.inventory.items_below_me:
+        for item in (self.agent.inventory.items_below_me if quoted_items is None else quoted_items):
             if item.shop_status == Item.FOR_SALE and not item.is_unambiguous() and len(item.glyphs) == 1 and \
                     isinstance(item.objs[0], (O.Armor, O.Ring, O.Wand, O.Scroll, O.Potion, O.Tool)):
                 # TODO: not an artifact
@@ -189,7 +189,13 @@ class ItemManager:
                     l, h = self._glyph_to_price_range[item.glyphs[0]]
                     low = max(low, l)
                     high = min(high, h)
-                assert low <= high, (low, high)
+                # shk.c:3410-3418: spent wands and plain water have a special
+                # zero base price, quoted as5 before modifiers. A quote which
+                # fits no remaining normal cost is inconclusive, not a type.
+                possibilities = self.possible_objects_from_glyph(item.glyphs[0])
+                if low > high or not any(low <= obj.cost <= high for obj in possibilities):
+                    self.agent.log(f'SHOP price evidence inconclusive: {item.text!r}; base range {low}-{high}')
+                    continue
                 self._glyph_to_price_range[item.glyphs[0]] = (low, high)
 
                 # update mapping for that object

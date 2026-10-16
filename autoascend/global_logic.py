@@ -5399,6 +5399,7 @@ class GlobalLogic:
                                                       self.dive.diving).every(50),
                 self.agent.inventory.buy_food().every(3),
                 # power (SELL_PRICE_ID): offer unknown potions/rings/boots to a shopkeeper for their price group
+                self.agent.inventory.inspect_shop_prices().condition(lambda: jf_config.SHOP_REMOTE_PRICE_ID).every(3),
                 self.agent.inventory.sell_price_identify().every(3),
             ])
             .preempt(self.agent, [
