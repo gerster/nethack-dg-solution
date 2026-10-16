@@ -321,7 +321,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
         # Striking is immediate, not a bouncing ray. Previously absent from
         # ordinary combat and blanket-banned by the Sokoban emergency path.
         from ..level import Level
-        from .wand_safety import safe_striking_path, striking_affects_species
+        from .wand_safety import safe_striking_path, striking_affects_species, elemental_ray_affects_species
         soko_striking = (agent.current_level().dungeon_number == Level.SOKOBAN and
                          item.is_unambiguous() and item.object.name == 'striking' and
                          safe_striking_path(agent, dy, dx))
@@ -340,6 +340,13 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
             elif monster is not None:
                 _, y, x, mon, _ = monster
                 if soko_striking and not striking_affects_species(mon):
+                    continue
+                if not elemental_ray_affects_species(item, mon):
+                    seen = agent.__dict__.setdefault('_wand_resist_logged', set())
+                    key = (agent.current_level().key(), item.object.name, mon.mname)
+                    if key not in seen:
+                        seen.add(key)
+                        agent.log(f'WAND damage reward excluded: {item.object.name} vs {mon.mname} (known immunity)')
                     continue
                 if mon.mname in WEAK_MONSTERS:
                     priority += min(p, 1) * 1

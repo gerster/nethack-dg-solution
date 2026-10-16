@@ -53,3 +53,17 @@ def striking_affects_species(mon):
         'gray dragon', 'baby gray dragon', 'Angel', 'Oracle', 'Yeenoghu',
         'Chromatic Dragon',
     }
+
+
+def elemental_ray_affects_species(item, mon):
+    """Known fire/cold immunity gives no combat damage reward.
+
+    This is public identified species knowledge, never individual monster state.
+    zap.c:3624-3627,3644-3647 break before damage and item destruction. Lightning
+    is deliberately separate: zap.c:3706-3715 can still blind a resistant target.
+    """
+    if not item.is_unambiguous():
+        return True
+    name = item.object.name
+    resistance = {'fire': 0x01, 'cold': 0x02}.get(name, 0)
+    return not (resistance and int(mon.mresists) & resistance)
