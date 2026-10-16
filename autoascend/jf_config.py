@@ -483,6 +483,9 @@ REST_STALEMATE = True
 # BLOCKED_TILE_FORBID (ON, bug fix 2026-09-29): a tile a monster blocked 20 times in 200 turns is avoided for 100
 BLOCKED_TILE_FORBID = True
 
+# Experimental: native retry fix passes, adverse full-game outcome unresolved.
+CONFIRMED_BLOCKER_COOLDOWN = 0
+
 # SOKO_BREAKTHROUGH (OFF 2026-09-29): smokesk showed the prize is cut off by unfilled holes (no crossing them), not by
 # boulders -- breaking boulders cannot reach it; kept for reference
 SOKO_BREAKTHROUGH = False
