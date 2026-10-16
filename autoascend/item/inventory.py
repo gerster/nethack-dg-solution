@@ -1039,6 +1039,10 @@ class Inventory:
                                 # eaten (or partly): look again. Clear all three like _drop_state_after_error --
                                 # only items_below_me = None failed update()'s assert (4679 panics in big72A)
                                 self.items_below_me = self.letters_below_me = self.engraving_below_me = None
+                                # A meal message is not a floor observation. Force
+                                # LOOK instead of parsing it as an empty pile;
+                                # otherwise an interrupted corpse loses its age.
+                                self._previous_blstats = None
                             return True
                         self.agent.type_text('n')
                     # if "What do you want to eat?" in self.agent.message or \
@@ -1046,6 +1050,7 @@ class Inventory:
                     said = (self.agent.message or '')[:80]
                     if os.environ.get("JF_EAT_FIX") == "1":
                         self.items_below_me = self.letters_below_me = self.engraving_below_me = None  # stale: look again
+                        self._previous_blstats = None
                     if os.environ.get("JF_FOOD_DEBUG") == "1":
                         self.agent.step(A.Command.ESC)
                         self._look()
