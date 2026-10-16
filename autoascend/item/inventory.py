@@ -310,6 +310,11 @@ class Inventory:
         assert container.is_container()
         assert len(items_to_take) - len(items_to_put) <= self.items.free_slots()  # TODO: take counts into consideration
         assert not container.content.locked, container
+        # pickup.c:2845-2853 uses native inventory letters for putting in
+        # (fixinv defaults true: options.c:130). Text alone aliases spares.
+        put_letters = [self.items.get_letter(item) for item in items_to_put]
+        if put_letters:
+            self.agent.log('CONTAINER put-in inventory refs: ' + ' '.join(put_letters))
 
         def gen():
             if ' vanished!' in self.agent.message:
@@ -343,7 +348,8 @@ class Inventory:
                     yield from 'a\r'
                 assert 'Put in what?' in self.agent.single_popup[0], (
                     self.agent.single_message, self.agent.single_popup)
-                yield from self._select_items_in_popup(items_to_put, items_to_put_counts)
+                yield from self._select_items_in_popup(items_to_put, items_to_put_counts,
+                                                       inventory_letters=put_letters)
             if items_to_take:
                 while not self.agent.single_popup or self.agent.single_popup[0] not in [
                     'Take out what type of objects?', 'Take out what?']:
@@ -562,29 +568,40 @@ class Inventory:
                 self.item_manager._is_not_bag_of_tricks.add(item.glyphs[0])
                 self.item_manager.update_possible_objects(item)
 
-    def _select_items_in_popup(self, items, counts=None):
+    def _select_items_in_popup(self, items, counts=None, inventory_letters=None):
         assert counts is None or len(counts) == len(items)
         items = list(items)
+        counts = list(counts) if counts is not None else None
+        letters = list(inventory_letters) if inventory_letters is not None else None
+        assert letters is None or len(letters) == len(items)
+        seen_pages = set()
         while 1:
             if not self.agent.single_popup:
                 raise AgentPanic('no popup, but some items were not selected yet')
+            page = (tuple(self.agent.single_popup), tuple(letters or [i.text for i in items]))
+            if page in seen_pages:
+                yield A.Command.ESC
+                raise AgentPanic('requested container selection unavailable; canceled rather than choosing a spare')
+            seen_pages.add(page)
             for line_i in range(len(self.agent.single_popup)):
                 line = self.agent.single_popup[line_i]
                 if line[1:4] != ' - ':
                     continue
 
-                for item in items:
+                for i, item in enumerate(items):
                     if item.text != line[4:]:
                         continue
-
-                    i = items.index(item)
                     letter = line[0]
+                    if letters is not None and letters[i] != letter:
+                        continue
 
                     if counts is not None and counts[i] != item.count:
                         yield from str(counts[i])
                     yield letter
 
                     items.pop(i)
+                    if letters is not None:
+                        letters.pop(i)
                     if counts is not None:
                         count = counts.pop(i)
                     else:
