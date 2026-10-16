@@ -2,7 +2,7 @@
 No BFS, far-look commands, native memory access, or monster-state guesses.
 """
 import nle.nethack as nh
-from .glyph import MON
+from .glyph import MON, G
 
 
 def environment_snapshot(agent, radius=6):
@@ -54,7 +54,7 @@ def environment_snapshot(agent, radius=6):
     for i, row in enumerate(monsters, 1):
         row['id'] = f'M{i:02}'
     return dict(schema=1, turn=int(agent.blstats.time), player_position=[py, px],
-                hallucinating=hallu, map=dict(origin=[y0, x0], rows=[
+                hallucinating=hallu, engulfed_display=any(int(g) in G.SWALLOW for row in glyphs for g in row), map=dict(origin=[y0, x0], rows=[
                     ''.join(chr(int(c)) for c in chars[y, x0:x1]) for y in range(y0, y1)],
                     coordinates='absolute [row,column], zero based; origin locates first cell',
                     legend='Unmodified public display characters; may include remembered terrain/items. @ may also denote a monster; player_position identifies the hero.'),
@@ -63,6 +63,7 @@ def environment_snapshot(agent, radius=6):
                         'No line-of-sight or path reachability is inferred from distance or the map.',
                         'A marker does not prove a monster is still present; disguises can hide monsters.',
                         'Species identity and derived knowledge are unreliable during hallucination.',
+                        'While engulfed_display is true the ordinary monster list may be empty; this does not imply safety.',
                         'Unlisted monsters and null individual-state fields are unknown, not absent.'])
 
 

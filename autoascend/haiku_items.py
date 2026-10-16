@@ -279,10 +279,24 @@ those guards yourself. Request only executable first steps from the candidate me
 shop/altar routing or unknown-consumable testing remains a deferred plan, not an invented action."""
 
 
+MONSTER_CONTEXT_RULES = """Monster context and conditional item benefits (NetHack3.6.7):
+Native far-look 'interior of <monster>' identifies the monster currently engulfing the hero
+(pager.c:448-455). The outward monster list can be empty while engulfed; that is not evidence
+of safety. A missing peaceful/tame label does not erase an explicitly observed holding or
+engulfing condition. Exact individual HP and sleep remain unknown unless separately observed.
+Magical breathing prevents the fog cloud's moisture damage for this non-flaming Valkyrie
+(mhitu.c:1909-1921). A known safe amulet of magical breathing can therefore give immediate
+protection from that specific attack even near full HP; do not wait for a healing emergency.
+This is not general protection from engulfing: it does not stop an air elemental's physical
+pummeling or a rope golem's holding/crushing. Match the item property to the observed mechanism.
+These facts do not authorize extra runtime consultations or unsupported combat actions;
+select only legal useful actions from the supplied menu and re-observe after execution."""
+
+
 def cached_system():
     """Constant for a fixed configuration, shared by planning and scroll follow-ups."""
     text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
-    text += "\n" + ITEM_STRATEGY + "\n" + IDENTIFICATION_RULES
+    text += "\n" + ITEM_STRATEGY + "\n" + IDENTIFICATION_RULES + "\n" + MONSTER_CONTEXT_RULES
     text += "\nBurden status codes: 0=unencumbered, 1=burdened, 2=stressed, 3=strained, 4=overtaxed, 5=overloaded."
     text += "\nBracketed bot-known types are inferred from public observations, not hidden engine truth. Public possible types are alternatives, not confirmed properties. Do not assume a narrowed but ambiguous item is safe or that candidates are equally likely. Identifying one appearance reveals its type for other matching appearances, not their individual BUC or charges."
     text += "\nArmour-only MC excludes rings/divine protection. Recent outcomes are history; current facts take precedence."
