@@ -212,7 +212,10 @@ def ranged_priority(agent, dy, dx, monsters):
                 return None
             # a miss, or the rest of a multishot volley, flies on past the target: never with a pet or a
             # peaceful behind it (two unseen games hit Minetown gnomes that way: the Watch killed them)
-            by, bx, reach = y, x, agent.character.get_range(launcher, ammo)
+            by, bx = y, x
+            # A conservative target bound must not shorten the protected
+            # bystander check; shots can travel farther than a guaranteed reach.
+            reach = agent.character.get_range_bounds(launcher, ammo)[1]
             for _ in range(max(reach - dis, 0)):
                 by += dy
                 bx += dx

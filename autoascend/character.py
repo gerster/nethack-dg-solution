@@ -672,9 +672,27 @@ class Character:
 
         return roll_offset, max(0, dmg_bonus)
 
+    def get_range_bounds(self, launcher, ammo):
+        from .item.projectile_range import normal_missile_bounds
+        from .glyph import SS
+        # Current combat menus offer only these normal thrown/fired weapons.
+        # Special ball/boulder/returning-weapon mechanics are not approximated.
+        if not (ammo.is_thrown_projectile() or ammo.is_fired_projectile()):
+            return 0, 20
+        level = self.agent.current_level()
+        tile = int(level.objects[self.agent.blstats.y, self.agent.blstats.x])
+        uncertain = (tile in (-1, SS.S_pool, SS.S_water, SS.S_air, SS.S_cloud)
+                     or level.dungeon_number not in (0, 2, 3, 4))
+        matching = launcher is not None and ammo.is_fired_projectile(launcher)
+        return normal_missile_bounds(
+            self.agent.blstats.strength, ammo.unit_weight(),
+            fired_ammo=ammo.is_fired_projectile(), matching_launcher=matching,
+            crossbow=matching and launcher.object.name == 'crossbow',
+            levitating=self.prop._condition(nh.BL_MASK_LEV),
+            uncertain_environment=uncertain)
+
     def get_range(self, launcher, ammo):
-        # TODO: implement
-        return 7
+        return self.get_range_bounds(launcher, ammo)[0]
 
     def get_melee_bonus(self, item, monster=None, large_monster=False):
         """ Returns a pair (to_hit, damaga)

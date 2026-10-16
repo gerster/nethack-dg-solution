@@ -4545,8 +4545,12 @@ class Agent:
                                 <= jf_config.SOKO_AMMO_RESERVE)
                 reserve_letter = self.inventory.items.get_letter(ammo) if reserve_shot else None
                 reserve_text = ammo.text
+                range_bounds = self.character.get_range_bounds(launcher, ammo)
                 fired = self.fire(ammo, dir)
                 assert fired, (ammo, dir)
+                if range_bounds != (7, 7):
+                    self.log(f'PROJECTILE range {range_bounds}: {reserve_text!r}; '
+                             f'observed {self.message[:180]!r}')
                 if reserve_shot:
                     observed = {chr(int(l)): bytes(t).split(b'\0')[0].decode(errors='replace')
                                 for l, t in zip(self.last_observation['inv_letters'], self.last_observation['inv_strs'])
