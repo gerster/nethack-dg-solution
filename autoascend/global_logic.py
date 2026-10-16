@@ -383,8 +383,15 @@ class GlobalLogic:
         self._soko_budget_hit = False
         for k in (Milestone.FIND_SOKOBAN, Milestone.SOLVE_SOKOBAN):
             self._milestone_since.pop(k, None)
-        for attr in ('_soko_push_tries', '_soko_waits', '_soko_lr_fails'):
+        old_blocks = len(self.__dict__.get('_bh_block', {}))
+        if old_blocks:
+            self.agent.log(f'SOKO RETURN resets {old_blocks} old blocked-push ages and bounded shot budgets')
+        for attr in ('_soko_push_tries', '_soko_waits', '_soko_lr_fails', '_bh_block', '_bh_zapped'):
             self.__dict__.pop(attr, None)
+        # This is the single, bounded return with potentially new equipment.
+        # Old wall-clock ages/shot budgets must not instantly abandon the same
+        # push after thousands of turns elsewhere. Preserve peaceful refusals.
+        self._bh_thrown = {k: v for k, v in self.__dict__.get('_bh_thrown', {}).items() if v >= 99}
 
     def update(self):
         self.dive.update()
@@ -1064,6 +1071,19 @@ class GlobalLogic:
                     continue
                 out.append(i)
         return out
+
+    def _soko_pinned_ray(self):
+        # zap.c:3656-3661: sleep has zero damage; monmove.c:404-408:
+        # a sleeping blocker does not move away. It is not clearance ammunition.
+        rays = self._known(nh.WAND_CLASS,
+                           ('sleep', 'magic missile', 'cold', 'fire', 'lightning'),
+                           wand=True, top=True)
+        if any(i.object.name == 'sleep' for i in rays):
+            mark = (self.agent.current_level().key(), self.agent.blstats.time // 500)
+            if self.__dict__.get('_pinned_sleep_skip_mark') != mark:
+                self._pinned_sleep_skip_mark = mark
+                self.agent.log('SOKO clearance: skipped non-damaging sleep wand for pinned blocker')
+        return next((i for i in rays if i.object.name != 'sleep'), None)
 
     def _ray_safe(self, dy, dx):
         """A ray (magic missile, fire, cold, lightning, sleep) travels rn1(7,7) squares and bounces off walls (zap.c
@@ -3876,8 +3896,7 @@ class GlobalLogic:
                 if jf_config.SOKO_RAY_PAST and t - since > 50 and 0 <= gy_ < agent.glyphs.shape[0] and \
                         0 <= gx_ < agent.glyphs.shape[1] and agent.glyphs[gy_, gx_] in G.INVISIBLE_MON and \
                         t - getattr(self, '_ray_past_t', -99) > 10:
-                    ray = next(iter(self._known(nh.WAND_CLASS, ('sleep', 'magic missile', 'cold', 'fire', 'lightning'),
-                                                wand=True, top=True)), None)
+                    ray = self._soko_pinned_ray()
                     if ray is not None:
                         self._ray_past_t = t
                         agent.log(f'SOKO ray past the boulder at {(by - 1, bx)}: zapping {ray.text!r} at the unseen monster')
