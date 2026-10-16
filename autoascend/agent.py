@@ -735,6 +735,9 @@ class Agent:
 
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
+        if jf_config.ESCAPE_ZAPPERS:
+            from .ranged_knowledge import observe as observe_zaps
+            observe_zaps(self, observation)
         done = self.update_message_and_popup(observation)
         from .soko_prize import observe
         observe(self, observation)
@@ -5261,8 +5264,11 @@ class Agent:
                              f'lvl={self.current_level().key()} since_last={self.blstats.time - getattr(self, "_early_escape_turn", -99)}')
             except Exception as _e:  # noqa: BLE001
                 self.log(f'ESCDIAG failed: {type(_e).__name__}: {_e}')
+        from .ranged_knowledge import recent as recent_zapper, lethal_ray_warning
+        known_lethal_ray = jf_config.ESCAPE_ZAPPERS and lethal_ray_warning(self)
         if jf_config.EARLY_ESCAPE and not self._critically_low_hp() and self.blstats.carrying_capacity < 4 and \
                 not poly_buffer and (self.blstats.hitpoints * 4 < self.blstats.max_hitpoints * 3 or
+                                     known_lethal_ray or
                                      (jf_config.ESCAPE_CROWD and self.losing_fight())) and \
                 not (self.character.prop.hallu and self.blstats.hitpoints * 2 >= self.blstats.max_hitpoints) and \
                 self.blstats.time - getattr(self, '_early_escape_turn', -99) > 20:   # hallucinated names: HP only
@@ -5286,13 +5292,8 @@ class Agent:
                 # (2026-09-30) smoke loop q15threat s10284: a hill orc zapping a WAND OF STRIKING from range killed us at
                 # 15 HP holding a wand of digging -- only adjacent melee counted (2.5/turn). A monster seen zapping an
                 # attack wand at us in the last 15 turns and still within 8 squares adds that wand's damage
-                import re as _re
-                zm = _re.search(r'The (.+?) zaps an? (?:wand|[a-z ]+wand) of (striking|magic missile|fire|cold|lightning|sleep|death)',
-                                self.message or '')
-                if zm:
-                    self._zapper = (zm.group(1), zm.group(2), self.blstats.time)
-                zp = getattr(self, '_zapper', None)
-                if zp is not None and self.blstats.time - zp[2] <= 15:
+                zp = recent_zapper(self)
+                if zp is not None and (zp[1] != 'death' or known_lethal_ray):
                     near = [m for m in self.get_visible_monsters()
                             if m[3].mname == zp[0] and max(abs(m[1] - y), abs(m[2] - x)) <= 8]
                     if near:
@@ -5315,6 +5316,8 @@ class Agent:
                 if dig is not None or scroll is not None or twand is not None:
                     yield True
                     self._early_escape_turn = self.blstats.time
+                    if known_lethal_ray:
+                        self.log('ZAPPER escape: remembered death-ray warning, without waiting for HP loss')
                     self.log(f'EARLY ESCAPE hp={self.blstats.hitpoints}/{self.blstats.max_hitpoints} dpt={dpt:.1f} '
                              f'adj={[m[3].mname for m in adj]}')
                     if dig is not None:
