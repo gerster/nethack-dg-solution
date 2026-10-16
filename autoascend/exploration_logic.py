@@ -211,6 +211,11 @@ class ExplorationLogic:
         known = self._level_dfs(self.agent.current_level().key(), (dungeon_number, level_number), [], set())
         if known and self.get_path_to_level(dungeon_number, level_number) is None:
             yield False
+        frontier = self.levels_to_explore_to_get_to(dungeon_number, level_number)
+        if frontier and self.agent.current_level().key() not in frontier and not any(
+                self.get_path_to_level(*level) is not None for level in sorted(frontier)):
+            self.agent.log('ROUTE deferred exploration: no reachable frontier level')
+            yield False
         yield True
         while 1:
             levels_to_search = self.levels_to_explore_to_get_to(dungeon_number, level_number)
@@ -223,6 +228,13 @@ class ExplorationLogic:
                 if not levels_to_search:
                     yield False
 
+                # Graph connectivity does not guarantee the first stairs are reachable now.
+                # Filter every candidate, rather than asserting after choosing a blocked minimum.
+                levels_to_search = [level for level in levels_to_search
+                                    if self.get_path_to_level(*level) is not None]
+                if not levels_to_search:
+                    self.agent.log('ROUTE deferred exploration: all candidate paths blocked')
+                    yield False
                 exploration_levels = {level: self.agent.levels[level].search_count.sum() for level in levels_to_search}
 
                 for level in sorted(levels_to_search):
@@ -242,13 +254,18 @@ class ExplorationLogic:
                 else:
                     assert 0
                 path = self.get_path_to_level(*target_level)
-                assert path is not None
+                if path is None:
+                    self.agent.log(f'ROUTE deferred exploration: target became blocked {target_level}')
+                    return False
                 self.follow_level_path_strategy(path, go_to_strategy).run()
-                assert self.agent.current_level().key() == target_level
+                if self.agent.current_level().key() != target_level:
+                    self.agent.log(f'ROUTE interrupted exploration transfer to {target_level}')
+                    return False
 
             if self.agent.current_level().key() not in levels_to_search:
                 go_to_least_explored_level().run()
-                assert self.agent.current_level().key() in levels_to_search
+                if self.agent.current_level().key() not in levels_to_search:
+                    return False
                 continue
 
             # jf_config.UPWARD_RETURN: headed up the main line (or out of the Mines) to a shallower main-dungeon
