@@ -86,6 +86,8 @@ def boundary(haiku, candidates):
         if item.category in (nh.RING_CLASS, nh.AMULET_CLASS): acts.append('put_on')
         if item.category == nh.SCROLL_CLASS: acts.append('read')
         if item.category == nh.POTION_CLASS: acts.append('quaff')
+        from .. import jf_config
+        if jf_config.HAIKU_HUNGER_PLANNING and item.category == nh.FOOD_CLASS: acts.append('eat')
         for action in acts:
             reason = haiku._refuse(action, item)
             if reason and 'already worn' not in reason:

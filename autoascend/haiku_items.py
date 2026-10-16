@@ -300,6 +300,36 @@ Do not inspect a wand's BUC to learn its charges or to make death/sleep an escap
 Before any information-only action, name the supported next action which becomes executable with the particular fact this operation CAN reveal. Missing BUC on already-worn gear without a worthwhile replacement is not enough. If no such change exists, return empty actions and let exploration continue. Preserve useful identify decisions that can reveal a protective ring or reliable escape charges; those use actual identification, not category inspection.
 """
 
+HUNGER_RULES = """Hunger planning (NetHack 3.6.7; public knowledge only):
+Hunger codes: 0 satiated, 1 normal, 2 hungry, 3 weak, 4 fainting, 5 fainted, 6 starved.
+Treat Weak/Fainting as a survival problem, even at full HP. Fainting gives monsters free attacks.
+An eat action is now supported ONLY when its exact tuple is in the candidate menu. It consumes one
+main-pack food item in this calm consultation; it is not a navigation, shopping or combat action.
+Choose between eating, an actually useful preparation, and abstention using the current state.
+Do not wait for damage to justify an available meal while Weak with no dependable food rescue.
+Prayer is not guaranteed food. Successful prayer assigns randomized rnz(350) cooldown; a gap of
+1500 or even 2000 turns is not proof it expired. Negative Luck, anger and alignment can also
+prevent success. A failed prayer can leave the god angry; merely waiting does not fix that.
+The supplied prayer history is observed bot history, not hidden timeout/Luck knowledge. A public
+zero-timeout signal is stronger than elapsed time but does not prove anger/alignment are safe.
+Lichen corpses supply 200 nutrition each and do not rot; a name such as #old does not make a lichen
+rotten. Lizard corpses give only 40 and also cure stoning: normally retain the last lizard; use only
+menu-approved exceptions. Food ration base nutrition is 800. Cram is 600; lembas is 800 before
+race effects. Counts are not calories. Partly eaten food has unknown remaining nutrition; displayed
+base_nutrition_per_full_unit is a source-based nominal amount, not measured remaining nutrition.
+Unknown BUC is not guaranteed uncursed. Ordinary rations can turn rotten; noncursed does not guarantee a fresh meal. Do not invent freshness.
+Avoid pointless meals while fed/satiated. When Hungry, weigh useful nutrition now against retaining
+an emergency reserve and the likelihood of prolonged travel/grinding. Optional armor/ID tidying
+should not displace an urgently useful meal. Bags/floor/shop stock are not food already in hand;
+never assume unchecked contents, money, shop access or a route. Eating unidentified tins, globs,
+arbitrary corpses, known cursed/unpaid food and opening bags are outside this initial meal contract.
+Development example: a full-HP Weak dwarf carried two lichens (400 nominal nutrition), prayed at
+gap1674, failed, then ate both lichens and later died fainted. This demonstrates an available meal
+before a risky prayer, not a proven rescued prize. Differentiate food shortage, inaccessible food,
+unsafe food, poor timing and successful but insufficient eating. Do not claim a meal prevents all
+later hunger. In the response explain the immediate benefit and the reserve tradeoff.
+"""
+
 def cached_system():
     """Constant for a fixed configuration, shared by planning and scroll follow-ups."""
     text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
@@ -311,6 +341,11 @@ def cached_system():
         text += "\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items."
     if jf_config.HAIKU_ACTION_MENU:
         text += "\nThe candidate menu is not a to-do list. Select only beneficial changes using its exact action/letter/bag tuples. Return empty actions if nothing improves. Never include placeholders or already-completed actions."
+    if jf_config.HAIKU_HUNGER_PLANNING:
+        text = text.replace('Other applying and eating are not implemented actions; do not invent them.',
+                            'Other applying is not implemented. Eating uses only guard-approved eat tuples.')
+        text = text.replace('Only these actions exist: wear,', 'Only these actions exist: eat, wear,')
+        text += "\n" + HUNGER_RULES
     return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES + INFORMATION_VALUE_RULES
 
 
@@ -379,6 +414,7 @@ class HaikuItems:
             if item.category in (nh.RING_CLASS, nh.AMULET_CLASS): acts += ['put_on', 'remove']
             if item.category == nh.SCROLL_CLASS: acts += ['read']
             if item.category == nh.POTION_CLASS: acts += ['quaff']
+            if jf_config.HAIKU_HUNGER_PLANNING and item.category == nh.FOOD_CLASS: acts += ['eat']
             if item.category == nh.WEAPON_CLASS: acts += ['wield']
             if item.category == nh.TOOL_CLASS: acts += ['rub']
             if self._refuse('inspect_buc', item) is None: acts += ['inspect_buc']
@@ -408,7 +444,7 @@ class HaikuItems:
                 p = {'action': 'put_on', 'letter': ident, 'replace': old_ref}
                 if self._amulet_swap_pair(p) is not None:
                     out.append(p)
-        priority = {'inspect_buc': 5, 'write': 3, 'rub': 3, 'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
+        priority = {'eat': -1, 'inspect_buc': 5, 'write': 3, 'rub': 3, 'dip': 3, 'wear': 0, 'wield': 1, 'put_on': 2, 'read': 3, 'quaff': 4,
                     'take_off': 5, 'remove': 6, 'put_in': 7, 'drop': 8}
         return sorted(out, key=lambda p: priority[p['action']])[:120]
 
@@ -1005,7 +1041,11 @@ class HaikuItems:
         goal = getattr(getattr(a.global_logic, 'milestone', None), 'name', 'unknown')
         manager = a.inventory.item_manager
         recipes = getattr(manager, 'game_discovered_scrolls', None)
-        return {'current_bot_objective': goal,
+        hunger = {}
+        if jf_config.HAIKU_HUNGER_PLANNING:
+            from .item.hunger import knowledge
+            hunger['hunger_planning'] = knowledge(a)
+        return {**hunger, 'current_bot_objective': goal,
                 'game_discovered_scroll_recipes': sorted(recipes) if recipes is not None else None,
                 'recipe_observation_step': getattr(manager, 'discovery_observed_step', None), 'confirmed_message_tracked_properties': tracked,
                 'food_accessible': accessible, 'food_in_checked_bags': stored,
@@ -1034,6 +1074,9 @@ class HaikuItems:
             if i.is_unambiguous() or 1 < len(names) <= 6:
                 text += '|public-types=' + ','.join(names)
             out.append(text)
+        if jf_config.HAIKU_HUNGER_PLANNING:
+            out.append('hunger-phase=' + str(int(self.agent.blstats.hunger_state)))
+            out.extend('food=' + i.text for i in self.agent.inventory.items if i.category == nh.FOOD_CLASS)
         return tuple(sorted(out))
 
     def due(self):
@@ -1050,6 +1093,8 @@ class HaikuItems:
         """Read-only safety state, independent of consultation timing and call caps."""
         a, bl = self.agent, self.agent.blstats
         items = a.inventory.items
+        if jf_config.HAIKU_HUNGER_PLANNING and (int(bl.hunger_state) >= 5 or any(a._observation['misc'])):
+            return False
         if getattr(items, '_refreshing', False) or not getattr(items, '_inventory_valid', True):
             return False
         if a.last_observation is None:
@@ -1253,8 +1298,17 @@ class HaikuItems:
     def _refuse(self, act, item, freeing_accessories=()):
         """None if the action is allowed, else the reason (the offline harm rules + the bot's hard safety rules)"""
         from . import item_values as IV
-        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub', 'write', 'inspect_buc'):
+        if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub', 'write', 'inspect_buc', 'eat'):
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
+        if act == 'eat':
+            if not jf_config.HAIKU_HUNGER_PLANNING:
+                return 'hunger planning disabled'
+            if not self._calm():
+                return 'meal requires calm public observations and normal control'
+            if any(self.agent._observation['misc']):
+                return 'meal requires normal native input'
+            from .item.hunger import meal_refusal
+            return meal_refusal(self.agent, item)
         if act == 'inspect_buc':
             items = self.agent.inventory.items
             if item not in items:
@@ -1826,6 +1880,9 @@ class HaikuItems:
                     ok = self._dip_holy_water(p)
                 elif act == 'wield':
                     ok = a.inventory.wield(item)
+                elif act == 'eat':
+                    a.log(f'HAIKU hunger meal {let}: hunger={a.blstats.hunger_state} prayer_gap={None if a.last_prayer_turn is None else a.blstats.time-a.last_prayer_turn}')
+                    a.inventory.eat(item)
                 elif act == 'quaff':
                     a.inventory.quaff(item)
                 elif act == 'drop':
@@ -1890,9 +1947,18 @@ class HaikuItems:
                     ok = acted_on.matches(current) and a.inventory.items.main_hand is current
                 elif act in ('take_off', 'remove'):
                     ok = current is None or (acted_on.matches(current) and not current.equipped)
-                elif act in ('read', 'quaff', 'drop', 'put_in') and before_count is not None:
+                elif act in ('read', 'quaff', 'drop', 'put_in', 'eat') and before_count is not None:
                     # Cancelled menus/macros are attempts, not successful item use.
                     ok = current is None or (acted_on.same_stack_kind(current, allow_identification=act == 'read') and current.count < before_count)
+                if act == 'eat':
+                    consumed = bool(ok)
+                    old_hunger = before_observation.get('state', {}).get('hunger')
+                    # Consumption and improvement of the coarse hunger category are distinct.
+                    if old_hunger is None:
+                        old_hunger = before_observation.get('state', {}).get('hunger_state')
+                    improved = old_hunger is not None and int(a.blstats.hunger_state) < int(old_hunger)
+                    ok = consumed and not any(a._observation['misc'])
+                    a.log(f'HAIKU hunger meal postcondition: consumed={consumed} hunger_improved={improved} normal_input={not any(a._observation["misc"])}')
                 if act == 'read' and p.get('identify_target'):
                     identified = self._peek(p['identify_target'])
                     # objnam.c:1015-1045 omits uncursed on fully known charged objects.
@@ -1905,7 +1971,7 @@ class HaikuItems:
                 self.__dict__.setdefault('_outcomes', []).append({
                     't': int(a.blstats.time), 'action': act, 'item': item.text,
                     'verified_equipment_result': bool(ok) if act in ('wear', 'put_on', 'wield', 'take_off', 'remove') else None,
-                    'verified_inventory_result': bool(ok) if act in ('read', 'quaff', 'drop', 'put_in') else None,
+                    'verified_inventory_result': bool(ok) if act in ('read', 'quaff', 'drop', 'put_in', 'eat') else None,
                     'message': message_before_refresh})
                 self._outcomes = self._outcomes[-4:]
                 if ok is False:
