@@ -47,10 +47,18 @@ def find_equivalent_item(item, iterable):
                       i.content is item.content]
         if len(containers) == 1:
             return containers[0]
-    # Extraction can merge into a carried stack, changing count and plural text.
-    # Use only parsed public attributes, and reject ambiguous matches.
+    # Applying a digging tool can wield it (dig.c:968-972), rebuilding its
+    # inventory text with a weapon suffix. Accept a unique unchanged public
+    # object description/count; never guess between indistinguishable copies.
     fields = ('category', 'glyphs', 'objs', 'status', 'modifier', 'uses', 'monster_id',
               'shop_status', 'price', 'dmg_bonus', 'to_hit_bonus', 'naming', 'comment')
+    equipped = [i for i in candidates if i.count == item.count and
+                _merged_text_matches(item.text, i.text) and
+                all(getattr(i, name, None) == getattr(item, name, None) for name in fields)]
+    if len(equipped) == 1:
+        return equipped[0]
+    # Extraction can merge into a carried stack, changing count and plural text.
+    # Use only parsed public attributes, and reject ambiguous matches.
     merged = [i for i in candidates if i.count > item.count and _merged_text_matches(item.text, i.text) and
               all(getattr(i, name, None) == getattr(item, name, None) for name in fields)]
     if len(merged) == 1:
