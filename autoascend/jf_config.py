@@ -814,6 +814,7 @@ READ_BY_PRICE = True   # disc93 neutral; ID doctrine -> on
 TURNS_ON_LEVEL_FIX = True
 BEARTRAP_ROCK = True   # bear trap escape: diagonal attempts into rock count too (hack.c trapmove before test_move)
 EAT_BEFORE_RISKY_PRAYER = True   # hunger: eat carried food instead of praying < 1500 turns after the last prayer
+SHARED_FOOD_PRAYER_ELIGIBILITY = False  # candidate: native-correct, selected prize control lost; not promoted
 MATTOCK_KEEP_SHIELD = True   # take the shield off to dig with a mattock, don't drop it
 GRIND_STAGNANT = 3000   # grind one level deeper (max Dlvl 3) after this many turns without an XL gain
 SOKO_EXIT_BREAK = True   # diving out of a dropped Sokoban level sealed by boulders: break one on the way to '>'

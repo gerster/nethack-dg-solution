@@ -2090,13 +2090,18 @@ class Agent:
         # disc128: ~90 failed hunger prayers in 396 games, each Luck -3 and an angry god for the rest of the game),
         # >= 1500 ~0%. With real food in the pack, eat it instead of taking that risk (hunt2 s1090x prayed Weak at gap
         # 1044 holding a food ration, failed, then ate the ration)
-        # Share the eating strategy's eligibility, including nonrotting
-        # lichen (eat.c:52-53) and Weak-only wolfsbane (eat.c:2191-2194).
         if jf_config.EAT_BEFORE_RISKY_PRAYER and self.last_prayer_turn is not None and \
-                self.blstats.time - self.last_prayer_turn < 1500 and \
-                any(item.status != Item.CURSED and not self.inventory.tin_eating_blocked(item)
-                    for item in self.edible_carried_food()):
-            return True
+                self.blstats.time - self.last_prayer_turn < 1500:
+            if jf_config.SHARED_FOOD_PRAYER_ELIGIBILITY:
+                # Candidate: lichen (eat.c:52-53), Weak-only wolfsbane
+                # (eat.c:2191-2194). Keep separate from parser repairs.
+                if any(item.status != Item.CURSED and not self.inventory.tin_eating_blocked(item)
+                       for item in self.edible_carried_food()):
+                    return True
+            elif any(item.category == nh.FOOD_CLASS and item.objs and not item.is_glob() and
+                   item.objs[0].name != 'sprig of wolfsbane' and not item.is_corpse() and
+                   item.status != Item.CURSED for item in flatten_items(self.inventory.items)):
+                return True
         # hypothesis: at XL < 5 the emergency prayer is the only answer to a bad fight (an XL2 elite
         # game spent it on hunger at T1350 and died to a goblin at T1660 with nothing left); eat the
         # food we carry instead of praying for hunger while that weak.

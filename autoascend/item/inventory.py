@@ -644,7 +644,12 @@ class Inventory:
                     # LOOK is necessary even when 'Things that are here' popup is present for some very rare cases
                     self._look()
 
-                if 'Something is ' in self.agent.message and 'You read: "' in self.agent.message:
+                # engrave.c:324-360: BURN, MARK and BLOOD have different
+                # introductions from DUST/ENGRAVE. All then quote the text.
+                engraving_seen = any(prefix in self.agent.message for prefix in (
+                    'Something is ', 'Some text has been ',
+                    "There's some graffiti on ", 'You see a message scrawled in blood here.'))
+                if engraving_seen and 'You read: "' in self.agent.message:
                     index = self.agent.message.index('You read: "') + len('You read: "')
                     assert '"' in self.agent.message[index:]
                     engraving = self.agent.message[index: index + self.agent.message[index:].index('"')]
