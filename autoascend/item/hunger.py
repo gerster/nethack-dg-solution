@@ -1,6 +1,7 @@
 """Public hunger facts and bounded calm-meal legality; no hidden nutrition reads."""
 import nle.nethack as nh
 from ..glyph import MON, Hunger
+from .. import jf_config
 from .item import Item
 
 # Initial supported meals deliberately use established food types. Unknown tins,
@@ -45,6 +46,10 @@ def knowledge(agent):
     last = getattr(agent, 'last_prayer_turn', None)
     zero = getattr(agent, '_prayer_timeout_zero_turn', None)
     return dict(hunger_state=int(agent.blstats.hunger_state),
+                minimum_reconsultation_gap_turns=int(jf_config.HAIKU_MIN_GAP),
+                maximum_reconsultation_gap_turns=int(jf_config.HAIKU_MAX_GAP),
+                bot_is_diving=bool(agent.global_logic.dive.diving),
+                bot_fallback='Outside a dive, the bot can reserve carried food and hunger-pray instead. Abstention does not schedule a meal or a Weak-state consultation.',
                 last_prayer_turn=int(last) if last is not None else None,
                 prayer_gap=now-int(last) if last is not None else None,
                 last_prayer_failed=bool(getattr(agent, 'prayer_failed', False)),

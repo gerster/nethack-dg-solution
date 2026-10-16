@@ -318,6 +318,19 @@ menu-approved exceptions. Food ration base nutrition is 800. Cram is 600; lembas
 race effects. Counts are not calories. Partly eaten food has unknown remaining nutrition; displayed
 base_nutrition_per_full_unit is a source-based nominal amount, not measured remaining nutrition.
 Unknown BUC is not guaranteed uncursed. Ordinary rations can turn rotten; noncursed does not guarantee a fresh meal. Do not invent freshness.
+Consultation timing is part of the decision: minimum_reconsultation_gap_turns is a HARD minimum,
+and a quiet inventory may wait until maximum_reconsultation_gap_turns. At ordinary base hunger burn,
+Hungry spans nutrition 150 down to 51 (about 100 turns), then Weak spans 50 down to 1. Burden and
+other drains can shorten this; slow digestion can extend it. Do not assume you can reconsider at Weak.
+The bot's tour fallback may hoard food and hunger-pray with lichens still carried. Empty actions do
+not commit it to eating later, postpone a prayer, fetch food or create a future consultation. If food
+is needed to bridge the next decision window and there is no dependable rescue, use an available
+meal now while calm rather than calling Hungry "not urgent" and letting the window pass. Preserve
+future reserves by choosing an appropriate meal, not by gambling away all hunger coverage.
+Development counterexample: at Hungry with two lichens and prayer gap1944, advice abstained to
+save the reserve; 99 turns later the bot prayed while Weak, failed, then ate the lichens. A 300-turn
+consultation minimum made "wait until Weak" an unimplemented plan. This is a demonstrated handoff/
+planning failure; eating could avoid that immediate prayer gamble, not guarantee eventual survival.
 Avoid pointless meals while fed/satiated. When Hungry, weigh useful nutrition now against retaining
 an emergency reserve and the likelihood of prolonged travel/grinding. Optional armor/ID tidying
 should not displace an urgently useful meal. Bags/floor/shop stock are not food already in hand;
@@ -1093,11 +1106,11 @@ class HaikuItems:
         """Read-only safety state, independent of consultation timing and call caps."""
         a, bl = self.agent, self.agent.blstats
         items = a.inventory.items
-        if jf_config.HAIKU_HUNGER_PLANNING and (int(bl.hunger_state) >= 5 or any(a._observation['misc'])):
-            return False
         if getattr(items, '_refreshing', False) or not getattr(items, '_inventory_valid', True):
             return False
         if a.last_observation is None:
+            return False
+        if jf_config.HAIKU_HUNGER_PLANNING and (int(bl.hunger_state) >= 5 or any(a._observation['misc'])):
             return False
         # (2026-10-11) never in Sokoban: a Haiku turn mid-puzzle resets the solver's plan (disc149: Sokoban top 40 -> 30)
         if a.current_level().dungeon_number == 4:   # Level.SOKOBAN
