@@ -1868,8 +1868,18 @@ class DiveLogic:
         if not agent.character.prop.hallu or not maybe_town:
             yield False
         dis = agent.bfs()
+        if level.key() == (Level.DUNGEONS_OF_DOOM, 1) and \
+                utils.isin(level.objects, G.STAIR_UP).any() and \
+                getattr(self, '_surface_shop_exit_logged', None) != agent.blstats.time:
+            self._surface_shop_exit_logged = agent.blstats.time
+            agent.log('HALLU shop escape: exclude surface exit; retain normal survival control')
         stairs = [(dis[y, x], y, x) for y, x in zip(*utils.isin(level.objects, G.STAIR_UP, G.STAIR_DOWN).nonzero())
-                  if dis[y, x] != -1]
+                  if dis[y, x] != -1 and not (
+                      level.key() == (Level.DUNGEONS_OF_DOOM, 1) and
+                      level.objects[y, x] in G.STAIR_UP)]
+        # do.c:1124-1136: the surface upstairs exits the dungeon, rather
+        # than escaping a shop. Declining its prompt leaves us here; selecting
+        # it again starved the scheduler of actual turns in disc194.
         if not stairs:
             yield False
         yield True
