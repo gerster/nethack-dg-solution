@@ -311,16 +311,11 @@ class Bot:
                 sk["entered"] = sk["entered"] or int(b[20])
                 lvl = int(b[24])
                 sk["top"] = lvl if sk["top"] is None else min(sk["top"], lvl)
-                if lvl == 1 and not sk.get("prize"):
-                    # the prize (amulet of reflection or bag of holding, both unidentified): a new amulet or bag
-                    # appearing in the pack while on Sokoban's top level
-                    inv = [bytes(r).split(b"\0")[0].decode("latin-1") for r in obs["inv_strs"]]
-                    held = [t for t in inv if " amulet" in t or t.endswith(" bag") or " bag " in t or "bag of" in t]
-                    if "top_items" not in sk:
-                        sk["top_items"] = held
-                    new = [t for t in held if t not in sk["top_items"]]
-                    if new:
-                        sk["prize"] = {"turn": int(b[20]), "item": new[0][:60], "xl": int(b[18])}
+            # The same authoritative acquisition receipt used by the controller
+            # and analysis. Text changes/other amulets are not prize acquisition.
+            # dat/sokoban.des:529-536; pickup.c:1595; soko_prize.confirm.
+            receipt = getattr(self._driver._agent, '_soko_prize_evidence', None)
+            sk['prize'] = dict(receipt, turn=receipt['t'], item=receipt['text']) if receipt else None
             ph = self._phase() or ""
             order = ["BE_ON_FIRST_LEVEL", "FIND_GNOMISH_MINES", "FIND_MINETOWN", "FIND_SOKOBAN", "SOLVE_SOKOBAN",
                      "FIND_MINES_END", "GO_DOWN"]
