@@ -1840,7 +1840,14 @@ class Inventory:
                 self.agent.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 0, 255), is_path=True))
             except AgentPanic as e:
                 if 'no longer accessible' in str(e):
-                    failed[(key, int(target_y), int(target_x))] = now + 500
+                    failed[(key, int(target_y), int(target_x))] = self.agent.blstats.time + 500
+                elif str(e).startswith('Monster on a next tile when moving:'):
+                    # A revealed blocker invalidates this fetch, not every use
+                    # of the corridor. Keep the guard and let combat/the solver
+                    # proceed; retry this item target after a short delay.
+                    # vision.c:703-728; monst.c:308,1696 (slow is not stationary).
+                    failed[(key, int(target_y), int(target_x))] = self.agent.blstats.time + 10
+                    self.agent.log(f'CHECK_ITEMS blocked fetch {(int(target_y), int(target_x))}: deferred for 10 turns')
                 raise
 
     @utils.debug_log('inventory.go_to_unchecked_containers')
