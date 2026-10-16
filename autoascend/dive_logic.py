@@ -3308,6 +3308,9 @@ class DiveLogic:
         # a '>' a few steps away is the plan's business, and so is the portal level
         if self.should_sweep_portal():
             yield False
+        if self._tool_dig_blocked_by_hostile():
+            agent.log('DIVE tool escape ineligible: adjacent Elbereth-ignorer; retain combat control')
+            yield False
         yield True
         agent.log(f'DIVE digging out, hostiles at {[(m[3].mname, int(m[0])) for m in monsters[:3]]}')
         self.dig_with_tool(tool)
@@ -3322,6 +3325,8 @@ class DiveLogic:
         action = self._dig_escape_action()
         # the portal level is the plan's business
         if action is None or self.should_sweep_portal():
+            return None
+        if action[0] == 'dig' and self._tool_dig_blocked_by_hostile():
             return None
         return action
 
@@ -4884,16 +4889,25 @@ class DiveLogic:
         agent.engrave('Elbereth')
         return True
 
+    def _tool_dig_blocked_by_hostile(self):
+        """Use the executor's safety refusal before a dig hook claims control.
+        mhitu.c attacks interrupt occupations; monmove.c onscary exemptions mean
+        a multi-turn pick dig cannot rely on Elbereth against these attackers.
+        """
+        a = self.agent
+        return jf_config.NO_DIG_UNDER_ATTACK and any(
+            self._ignores_elbereth(m[3]) and
+            utils.adjacent((m[1], m[2]), (a.blstats.y, a.blstats.x)) and
+            not a.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+            for m in a.get_visible_monsters())
+
     def dig_with_tool(self, tool):
         agent = self.agent
         key = agent.current_level().key()
         spot = (agent.blstats.y, agent.blstats.x)
         # (2026-10-10) a pick dig takes several uninterrupted turns and every hit stops it: never start one next to a
         # hostile that ignores Elbereth (disc138 s43008: 'You dig a pit in the floor. The minotaur hits!', dead)
-        bl_ = agent.blstats
-        if jf_config.NO_DIG_UNDER_ATTACK and any(
-                self._ignores_elbereth(m[3]) and utils.adjacent((m[1], m[2]), (bl_.y, bl_.x)) and
-                not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]] for m in agent.get_visible_monsters()):
+        if self._tool_dig_blocked_by_hostile():
             agent.log('DIVE not digging: an Elbereth-ignorer is next to us')
             return
         if self._elbereth_before_digging():

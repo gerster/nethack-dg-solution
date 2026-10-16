@@ -144,6 +144,16 @@ class ItemManager:
         self._last_container_identifier += 1
         return str(ret)
 
+    @staticmethod
+    def shop_quote_text(text):
+        """Recover native far-look price boundaries lost by wrapped UI lines.
+        objnam.c:1273-1284 formats this suffix; accept whitespace variation only.
+        """
+        match = re.search(r'((?:an? |the |[0-9]+ )[^()\n]*?\(for sale,\s*(?:[0-9]+ aum,\s*)?[0-9]+\s*(?:zorkmids?|gold pieces?)\))', text)
+        if match is None:
+            return None
+        return re.sub(r'\s*\(for sale,\s*', ' (for sale, ', match[1])
+
     def _buy_price_identification(self, quoted_items=None):
         if self.agent.blstats.charisma <= 5:
             charisma_multiplier = 2

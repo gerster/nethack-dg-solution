@@ -345,7 +345,7 @@ class Agent:
         """ Uses MORE action to get full popup and/or message.
         """
 
-        message = bytes(obs['message']).decode().replace('\0', ' ').replace('\n', '').strip()
+        message = bytes(obs['message']).decode().replace('\0', ' ').replace('\n', ' ').strip()
         if message.endswith('--More--'):
             # FIXME: It seems like in this case the environment doesn't expect additional input,
             #        but I'm not 100% sure, so it's too risky to change it, because it could stall everything.

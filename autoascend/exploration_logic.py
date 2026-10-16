@@ -91,7 +91,16 @@ class ExplorationLogic:
             path.pop()
 
     def get_path_to_level(self, dungeon_number, level_number):
-        return self._level_dfs(self.agent.current_level().key(), (dungeon_number, level_number), [], set())
+        path = self._level_dfs(self.agent.current_level().key(), (dungeon_number, level_number), [], set())
+        # A known level connection is not proof we can reach its stairs now:
+        # uhitm.c:360-374 permits a pet to block a step without moving the hero.
+        if path and self.agent.bfs()[path[0][0]] == -1:
+            signature = (self.agent.current_level().key(), path[0][0], self.agent.blstats.time)
+            if getattr(self, '_last_blocked_level_path', None) != signature:
+                self._last_blocked_level_path = signature
+                self.agent.log(f'ROUTE deferred unreachable stairs: {path[0][0]}')
+            return None
+        return path
 
     def get_achievable_levels(self, dungeon_number=None, level_number=None):
         assert (dungeon_number is None) == (level_number is None)
@@ -184,7 +193,11 @@ class ExplorationLogic:
         yield True
         for (y, x), _, dir in path:
             go_to_strategy(y, x).run()
-            assert (self.agent.blstats.y, self.agent.blstats.x) == (y, x)
+            if (self.agent.blstats.y, self.agent.blstats.x) != (y, x):
+                # A conditional route can decline or be interrupted. Never issue
+                # a stair command at the wrong square; let its caller replan.
+                self.agent.log(f'ROUTE interrupted before stairs: wanted {(y, x)}')
+                return False
             while self.agent.has_pet:
                 if utils.any_in(self.agent.glyphs[max(self.agent.blstats.y - 1, 0) : self.agent.blstats.y + 2,
                                                 max(self.agent.blstats.x - 1, 0) : self.agent.blstats.x + 2],
@@ -195,6 +208,9 @@ class ExplorationLogic:
 
     @Strategy.wrap
     def go_to_level_strategy(self, dungeon_number, level_number, go_to_strategy, explore_strategy):
+        known = self._level_dfs(self.agent.current_level().key(), (dungeon_number, level_number), [], set())
+        if known and self.get_path_to_level(dungeon_number, level_number) is None:
+            yield False
         yield True
         while 1:
             levels_to_search = self.levels_to_explore_to_get_to(dungeon_number, level_number)
@@ -248,11 +264,12 @@ class ExplorationLogic:
             ], continue_after_preemption=False).run()
 
         path = self.get_path_to_level(dungeon_number, level_number)
-        assert path is not None, \
-                (self.agent.current_level().key(), (dungeon_number, level_number), self.get_achievable_levels())
         with self.agent.env.debug_log(f'going to level {Level.dungeon_names[dungeon_number]}:{level_number}'):
+            if path is None:
+                return False
             self.follow_level_path_strategy(path, go_to_strategy).run()
-            assert self.agent.current_level().key() == (dungeon_number, level_number)
+            if self.agent.current_level().key() != (dungeon_number, level_number):
+                return False
 
     @Strategy.wrap
     def go_to_strategy(self, y, x, *args, **kwargs):
