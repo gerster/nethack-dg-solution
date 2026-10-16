@@ -312,6 +312,15 @@ class Character:
             'You feel cooler.': ('cold resistance', False),
             'You feel a little sick!': ('poison resistance', False),
             'You feel clumsy.': ('stealth', False),
+            # attrib.c:80-83 (role Fast), zap.c:2406-2416, mhitu.c:131-139,
+            # sit.c:457-461. Track observed intrinsic Fast; this is not Very_fast.
+            'You feel quick!': ('intrinsic speed (Fast)', True),
+            'You speed up.': ('intrinsic speed (Fast)', True),
+            'Your quickness feels more natural.': ('intrinsic speed (Fast)', True),
+            'You feel slow!': ('intrinsic speed (Fast)', False),
+            'You slow down.': ('intrinsic speed (Fast)', False),
+            'Your quickness feels less natural.': ('intrinsic speed (Fast)', False),
+            'You feel slower.': ('intrinsic speed (Fast)', False),
         }
         state = self.__dict__.setdefault('observed_passive_intrinsics', {})
         for match in re.finditer('|'.join(re.escape(text) for text in events), msg):
