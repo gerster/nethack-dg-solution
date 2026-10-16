@@ -1865,7 +1865,11 @@ class HaikuItems:
                     ok = current is None or (acted_on.same_stack_kind(current, allow_identification=act == 'read') and current.count < before_count)
                 if act == 'read' and p.get('identify_target'):
                     identified = self._peek(p['identify_target'])
-                    target_verified = identified is not None and not self._needs_identification(identified)
+                    # objnam.c:1015-1045 omits uncursed on fully known charged objects.
+                    charged_known = (identified is not None and identified.category in (nh.WAND_CLASS, nh.TOOL_CLASS)
+                                     and Item.parse_charge_counts(identified.uses) is not None)
+                    target_verified = identified is not None and not self._needs_identification(
+                        identified, public_buc_known=charged_known)
                     ok = bool(ok and target_verified)
                     a.log(f'HAIKU identify target {p["identify_target"]!r} verified={target_verified}')
                 self.__dict__.setdefault('_outcomes', []).append({
