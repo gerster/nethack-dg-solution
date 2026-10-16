@@ -1,6 +1,7 @@
 from enum import IntEnum, auto
 
 import os
+import json
 import re
 import nle.nethack as nh
 import numpy as np
@@ -3123,6 +3124,24 @@ class GlobalLogic:
                             return False
                         unreachable = True
                     if unreachable:
+                        if os.environ.get('JF_SOKO_STANCE_DEBUG') == '1':
+                            # Read-only public evidence; never call BFS/far-look
+                            # speculatively while recording a failed route.
+                            y0, y1 = max(0, py - 1), min(H, py + 2)
+                            x0, x1 = max(0, px - 1), min(W, px + 2)
+                            evidence = dict(level=tuple(map(int, lv.key())),
+                                            target=(int(py), int(px)),
+                                            player=(int(agent.blstats.y), int(agent.blstats.x)),
+                                            origin=(y0, x0),
+                                            glyphs=agent.glyphs[y0:y1, x0:x1].tolist(),
+                                            objects=lv.objects[y0:y1, x0:x1].tolist(),
+                                            walkable=lv.walkable[y0:y1, x0:x1].tolist(),
+                                            blocked=sorted(tuple(map(int, q)) for q in getattr(lv, 'soko_blocks', ())),
+                                            message=agent.message)
+                            stamp = json.dumps(evidence, sort_keys=True)
+                            if getattr(self, '_stance_debug_last', None) != stamp:
+                                self._stance_debug_last = stamp
+                                agent.log('SOKO STANCE public ' + stamp)
                         if self._soko_clear_blocker((py, px)):
                             return False
                         if MON.is_monster(agent.glyphs[py, px]) or (py, px) in getattr(lv, 'sessile', {}):
