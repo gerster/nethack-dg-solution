@@ -1805,13 +1805,22 @@ class Inventory:
         if not yielded:
             yield False
 
+    def _defer_blocked_collection(self, error, operation):
+        if not str(error).startswith('Monster on a next tile when moving:'):
+            return False
+        # Discovery and known-item fetching share the same physical routes.
+        # Yield both collectors, not combat/solver or pickup at our feet.
+        self._collection_retry_after = self.agent.blstats.time + 10
+        self.agent.log(f'COLLECTION blocker handoff: {operation}; fetch tasks deferred for 10 turns')
+        return True
+
     @utils.debug_log('inventory.check_items')
     @Strategy.wrap
     def check_items(self):
         # A newly revealed blocker can obstruct several unknown piles. Yield
         # this inspection task briefly instead of cycling through those targets;
-        # known-item pickup, combat and the Sokoban solver are separate strategies.
-        if self.agent.blstats.time < getattr(self, '_check_items_retry_after', -1):
+        # collection partners share this cooldown; combat and the solver do not.
+        if self.agent.blstats.time < getattr(self, '_collection_retry_after', -1):
             yield False
         mask = utils.isin(self.agent.glyphs, G.OBJECTS, G.BODIES, G.STATUES)
         if not mask.any():
@@ -1846,19 +1855,19 @@ class Inventory:
             except AgentPanic as e:
                 if 'no longer accessible' in str(e):
                     failed[(key, int(target_y), int(target_x))] = self.agent.blstats.time + 500
-                elif str(e).startswith('Monster on a next tile when moving:'):
+                elif self._defer_blocked_collection(e, 'inspect'):
                     # A revealed blocker invalidates this fetch, not every use
                     # of the corridor. Keep the guard and let combat/the solver
                     # proceed; retry this item target after a short delay.
                     # vision.c:703-728; monst.c:308,1696 (slow is not stationary).
                     failed[(key, int(target_y), int(target_x))] = self.agent.blstats.time + 10
-                    self._check_items_retry_after = self.agent.blstats.time + 10
-                    self.agent.log(f'CHECK_ITEMS blocker handoff: inspection deferred for 10 turns; target {(int(target_y), int(target_x))}')
                 raise
 
     @utils.debug_log('inventory.go_to_unchecked_containers')
     @Strategy.wrap
     def go_to_unchecked_containers(self):
+        if self.agent.blstats.time < getattr(self, '_collection_retry_after', -1):
+            yield False
         mask = self.agent.current_level().item_count != 0
         if not mask.any():
             yield False
@@ -1888,7 +1897,11 @@ class Inventory:
         target_y, target_x = nonzero_y[i], nonzero_x[i]
 
         with self.agent.env.debug_tiles(mask, color=(255, 0, 0, 128)):
-            self.agent.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 0, 255), is_path=True))
+            try:
+                self.agent.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 0, 255), is_path=True))
+            except AgentPanic as error:
+                self._defer_blocked_collection(error, 'container inspect')
+                raise
 
     @utils.debug_log('inventory.check_containers')
     @Strategy.wrap
@@ -2614,6 +2627,8 @@ class Inventory:
     @utils.debug_log('inventory.go_to_item_to_pickup')
     @Strategy.wrap
     def go_to_item_to_pickup(self):
+        if self.agent.blstats.time < getattr(self, '_collection_retry_after', -1):
+            yield False
         level = self.agent.current_level()
         dis = self.agent.bfs()
 
@@ -2669,7 +2684,11 @@ class Inventory:
             assert 0
 
         with self.agent.env.debug_tiles([(y, x) for _, (y, x) in items.items()], color=(255, 0, 0, 128)):
-            self.agent.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 0, 255), is_path=True))
+            try:
+                self.agent.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 0, 255), is_path=True))
+            except AgentPanic as error:
+                self._defer_blocked_collection(error, 'known pickup')
+                raise
 
     @utils.debug_log('inventory.pickup_and_drop_items')
     @Strategy.wrap
