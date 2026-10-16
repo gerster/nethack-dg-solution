@@ -2596,18 +2596,35 @@ class Agent:
         self.step(action)
         return True
 
-    def _soko_terrain_refresh(self, lv):
-        """(2026-09-30) Sokoban holes from NetHack's own memory (#terrain, no game time). The timer only counts a view
-        NetHack actually showed ('You are too disoriented for this.' left s10313's new hole unknown -> fell twice)."""
-        if self.blstats.time - getattr(lv, '_terrain_try_t', -999) < 5:
-            return          # refused just now (confused/stunned): not again every step
-        lv._terrain_try_t = self.blstats.time
+    def _soko_terrain_refresh(self, lv, push_boundary=False):
+        """Reconcile public known holes, never hidden object state.
+
+        Push planning refreshes once per native turn, including the first solver
+        decision after a push. Failed views retain a five-turn backoff. Ordinary
+        callers retain their original cadence. pager.c:229-230 limits this view
+        to known terrain; hack.c:235-239 removes a genuinely plugged hole.
+        """
+        now = int(self.blstats.time)
+        if push_boundary and getattr(lv, '_terrain_push_t', None) == now:
+            return False
+        last = getattr(lv, '_terrain_failed_t' if push_boundary else '_terrain_try_t', -999)
+        if now - last < 5:
+            return False
+        lv._terrain_try_t = now
         try:
             if self.check_terrain(force=True):
-                lv._terrain_holes_t = self.blstats.time
-                lv.soko_holes = set((int(yy), int(xx)) for yy, xx in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
+                before = set(getattr(lv, 'soko_holes', ()))
+                lv._terrain_holes_t = now
+                lv.soko_holes = set((int(yy), int(xx)) for yy, xx in
+                                    zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
+                if push_boundary:
+                    lv._terrain_push_t = now
+                    self.log(f'SOKO push board refreshed: holes {len(before)}->{len(lv.soko_holes)}')
+                return True
         except (AgentPanic, AssertionError):
             pass
+        lv._terrain_failed_t = now
+        return False
 
     def move(self, y, x=None):
         if x is not None:

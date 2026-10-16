@@ -3055,17 +3055,11 @@ class GlobalLogic:
         agent = self.agent
         lv = agent.current_level()
         H, W = lv.walkable.shape
-        if jf_config.SOKO_NETHACK_MEMORY and exit_to is None:
-            # (2026-09-30, David) NetHack's own memory, not ours: #terrain shows the known traps with objects and
-            # monsters stripped (a hole under a corpse included) -- the level map takes them from there, and our
-            # hole memory is replaced by it (it went stale). No game time; at most every 20 turns.
-            if agent.blstats.time - getattr(self, '_terrain_t', -99) >= 20:
-                self._terrain_t = agent.blstats.time
-                try:
-                    agent.check_terrain(force=True)
-                except (AgentPanic, AssertionError):
-                    pass
-                lv.soko_holes = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
+        if jf_config.SOKO_NETHACK_MEMORY:
+            # Refresh before consuming a cached plan, also on exit routes. The
+            # next solver entry reconciles a previous push without overwriting
+            # its native receipt before squeeze/fill bookkeeping consumes it.
+            agent._soko_terrain_refresh(lv, push_boundary=True)
         holes0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
         holes0 = holes0 | frozenset(getattr(lv, 'soko_holes', ()))   # SOKO_HOLE_MEMORY: holes hidden under items
         if jf_config.SOKO_OFFICIAL_FLOOR:
@@ -3644,6 +3638,11 @@ class GlobalLogic:
         from .bothack_soko_data import DATA
         agent = self.agent
         lv = agent.current_level()
+        # Keep the preceding native push receipt before a zero-turn UI view
+        # replaces agent.message. Later push execution uses its own new receipt.
+        prior_push_message = agent.message or ''
+        if jf_config.SOKO_NETHACK_MEMORY:
+            agent._soko_terrain_refresh(lv, push_boundary=True)
         if not self._soko_puzzle_open(lv):
             # BotHack do-soko: on the top level walk onto each of the prize squares (the item is on one of them)
             prize = {'soko-4a': [(42, 15), (42, 17), (42, 19)], 'soko-4b': [(42, 14), (42, 16), (42, 18)]}.get(
@@ -3700,7 +3699,7 @@ class GlobalLogic:
             agent.log('SOKO solver mode: no plan any more, back to the table')
         key = lv.key()
         t = agent.blstats.time
-        if self._BH_PLUG.search(agent.message or ''):
+        if self._BH_PLUG.search(prior_push_message):
             self.__dict__.setdefault('_bh_last_fill', {})[key] = t + 0.5   # BotHack: (inc turn*), after the plugging push
         lf = self.__dict__.setdefault('_bh_last_fill', {}).get(key, 0)
         pushed = self.__dict__.setdefault('_bh_pushed', {}).setdefault(key, {})
