@@ -66,4 +66,10 @@ def elemental_ray_affects_species(item, mon):
         return True
     name = item.object.name
     resistance = {'fire': 0x01, 'cold': 0x02}.get(name, 0)
-    return not (resistance and int(mon.mresists) & resistance)
+    # An adjacent invisible/unidentified threat uses Agent's dummy_permonst.
+    # It has no species resistance knowledge. Keep the old damage estimate;
+    # absence of knowledge must neither crash combat nor imply immunity.
+    known_resists = getattr(mon, 'mresists', None)
+    if known_resists is None:
+        return True
+    return not (resistance and int(known_resists) & resistance)

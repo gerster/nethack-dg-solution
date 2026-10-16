@@ -341,6 +341,12 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
                 _, y, x, mon, _ = monster
                 if soko_striking and not striking_affects_species(mon):
                     continue
+                if getattr(mon, 'mresists', None) is None:
+                    seen = agent.__dict__.setdefault('_wand_unknown_species_logged', set())
+                    key = agent.current_level().key()
+                    if key not in seen:
+                        seen.add(key)
+                        agent.log('WAND unknown species: resistance unknown; retaining damage estimate')
                 if not elemental_ray_affects_species(item, mon):
                     seen = agent.__dict__.setdefault('_wand_resist_logged', set())
                     key = (agent.current_level().key(), item.object.name, mon.mname)
