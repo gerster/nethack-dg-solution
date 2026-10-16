@@ -3606,14 +3606,16 @@ class GlobalLogic:
             return None
         seq = []
         k = goal
-        plan_map = {}
+        push_states = []
         while prev.get(k) is not None:
             pk, push = prev[k]
-            plan_map[(pk[0], pk[1])] = push
+            push_states.append(((pk[0], pk[1]), push))
             k = pk
             seq.append(push)
         seq.reverse()
-        self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), exit_to is not None)] = plan_map
+        push_states.reverse()
+        from .soko_recover import PushSequence
+        self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), exit_to is not None)] = PushSequence(push_states)
         if not seq:
             return None
         (py, px), (dy, dx) = seq[0]

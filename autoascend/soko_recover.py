@@ -4,7 +4,7 @@ boards with the real doors: 8/8 initial, 68/72 random one-push deviations, 5/7 o
 independent hack.c replay. Called when BotHack's table is off; it replaces the 30000-state exact search.
 
 The board goes in as a cropped (x, y) grid built from our floor map; the answer (single vi keys) is replayed here on our
-own model and turned into the cached push-plan map of _soko_endgame_push: {(boulders, holes): (stand square, push dir)}.
+own model and retained as an ordered push sequence for _soko_endgame_push.
 The bot's own go_to walks between pushes, so a monster or a surprise only means the next (boulders, holes) key misses
 and the board is solved again from the new position."""
 import json
@@ -56,15 +56,49 @@ def observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs
     return obs, (y0, x0)
 
 
+class PushSequence:
+    """Ordered push states; boulders/holes alone omit the player's side.
+
+    A legal solution can restore the same boulders after moving the hero to the
+    other side. A dict overwrote the earlier push with that later instruction.
+    Advance only when the next native board is observed. Repeated lookups while
+    walking to a stance retain the same instruction; off-plan boards miss.
+    """
+    def __init__(self, steps):
+        self.steps = steps
+        self.index = 0
+
+    def __len__(self):
+        return max(0, len(self.steps) - self.index)
+
+    def __contains__(self, key):
+        return bool(self) and self.steps[self.index][0] == key
+
+    def get(self, key, default=None):
+        if key in self:
+            return self.steps[self.index][1]
+        nxt = self.index + 1
+        if nxt < len(self.steps) and self.steps[nxt][0] == key:
+            self.index = nxt
+            return self.steps[nxt][1]
+        return default
+
+    def pop(self, key, default=None):
+        # Callers invalidate a refused cached push and re-plan. Do not expose a
+        # later occurrence of the same board after that refusal.
+        self.index = len(self.steps)
+        return default
+
+
 def plan_map(keys, B0, holes0, P0, forbid=()):
     """Replay the keys on (y, x) sets; returns ({(B, Hs): ((py, px), (dy, dx))}, pushes, holes left, a `forbid` square
     a boulder still stands on at the END of the plan, or None -- crossing one on the way is fine (David)."""
-    B, Hs, pos, plan, bad = set(B0), set(holes0), P0, {}, None
+    B, Hs, pos, steps, bad = set(B0), set(holes0), P0, [], None
     for k in keys:
         dy, dx = KEY[k]
         n = (pos[0] + dy, pos[1] + dx)
         if n in B:
-            plan[(frozenset(B), frozenset(Hs))] = (pos, (dy, dx))
+            steps.append(((frozenset(B), frozenset(Hs)), (pos, (dy, dx))))
             t = (n[0] + dy, n[1] + dx)
             B.discard(n)
             if t in Hs:
@@ -73,7 +107,7 @@ def plan_map(keys, B0, holes0, P0, forbid=()):
                 B.add(t)
         pos = n
     bad = next(iter(sorted(B & set(forbid))), None)
-    return plan, len(plan), len(Hs), bad
+    return PushSequence(steps), len(steps), len(Hs), bad
 
 
 
