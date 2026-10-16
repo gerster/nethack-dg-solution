@@ -117,6 +117,10 @@ Wear can remove replaceable worn armor and outer layers automatically, then rest
 A guard-approved wear action is not proof that unknown-BUC worn armor can be removed.
 At burden 0, hypothetical future weight pressure is not a present benefit worth losing AC.
 Compare the actual worn armor contribution and global MC; do not alternate armor for cosmetic weight.
+Armor ac_contribution is the item's contribution to total AC, not a swap gain. Use
+ac_delta_if_worn for the change from the CURRENT worn same-slot item: negative improves,
+positive worsens, zero changes nothing. A worn item's swap delta is zero. A -2 enchantment
+weakens armor; it does not improve it. Do not describe an occupied body slot as empty.
 Public BUC unknown stays unknown even if internal scoring assumes uncursed; a failed removal
 can reveal a curse. Never promise to remove a cursed item without an actual curse-removal method.
 An occupied noncursed slot is not automatically impossible; require a real improvement to swap.
@@ -863,6 +867,8 @@ class HaikuItems:
         accessible, stored, unchecked, armor = [], [], [], []
         gear_properties = []
         charge_knowledge = []
+        worn_armor = [i for i in a.inventory.items
+                      if i.category == nh.ARMOR_CLASS and i.equipped]
         properties = {O.ANTIMAGIC: 'magic resistance', O.REFLECTING: 'reflection',
                       O.FREE_ACTION: 'free action', O.SLOW_DIGESTION: 'slow digestion',
                       O.POISON_RES: 'poison resistance', O.FIRE_RES: 'fire resistance'}
@@ -883,12 +889,24 @@ class HaikuItems:
             if item.category == nh.FOOD_CLASS:
                 accessible.append({'ref': letter, 'text': item.text, 'count': item.count})
             if item.category == nh.ARMOR_CLASS and item.is_unambiguous():
+                # do_wear.c:2113-2127 subtracts each worn ARM_BONUS;
+                # hack.h:489-491 includes enchantment and capped erosion.
+                current = next((i for i in worn_armor if i.is_unambiguous()
+                                and i.object.sub == item.object.sub), None)
+                unknown_replacement = any(not i.is_unambiguous() and
+                                          any(o.sub == item.object.sub for o in i.objs)
+                                          for i in worn_armor)
+                contribution = int(self._armor_ac_with_public_erosion(item))
+                replaced = int(self._armor_ac_with_public_erosion(current)) if current is not None else 0
                 armor.append({'ref': letter, 'type': item.object.name, 'worn': bool(item.equipped),
                               'slot': int(item.object.sub), 'enchantment': item.modifier,
                               'public_buc': (re.search(r'\b(blessed|uncursed|cursed)\b', item.text or '').group(1)
                                              if re.search(r'\b(blessed|uncursed|cursed)\b', item.text or '') else 'unknown'),
-                              'ac_delta_if_worn': int(self._armor_ac_with_public_erosion(item)),
-                              'ac_estimate_assumes_plus_zero': item.modifier is None,
+                              'ac_contribution': contribution,
+                              'replaces_ref': a.inventory.items.get_letter(current) if current is not None else None,
+                              'ac_delta_if_worn': None if unknown_replacement else contribution - replaced,
+                              'replacement_unknown': unknown_replacement,
+                              'ac_estimate_assumes_plus_zero': item.modifier is None or (current is not None and current.modifier is None),
                               'armor_mc': int(getattr(item.object, 'can', 0))})
             if item.is_container():
                 if item.content is None or item.content.locked:
@@ -909,7 +927,7 @@ class HaikuItems:
                 'charge_knowledge': charge_knowledge,
                 'known_worn_gear_properties': gear_properties,
                 'gear_property_limits': 'Only selected properties of known equipped item types are listed. Omitted intrinsics, artifact effects and unlisted gear properties are unknown, not absent. Magic resistance, reflection and armor MC are different defenses.',
-                'armor_comparison_limits': 'AC delta is lower-is-better and includes public erosion. Unknown enchantment is estimated as +0, not guaranteed. Armor MC uses the maximum worn value, not a sum; properties and BUC still require separate assessment.',
+                'armor_comparison_limits': 'AC contribution is per item; AC delta is the change after replacing current same-slot armor, lower is better. Both include public erosion. Unknown enchantment is estimated as +0, not guaranteed. Armor MC uses the maximum worn value, not a sum; properties and BUC still require separate assessment.',
                 'unchecked_or_locked_bags': unchecked,
                 'limits': 'Omitted properties are unknown, not absent. Food counts are not nutrition; corpses may be unsafe.'}
 
