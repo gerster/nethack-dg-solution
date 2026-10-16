@@ -10,6 +10,23 @@ from .knowledge import buc_category_selector, traditional_buc_selector, observe_
 
 _PROMPT = 'What type of object do you want an inventory of?'
 _PAGE = re.compile(r'^\((end|\d+ of \d+)\)$')
+_PAGE_SUFFIX = re.compile(r'\((?:end|\d+ of \d+)\)\s*$')
+
+
+def menu_screen_lines(raw_lines):
+    """Crop a TTY overlay at its page marker, excluding the map to its left.
+
+    TTY menus are right aligned and can retain map text before their offset.
+    Category and item menus can have different widths: derive each screen's
+    column independently, never reuse the category menu's column for results.
+    An ambiguous marker leaves the screen unnormalized and fails closed.
+    """
+    markers = [(row, match.start()) for row, line in enumerate(raw_lines)
+               if (match := _PAGE_SUFFIX.search(line)) is not None]
+    if len(markers) == 1:
+        row, column = markers[0]
+        return [line[column:].strip() for line in raw_lines[:row + 1]]
+    return [line.strip() for line in raw_lines]
 
 
 def read_public_buc(agent, status, lookup):
@@ -25,8 +42,9 @@ def read_public_buc(agent, status, lookup):
 
     def screen():
         obs = agent._observation
-        lines = [bytes(row).split(b'\0')[0].decode('latin-1').strip()
-                 for row in obs['tty_chars']]
+        raw_lines = [bytes(row).split(b'\0')[0].decode('latin-1').rstrip()
+                     for row in obs['tty_chars']]
+        lines = menu_screen_lines(raw_lines)
         markers = [line for line in lines if _PAGE.fullmatch(line)]
         normal = not any(obs['misc']) and not markers and not any(_PROMPT in line for line in lines)
         same_turn = int(obs['blstats'][nh.NLE_BL_TIME]) == turn
