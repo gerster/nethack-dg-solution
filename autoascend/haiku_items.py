@@ -293,6 +293,13 @@ These facts do not authorize extra runtime consultations or unsupported combat a
 select only legal useful actions from the supplied menu and re-observe after execution."""
 
 
+INFORMATION_VALUE_RULES = """
+Information-action value check:
+An inventory category query only recovers BUC the game already knows. It NEVER discovers genuinely unknown BUC, item type, charges, enchantment or recharge count. Its zero native-turn cost does not make it free: taking over interrupts the bot's current plan.
+Do not inspect a wand's BUC to learn its charges or to make death/sleep an escape resource. A known create-monster wand with unknown BUC/charges is not a useful preparation target for this executor. Resolving death versus sleep requires type identification, not a BUC query; neither becomes a self-teleport escape after learning BUC.
+Before any information-only action, name the supported next action which becomes executable with the particular fact this operation CAN reveal. Missing BUC on already-worn gear without a worthwhile replacement is not enough. If no such change exists, return empty actions and let exploration continue. Preserve useful identify decisions that can reveal a protective ring or reliable escape charges; those use actual identification, not category inspection.
+"""
+
 def cached_system():
     """Constant for a fixed configuration, shared by planning and scroll follow-ups."""
     text = SELECTIVE_SYSTEM if jf_config.HAIKU_SELECTIVE else SYSTEM
@@ -304,7 +311,7 @@ def cached_system():
         text += "\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items."
     if jf_config.HAIKU_ACTION_MENU:
         text += "\nThe candidate menu is not a to-do list. Select only beneficial changes using its exact action/letter/bag tuples. Return empty actions if nothing improves. Never include placeholders or already-completed actions."
-    return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES
+    return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES + INFORMATION_VALUE_RULES
 
 
 BAD_POTIONS = ('sleeping', 'blindness', 'hallucination', 'confusion', 'sickness', 'booze', 'polymorph', 'acid', 'oil',
@@ -1253,6 +1260,11 @@ class HaikuItems:
             ref = items.get_letter(item)
             if ref is None or item.category not in (nh.RING_CLASS, nh.AMULET_CLASS, nh.WAND_CLASS, nh.ARMOR_CLASS, nh.TOOL_CLASS):
                 return 'public BUC inspection requires a useful main-pack item'
+            # invent.c:2944-2980 only sorts existing bknown flags; it cannot
+            # reveal wand charges/type, and no supported wand action needs this
+            # BUC query. Keep the diagnostic reader/identify preflight backend.
+            if item.category == nh.WAND_CLASS:
+                return 'wand BUC inspection reveals no charges/type and unlocks no supported action'
             if self._public_buc(item) is not None:
                 return 'BUC already publicly known'
             if item.category == nh.TOOL_CLASS and not (item.is_unambiguous() and item.object.name == 'magic marker'):
