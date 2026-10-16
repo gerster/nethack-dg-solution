@@ -1978,6 +1978,9 @@ class Inventory:
                 else:
                     return
         self.agent.step(A.Command.PAY, answers())
+        # Explicit native ownership refresh also works inside an atomic purchase.
+        # Otherwise a paid item can remain cached as UNPAID and be dropped back.
+        self.items.update(force=True)
         if debt and ("don't have enough gold" in (self.agent.message or '') or
                      "don't seem to have enough" in (self.agent.message or '')):
             self.agent.log(f'SHOP cannot pay the debt: {(self.agent.message or "")[:90]!r}')
@@ -2006,7 +2009,8 @@ class Inventory:
         level = a.current_level()
         bl = a.blstats
         if (a.character.prop.blind or a.character.prop.hallu or
-                not level.shop_interior[bl.y, bl.x] or a.hostile_near()):
+                not level.shop_interior[bl.y, bl.x] or
+                (a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask).any()):
             yield False
             return
         tried = self.__dict__.setdefault('_shop_quote_attempts', {})
@@ -2042,10 +2046,105 @@ class Inventory:
         quoted = self.item_manager.get_item_from_text(quote, glyph=glyph, position=(y, x))
         self.item_manager._buy_price_identification((quoted,))
         after = sorted(o.name for o in self.item_manager.possible_objects_from_glyph(glyph))
+        self.__dict__.setdefault('_shop_quotes', {})[(level.key(), y, x)] = dict(
+            glyph=glyph, text=quote, turn=int(a.blstats.time))
         for item in self.items:
             if item.glyphs and glyph in item.glyphs:
                 self.item_manager.update_possible_objects(item)
         a.log(f'SHOP remote price at {(y, x)}: {quote!r}; types {before} -> {after}')
+
+    def _identify_purchase_offer(self, *, ignore_retry=None):
+        """One adjacent publicly known identify scroll, with a useful owned target.
+        Reuse read.c:1482-1510 doctrine: even a cursed identify works when calm.
+        No blind reads, unknown wares, routing to distant shops, or debt funding.
+        """
+        from .consultation import NUMERIC_RINGS
+        a = self.agent
+        bl = a.blstats
+        level = a.current_level()
+        if (not level.shop_interior[bl.y, bl.x] or
+                (a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask).any() or
+                int(a.last_observation["blstats"][nh.NLE_BL_CONDITION]) &
+                (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU) or
+                a.character.prop.blind or a.character.prop.hallu or
+                a.character.prop.polymorph or bl.hunger_state >= Hunger.WEAK or
+                bl.hitpoints < 0.9 * bl.max_hitpoints or getattr(a, '_shop_debt', False)):
+            return None
+        owned = list(flatten_items(self.items))
+        if any(i.shop_status == Item.UNPAID for i in owned) or any(
+                i.category == nh.SCROLL_CLASS and i.is_unambiguous() and
+                i.object.name == 'identify' for i in owned):
+            return None
+        # BUC-only gaps are not a reason to buy; altars/category menus can help.
+        targets = [i for i in self.items if i.category in
+                   (nh.RING_CLASS, nh.AMULET_CLASS, nh.WAND_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS)
+                   and i.shop_status == Item.NOT_SHOP and
+                   (not i.is_unambiguous() or
+                    (i.category == nh.WAND_CLASS and Item.parse_charge_counts(i.uses) is None) or
+                    (i.category == nh.RING_CLASS and i.object.name in NUMERIC_RINGS and i.modifier is None))]
+        if not targets:
+            return None
+        offers = []
+        for (key, y, x), receipt in self.__dict__.get('_shop_quotes', {}).items():
+            if (key != level.key() or max(abs(y-bl.y), abs(x-bl.x)) > 1 or
+                    bl.time-receipt['turn'] > 100 or
+                    (int(a.glyphs[y, x]) != receipt['glyph'] and not
+                     ((y,x)==(bl.y,bl.x) and any(i.glyphs==[receipt['glyph']] for i in (self.items_below_me or [])))) or
+                    not level.shop_interior[y, x] or
+                    (ignore_retry != (key,y,x) and
+                     self.__dict__.get('_identify_purchase_retry', {}).get((key,y,x), -1) > bl.time)):
+                continue
+            item = self.item_manager.get_item_from_text(receipt['text'], glyph=receipt['glyph'], position=(y,x))
+            if (item.category != nh.SCROLL_CLASS or not item.is_unambiguous() or
+                    item.object.name != 'identify' or item.price is None or item.count < 1 or
+                    item.price % item.count):
+                continue
+            price = item.price // item.count
+            if 0 < price <= 60 and bl.gold-price >= 60:
+                offers.append((price, y, x, receipt['glyph']))
+        return min(offers) if offers else None
+
+    @utils.debug_log('inventory.buy_identify')
+    @Strategy.wrap
+    def buy_identify(self):
+        offer = self._identify_purchase_offer()
+        if offer is None:
+            yield False
+            return
+        yield True
+        a = self.agent
+        level = a.current_level()
+        price, y, x, glyph = offer
+        self.__dict__.setdefault('_identify_purchase_retry', {})[(level.key(),y,x)] = int(a.blstats.time)+100
+        if (a.blstats.y, a.blstats.x) != (y,x):
+            a.go_to(y,x)
+        if a.current_level() is not level or (a.blstats.y,a.blstats.x) != (y,x):
+            return
+        self.get_items_below_me()
+        # Re-observe actual goods and price on arrival. Never trust a cached pile.
+        goods = [i for i in self.items_below_me if i.shop_status == Item.FOR_SALE and
+                 i.category == nh.SCROLL_CLASS and i.is_unambiguous() and
+                 i.object.name == 'identify' and i.glyphs == [glyph] and
+                 i.price == price*i.count]
+        if not goods or self._identify_purchase_offer(ignore_retry=(level.key(),y,x)) != offer:
+            return
+        from .consultation import inventory_snapshot, record_bot_receipt
+        before_public = inventory_snapshot(a)
+        gold = int(a.blstats.gold)
+        a.log(f'SHOP identify purchase start: price {price}, gold {gold}, square {(y,x)}')
+        # Complete ownership before another item consultation can act on it.
+        with a.atom_operation():
+            self.pickup(goods[0], 1)
+            # Atomic command queues suppress automatic state refresh callbacks.
+            self.items.update(force=True)
+            self.pay_or_drop_unpaid()
+            self.items.update(force=True)
+        paid = [i for i in self.items if i.category == nh.SCROLL_CLASS and
+                i.is_unambiguous() and i.object.name == 'identify' and i.shop_status == Item.NOT_SHOP]
+        verified = bool(paid) and gold-int(a.blstats.gold) == price and not any(
+            i.shop_status == Item.UNPAID for i in flatten_items(self.items))
+        a.log(f'SHOP identify purchase verified={verified}: price {price}, gold {gold}->{a.blstats.gold}, owned {[i.text for i in paid]}')
+        record_bot_receipt(a, 'shop identify purchase', before_public, a.message or '')
 
     # ---- sell-offer price identification (jf_config.SELL_PRICE_ID)
     # Dropping an item in a shop that buys its class makes the shopkeeper offer its base price / 2, or 3/8 of it
