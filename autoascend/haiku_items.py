@@ -780,11 +780,8 @@ class HaikuItems:
 
     @staticmethod
     def _armor_ac_with_public_erosion(item):
-        # ARM_BONUS, hack.h:489-491. Item.get_ac omits greatest_erosion.
-        text = item.text or ''
-        damage = max((3 if match.group(1) == 'thoroughly ' else 2 if match.group(1) == 'very ' else 1
-                      for match in re.finditer(r'\b(thoroughly |very )?(?:rusty|corroded|burnt|rotted)\b', text)), default=0)
-        return item.get_ac() + min(damage, -item.object.ac)
+        # Shared source-correct score; do not add erosion a second time.
+        return item.get_ac()
 
     def _known_passive_intrinsics(self):
         from .character import Character

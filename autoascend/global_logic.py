@@ -2153,6 +2153,13 @@ class GlobalLogic:
         agent.inventory.items.update(force=True)
         record_bot_receipt(agent, 'potion use-identification', before_public, agent.message or '')
 
+    def _blind_read_armor_risk(self, scroll):
+        # read.c:1157-1183, do_wear.c:2701-2756: an unknown destroy-armor
+        # scroll can destroy worn equipment even when blessed. Stacks/late-game
+        # status do not remove this risk. Safe price/type narrowing still works.
+        return (any(o.name == 'destroy armor' for o in scroll.objs)
+                and any(i.is_armor() and i.equipped for i in self.agent.inventory.items))
+
     @utils.debug_log('read_unknown_scrolls')
     @Strategy.wrap
     def read_unknown_scrolls(self):
@@ -2238,12 +2245,20 @@ class GlobalLogic:
             return jf_config.READ_STACKS and same >= 2 and \
                 not (names and names <= (item_id.SCROLL_MEDIUM | item_id.SCROLL_DANGER))
         from . import item_id
-        scroll = next((i for i in flatten_items(agent.inventory.items)
-                       if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')
-                       and 'unlabeled' not in (i.text or '') and i.status != Item.CURSED and
-                       i.text.split(' labeled ')[-1].split(' (')[0] not in done and
-                       (_ok_by_price(i) if jf_config.READ_BY_PRICE else
-                        not (pre_soko and any(o.name in risky for o in (i.objs or ()))))), None)
+        eligible = [i for i in flatten_items(agent.inventory.items)
+                    if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')
+                    and 'unlabeled' not in (i.text or '') and i.status != Item.CURSED and
+                    i.text.split(' labeled ')[-1].split(' (')[0] not in done and
+                    (_ok_by_price(i) if jf_config.READ_BY_PRICE else
+                     not (pre_soko and any(o.name in risky for o in (i.objs or ()))))]
+        for candidate in eligible:
+            if self._blind_read_armor_risk(candidate):
+                signature = (candidate.text, tuple(i.text for i in worn))
+                seen = self.__dict__.setdefault('_blind_read_armor_logged', set())
+                if signature not in seen:
+                    seen.add(signature)
+                    agent.log(f'READ deferred armor risk: {candidate.text!r}; destroy armor remains possible; preserve worn equipment')
+        scroll = next((i for i in eligible if not self._blind_read_armor_risk(i)), None)
         # (2026-10-09) READ_KNOWN_IDENTIFY: a known scroll of identify is read whenever something worth identifying is
         # carried (xt5 ground truth: 9/16 games ended with identify scrolls unread -- once the label was known, nothing
         # ever read the rest). Rings/wands/amulets first; the menu handler below picks the target.

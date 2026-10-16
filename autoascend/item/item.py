@@ -188,7 +188,14 @@ class Item:
 
     def get_ac(self):
         assert self.is_armor()
-        return self.object.ac - (self.modifier if self.modifier is not None else 0)
+        # NetHack3.6.7 hack.h:489-491 ARM_BONUS: greatest erosion, capped at
+        # base protection, never subtracts enchantment and never stacks channels.
+        return self.ac_for_object(self.object)
+
+    def ac_for_object(self, obj):
+        damage = max((3 if m.group(1) == 'thoroughly ' else 2 if m.group(1) == 'very ' else 1
+                      for m in re.finditer(r'\b(thoroughly |very )?(?:rusty|corroded|burnt|rotted)\b', self.text or '')), default=0)
+        return obj.ac - (self.modifier if self.modifier is not None else 0) + min(damage, -obj.ac)
 
     ######## WAND
 

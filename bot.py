@@ -79,6 +79,9 @@ class Bot:
             self._ring, self._snap_t, self._lvl, self._lvl_since = collections.deque(maxlen=400), -1, None, 0
             self._nm_armed, self._nm_due, self._nm_k = True, None, 0     # near-miss windows (controls for deaths)
             self._intr = {"cold_res", "stealth"}
+            from public_state_diary import PublicStateDiary
+            self._state_diary = PublicStateDiary(_FORENSICS, os.getpid(), self._game)
+            self._diary_error_logged = False
         self._driver.reset(initial_observation)
 
     def _watchdog(self, obs) -> None:
@@ -141,6 +144,22 @@ class Bot:
                     self._intr.discard(v)
             if int(b[18]) >= 7:
                 self._intr.add("speed")
+            ag = self._driver._agent
+            character = getattr(ag, 'character', None)
+            tracked = character.known_passive_intrinsics() if character is not None else set()
+            tracked.update(name for name in ('telepathic', 'teleportitis', 'teleport_control') if getattr(character, name, False))
+            # Public knowledge is read from the existing controller, never queried here.
+            knowledge = {'intrinsics': sorted(tracked), 'inventory_types': []}
+            for it in getattr(getattr(ag, 'inventory', None), 'items', ()):
+                if it.is_unambiguous():
+                    knowledge['inventory_types'].append({'ref': ag.inventory.items.get_letter(it),
+                        'known_type': it.object.name, 'charge_text': it.uses})
+            try:
+                self._state_diary.observe(obs, action, self._steps, tracked, knowledge)
+            except Exception as error:  # logging must not interrupt game or other forensics
+                if not getattr(self, '_diary_error_logged', False):
+                    self._diary_error_logged = True
+                    (Path(_FORENSICS) / f'diary-error-{os.getpid()}-{self._game}.txt').write_text(type(error).__name__ + ': ' + str(error))
             self._ring.append({"t": t, "hp": int(b[10]), "hpmax": int(b[11]), "ac": int(b[16]), "xl": int(b[18]),
                                "depth": lvl[1], "dnum": lvl[0], "hunger": int(b[21]), "a": int(action),
                                "adj": [[m[1], m[2]] for m in mons if m[0] <= 1], "near": mons[:6],

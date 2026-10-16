@@ -1210,7 +1210,7 @@ class Inventory:
                 if not (jf_config.ARMOR_WEAR_ID and self._armor_wear_ok(item)):
                     continue
                 slot = item.objs[0].sub
-                ac = max(o.ac for o in item.objs) - (item.modifier if item.modifier is not None else 0)
+                ac = max(item.ac_for_object(o) for o in item.objs)
                 if best_ac[slot] is None or best_ac[slot] > ac:
                     best_ac[slot] = ac
                     best_items[slot] = item
@@ -2044,7 +2044,7 @@ class Inventory:
         keep = ('dagger', 'dart', 'knife', 'shuriken', 'arrow', 'crossbow bolt')
         # (2026-10-10) only armour that is no better than what we wear in its slot: hunt8 sold an uncursed elven
         # mithril-coat (AC 5) for food money while wearing nothing better
-        prot = lambda a: -getattr(a.object, 'ac', 0) + (a.modifier or 0)
+        prot = lambda a: -a.get_ac()
         worn = {}
         for a in self.items:
             if a.equipped and a.category == nh.ARMOR_CLASS and a.is_unambiguous():
