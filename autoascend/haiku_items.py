@@ -1532,6 +1532,8 @@ class HaikuItems:
             reason = p.get('why', '')
             if isinstance(reason, str) and re.search(
                     r'\b(?:choosing no action|recommendation is to skip|better to hold|'
+                    r'(?:this|the) (?:action|swap|plan) is rejected|'
+                    r'no action (?:is )?taken(?: instead)?|'
                     r'return(?:ing)? (?:an? )?empty (?:actions )?list)\b', reason, re.I):
                 a.log('HAIKU refused contradictory abstention before takeover')
                 continue
