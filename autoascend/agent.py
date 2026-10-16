@@ -1698,14 +1698,16 @@ class Agent:
             self.step(A.MiscAction.MORE)
             assert self.single_message == "In what direction?", self.single_message
             self.type_text('.')
-            if 'There is a container and a ' in self.message:
+            # trap.c:4444-4456 uses plural wording for multiple floor boxes.
+            # Decline the floor trap before checking the container itself.
+            if re.fullmatch(
+                    r'There (?:is a container|are containers) and .+ here\.  '
+                    r'(?:Disarm|Remove) .+\? \[ynq\] \(q\)\s*',
+                    self.single_message):
+                self.log('UNTRAP container: declining separate floor trap')
                 self.type_text('n')
             if 'You know of no traps there.' in self.message:
                 raise AgentPanic('no container below me to untrap')
-            if 'There is a container and ' in self.message and \
-                    (' trap here.' in self.message or ' field here.' in self.message) and \
-                    ('trap?' in self.message or 'field?' in self.message):
-                self.type_text('n')
             if 'You cannot disable this trap.' in self.single_message:
                 return
             if 'seem to be too busy' in self.single_message:  # held, or a welded two-hander
