@@ -377,7 +377,11 @@ class HaikuItems:
 
     def _public_buc(self, item):
         from .item.consultation import public_buc
-        return public_buc(self.agent, self.agent.inventory.items.get_letter(item), item)
+        items = self.agent.inventory.items
+        # Nested public text can establish BUC; main-pack category receipts
+        # cannot be transferred into a bag or assigned a fictional native letter.
+        ref = items.get_letter(item) if item in items else None
+        return public_buc(self.agent, ref, item)
 
     def _inspect_buc(self, p):
         from .item.knowledge_ui import read_public_buc
@@ -977,6 +981,9 @@ class HaikuItems:
         if jf_config.HAIKU_ACTION_MENU:
             before = a.rng.get_state() if jf_config.HAIKU_DRY else None
             candidates = self._candidate_actions()
+            nested = {p['letter'] for p in candidates if '.' in p.get('letter', '')}
+            if nested:
+                a.log(f'HAIKU MENU checked nested references: {len(nested)}')
             if before is not None:
                 after = a.rng.get_state()
                 self._menu_rng_unchanged = (before[0] == after[0] and
@@ -1134,7 +1141,10 @@ class HaikuItems:
         if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub', 'write', 'inspect_buc'):
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
         if act == 'inspect_buc':
-            ref = self.agent.inventory.items.get_letter(item)
+            items = self.agent.inventory.items
+            if item not in items:
+                return 'public BUC inspection requires a useful main-pack item'
+            ref = items.get_letter(item)
             if ref is None or item.category not in (nh.RING_CLASS, nh.AMULET_CLASS, nh.WAND_CLASS, nh.ARMOR_CLASS, nh.TOOL_CLASS):
                 return 'public BUC inspection requires a useful main-pack item'
             if self._public_buc(item) is not None:
