@@ -2007,6 +2007,64 @@ class Inventory:
             if not inspected:
                 level.__dict__.setdefault('shop_food_retry_after', {})[(y, x)] = agent.blstats.time + 50
 
+    def _food_quote_refresh_target(self, dis):
+        """A nearby unaffordable quote may predate our current hunger/Charisma.
+
+        shk.c:3390-3408 multiplies food prices by the current hunger band.
+        Select only here; eligibility checks must not send native UI commands.
+        """
+        a = self.agent
+        bl = a.blstats
+        level = a.current_level()
+        if a.character.prop.blind or a.character.prop.hallu or not level.shop_interior[bl.y, bl.x]:
+            return None
+        attempts = self.__dict__.get('_food_quote_refreshes', {})
+        for y, x in a.neighbors(bl.y, bl.x, shuffle=False):
+            if dis[y, x] < 0 or not level.shop_interior[y, x]:
+                continue
+            glyph = int(a.glyphs[y, x])
+            items = [i for i in (level.items[y, x] or [])
+                     if i.category == nh.FOOD_CLASS and i.glyphs and glyph in i.glyphs]
+            if len(items) != 1:
+                continue  # far-look exposes the top item, not an entire pile
+            item = items[0]
+            if (item.shop_status != Item.FOR_SALE or not item.is_unambiguous()
+                    or item.object.name not in self.BUY_FOOD_NUTRITION or not item.price
+                    or item.price / max(1, item.count or 1) <= bl.gold):
+                continue
+            key = (level.key(), int(y), int(x), glyph, int(bl.hunger_state), int(bl.charisma))
+            if attempts.get(key, -1000) + 100 > bl.time:
+                continue
+            return int(y), int(x), glyph, key
+        return None
+
+    def _refresh_food_quote(self, target):
+        """Use an actual adjacent public quote; never estimate a discount."""
+        a = self.agent
+        level = a.current_level()
+        y, x, glyph, key = target
+        self.__dict__.setdefault('_food_quote_refreshes', {})[key] = int(a.blstats.time)
+        # pager.c:224-235 and shk.c:2008-2013 allow a same-shop adjacent quote.
+        text = self.item_manager.shop_quote_text(a.farlook(y, x))
+        if text is None or a.current_level() is not level or int(a.glyphs[y, x]) != glyph:
+            return False
+        try:
+            quoted = self.item_manager.get_item_from_text(text, glyph=glyph, position=(y, x))
+        except (TruncatedItemText, ValueError):
+            return False
+        items = [i for i in (level.items[y, x] or [])
+                 if i.category == nh.FOOD_CLASS and i.glyphs and glyph in i.glyphs]
+        if (len(items) != 1 or not quoted.is_unambiguous() or quoted.shop_status != Item.FOR_SALE
+                or not quoted.price or not items[0].is_unambiguous()
+                or quoted.object.name != items[0].object.name or quoted.count != items[0].count):
+            return False
+        item = items[0]
+        old_price = item.price
+        item.price, item.text = quoted.price, quoted.text
+        a.log(f'SHOP food quote refreshed at {(y, x)}: {old_price}->{item.price} '
+              f'hunger={int(a.blstats.hunger_state)}; {text!r}')
+        return True
+
     def _food_for_sale(self, dis):
         level = self.agent.current_level()
         gold = self.agent.blstats.gold
@@ -2518,6 +2576,12 @@ class Inventory:
             yield False
         dis = agent.bfs()
         target = self._food_for_sale(dis)
+        if target is None:
+            refresh = self._food_quote_refresh_target(dis)
+            if refresh is not None:
+                yield True
+                self._refresh_food_quote(refresh)
+                return  # reconsider purchase with fresh evidence on the next strategy pass
         if target is None and jf_config.SHOP_FOOD_LOOK and self.carried_nutrition() < 1500 and bl.gold >= 20:
             # (2026-09-30) hunger loop: prices are only known after stepping on an item ('for sale, N zorkmids'), and
             # the bot never walked over a shop's food (q02shop: 92 of 242 no-purchase reasons 'no food for sale seen').
