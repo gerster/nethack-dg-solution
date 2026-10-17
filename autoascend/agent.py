@@ -4862,8 +4862,11 @@ class Agent:
             v = self._food_nutrition(m.group(1))
             if meal is not None and meal['credited']:
                 continue
-            if v is not None and meal is not None and meal['noncorpse'] and meal['full'] and meal['rotten']:
-                v /= 2
+            if v is not None and meal is not None and meal['full'] and meal['rotten']:
+                # eat.c:1668-1688 quarters a rotten corpse's oeaten;
+                # eat.c:2674-2684 halves ordinary rotten food. Only a full
+                # meal with a public rotten receipt has a known starting value.
+                v = v / 2 if meal['noncorpse'] else int(v) // 4
                 self.log(f'NUT observed rotten full meal: credit={v:g}')
             if v is not None:
                 st['est'] += v
