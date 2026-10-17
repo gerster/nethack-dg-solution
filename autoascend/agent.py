@@ -5298,7 +5298,13 @@ class Agent:
         # known ready meal should precede a hunger-only prayer, independently
         # of that guessed safe gap. Deadly conditions above and HP rescue keep
         # priority. Execute here so another prayer branch cannot bypass eating.
-        from .item.hunger import before_hunger_prayer_meal
+        from .item.hunger import before_hunger_prayer_meal, initial_food_refill_due
+        if not low_hp and initial_food_refill_due(self):
+            self.log('HUNGER initial refill: retaining ready food for the next prayer gap')
+            self._pray_reason = 'initial low-reserve food bridge'
+            yield True
+            self.pray()
+            return
         meal = before_hunger_prayer_meal(self) if not low_hp else None
         if meal is not None:
             yield True
