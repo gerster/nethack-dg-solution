@@ -1344,8 +1344,13 @@ class Inventory:
                                      flatten_items(sorted(self.items, key=lambda x: x.text))))
             all_items = free_items + items_below_me
 
+            weight_capacity = self.agent.character.carrying_capacity
             item_split = self.agent.global_logic.item_priority.split(
-                all_items, forced_items, self.agent.character.carrying_capacity)
+                all_items, forced_items, weight_capacity)
+            if os.environ.get('JF_PACK_FOOD_TRACE') == '1':
+                from .pack_trace import record_food_loss
+                record_food_loss(self.agent, all_items, forced_items, len(free_items),
+                                 item_split, weight_capacity)
 
             assert all((container is None or container in self.items_below_me or container in self.items.all_items or \
                         (sum(item_split[container]) == 0 and not container.content.items)
