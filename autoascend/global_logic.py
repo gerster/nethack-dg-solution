@@ -4170,7 +4170,38 @@ class GlobalLogic:
         agent.log(f'SOKO BOTHACK {tag}: no more moves for {n} boulders')
         self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
 
-    def _soko_solvable_without(self, gone):
+    def _soko_clearable_eye_after_break(self, gone):
+        """Public, local proof that this break exposes a safely fightable eye.
+
+        Do not alter the live map or assume arbitrary monsters can be cleared.
+        dig.c:374-385 removes the front rock; uhitm.c:2876-2898 makes an
+        eye's gaze harmless while blind/reflected/free-action protected.
+        """
+        agent = self.agent
+        bl = agent.blstats
+        dy, dx = int(gone[0]) - int(bl.y), int(gone[1]) - int(bl.x)
+        if abs(dy) + abs(dx) != 1 or bl.hitpoints != bl.max_hitpoints or bl.prop_mask or \
+                agent.character.prop.polymorph or getattr(agent, '_feye_blindfold_stuck', False) or \
+                bl.time < getattr(agent, '_feye_pause_until', 0):
+            return None
+        eye = (int(gone[0]) + dy, int(gone[1]) + dx)
+        if not (0 <= eye[0] < agent.glyphs.shape[0] and 0 <= eye[1] < agent.glyphs.shape[1]) or \
+                not agent._is_floating_eye_at(*eye):
+            return None
+        # Inspect cached public glyphs only: no speculative BFS or RNG calls.
+        mt = agent.monster_tracker
+        for y in range(max(0, int(bl.y)-1), min(agent.glyphs.shape[0], int(bl.y)+2)):
+            for x in range(max(0, int(bl.x)-1), min(agent.glyphs.shape[1], int(bl.x)+2)):
+                if mt.monster_mask[y, x] and not mt.peaceful_monster_mask[y, x]:
+                    glyph = agent.glyphs[y, x]
+                    if not MON.is_monster(glyph) or MON.permonst(glyph).mmove > 3:
+                        return None
+        protected = agent._gaze_protected()
+        tool = any(i.objs and i.objs[0].name in agent._FEYE_TOOLS and not i.equipped and
+                   i.status != Item.CURSED for i in agent.inventory.items)
+        return eye if protected or tool else None
+
+    def _soko_solvable_without(self, gone, clear_eye=None):
         """(2026-09-30) Is this Sokoban board still solvable with the boulder at `gone` (y, x) destroyed? The whole-
         board solver on our model (official floor + holes, visible blockers, doors, stairs). dev33 s10315: dig-break
         smashed 2 boulders on the top level by a boulder count alone and left 1 boulder for 2 holes (probe: the real
@@ -4178,6 +4209,10 @@ class GlobalLogic:
         from . import soko_recover
         agent = self.agent
         lv = agent.current_level()
+        # A conditional proof is admitted only for the exact eye which becomes
+        # adjacent after walking onto the removed front boulder's square.
+        if clear_eye is not None and clear_eye != self._soko_clearable_eye_after_break(gone):
+            return False
         bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else utils.isin(agent.glyphs, G.BOULDER)
         B0 = frozenset((int(y), int(x)) for y, x in zip(*bmap.nonzero())) - {gone}
         holes0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero())) | \
@@ -4196,8 +4231,10 @@ class GlobalLogic:
         mons_now = utils.isin(agent.glyphs, G.MONS)
         for q in getattr(lv, 'sessile', {}):
             if mons_now[q] and q not in B0 and q not in holes0 and \
-                    MON.permonst(agent.glyphs[q]).mname not in self._SOKO_MELEE_OK:
+                    MON.permonst(agent.glyphs[q]).mname not in self._SOKO_MELEE_OK and q != clear_eye:
                 floor[q] = False
+        if clear_eye is not None:
+            floor[clear_eye] = True
         cells = lambda gl: set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, gl).nonzero()))
         doors = utils.isin(lv.objects, G.DOORS) | lv.intact_doors
         plan = soko_recover.solve(floor, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0,
@@ -4373,12 +4410,15 @@ class GlobalLogic:
                     return None
         if jf_config.SOKO_RECOVER:
             gone = (int(by - 1), int(bx))
+            clear_eye = self._soko_clearable_eye_after_break(gone)
             memo = self.__dict__.setdefault('_digbreak_ok', {})
-            mk = (lv.key(), gone, boulders, holes)
+            mk = (lv.key(), gone, boulders, holes, clear_eye)
             if mk not in memo:
-                memo[mk] = self._soko_solvable_without(gone)
+                memo[mk] = self._soko_solvable_without(gone, clear_eye=clear_eye)
                 agent.log(f'SOKO dig-break check: board {"still solvable" if memo[mk] else "UNSOLVABLE"} without the '
                           f'boulder at {gone} ({boulders} boulders, {holes} holes)')
+                if memo[mk] and clear_eye is not None:
+                    agent.log(f'SOKO dig-break conditional eye clearance: {clear_eye}; requires safe blind combat after break')
             if not memo[mk]:
                 return None
         if timed and agent.blstats.time % 600 < 565:
