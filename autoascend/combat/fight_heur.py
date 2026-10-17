@@ -4,7 +4,7 @@ from itertools import product
 import numpy as np
 from scipy import signal
 
-from ..glyph import G, MON
+from ..glyph import G, MON, Hunger
 from .. import jf_config, utils
 from ..item import Item
 from ..utils import adjacent
@@ -603,6 +603,17 @@ def bait_action(agent, monsters):
 
 
 def decide_what_to_pickup(agent):
+    # Do not undo food-access unloading by collecting the dropped ammunition.
+    # Strained (3) is the last eating-capable band; Overtaxed (4) blocks eating
+    # (eat.c:2458, hack.c:3131-3140). At this boundary, use carried food before
+    # acquiring more combat loot. Resume normal pickup once the load eases.
+    if agent.blstats.carrying_capacity >= 3 and agent.blstats.hunger_state >= Hunger.HUNGRY and \
+            agent.edible_carried_food():
+        if not getattr(agent, '_food_pickup_paused', False):
+            agent.log('FOOD combat pickup deferred: carried meal and native load at eating boundary')
+        agent._food_pickup_paused = True
+        return []
+    agent._food_pickup_paused = False
     # never a shop's goods: an unseen game picked up a for-sale dagger (Grimtooth), threw it, owed 2204
     # zorkmids and was killed by the shopkeeper
     projectiles_below_me = [i for i in agent.inventory.items_below_me
