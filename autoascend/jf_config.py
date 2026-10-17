@@ -583,6 +583,9 @@ SOKO_HOLE_MEMORY = True
 
 # SOKO_EXPLORE_HERE (ON, bug fix 2026-09-29): the Sokoban route explores the candidate Oracle level itself
 SOKO_EXPLORE_HERE = True
+# Diagnostic route trade-off; default preserves the existing search/ping-pong fix.
+# NetHack3.6.7 dungeon.def:22-24, dungeon.c:350-379: Oracle5..9, branch one floor below.
+SOKO_ORACLE_EXPLORE_TURNS = 1500
 
 # READ_SCROLLS (ON 2026-09-29, David: identify the pile first): read-test unknown scrolls in open room squares when safe
 READ_SCROLLS = True
