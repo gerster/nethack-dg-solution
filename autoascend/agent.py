@@ -2578,8 +2578,56 @@ class Agent:
                     self._no_kick_until = self.blstats.time + 15
                     raise AgentPanic('levitating: cannot kick')
 
+    def _food_search_observation(self, owner, requested):
+        # Diagnostic only. Read public cached state; never call BFS, refresh
+        # inventory, consume RNG, or expose the independent native evaluator.
+        if os.environ.get('JF_FOOD_ROUTE_TRACE') != '1':
+            return None
+        try:
+            bl = self.blstats
+            items = self.inventory.items
+            if bl.experience_level >= 8 or bl.hitpoints != bl.max_hitpoints or \
+                    not getattr(items, '_inventory_valid', True) or \
+                    getattr(items, '_refreshing', False):
+                return None
+            if any(i.category == nh.FOOD_CLASS for i in flatten_items(items)):
+                return None
+            level = self.current_level()
+            stairs = [[int(y), int(x)] for y, x in
+                      zip(*utils.isin(level.objects, G.STAIR_DOWN).nonzero())]
+            return dict(owner=owner, requested=int(requested), t=int(bl.time),
+                        pos=[int(bl.y), int(bl.x)], level=[int(v) for v in level.key()],
+                        xl=int(bl.experience_level), hp=int(bl.hitpoints),
+                        hunger=int(bl.hunger_state), known_food_units=0,
+                        milestone=self.global_logic.milestone.name,
+                        known_downstairs=stairs,
+                        route_reachability='not evaluated; no BFS',
+                        inventory_scope='observed main pack and checked contents only')
+        except Exception as error:
+            self.log(f'FOODROUTE observation unavailable: {type(error).__name__}')
+            return None
+
+    def _record_food_search(self, before):
+        if before is None:
+            return
+        try:
+            import json
+            state = self.__dict__.setdefault('_food_search_trace', {'last': -1000, 'owners': {}})
+            owner = state['owners'].setdefault(before['owner'],
+                                              {'calls': 0, 'requested': 0, 'public_elapsed_moves': 0})
+            owner['calls'] += 1
+            owner['requested'] += before['requested']
+            owner['public_elapsed_moves'] += max(0, int(self.blstats.time) - before['t'])
+            if int(self.blstats.time) - state['last'] >= 100:
+                state['last'] = int(self.blstats.time)
+                self.log('FOODROUTE ' + json.dumps(dict(before=before,
+                         after_t=int(self.blstats.time), owners=state['owners']), sort_keys=True))
+        except Exception as error:
+            self.log(f'FOODROUTE receipt unavailable: {type(error).__name__}')
+
     def search(self, max_count=1):
         assert max_count >= 1
+        trace = self._food_search_observation(sys._getframe(1).f_code.co_name, max_count)
         with self.panic_if_position_changes():
             with self.atom_operation():
                 if max_count > 1:
@@ -2589,6 +2637,7 @@ class Agent:
                 self.current_level().search_count[self.blstats.y, self.blstats.x] += max_count
                 if 'You find ' in self.message:
                     self.check_terrain(force=True)
+        self._record_food_search(trace)
         return True
 
     def direction(self, y, x=None):
