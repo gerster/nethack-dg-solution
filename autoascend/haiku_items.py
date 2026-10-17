@@ -303,6 +303,9 @@ Before any information-only action, name the supported next action which becomes
 HUNGER_RULES = """Hunger planning (NetHack 3.6.7; public knowledge only):
 Hunger codes: 0 satiated, 1 normal, 2 hungry, 3 weak, 4 fainting, 5 fainted, 6 starved.
 Treat Weak/Fainting as a survival problem, even at full HP. Fainting gives monsters free attacks.
+The bot now prioritizes a ready supported main-pack meal over a hunger-only prayer at full HP
+while awake Weak/Fainting; urgent healing and deadly-condition rescue retain priority. Plan food
+coverage before Weak rather than assuming either elapsed prayer time or this fallback guarantees safety.
 An eat action is now supported ONLY when its exact tuple is in the candidate menu. It consumes one
 main-pack food item in this calm consultation; it is not a navigation, shopping or combat action.
 The menu can offer {"action":"eat","letter":"g","units":2} for a full two-lichen stack.

@@ -5265,6 +5265,21 @@ class Agent:
                 any(utils.adjacent((m[1], m[2]), (self.blstats.y, self.blstats.x)) for m in self.get_visible_monsters()):
             self.log(f'EMERGENCY escape before a risky prayer (gap {self.blstats.time - self.last_prayer_turn})')
             low_hp = False
+        # Seven full-HP stocked-food hunger prayers in disc194 failed: five
+        # bypassed food at gaps >=1500, two excluded nonrotting lichens. A
+        # known ready meal should precede a hunger-only prayer, independently
+        # of that guessed safe gap. Deadly conditions above and HP rescue keep
+        # priority. Execute here so another prayer branch cannot bypass eating.
+        from .item.hunger import before_hunger_prayer_meal
+        meal = before_hunger_prayer_meal(self) if not low_hp else None
+        if meal is not None:
+            yield True
+            meal = before_hunger_prayer_meal(self)
+            if meal is None:
+                return
+            self.log(f'HUNGER meal before prayer: {meal.text!r}')
+            self.inventory.eat(meal)
+            return
         if (
                 (self.is_safe_to_pray(500) and low_hp)
                 or self.fainting_prayer_due()

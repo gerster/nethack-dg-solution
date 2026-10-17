@@ -10,6 +10,30 @@ STAPLES = frozenset(('food ration', 'cram ration', 'lembas wafer', 'pancake',
                      'fortune cookie', 'apple', 'orange', 'pear', 'melon', 'banana',
                      'carrot', 'candy bar', 'slime mold'))
 
+def before_hunger_prayer_meal(agent):
+    """Ready main-pack meal for a full-HP, awake hunger-only emergency.
+
+    Elapsed prayer time is not a guarantee: pray.c:1819-1824 also checks Luck,
+    anger and alignment. This does not delay healing, change Hungry-state food
+    conservation, open tins/containers, or spend the reserved stoning cure.
+    """
+    bl = agent.blstats
+    if bl.hunger_state not in (Hunger.WEAK, Hunger.FAINTING) or \
+            bl.hitpoints != bl.max_hitpoints or bl.carrying_capacity >= 4 or \
+            agent.character.prop.polymorph or any(agent._observation['misc']) or \
+            bl.time < getattr(agent, '_eat_blocked_until', -1):
+        return None
+    meals = [i for i in agent.inventory.items if meal_refusal(agent, i) is None]
+    if not meals:
+        return None
+    # Prefer a useful full meal over a cookie while a ration is available.
+    # Remaining nutrition in a partly eaten item is unknown, not the full value.
+    def rank(item):
+        nominal = (MON.permonst(item.monster_id + nh.GLYPH_MON_OFF).cnutrit
+                   if item.is_corpse() else getattr(item.object, 'nutrition', 0))
+        return ('partly eaten' not in item.text, nominal)
+    return max(meals, key=rank)
+
 def meal_refusal(agent, item):
     if item not in agent.inventory.items:
         return 'meal requires food already in the main pack'
@@ -75,7 +99,7 @@ def knowledge(agent):
                 minimum_reconsultation_gap_turns=int(jf_config.HAIKU_MIN_GAP),
                 maximum_reconsultation_gap_turns=int(jf_config.HAIKU_MAX_GAP),
                 bot_is_diving=bool(agent.global_logic.dive.diving),
-                bot_fallback='Outside a dive, the bot can reserve carried food and hunger-pray instead. Abstention does not schedule a meal or a Weak-state consultation.',
+                bot_fallback='Outside a dive, Hungry-state food may be reserved. At full HP and awake Weak/Fainting, a ready supported main-pack meal precedes a hunger-only prayer. Urgent HP/deadly-condition rescue retains priority. Abstention does not schedule a future consultation.',
                 last_prayer_turn=int(last) if last is not None else None,
                 prayer_gap=now-int(last) if last is not None else None,
                 last_prayer_failed=bool(getattr(agent, 'prayer_failed', False)),
