@@ -5807,7 +5807,13 @@ class Agent:
         return any(w in what for w in self._CANNIBAL_WORDS.get(self.character.race, ()))
 
     def carried_food_nutrition(self):
-        """Nutrition of edible_carried_food (corpses by their monster, unidentified items as 0)."""
+        """Nominal full-unit nutrition of policy-eligible carried food.
+
+        Corpses use monster nutrition; unidentified types count as zero. This is
+        not guaranteed remaining nutrition or survival turns: eat.c:2675-2701
+        reduces rotten/partly eaten meals, and gethungry adds conditional drains.
+        Container contents may also require extraction before eating.
+        """
         total = 0
         for item in self.edible_carried_food():
             if item.is_corpse():

@@ -6,7 +6,8 @@ from .item import Item
 
 # Initial supported meals deliberately use established food types. Unknown tins,
 # eggs, globs and arbitrary corpses need their own native safety contracts.
-STAPLES = frozenset(('food ration', 'cram ration', 'lembas wafer', 'pancake',
+STAPLES = frozenset(('food ration', 'cram ration', 'lembas wafer', 'K-ration', 'C-ration',
+                     'cream pie', 'kelp frond', 'pancake',
                      'fortune cookie', 'apple', 'orange', 'pear', 'melon', 'banana',
                      'carrot', 'candy bar', 'slime mold'))
 

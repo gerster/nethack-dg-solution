@@ -18,6 +18,7 @@ from autoascend import jf_config
 from autoascend.item import ItemManager, Item, ContainerContent, check_if_triggered_container_trap, \
     find_equivalent_item, flatten_items
 from autoascend.item.inventory_items import InventoryItems
+from autoascend.item.item_manager import TruncatedItemText
 from autoascend.strategy import Strategy
 
 
@@ -747,12 +748,20 @@ class Inventory:
                                 continue
                             assert line[1:4] == ' - ', line
                             letter, line = line[0], line[4:]
+                            try:
+                                item = self.item_manager.get_item_from_text(
+                                    line, category, position=(*self.agent.current_level().key(),
+                                                             self.agent.blstats.y, self.agent.blstats.x),
+                                    visible_text_limit=self.agent._observation['tty_chars'].shape[1] - 6)
+                            except TruncatedItemText:
+                                # Preserve the raw observation for diagnosis; don't
+                                # invent missing ownership or price to offer pickup.
+                                self.__dict__.setdefault('_clipped_floor_items', {})[
+                                    (*self._here(), letter)] = line
+                                self.agent.log(f'PARSER deferred clipped floor item: {line!r}')
+                                continue
                             letters.append(letter)
-                            items.append(self.item_manager.get_item_from_text(line, category,
-                                                                              position=(
-                                                                                  *self.agent.current_level().key(),
-                                                                                  self.agent.blstats.y,
-                                                                                  self.agent.blstats.x)))
+                            items.append(item)
 
                 self.items_below_me = items
                 self.letters_below_me = letters
@@ -1941,15 +1950,17 @@ class Inventory:
     # jf: buying food. AutoAscend never shopped, but a hunger prayer costs the prayer an HP emergency needs
     # (33 of 37 tour deaths came under 1000 turns after the last prayer; 14 of them fainting) and fails
     # 1.5-2.6% of the time. The tour reaches Minetown with ~240 gold (median): 3-4 food rations.
-    # Nutrition by name (objects.c); only foods safe for anyone (no tripe, eggs, tins or corpses).
-    BUY_FOOD_NUTRITION = {'food ration': 800, 'cram ration': 600, 'lembas wafer': 800, 'K-ration': 400,
-                          'C-ration': 300, 'pancake': 200, 'candy bar': 100, 'cream pie': 100,
-                          'fortune cookie': 40, 'apple': 50, 'orange': 80, 'pear': 50, 'melon': 100,
-                          'banana': 80, 'carrot': 50, 'slime mold': 80, 'kelp frond': 30}
+    # Keep the purchase safety whitelist, but derive nominal full-unit nutrition
+    # from objects.c:756-782 via NLE's object table, not a second handwritten table.
+    BUY_FOOD_NUTRITION = {name: O.from_name(name).nutrition for name in (
+        'food ration', 'cram ration', 'lembas wafer', 'K-ration', 'C-ration',
+        'pancake', 'candy bar', 'cream pie', 'fortune cookie', 'apple', 'orange',
+        'pear', 'melon', 'banana', 'carrot', 'slime mold', 'kelp frond')}
 
     def carried_nutrition(self):
-        return sum(self.BUY_FOOD_NUTRITION.get(item.object.name, 0) * item.count
-                   for item in self.agent.edible_carried_food() if item.is_unambiguous())
+        # The purchase whitelist must not erase carried corpse nutrition:
+        # monst.c:1297-1300 gives a lichen 200, although its object type is corpse.
+        return self.agent.carried_food_nutrition()
 
     def _look_at_shop_food(self, y, x):
         agent = self.agent

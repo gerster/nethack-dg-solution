@@ -10,6 +10,10 @@ from autoascend.glyph import MON
 from autoascend.item import Item
 
 
+class TruncatedItemText(ValueError):
+    """A native menu cut off information needed to interpret an item safely."""
+
+
 class ContainerContent:
     def __init__(self):
         self.reset()
@@ -224,11 +228,24 @@ class ItemManager:
         item.objs = [o for o in item.objs if o in possibilities_from_glyphs]
         assert len(item.objs)
 
-    def get_item_from_text(self, text, category=None, glyph=None, *, position):
+    def get_item_from_text(self, text, category=None, glyph=None, *, position, visible_text_limit=None):
         # position acts as a container identifier if the container is not called. If the item is in inventory set it to None
 
         if self.agent.character.prop.hallu:
             glyph = None
+
+        if visible_text_limit is not None and len(text) == visible_text_limit and not text.endswith(')'):
+            # tty/wintty.c:3041-3046 clips the menu including its four-character
+            # selector prefix, leaving fewer description columns than inv_strs.
+            # Complete only an unambiguous native no-charge annotation. Never
+            # strip a partial price and reinterpret merchandise as owned/free.
+            suffix = re.search(r' \(([^)]*)$', text)
+            cut = suffix.group(1) if suffix else ''
+            if cut.startswith('no ') and 'no charge'.startswith(cut):
+                text = text[:suffix.start()] + ' (no charge)'
+                self.agent.log('PARSER completed clipped floor no-charge annotation')
+            else:
+                raise TruncatedItemText(text)
 
         try:
             objs, glyphs, count, status, modifier, *args = \
@@ -437,6 +454,10 @@ class ItemManager:
         count = int({'a': 1, 'an': 1, 'the': 1}.get(count, count))
         status = {'': Item.UNKNOWN, 'cursed': Item.CURSED, 'uncursed': Item.UNCURSED, 'blessed': Item.BLESSED}[status]
         # TODO: should be uses -- but the score is better this way
+        # objnam.c:1273-1284: "no charge" means owned floor goods, not known
+        # wand charges or identified BUC. Numeric (recharges:charges) is separate.
+        if uses == 'no charge':
+            uses = ''
         if uses and status == Item.UNKNOWN:
             status = Item.UNCURSED
         modifier = None if not modifier else {'+': 1, '-': -1}[modifier[0]] * int(modifier[1:])
