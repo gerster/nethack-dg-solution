@@ -5680,16 +5680,23 @@ class Agent:
     @utils.debug_log('unload_to_eat')
     @Strategy.wrap
     def unload_to_eat(self):
-        """(2026-10-09) UNLOAD_TO_EAT: eat.c refuses to eat above Burdened ('You can't do that while carrying so much
-        stuff'). disc65/67: ~800 turn-inactivity panics per batch were eat attempts at Stressed+ -- the bot starved with
-        food in the pack. Hungry or worse and Stressed+: drop the heaviest items that aren't worn/wielded, food, gold,
-        containers or the digging tool, until Burdened or lighter."""
+        """Make carried food usable by reducing the native encumbrance.
+
+        Meals are refused at Overtaxed or worse (eat.c:2458, hack.c:3131-3140).
+        The normal-form policy keeps its conservative Burdened target; small
+        forms use the fallback only when native encumbrance actually blocks food.
+        Keep the lightest meal if surplus food itself is the remaining load.
+        """
         bl = self.blstats
         if os.environ.get('JF_UNLOAD_DEBUG') and bl.carrying_capacity >= 2 and bl.hunger_state >= Hunger.HUNGRY:
             self.log(f'UNLOADDBG cap={bl.carrying_capacity} hunger={bl.hunger_state} food={len(self.edible_carried_food())} '
                      f'items={[(i.text[:20], i.equipped, i.can_be_dropped_from_inventory()) for i in self.inventory.items][:8]}')
-        # (not in a were form: xy10456 dropped its gold and food as a rat and the game was aborted at T9633 -- were_unload's job)
-        if not jf_config.UNLOAD_TO_EAT or self.character.prop.polymorph or bl.carrying_capacity < 2 or \
+        # were_unload preserves every edible item. A small form can still be
+        # Overloaded by food alone, so it also needs this last-resort fallback.
+        # eat.c:2458 / hack.c:3131-3140 refuse meals at Overtaxed (4), not
+        # merely Stressed. In a form, do not discard food below that boundary.
+        polymorphed = self.character.prop.polymorph
+        if not jf_config.UNLOAD_TO_EAT or bl.carrying_capacity < (4 if polymorphed else 2) or \
                 bl.hunger_state < Hunger.HUNGRY or not self.edible_carried_food():
             yield False
         dig = self.global_logic.dive.digging_tool()
@@ -5707,8 +5714,16 @@ class Agent:
             yield False
         yield True
         cand.sort(key=lambda i: -i.weight())
-        self.log(f'UNLOAD_TO_EAT capacity {bl.carrying_capacity}: dropping {cand[0].text!r} ({cand[0].weight()})')
+        self.log(f'UNLOAD_TO_EAT capacity {bl.carrying_capacity} small_form={polymorphed}: '
+                 f'dropping {cand[0].text!r} ({cand[0].weight()})')
         self.inventory.drop([cand[0]], smart=False)
+        if polymorphed:
+            # Recover surplus food with the existing were-pile mechanism once
+            # normal again, rather than permanently abandoning the reserve.
+            pile = (*self.current_level().key(), bl.y, bl.x, bl.time)
+            piles = self.__dict__.setdefault('_were_piles', [])
+            if not any(p[:4] == pile[:4] for p in piles):
+                piles.append(pile)
 
     @utils.debug_log('were_refetch')
     @Strategy.wrap
