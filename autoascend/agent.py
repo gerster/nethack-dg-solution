@@ -514,7 +514,7 @@ class Agent:
             del tr[:-40]
         self.score += reward
 
-        self.cursor_pos = (observation['tty_cursor'][0] - 1, observation['tty_cursor'][1])
+        self.cursor_pos = (int(observation['tty_cursor'][0]) - 1, int(observation['tty_cursor'][1]))
 
         if hasattr(self, 'blstats'):
             for item in flatten_items(self.inventory.items):

@@ -847,6 +847,7 @@ NO_DIG_UNDER_ATTACK = True   # no pick digging with an adjacent hostile that ign
 # Same-source controls for source-correct ward behavior and the prize-floor
 # ammo policy; no change to model, call caps or ordinary missile safety.
 SOKO_TOP_AMMO_USE = True
+SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.
 ELBERETH_LAWFUL_MINIONS = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:

@@ -641,7 +641,7 @@ class Inventory:
                 if not assume_appropriate_message:
                     self._look()
                 elif 'Things that are here:' in self.agent.popup or \
-                        re.search('There are (several|many) objects here\.', self.agent.message):
+                        re.search(r'There are (several|many) objects here\.', self.agent.message):
                     # LOOK is necessary even when 'Things that are here' popup is present for some very rare cases
                     self._look()
 
@@ -790,8 +790,13 @@ class Inventory:
         with self.agent.atom_operation():
             if one_item:
                 assert all((s in [0, None] for s in screens))
+                # hack.c:2659-2675 and pickup.c:505-506,575-583 honor
+                # a numeric pickup count. Do not transiently lift the whole
+                # heavy pile and drop the excess after spending a turn.
+                if counts[0] < items[0].count:
+                    self.agent.type_text(str(counts[0]))
                 self.agent.step(A.Command.PICKUP)
-                drop_count = items[0].count - counts[0]
+                drop_count = 0
             else:
                 text = ' '.join((
                     ''.join([(str(count) if item.count != count else '') + letter

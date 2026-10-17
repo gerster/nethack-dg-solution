@@ -286,11 +286,30 @@ class ItemPriority(ItemPriorityBase):
         for item in sorted(items, key=lambda i: i.unit_weight(with_content=False)):
             if item.category in categories and not isinstance(item.objs[0], O.Container) and not item.is_corpse():
                 if item.status == Item.UNKNOWN:
+                    if jf_config.SOKO_LOCAL_ROCKS and item.is_unambiguous() and item.object.name == 'rock':
+                        continue  # The bounded reserve below owns even unknown-BUC plain rocks.
                     to_bag = O.from_name('cancellation', nh.WAND_CLASS) not in item.objs and \
                              not item.is_offensive_usable_wand()
                     to_bag = to_bag and boh_ok(item)
                     if not item.is_container():  # remove condition to pick up bags
                         add_item(item, to_bag=to_bag)
+
+        # The old global JF_SOKO_ROCKS experiment changed early combat. Keep
+        # this reserve inside Sokoban and allocate it LAST, never over food or
+        # escape equipment. zap.c:4740-4743 creates usable plain-rock fragments.
+        if jf_config.SOKO_LOCAL_ROCKS and self.agent.blstats.dungeon_number == Level.SOKOBAN and \
+                self.agent.global_logic.milestone <= Milestone.SOLVE_SOKOBAN:
+            rocks = [i for i in items if i.is_unambiguous() and i.object.name == 'rock' and
+                     i.shop_status == Item.NOT_SHOP]
+            held = sum(n for i, n in ret_inv.items() if i.is_thrown_projectile() or
+                       i.is_unambiguous() and i.object.name == 'rock')
+            left = max(0, 8 - held)
+            for item in rocks:
+                if left <= 0:
+                    break
+                before = ret_inv.get(item, 0)
+                add_item(item, count=min(left, item.count - before))
+                left -= ret_inv.get(item, 0) - before
 
         r = {None: [ret_inv.get(item, 0) for item in items]}
         if bag is not None:
@@ -474,6 +493,42 @@ class GlobalLogic:
                         self.agent.step(A.Command.ESC)
         except Exception as e:  # noqa: BLE001 -- the episode is over
             self.agent.log(f'STUCK quit: {type(e).__name__}')
+
+    @utils.debug_log('soko_rocks')
+    @Strategy.wrap
+    def soko_rocks(self):
+        """Pick only an approved underfoot fragment reserve; never detour."""
+        agent = self.agent
+        bl = agent.blstats
+        inv = agent.inventory
+        if not jf_config.SOKO_LOCAL_ROCKS or bl.dungeon_number != Level.SOKOBAN or \
+                self.milestone > Milestone.SOLVE_SOKOBAN or bl.hitpoints != bl.max_hitpoints or \
+                bl.hunger_state > Hunger.NOT_HUNGRY or bl.prop_mask or bl.carrying_capacity or \
+                agent.character.prop.polymorph or any(agent._observation['misc']):
+            yield False
+        below = inv.items_below_me or []
+        rocks = [i for i in below if i.is_unambiguous() and i.object.name == 'rock' and
+                 i.shop_status == Item.NOT_SHOP and not inv.dropped_here(i)]
+        if not rocks or any(i.category == nh.FOOD_CLASS and i.shop_status == Item.NOT_SHOP for i in below):
+            yield False
+        mt = agent.monster_tracker
+        for y in range(max(0, int(bl.y)-1), min(agent.glyphs.shape[0], int(bl.y)+2)):
+            for x in range(max(0, int(bl.x)-1), min(agent.glyphs.shape[1], int(bl.x)+2)):
+                if mt.monster_mask[y, x] and not mt.peaceful_monster_mask[y, x]:
+                    glyph = agent.glyphs[y, x]
+                    if not MON.is_monster(glyph) or MON.permonst(glyph).mmove > 3:
+                        yield False
+        forced = [i for i in flatten_items(inv.items) if not inv._droppable(i)]
+        free = [i for i in flatten_items(inv.items) if inv._droppable(i)]
+        pool = free + rocks
+        split = self.item_priority.split(pool, forced, agent.character.carrying_capacity)
+        counts = split[None][len(free):]
+        chosen = [(i, int(n)) for i, n in zip(rocks, counts) if n > 0]
+        if not chosen:
+            yield False
+        yield True
+        agent.log(f'SOKO local rock reserve: pickup {[n for _, n in chosen]} after food/gear priority')
+        inv.pickup([i for i, _ in chosen], counts=[n for _, n in chosen])
 
     @utils.debug_log('soko_food')
     @Strategy.wrap
@@ -5474,6 +5529,7 @@ class GlobalLogic:
                 .every(5)
             ])
             # (ours) route hooks at the top of the chain: checked whatever the tour is doing (travel included)
+            .preempt(self.agent, [self.soko_rocks().every(2)])
             .preempt(self.agent, [
                 self.go_to_sokoban().condition(lambda: os.environ.get("JF_SOKO_NAV") == "1"),
                 self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
