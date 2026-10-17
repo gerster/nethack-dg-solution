@@ -2258,15 +2258,23 @@ class Inventory:
             for _ in range(8):
                 obs = self.agent._observation
                 top = bytes(obs['tty_chars'][0]).decode('latin-1').rstrip()
+                # shk.c:3221-3237 offers can wrap after a long keeper/item
+                # name. The first row may contain neither "Sell" nor [ynaq].
+                # Resolve that question before atomic inventory refresh can
+                # issue APPLY ('a', which means sell-all at this prompt).
+                prompt = ' '.join(bytes(row).decode('latin-1').rstrip()
+                                  for row in obs['tty_chars'][:4])
                 if os.environ.get('JF_SELL_DEBUG') == '1':
                     self.agent.log(f'SELLDBG misc={list(obs["misc"])} top={top!r}')
                 # (fix B17) 'You drop a ruby ring.--More--' comes first and the misc flags also read as a question: the old
                 # loop answered 'n' to the --More-- 8 times and never saw the offer behind it
-                if '--More--' in top:
+                if '--More--' in prompt:
                     yield A.MiscAction.MORE
-                elif obs['misc'][0] and ('Sell ' in top or ' credit ' in top or '[ynaq]' in top or '[yn]' in top):
-                    prompts.append(top)       # the sale offer, or credit instead of gold: decline
-                    yield 'y' if accept and 'Sell ' in top and ' credit ' not in top else 'n'
+                elif obs['misc'][0] and ('Sell ' in prompt or ' credit ' in prompt or '[ynaq]' in prompt or '[yn]' in prompt):
+                    if 'Sell ' in prompt and 'Sell ' not in top:
+                        self.agent.log('SHOP wrapped sale prompt resolved before inventory refresh')
+                    prompts.append(prompt)       # sale offer or credit: decline unless explicitly selling
+                    yield 'y' if accept and 'Sell ' in prompt and ' credit ' not in prompt else 'n'
                 elif obs['misc'][2]:
                     yield A.MiscAction.MORE
                 else:
