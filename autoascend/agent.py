@@ -5819,9 +5819,14 @@ class Agent:
     def edible_carried_food(self):
         """Normal food first; retain wolfsbane until Weak, then use it as an emergency reserve."""
         lizard = MON.from_name('lizard') - nh.GLYPH_MON_OFF
-        # (2026-10-09, doctrine audit gap 2) the last lizard corpse is the stoning cure, not food -- unless Fainting
+        # Keep the last stoning cure normally. Release it while Weak if no other
+        # ready meal and no eligible hunger prayer (or a known failed prayer):
+        # eat.c:2966-2987 can make the first Fainting transition unconscious.
         keep_lizard = jf_config.KEEP_LIZARD and self.blstats.hunger_state < Hunger.FAINTING and \
             sum(i.count for i in flatten_items(self.inventory.items) if i.is_corpse() and i.monster_id == lizard) <= 1
+        if keep_lizard and self.blstats.hunger_state == Hunger.WEAK:
+            from .item.hunger import last_lizard_food_due
+            keep_lizard = not last_lizard_food_due(self)
         items = list(flatten_items(self.inventory.items))
         food = [item for item in items
                 if item.category == nh.FOOD_CLASS and not item.is_glob() and item.objs[0].name != 'sprig of wolfsbane' and

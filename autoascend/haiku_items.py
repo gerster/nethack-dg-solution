@@ -333,7 +333,12 @@ The supplied prayer history is observed bot history, not hidden timeout/Luck kno
 zero-timeout signal is stronger than elapsed time but does not prove anger/alignment are safe.
 Lichen corpses supply 200 nutrition each and do not rot; a name such as #old does not make a lichen
 rotten. Lizard corpses give only 40 and also cure stoning: normally retain the last lizard; use only
-menu-approved exceptions. Food ration base nutrition is 800. Cram is 600; lembas is 800 before
+menu-approved exceptions. The last lizard is a starvation bridge while Weak only if there is no
+other ready supported main-pack meal and either the bot has no eligible hunger prayer or its last
+prayer failed. Do not wait until unconscious to spend it. Its 40 nominal nutrition buys only brief time;
+spending it removes the stoning cure. Keep it when fed/Hungry, when another meal is ready, or when
+the normal hunger-prayer route is eligible (eligibility is not a guarantee of success).
+Food ration base nutrition is 800. Cram is 600; lembas is 800 before
 race effects. Counts are not calories. Partly eaten food has unknown remaining nutrition; displayed
 base_nutrition_per_full_unit is a source-based nominal amount, not measured remaining nutrition.
 Unknown BUC is not guaranteed uncursed. Ordinary rations can turn rotten; noncursed does not guarantee a fresh meal. Do not invent freshness.

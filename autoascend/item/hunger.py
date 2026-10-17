@@ -11,19 +11,23 @@ STAPLES = frozenset(('food ration', 'cram ration', 'lembas wafer', 'pancake',
                      'carrot', 'candy bar', 'slime mold'))
 
 def before_hunger_prayer_meal(agent):
-    """Ready main-pack meal for a full-HP, awake hunger-only emergency.
+    """Ready meal for full-HP hunger or the last-cure starvation bridge.
 
     Elapsed prayer time is not a guarantee: pray.c:1819-1824 also checks Luck,
     anger and alignment. This does not delay healing, change Hungry-state food
-    conservation, open tins/containers, or spend the reserved stoning cure.
+    conservation or open tins/containers. The last stoning cure is released only
+    by last_lizard_food_due; the emergency caller still prioritizes HP rescue.
     """
     bl = agent.blstats
+    last_cure_bridge = last_lizard_food_due(agent)
     if bl.hunger_state not in (Hunger.WEAK, Hunger.FAINTING) or \
-            bl.hitpoints != bl.max_hitpoints or bl.carrying_capacity >= 4 or \
+            (bl.hitpoints != bl.max_hitpoints and not last_cure_bridge) or bl.carrying_capacity >= 4 or \
             agent.character.prop.polymorph or any(agent._observation['misc']) or \
             bl.time < getattr(agent, '_eat_blocked_until', -1):
         return None
-    meals = [i for i in agent.inventory.items if meal_refusal(agent, i) is None]
+    meals = [i for i in agent.inventory.items if meal_refusal(agent, i) is None and
+             (bl.hitpoints == bl.max_hitpoints or
+              (i.is_corpse() and MON.permonst(i.monster_id + nh.GLYPH_MON_OFF).mname == 'lizard'))]
     if not meals:
         return None
     # Prefer a useful full meal over a cookie while a ration is available.
@@ -34,7 +38,7 @@ def before_hunger_prayer_meal(agent):
         return ('partly eaten' not in item.text, nominal)
     return max(meals, key=rank)
 
-def meal_refusal(agent, item):
+def _meal_type_refusal(agent, item):
     if item not in agent.inventory.items:
         return 'meal requires food already in the main pack'
     if agent.blstats.hunger_state not in (Hunger.HUNGRY, Hunger.WEAK, Hunger.FAINTING):
@@ -49,7 +53,35 @@ def meal_refusal(agent, item):
             return 'only nonrotting lichen/lizard corpses supported'
     elif item.object.name not in STAPLES:
         return 'food has no supported calm-meal safety contract'
-    if item not in agent.edible_carried_food() or agent.inventory.tin_eating_blocked(item):
+    if agent.inventory.tin_eating_blocked(item):
+        return 'food is not currently edible'
+    return None
+
+def last_lizard_food_due(agent):
+    """Spend the last ready cure before fainting if no ready food/prayer route.
+
+    Prayer eligibility is the existing public policy, not proof of divine state.
+    eat.c:2966-2987 can make Weak->Fainting immediately FAINTED, so do not wait
+    for that transition to release the reserve. Never recurse through the shared
+    edible-food list while deciding which food the list should retain.
+    """
+    if agent.blstats.hunger_state != Hunger.WEAK:
+        return False
+    lizard_id = MON.from_name('lizard') - nh.GLYPH_MON_OFF
+    lizards = [i for i in agent.inventory.items if i.is_corpse() and i.monster_id == lizard_id]
+    if sum(i.count for i in lizards) != 1 or _meal_type_refusal(agent, lizards[0]) is not None:
+        return False
+    if any(_meal_type_refusal(agent, i) is None and not (i.is_corpse() and i.monster_id == lizard_id)
+           for i in agent.inventory.items):
+        return False
+    return bool(getattr(agent, 'prayer_failed', False)) or \
+        not agent.is_safe_to_pray(agent._hunger_prayer_gap())
+
+def meal_refusal(agent, item):
+    reason = _meal_type_refusal(agent, item)
+    if reason is not None:
+        return reason
+    if item not in agent.edible_carried_food():
         return 'food reserved as a cure or not currently edible'
     return None
 
@@ -96,6 +128,7 @@ def knowledge(agent):
     zero = getattr(agent, '_prayer_timeout_zero_turn', None)
     return dict(hunger_state=int(agent.blstats.hunger_state),
                 public_burden_category=int(agent.blstats.carrying_capacity),
+                last_lizard_starvation_bridge_due=last_lizard_food_due(agent),
                 minimum_reconsultation_gap_turns=int(jf_config.HAIKU_MIN_GAP),
                 maximum_reconsultation_gap_turns=int(jf_config.HAIKU_MAX_GAP),
                 bot_is_diving=bool(agent.global_logic.dive.diving),
