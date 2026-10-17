@@ -315,9 +315,11 @@ while awake Weak/Fainting; urgent healing and deadly-condition rescue retain pri
 coverage before Weak rather than assuming either elapsed prayer time or this fallback guarantees safety.
 An eat action is now supported ONLY when its exact tuple is in the candidate menu. It consumes one
 main-pack food item in this calm consultation; it is not a navigation, shopping or combat action.
-The menu can offer {"action":"eat","letter":"g","units":2} for a full two-lichen stack.
-Default units=1. A two-unit action rechecks the same stack, normal input and calm conditions after
-each corpse; it stops if interrupted. It is still one bounded item plan, not a promise to eat later.
+The menu can offer {"action":"eat","letter":"g","units":2} for two full lichens or a supported
+small staple stack (slime molds, pancakes, C-rations, K-rations). Default units=1 consumes ONLY ONE
+unit, regardless of stack count: eat from two slime molds gives250, not500; units=2 gives500.
+A two-unit action rechecks the same stack, normal input and calm conditions after each unit;
+it stops if interrupted. It is still one bounded item plan, not a promise to eat later.
 Estimate COVERAGE, not only calories: at ordinary drain, a Hungry character has 51..150 nutrition.
 One 200-nutrition lichen may run out before a 300-turn next consultation; never claim it necessarily
 bridges that window. Two full lichens give 400 nominal nutrition; one full ration gives800. Consider
@@ -1816,8 +1818,8 @@ class HaikuItems:
             current = self._peek(ref)
             if not self._calm() or current is None or not source.same_stack_kind(current) or current.count != count-done:
                 break
-            # Only the initial menu-approved two-lichen macro may continue into
-            # normal hunger; 150 + 2*200 cannot reach satiation/choking thresholds.
+            # Only the initial menu-approved small two-unit macro may continue
+            # into normal hunger; 150 + at most800 stays below satiation.
             if done and int(a.blstats.hunger_state) not in (1, 2, 3, 4):
                 break
             a.inventory.eat(current)

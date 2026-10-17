@@ -1023,6 +1023,21 @@ class Inventory:
                     self.wield(previous, smart=False)
 
     def _eat(self, item, quaff=False, smart=True):
+        # Bind nutrition receipts to this public meal, not a later unrelated
+        # finish message. eat.c:2674-2684 halves rotten non-corpse food.
+        previous = getattr(self.agent, '_nutrition_food_transaction', None)
+        self.agent._nutrition_food_transaction = dict(
+            noncorpse=not quaff and not item.is_corpse(),
+            full='partly eaten' not in item.text, rotten=False, credited=False)
+        try:
+            return self._eat_with_commands(item, quaff=quaff, smart=smart)
+        finally:
+            if previous is None:
+                self.agent.__dict__.pop('_nutrition_food_transaction', None)
+            else:
+                self.agent._nutrition_food_transaction = previous
+
+    def _eat_with_commands(self, item, quaff=False, smart=True):
         if not quaff and item.is_corpse() and self.agent.character.role == Character.MONK and \
                 ord(MON.permonst(item.monster_id).mlet) not in \
                 [MON.S_BLOB, MON.S_JELLY, MON.S_FUNGUS]:

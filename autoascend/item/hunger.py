@@ -164,8 +164,11 @@ def units_refusal(item, units):
         return 'meal units must be integer 1 or 2'
     if units == 1:
         return None
-    if not item.is_corpse() or MON.permonst(item.monster_id + nh.GLYPH_MON_OFF).mname != 'lichen':
-        return 'two-unit meals initially support only nonrotting lichens'
+    if item.is_corpse():
+        if MON.permonst(item.monster_id + nh.GLYPH_MON_OFF).mname != 'lichen':
+            return 'two-unit corpse meals support only nonrotting lichens'
+    elif not item.is_unambiguous() or item.object.name not in ('slime mold', 'pancake', 'C-ration', 'K-ration'):
+        return 'two-unit meal requires a supported full stack with at most 800 nominal nutrition'
     if item.count < 2 or 'partly eaten' in item.text:
-        return 'two-unit meal requires two full lichen corpses'
+        return 'two-unit meal requires two full food units'
     return None

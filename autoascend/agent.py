@@ -4803,13 +4803,23 @@ class Agent:
             st['est'] -= (t - st['t']) * self._nutrition_rate()
             st['t'] = t
         msg = self.message or ''
+        meal = getattr(self, '_nutrition_food_transaction', None)
+        if meal is not None and 'Blecch!  Rotten' in msg:
+            meal['rotten'] = True
         if 'tastes' in msg or 'You resume your meal' in msg or 'This food really hits the spot' in msg:
             if st['eating_since'] is None:
                 st['eating_since'] = t
         for m in self._NUT_FINISH.finditer(msg):
             v = self._food_nutrition(m.group(1))
+            if meal is not None and meal['credited']:
+                continue
+            if v is not None and meal is not None and meal['noncorpse'] and meal['full'] and meal['rotten']:
+                v /= 2
+                self.log(f'NUT observed rotten full meal: credit={v:g}')
             if v is not None:
                 st['est'] += v
+                if meal is not None:
+                    meal['credited'] = True
             st['eating_since'] = None
         if 'You stop eating' in msg:
             st['eating_since'] = None      # partial meal: the next status change re-anchors
