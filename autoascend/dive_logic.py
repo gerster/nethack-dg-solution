@@ -4164,31 +4164,20 @@ class DiveLogic:
         return min(spare, key=lambda t: t[:2])[2] if spare else None
 
     def _open_line_to(self, ty, tx):
-        """The dwarf is in view along a straight line: every square between is clear of rock (vision.c
-        does_block), i.e. a tunnel it dug, which we haven't walked (dark corridors show only next to us).
-        Mark those squares walkable so the BFS reaches it. Water doesn't block the view: never across it."""
+        """A displayed dwarf is not evidence that intervening rock is floor.
+
+        display.h:30-42,93-105 permits sensed monsters through opaque terrain.
+        Even a straight screen alignment is not an observed, walkable tunnel.
+        Keep terrain owned by the public map reader; the ordinary approach can
+        use already reachable squares without manufacturing a corridor.
+        """
         agent = self.agent
-        level = agent.current_level()
-        y0, x0 = agent.blstats.y, agent.blstats.x
-        dy, dx = ty - y0, tx - x0
-        n = max(abs(dy), abs(dx))
-        if n < 2 or not (dy == 0 or dx == 0 or abs(dy) == abs(dx)):
-            return False
-        sy, sx = int(np.sign(dy)), int(np.sign(dx))
-        line = [(y0 + sy * i, x0 + sx * i) for i in range(1, n)]
-        if any(agent.glyphs[p] in WET or level.objects[p] in WET or agent.glyphs[p] in G.BOULDER or
-               agent.glyphs[p] in G.DOOR_CLOSED or level.objects[p] in G.DOOR_CLOSED for p in line):
-            return False
-        todo = [p for p in line if not level.walkable[p]]
-        if not todo:
-            return False
-        for p in todo:
-            level.walkable[p] = True
-            if level.objects[p] in G.STONE or level.objects[p] in G.WALL:
-                level.objects[p] = SS.S_corr   # dug: a corridor now
-        agent.last_bfs_step = -1   # the BFS cache ignores map edits
-        agent.log(f'APPROACH line to the dwarf at {(ty, tx)} is open: {todo}')
-        return True
+        key = (agent.current_level().key(), int(ty), int(tx))
+        if getattr(self, '_unproven_dwarf_line_logged', None) != key:
+            self._unproven_dwarf_line_logged = key
+            agent.log(f'APPROACH preserves observed terrain toward dwarf at {(ty, tx)}; '
+                      'monster visibility does not establish a corridor')
+        return False
 
     def _approach_dwarf(self):
         """One move toward a peaceful dwarf we can't reach yet; False if nothing was done."""
