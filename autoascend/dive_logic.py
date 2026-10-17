@@ -1358,11 +1358,11 @@ class DiveLogic:
                 # the search budget (longer on crash levels) is should_search_dwarves' own
                 self.exploration(None).until(agent, self._budgeted(
                     lambda: (self._hunt_level_ok(agent.current_level()) and bool(self._hunt_targets())) or
-                    self.digging_tool() is not None or self._fetch_scan_turn < 0,
+                    self.carried_digging_tool() is not None or self._fetch_scan_turn < 0,
                     lambda: not self.should_search_dwarves())).run()
                 return
             self.exploration(None).until(agent, self._budgeted(
-                lambda: bool(self._peaceful_dwarves()) or self.digging_tool() is not None,
+                lambda: bool(self._peaceful_dwarves()) or self.carried_digging_tool() is not None,
                 lambda: agent.blstats.time - started > DWARF_SEARCH_TURNS)).run()
             return
 
@@ -3692,6 +3692,15 @@ class DiveLogic:
     def digging_tool(self):
         if os.environ.get("JF_NO_DIG") == "1" and not self._medusa_dig_ok():   # (ours) normal play: never dig
             return None
+        return self.carried_digging_tool()
+
+    def carried_digging_tool(self):
+        """A usable tool already carried, independent of whether digging is wanted now.
+
+        Tool acquisition must not interpret the normal-play digging policy as a
+        missing pick and keep camping/hunting with one in the pack. Native
+        wielding constraints still apply (dig.c:960-971, apply.c:3640-3642).
+        """
         inv = self.agent.inventory.items
         tool = self.best_digging_tool(inv)
         if tool is None:
@@ -3729,7 +3738,11 @@ class DiveLogic:
         # Gehennom has no way back up to the Dungeons of Doom except the Valley's '<' to the castle's east edge
         if self.in_gehennom():
             return False
-        if self.digging_tool() is not None:
+        tool = self.carried_digging_tool()
+        if tool is not None:
+            if getattr(self, '_carried_tool_receipt', None) != tool.text:
+                self._carried_tool_receipt = tool.text
+                self.agent.log(f'DIVE tool acquisition satisfied by carried {tool.text!r}')
             self._fetch = None
             return False
         if self._fetch is not None:
@@ -3804,10 +3817,10 @@ class DiveLogic:
             agent.move(agent.calc_direction(pos[0], pos[1], y, x))
             return
         agent.inventory.pickup_and_drop_items().run()
-        if self.digging_tool() is None:
+        if self.carried_digging_tool() is None:
             agent.log(f'DIVE no usable digging tool at {(y, x)} on {key}')
         else:
-            agent.log(f'DIVE picked up {self.digging_tool().text!r}')
+            agent.log(f'DIVE picked up {self.carried_digging_tool().text!r}')
         self._fetch_given_up.add((key, (y, x)))
         self.tool_spots.discard((key, (y, x)))
         self._fetch = None
@@ -3860,7 +3873,7 @@ class DiveLogic:
         if self.diving or not DWARF_HUNT or not jf_config.DWARF_HUNT_PEACEFUL or \
                 not (HUNT_IN_TOUR or self.pick_trip or self._grind_hunting()):
             yield False
-        spot = self._local_tool_spot() if self.digging_tool() is None else None
+        spot = self._local_tool_spot() if self.carried_digging_tool() is None else None
         hunt = spot is None and self.should_hunt_dwarf()
         approach = spot is None and not hunt and self.should_approach_dwarf()
         if spot is None and not hunt and not approach:
@@ -3896,7 +3909,7 @@ class DiveLogic:
             agent.go_to(*spot)
             return
         agent.inventory.pickup_and_drop_items().run()
-        agent.log(f'DIVE checked the pile at {spot}: tool {self.digging_tool()!r}')
+        agent.log(f'DIVE checked the pile at {spot}: tool {self.carried_digging_tool()!r}')
         self._fetch_given_up.add((key, spot))
         self.tool_spots.discard((key, spot))
 
@@ -4240,7 +4253,7 @@ class DiveLogic:
         if not self.diving and not self.pick_trip and not grind and \
                 (not HUNT_IN_TOUR or agent.blstats.experience_level < self._min_xl(HUNT_MIN_XL)):
             return False
-        if self.digging_tool() is not None or self._fetch is not None:
+        if self.carried_digging_tool() is not None or self._fetch is not None:
             return False
         level = agent.current_level()
         # dwarves wander the main dungeon too; never in Minetown (the Watch defends peacefuls)
@@ -4286,7 +4299,7 @@ class DiveLogic:
         agent = self.agent
         if not DWARF_HUNT or not self.diving or not self._may_kill_dwarf():
             return False
-        if self.digging_tool() is not None or self._fetch is not None:
+        if self.carried_digging_tool() is not None or self._fetch is not None:
             return False
         level = agent.current_level()
         if level.dungeon_number != Level.GNOMISH_MINES or level.key() == agent.global_logic.minetown_level or \
@@ -4352,7 +4365,7 @@ class DiveLogic:
         if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
             return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
-        if not HOME_DIGGER_TURNS or not self.diving or self.rescue or self.digging_tool() is not None:
+        if not HOME_DIGGER_TURNS or not self.diving or self.rescue or self.carried_digging_tool() is not None:
             return False
         level = agent.current_level()
         if level.dungeon_number != Level.DUNGEONS_OF_DOOM or not self._may_kill_dwarf():
@@ -4374,7 +4387,7 @@ class DiveLogic:
         key = agent.current_level().key()
         started = self._home_search[key]
         stop = lambda: bool(self._hunt_targets()) or (APPROACH_DWARVES and bool(self._unreachable_dwarves())) or \
-            self.digging_tool() is not None or self._fetch_scan_turn < 0 or \
+            self.carried_digging_tool() is not None or self._fetch_scan_turn < 0 or \
             agent.blstats.time - started >= HOME_DIGGER_TURNS
         self._task('home level: search for its digger')
         if self.exploration(0).until(agent, stop).run(return_condition=True):
@@ -4469,7 +4482,7 @@ class DiveLogic:
         agent = self.agent
         if not MINES_CAMP or self._camp_over or not self.diving or self.rescue or self._tool_blocked():
             return False
-        if self.digging_tool() is not None or agent.prayer_failed:
+        if self.carried_digging_tool() is not None or agent.prayer_failed:
             return False
         if agent.current_level().dungeon_number != Level.GNOMISH_MINES:
             return False
@@ -4511,7 +4524,7 @@ class DiveLogic:
         bl = agent.blstats
         if ok and t - started < budget and bl.hitpoints >= 0.5 * bl.max_hitpoints:
             stop = lambda: bool(self._hunt_targets()) or (APPROACH_DWARVES and bool(self._unreachable_dwarves())) or \
-                self.digging_tool() is not None or self._fetch_scan_turn < 0 or agent.blstats.time - started >= budget
+                self.carried_digging_tool() is not None or self._fetch_scan_turn < 0 or agent.blstats.time - started >= budget
             # the unexplored parts first; an explored level is patrolled (wandering dwarves come into view; the
             # exploration's wall searching would stand still)
             self._task('camp: search for dwarves')
@@ -4555,7 +4568,7 @@ class DiveLogic:
         agent = self.agent
         if not DWARF_HUNT or self._quest_over or not self.diving:
             return False
-        if self.digging_tool() is not None:
+        if self.carried_digging_tool() is not None:
             if self._quest_started is not None:
                 agent.log('DIVE tool quest done: got a digging tool')
                 self._quest_started = None
