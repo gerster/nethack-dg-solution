@@ -585,9 +585,13 @@ class Agent:
                     g = self.glyphs[y, x]
                     seen = 'yes' if g in G.BODIES else ('unknown' if (y, x) == (self.blstats.y, self.blstats.x) or
                                                        MON.is_monster(g) else 'no')
-                    calls = [c for c in self.__dict__.get('_eat_calls', []) if age <= c[0] <= now and not c[1]]
+                    # _eat_calls is collected only with JF_EAT_TRACE. Missing
+                    # telemetry must not look like proof that eating never ran.
+                    calls = ([c for c in self.__dict__.get('_eat_calls', [])
+                              if age <= c[0] <= now and not c[1]]
+                             if os.environ.get('JF_EAT_TRACE') == '1' else None)
                     self.log(f'EV CORPSE expired {MON.permonst(mid + nh.GLYPH_MON_OFF).mname} age={now - age} corpse_seen={seen} '
-                             f'nearby_eat_calls={len(calls)} '
+                             f'nearby_eat_calls={len(calls) if calls is not None else "unknown"} '
                              f'dist={dist} satiated_in_window={w["sat"]} adj_hostiles={adj} rules_ok={ok} '
                              f'hunger={self.blstats.hunger_state}')
         for k, w in list(watch.items()):
