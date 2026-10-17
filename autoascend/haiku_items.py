@@ -300,6 +300,13 @@ Do not inspect a wand's BUC to learn its charges or to make death/sleep an escap
 Before any information-only action, name the supported next action which becomes executable with the particular fact this operation CAN reveal. Missing BUC on already-worn gear without a worthwhile replacement is not enough. If no such change exists, return empty actions and let exploration continue. Preserve useful identify decisions that can reveal a protective ring or reliable escape charges; those use actual identification, not category inspection.
 """
 
+# NetHack 3.6.7 eat.c:2819-2836, objects.c:537-543; cached wiki Nutrition.
+RING_FOOD_RULES = """
+RING FOOD COST AND CONCRETE VALUE (NetHack3.6.7 eat.c:2819-2836; objects.c:537-543):
+A chargeable ring with nonzero enchantment, including +1/+2 adornment, costs1nutritionper20game turns while worn, just like a non-chargeable ring. A +0 chargeable ring is the exception; not every enchanted ring is food-free. Worn amulets also cost1per20. Slow digestion removes ordinary move drain but not ring/amulet drain; regeneration/conflict may add other costs.
+Adornment changes charisma, not AC or direct combat protection. Do not fill an empty ring hand with passive adornment merely because it is uncursed or positively enchanted. A concrete current shop-pricing task may justify temporary charisma use; do not invent a shop task or future removal action. Compare doing nothing and preserving food. Still use genuine nonredundant survival benefits such as slow digestion or free action when their benefit justifies their actual cost; this is not a rule to abstain from all rings.
+"""
+
 HUNGER_RULES = """Hunger planning (NetHack 3.6.7; public knowledge only):
 Hunger codes: 0 satiated, 1 normal, 2 hungry, 3 weak, 4 fainting, 5 fainted, 6 starved.
 Treat Weak/Fainting as a survival problem, even at full HP. Fainting gives monsters free attacks.
@@ -385,7 +392,7 @@ def cached_system():
         text = text.replace('Prioritize an important equipment improvement,', 'Prioritize a timely useful meal or an important equipment improvement,')
         text = text.replace('Only these actions exist: wear,', 'Only these actions exist: eat, wear,')
         text += "\n" + HUNGER_RULES
-    return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES + INFORMATION_VALUE_RULES
+    return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES + INFORMATION_VALUE_RULES + RING_FOOD_RULES
 
 
 BAD_POTIONS = ('sleeping', 'blindness', 'hallucination', 'confusion', 'sickness', 'booze', 'polymorph', 'acid', 'oil',
