@@ -57,6 +57,26 @@ def _jc_unicorn():
     return jf_config.SPARE_COALIGNED_UNICORN
 
 
+def _spare_coaligned_unicorn(agent, mon):
+    # NetHack 3.6.7 mon.c:2475-2478: a co-aligned unicorn kill costs
+    # five Luck, including hostile unicorns and projectile kills.
+    if not _jc_unicorn() or mon.mname not in ('white unicorn', 'gray unicorn', 'black unicorn'):
+        return False
+    from ..character import Character
+    names = {Character.LAWFUL: 'white unicorn', Character.NEUTRAL: 'gray unicorn',
+             Character.CHAOTIC: 'black unicorn'}
+    return mon.mname == names.get(agent.character.alignment)
+
+
+def _note_spared_projectile(agent, mon, y, x, role):
+    # At most six receipts per game; diagnostic only, never an action gate.
+    seen = agent.__dict__.setdefault('_spared_projectile_notes', set())
+    key = (mon.mname, role)
+    if key not in seen:
+        seen.add(key)
+        agent.log(f'FIGHT protected projectile {role}: {mon.mname} at {(int(y), int(x))}')
+
+
 def _threat_order_bonus(agent, mon):
     """(bundle 6, borrow audit: BotHack mainbot.clj target order) MELEE_THREAT_ORDER: among adjacent hostiles hit the one
     that hurts most per turn it takes to kill first -- min(4, their_dpt / time-to-kill), the fight_outlook model. Every
@@ -96,9 +116,7 @@ def melee_monster_priority(agent, monsters, monster):
     ret += _threat_order_bonus(agent, mon)
     # (2026-10-09, docs/item_goals.md #2) never kill a co-aligned unicorn: mon.c xkilled -5 Luck (prayers fail while
     # Luck < 0) -- disc102/103 did it in 8 runs
-    from ..character import Character as _Ch
-    _co = {_Ch.LAWFUL: 'white unicorn', _Ch.NEUTRAL: 'gray unicorn', _Ch.CHAOTIC: 'black unicorn'}
-    if _jc_unicorn() and mon.mname == _co.get(agent.character.alignment):
+    if _spare_coaligned_unicorn(agent, mon):
         return ret - 300
     # (2026-10-09, doctrine audit gap 4) kill the pyrolisk first: its gaze burns every turn from anywhere in view and
     # ignores Elbereth, and it has no melee attack and speed 6
@@ -199,6 +217,9 @@ def ranged_priority(agent, dy, dx, monsters):
             dis = line_dis_from(agent, y, x)
             if dis > agent.character.get_range(launcher, ammo):
                 return None
+            if _spare_coaligned_unicorn(agent, mon):
+                _note_spared_projectile(agent, mon, y, x, 'target')
+                return None
             if dis in (1, 2):
                 ret -= 5
             if dis == 1:
@@ -225,6 +246,11 @@ def ranged_priority(agent, dy, dx, monsters):
                 if agent.glyphs[by, bx] in G.PETS or \
                         (agent.glyphs[by, bx] in G.MONS and not any(m[1] == by and m[2] == bx for m in monsters)):
                     return None
+                # Misses and remaining volley shots can pass the target.
+                for m in monsters:
+                    if m[1] == by and m[2] == bx and _spare_coaligned_unicorn(agent, m[3]):
+                        _note_spared_projectile(agent, m[3], by, bx, 'bystander')
+                        return None
                 # (bug fix 2026-09-29) nor into a known shop: its shopkeeper may stand there unseen (dark shop, behind
                 # the door) -- rep1 s90255 and rep2 s90876 angered and then killed their Dlvl-2 shopkeepers
                 # (MURDER: Luck -2) right after ranged fights
