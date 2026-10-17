@@ -1801,6 +1801,13 @@ class DiveLogic:
                 agent.log(f'ELBERETH rest: eating {food[0].text!r} while the monsters keep away')
                 agent.inventory.eat(food[0])
                 return
+            # An eligible corpse under the ward cannot reach the lower-priority
+            # floor-eating strategy while this rest holds. Reuse its age, shop,
+            # cure-reserve and identity checks, without leaving this square.
+            # NetHack 3.6.7: monmove.c:164-184; eat.c:52-53,1606-1624.
+            if agent.eat_corpses_from_ground(only_below_me=True).run(return_condition=True):
+                agent.log('ELBERETH rest: underfoot corpse handoff completed')
+                return
         agent.search()
 
     WATER_DEMON = None
