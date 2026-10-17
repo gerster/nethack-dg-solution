@@ -552,9 +552,11 @@ class Agent:
             self.log(f'EV MEAL {m.group(1).strip()[:70]} (hunger {self.blstats.hunger_state})')
 
     def _corpse_fates(self):
-        """(ours) JF_LOG_EVENTS: one EV CORPSE line per corpse the bot knew about -- gone before the age limit
-        (eaten by us or someone, or picked up) or expired at jf_config.CORPSE_MAX_AGE, with what could explain
-        an expiry: Satiated during its window (H2), unreachable/far, hostiles adjacent, eating rules."""
+        """Log remembered corpse disappearance or the conservative policy age limit.
+
+        `expired` does not prove native decay or a missed safe meal. Unknown
+        timestamps and nonrotting reserve corpses cannot establish expiry.
+        """
         level = self.current_level()
         watch = self.__dict__.setdefault('_cwatch', {})
         lk = level.key()
@@ -571,7 +573,11 @@ class Agent:
                     continue
                 if self.blstats.hunger_state == Hunger.SATIATED:
                     w['sat'] = True
-                if now - age >= jf_config.CORPSE_MAX_AGE:
+                # Level uses -10000 for an unknown creation turn. Lichen and
+                # lizard never rot (NetHack 3.6.7 eat.c:52-53), and the eating
+                # policy below already exempts them from this age limit.
+                if age >= 0 and mid not in self.RESERVE_CORPSE_IDS and \
+                        now - age >= jf_config.CORPSE_MAX_AGE:
                     w['done'] = True
                     try:
                         dist = int(self.bfs()[y, x])
@@ -597,7 +603,8 @@ class Agent:
         for k, w in list(watch.items()):
             if k[0] == lk and k not in present and not w['done']:
                 w['done'] = True
-                self.log(f'EV CORPSE gone {MON.permonst(k[3] + nh.GLYPH_MON_OFF).mname} age={now - k[4]} '
+                age_text = now - k[4] if k[4] >= 0 else 'unknown'
+                self.log(f'EV CORPSE gone {MON.permonst(k[3] + nh.GLYPH_MON_OFF).mname} age={age_text} '
                          f'satiated_in_window={w["sat"]}')
 
     _TIMEOUT_ZERO_MSGS = ('feeling of reconciliation', 'glimpse a four-leaf clover', 'brushed your')
