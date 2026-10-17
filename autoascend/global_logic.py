@@ -5471,6 +5471,7 @@ class GlobalLogic:
                 .condition(lambda: jf_config.DIVE_EAT and self.dive.diving and not self.agent.prayer_failed and
                            self.agent.blstats.hunger_state >= Hunger.HUNGRY and
                            self.dive.edible_corpse_within(jf_config.DIVE_EAT_RADIUS)),
+                self.agent.eat_staple_from_ground(),
                 self.agent.eat_from_inventory().every(5),
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),

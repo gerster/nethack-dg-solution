@@ -4836,6 +4836,30 @@ class Agent:
         st = self.__dict__.get('_nut')
         return None if st is None else st['est']
 
+    @Strategy.wrap
+    def eat_staple_from_ground(self):
+        """Use a known owned staple already underfoot during calm hungry travel."""
+        from .item.hunger import STAPLES
+        bl = self.blstats
+        if bl.hunger_state not in (Hunger.HUNGRY, Hunger.WEAK, Hunger.FAINTING) or \
+                bl.hitpoints != bl.max_hitpoints or bl.prop_mask or bl.carrying_capacity >= 4 or \
+                any(self._observation['misc']) or self.character.prop.polymorph or \
+                self.hostile_near(6) or bl.time < getattr(self, '_eat_blocked_until', -1):
+            yield False
+        # Preserve normal carried-meal and last-cure handling. No route search,
+        # inventory transfer or sale: eat.c:3088-3104,3142-3169 handles floor food.
+        if any(not i.is_corpse() for i in self.edible_carried_food()):
+            yield False
+        food = next((i for i in (self.inventory.items_below_me or [])
+                     if i.category == nh.FOOD_CLASS and i.is_unambiguous() and
+                     not i.is_corpse() and not i.is_glob() and i.object.name in STAPLES and
+                     i.shop_status == Item.NOT_SHOP and i.status != Item.CURSED), None)
+        if food is None:
+            yield False
+        yield True
+        self.log(f'FOOD underfoot staple handoff: {food.text!r}')
+        self.inventory.eat(food)
+
     def corpse_appetite(self):
         """(ours) JF_EAT_SATIATED: eat floor corpses Satiated too (eat.c: no choking unless the meal starts Satiated
         and nutrition reaches 2000; the 'Continue eating?' at 1500 is answered no). A corpse bite is <= ~40
