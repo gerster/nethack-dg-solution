@@ -57,6 +57,8 @@ def _true_name(glyph):
 
 class Bot:
     def __init__(self) -> None:
+        from runtime_config_receipt import verify_runtime_config
+        verify_runtime_config(Path(__file__).parent)
         self._driver = AutoAscendDriver(hang_timeout=float(os.environ.get("JF_HANG_TIMEOUT", 20)))   # (ours) Sokoban top-level solves took >20 s at low CPU priority
         self._steps, self._game = 0, 0
 
