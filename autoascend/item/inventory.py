@@ -2454,8 +2454,11 @@ class Inventory:
                     tt[k] = bl.time
                     agent.log(f'SHOPTRACE {level_.key()} no purchase: {why} (gold {bl.gold}, nutrition '
                               f'{self.carried_nutrition()}, hunger {bl.hunger_state}, in shop {bool(level_.shop[bl.y, bl.x])})')
-        if not jf_config.BUY_FOOD or bl.gold < 20 or bl.hunger_state >= Hunger.FAINTING:
-            _trace('gold < 20 or fainting')
+        # Cheap produce can cost less than 20 (objects.c:757-766;
+        # shk.c:3394ff derives the quote from object cost). Let the existing
+        # quoted unit-price check decide affordability, not a blanket cash floor.
+        if not jf_config.BUY_FOOD or bl.gold <= 0 or bl.hunger_state >= Hunger.FAINTING:
+            _trace('disabled, no gold or fainting')
             yield False
         level = agent.current_level()
         if jf_config.SHOP_DROPDIG and self._dig_stash is None and agent._carries_digging_tool():
