@@ -3250,16 +3250,9 @@ class Agent:
 
         assert dis[to_y, to_x] != -1
 
-        # FIXME: currently the path can lead through diagonally inwalkable tiles.
-        #        The path is the shortest possible, so the agent is guaranteed to
-        #        unstuck itself eventually (usually a few panic exceptions) if that happens
-        # PATH_DIAG_FIX: it didn't unstick. The BFS reaches a door orthogonally, but walking the distances
-        # back picked any square one step closer -- also the one diagonal to the door. A jf26 s0 grind
-        # tried the same diagonal step into an open door 90 times ('You can't move diagonally into an
-        # intact doorway', each a panic and a restart of the strategy). Among the (identically shuffled)
-        # candidates the first legal step is taken; the old choice only when none is legal. Only doorways
-        # the game has already refused (level.intact_doors) are checked: a first try costs no game time, and
-        # leaving it alone keeps every other path (and game) exactly as before.
+        # Reconstruct only edges allowed by the graph used for BFS.
+        # Known doors matter before any refusal; mention_walls may suppress
+        # the engine warning. Keep learned-door exclusions as a fallback.
         masks = None
         if jf_config.PATH_DIAG_FIX and self.current_level().intact_doors.any():
             # (walkable, walkable diagonally, can squeeze): a diagonal step is refused only at those doorways
@@ -3275,8 +3268,12 @@ class Agent:
                 self.current_level().dungeon_number != Level.SOKOBAN
             if masks is not None:
                 masks = (bw & masks[0], bwd & masks[1], can_sq)
-            elif not can_sq:
-                masks = (bw, bwd, False)
+            else:
+                # Reconstruct the SAME graph searched by BFS, including known
+                # open doors at low weight. hack.c:820-831,877-884 rejects a
+                # diagonal doorway step even when mention_walls hides the
+                # refusal, so waiting for a message cannot establish legality.
+                masks = (bw, bwd, can_sq)
 
         cur_y, cur_x = to_y, to_x
         path_rev = [(cur_y, cur_x)]
@@ -3288,10 +3285,16 @@ class Agent:
                             self._diagonal_step_ok(masks, y, x, cur_y, cur_x):
                         chosen = (y, x)
                         break
-                    if chosen is None:
-                        chosen = (y, x)   # an illegal diagonal: kept only if no legal step turns up
-            # (one shuffle per step as before, so the RNG stream -- and every later choice -- is unchanged)
-            assert chosen is not None
+                    if os.environ.get('JF_PACK_FOOD_TRACE') == '1':
+                        count = self.__dict__.get('_path_bfs_edge_filter_count', 0) + 1
+                        self._path_bfs_edge_filter_count = count
+                        if count <= 10 or count % 100 == 0:
+                            self.log(f'PATH BFS diagonal filtered n={count} '
+                                     f'edge=({y},{x})->({cur_y},{cur_x})')
+            # Filtering adds no RNG call; changed routes can still change the
+            # number of reconstructed nodes and subsequent controller RNG.
+            if chosen is None:
+                raise AgentPanic('BFS path has no legal predecessor; re-plan before movement')
             path_rev.append(chosen)
             cur_y, cur_x = chosen
 
