@@ -4108,16 +4108,30 @@ class DiveLogic:
             return
         # state 2: on Dlvl 2 with the pet; climb back when it is not adjacent
         if key == first:
-            agent.log(f'DITCH pet: back on Dlvl 1, pet left behind: {not agent.has_pet}')
+            visible_pet = bool(utils.isin(agent.glyphs, G.PETS).any())
+            agent.log(f'DITCH pet: back on Dlvl 1, visible_pet={visible_pet}, '
+                      f'recent_pet={agent.has_pet}; abandonment UNKNOWN')
             self._ditch_state = 3
             return
-        ups = [p for p in zip(*utils.isin(level.objects, G.STAIR_UP).nonzero())]
+        # Actual public stair use binds both endpoints even when the hero or pet
+        # hides the return stair glyph. NetHack3.6.7 dog.c:590-619 determines
+        # whether a nearby pet follows; recent sighting is not a return receipt.
+        ups = list(dict.fromkeys(
+            [p for p, destination in level.stair_destination.items()
+             if destination[0] == first] +
+            list(zip(*utils.isin(level.objects, G.STAIR_UP).nonzero()))))
         if not ups:
+            agent.log('DITCH pet: stopped without a public return stair')
             self._ditch_state = 3
             return
         y, x = ups[0]
         if pos != (y, x):
-            agent.go_to(y, x)
+            if agent.bfs()[y, x] == -1:
+                # A pet on the remembered stair can temporarily block its path.
+                # Keep the bounded task alive instead of asserting in go_to.
+                agent.search()
+            else:
+                agent.go_to(y, x)
         elif not pet_adjacent:
             agent.move('<')
         else:
