@@ -1095,6 +1095,11 @@ class DiveLogic:
         from .global_logic import Milestone
         xl = agent.blstats.experience_level
         rescue = RESCUE_DIVE and agent.prayer_failed and gl.milestone == Milestone.BE_ON_FIRST_LEVEL
+        if rescue and getattr(agent, '_public_divine_anger', False) and agent.last_prayer_turn is None:
+            # hack.c:1876-1886: pet-displacement guilt establishes anger without a prayer.
+            # That blocks safe prayer, but is not itself a food emergency. Use the existing
+            # late-rescue food gate until an actual prayer has failed; preserve that path.
+            rescue = agent.blstats.hunger_state >= Hunger.WEAK and not agent.edible_carried_food()
         late_rescue = LATE_RESCUE and agent.prayer_failed and gl.milestone != Milestone.BE_ON_FIRST_LEVEL and \
             agent.blstats.hunger_state >= Hunger.WEAK and not agent.edible_carried_food()
         rescue = rescue or (EARLY_DIVE and gl.milestone == Milestone.BE_ON_FIRST_LEVEL and
