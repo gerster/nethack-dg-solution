@@ -25,7 +25,10 @@ class FoodExcursion:
         b = a.blstats
         return (jf_config.HUNGER_FOOD_EXCURSION and self.phase == 'idle' and
                 gl.milestone.name == 'BE_ON_FIRST_LEVEL' and not gl.dive.diving and
-                a.current_level().key() == (0, 1) and (0, 2) not in a.levels and
+                # A public stair visit (for example, leaving a pet) does not
+                # establish that the level's finite food was explored or used.
+                # The task's done phase, not map membership, prevents repeats.
+                a.current_level().key() == (0, 1) and
                 b.hunger_state == Hunger.HUNGRY and b.hitpoints == b.max_hitpoints and
                 b.prop_mask == 0 and not any(a.last_observation['misc']) and
                 not a.edible_carried_food() and
