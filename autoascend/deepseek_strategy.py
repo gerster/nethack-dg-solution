@@ -957,6 +957,7 @@ Return exactly ONE final JSON block with this shape:
 Rules:
 - The strategic JSON shape below replaces, and must not be combined with, the
   item-system {"actions": [...]} response shape.
+- Unused target_id/item_action may be omitted or null. Non-null extra choices are refused.
 - Exactly one immediate step or continue_bot.  For item, item_action must be an
   exact supplied guard-approved tuple (an explanatory why may be included).
 - travel/take_stair must use an offered target_id from targets on the current
@@ -1053,19 +1054,19 @@ def validate_response(packet, response, item_candidates=(), current_snapshot_id=
         return _result(False, 'native input is not ordinary')
 
     if action == 'continue_bot':
-        if 'target_id' in decision or 'item_action' in decision:
+        if decision.get('target_id') is not None or decision.get('item_action') is not None:
             return _result(False, 'continue_bot must not choose target/item')
         return _result(True, 'continue_bot')
 
     if action == 'forage':
-        if 'target_id' in decision or 'item_action' in decision:
+        if decision.get('target_id') is not None or decision.get('item_action') is not None:
             return _result(False, 'forage must not choose target/item')
         if packet.get('calm') is not True:
             return _result(False, 'forage requires calm')
         return _result(True, 'forage')
 
     if action == 'item':
-        if 'target_id' in decision:
+        if decision.get('target_id') is not None:
             return _result(False, 'item must not choose a target')
         clean = _clean_item(decision.get('item_action'))
         if clean is None:
@@ -1076,7 +1077,7 @@ def validate_response(packet, response, item_candidates=(), current_snapshot_id=
             return _result(False, 'unlisted item candidate')
         return _result(True, 'valid item', {'item_action': clean})
 
-    if 'item_action' in decision:
+    if decision.get('item_action') is not None:
         return _result(False, 'movement must not choose an item')
     target_id = decision.get('target_id')
     if not isinstance(target_id, str) or not target_id:

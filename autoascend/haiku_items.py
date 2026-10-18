@@ -394,6 +394,14 @@ def cached_system():
         text = text.replace('Prioritize an important equipment improvement,', 'Prioritize a timely useful meal or an important equipment improvement,')
         text = text.replace('Only these actions exist: wear,', 'Only these actions exist: eat, wear,')
         text += "\n" + HUNGER_RULES
+        if (getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
+                and getattr(jf_config, 'DEEPSEEK_STRATEGIC', False)
+                and getattr(jf_config, 'DEEPSEEK_INTENSIVE', False)):
+            text += ("\nActive strategic schedule: hungry/weak transitions and fresh bounded-action feedback "
+                     "can consult after one observed turn; inventory/level/XL/stair changes are debounced "
+                     f"{jf_config.DEEPSEEK_EVENT_GAP} turns; idle heartbeat {jf_config.DEEPSEEK_IDLE_GAP}. "
+                     "After three consecutive action feedback calls, feedback waits for the event debounce. "
+                     "Calm guards and the shared 200-call cap still apply. No future consultation is guaranteed.")
     return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES + INFORMATION_VALUE_RULES + RING_FOOD_RULES
 
 

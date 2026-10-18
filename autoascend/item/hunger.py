@@ -119,11 +119,11 @@ def food_fact(agent, item, ref):
         for units in (1, 2):
             if units_refusal(item, units) is not None:
                 continue
-            lower = 51 + nominal*units - int(jf_config.HAIKU_MIN_GAP)
-            upper = 150 + nominal*units - int(jf_config.HAIKU_MIN_GAP)
+            lower = 51 + nominal*units - consultation_timing()[0]
+            upper = 150 + nominal*units - consultation_timing()[0]
             result['nominal_coverage_at_minimum_reconsultation'].append(dict(
                 units=units, nominal_intake=nominal*units,
-                after_turns=int(jf_config.HAIKU_MIN_GAP), nutrition_range=[lower, upper],
+                after_turns=consultation_timing()[0], nutrition_range=[lower, upper],
                 bands=[hunger_band(lower), hunger_band(upper)],
                 assumptions='Ordinary base drain1/turn, no extra drains or new food. Nominal full-item nutrition, not measured remaining nutrition/freshness; no guaranteed future calm consultation.'))
     return result
@@ -140,6 +140,16 @@ def hunger_band(nutrition):
         return 'WEAK'
     return 'FAINTING'
 
+def consultation_timing():
+    """Public configured schedule, not a guarantee of a calm consultation."""
+    intensive = (getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
+                 and getattr(jf_config, 'DEEPSEEK_STRATEGIC', False)
+                 and getattr(jf_config, 'DEEPSEEK_INTENSIVE', False))
+    if intensive:
+        return 1, int(jf_config.DEEPSEEK_IDLE_GAP)
+    return int(jf_config.HAIKU_MIN_GAP), int(jf_config.HAIKU_MAX_GAP)
+
+
 def knowledge(agent):
     now = int(agent.blstats.time)
     last = getattr(agent, 'last_prayer_turn', None)
@@ -147,8 +157,8 @@ def knowledge(agent):
     return dict(hunger_state=int(agent.blstats.hunger_state),
                 public_burden_category=int(agent.blstats.carrying_capacity),
                 last_lizard_starvation_bridge_due=last_lizard_food_due(agent),
-                minimum_reconsultation_gap_turns=int(jf_config.HAIKU_MIN_GAP),
-                maximum_reconsultation_gap_turns=int(jf_config.HAIKU_MAX_GAP),
+                minimum_reconsultation_gap_turns=consultation_timing()[0],
+                maximum_reconsultation_gap_turns=consultation_timing()[1],
                 bot_is_diving=bool(agent.global_logic.dive.diving),
                 bot_fallback='Outside a dive, Hungry-state food may be reserved. At full HP and awake Weak/Fainting, a ready supported main-pack meal precedes a hunger-only prayer. Urgent HP/deadly-condition rescue retains priority. Abstention does not schedule a future consultation.',
                 last_prayer_turn=int(last) if last is not None else None,
