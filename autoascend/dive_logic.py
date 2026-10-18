@@ -2026,9 +2026,11 @@ class DiveLogic:
         if idle:
             level = agent.current_level()
             here = level.corpses_to_eat.get((y0, x0), {})
-            if any(agent._is_corpse_editable(mid, age) for mid, age in here.items()) or \
-                    agent.eat_staple_from_ground().check_condition():
-                idle = False   # an eligible meal underfoot: let its existing strategy have it
+            if any(agent._is_corpse_editable(mid, age) for mid, age in here.items()):
+                idle = False   # a meal underfoot: let its existing strategy have it
+            elif agent.eat_staple_from_ground().check_condition():
+                agent.log('FAINT hold yields to existing underfoot staple meal')
+                idle = False
         if (not near and not idle) or any(self._ignores_elbereth(m[3]) for m in near):
             yield False
 

@@ -5342,7 +5342,11 @@ class Agent:
                         self._strangle_cursed = True
                     self.inventory.items.update(force=True)
                     return
-            if self.current_level().dungeon_number != 1 and self.is_safe_to_pray(100, certain_death=True):
+            # Stoning can finish before any 100-turn retry floor. Preserve the
+            # existing last-chance response even after a recent rescue prayer;
+            # pray.c:191,1819-1824 admits major trouble at cooldown <=200.
+            if self.current_level().dungeon_number != 1 and self.is_safe_to_pray(
+                    0 if deadly & nh.BL_MASK_STONE else 100, certain_death=True):
                 yield True
                 self.log(f'EMERGENCY deadly status {deadly:#x}: praying')
                 self.pray()
