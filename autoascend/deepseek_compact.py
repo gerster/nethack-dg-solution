@@ -22,6 +22,21 @@ def system():
     return (cached_system() + '\nStrategic choice schema replaces all item JSON schemas above.\n' + SYSTEM)
 
 
+def focused_system(packet):
+    """Select existing reviewed knowledge by offered capabilities, never case ID."""
+    from . import haiku_items as h
+    actions = {a.get('action') for a in packet.get('candidates', {}).get('item_actions', [])}
+    simple = {'eat', 'take_off', 'wear', 'remove', 'put_on', 'wield', 'inspect_buc', 'drop', 'put_in'}
+    if actions - simple:
+        return system()  # Complex scroll/writing/dipping capabilities keep full doctrine.
+    rules = [h.RING_FOOD_RULES]
+    if 'inspect_buc' in actions:
+        rules.append(h.INFORMATION_VALUE_RULES)
+    if 'eat' in actions:
+        rules.append(h.HUNGER_RULES)
+    return '\n'.join(rules) + '\n' + SYSTEM
+
+
 def summary(history, now):
     """Small factual event summary. No previous maps, inventory dumps or replies."""
     events = history.get('events', []) if isinstance(history, dict) else []
