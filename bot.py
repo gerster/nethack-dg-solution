@@ -82,7 +82,9 @@ class Bot:
             self._nm_armed, self._nm_due, self._nm_k = True, None, 0     # near-miss windows (controls for deaths)
             self._intr = {"cold_res", "stealth"}
             from public_state_diary import PublicStateDiary
+            from public_soko_diary import PublicSokoDiary
             self._state_diary = PublicStateDiary(_FORENSICS, os.getpid(), self._game)
+            self._soko_diary = PublicSokoDiary(_FORENSICS, os.getpid(), self._game)
             self._diary_error_logged = False
         self._driver.reset(initial_observation)
 
@@ -158,6 +160,7 @@ class Bot:
                         'known_type': it.object.name, 'charge_text': it.uses})
             try:
                 self._state_diary.observe(obs, action, self._steps, tracked, knowledge)
+                self._soko_diary.observe(ag, obs, action, self._steps)
             except Exception as error:  # logging must not interrupt game or other forensics
                 if not getattr(self, '_diary_error_logged', False):
                     self._diary_error_logged = True
