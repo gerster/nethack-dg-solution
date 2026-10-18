@@ -3965,6 +3965,15 @@ class Agent:
         never fired, since the passers-by it killed meanwhile counted as contact."""
         bl = self.blstats
         seen = self.__dict__.setdefault('_passive_seen', {})
+        # display.h:305-306 maps species to glyphs, not individual monsters.
+        # Two separated eyes otherwise reset the same timer on every pass.
+        # Match public positions one-to-one to bounded, local observation tracks;
+        # these slots are not engine identities.  BotHack dungeon.clj:126-131
+        # likewise keeps distinct monsters at distinct public positions.
+        for k, ent in list(seen.items()):
+            if len(k) == 4 and k[0] == 'passive' and k[1] == key and bl.time - ent[3] > 60:
+                del seen[k]
+        used_passive = set()
         # (also any monster that stays out of reach near one spot -- the throne room's sleepers behind that eye kept
         # the dance going: FIGHT_STALL_TOUR_TURNS in the tour, the dive's stall turns while diving)
         far_limit = self._fight_stall_turns() if self.global_logic.dive.diving else jf_config.FIGHT_STALL_TOUR_TURNS
@@ -3973,7 +3982,22 @@ class Agent:
             if not passive and (far_limit <= 0 or utils.adjacent((bl.y, bl.x), (y, x))):
                 seen.pop((key, glyph, int(y) // 3, int(x) // 3), None)
                 continue
-            k = (key, glyph) if passive else (key, glyph, int(y) // 3, int(x) // 3)
+            if passive:
+                candidates = [k for k, ent in seen.items()
+                              if len(k) == 4 and k[:3] == ('passive', key, glyph)
+                              and k not in used_passive and bl.time - ent[3] <= 60
+                              and max(abs(y - ent[1]), abs(x - ent[2])) <= 2]
+                if candidates:
+                    k = min(candidates, key=lambda k: (
+                        max(abs(y - seen[k][1]), abs(x - seen[k][2])), k[3]))
+                else:
+                    slot = 0
+                    while ('passive', key, glyph, slot) in seen:
+                        slot += 1
+                    k = ('passive', key, glyph, slot)
+                used_passive.add(k)
+            else:
+                k = (key, glyph, int(y) // 3, int(x) // 3)
             ent = seen.get(k)
             if ent is None or bl.time - ent[3] > 60 or max(abs(y - ent[1]), abs(x - ent[2])) > 2:
                 seen[k] = [bl.time, int(y), int(x), bl.time]
@@ -3984,8 +4008,10 @@ class Agent:
                 cur = self._fight_ignored.get(k)
                 if cur is None or cur[2] < bl.time:
                     self._fight_ignored[k] = [int(y), int(x), bl.time + jf_config.FIGHT_IGNORE_TURNS, passive]
+                    track_note = (f' public_track_slots={sum(
+                        len(s) == 4 and s[:3] == ("passive", key, glyph) for s in seen)}' if passive else '')
                     self.log(f'FIGHT letting go of {"passive " if passive else "unreached "}{mon.mname} at {(int(y), int(x))} '
-                             f'after {bl.time - ent[0]} turns in view')
+                             f'after {bl.time - ent[0]} turns in view{track_note}')
 
     @utils.debug_log('fight2')
     @Strategy.wrap
