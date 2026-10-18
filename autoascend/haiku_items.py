@@ -419,6 +419,8 @@ class HaikuItems:
         self.client = None
         self._deepseek_history = []
         self._deepseek_bound_state = None
+        self._deepseek_bound_snapshot_id = None
+        self._strategic_no_action_snapshot = None
         self._advisor_meta = {}
         self._advisor_history_evicted = 0
 
@@ -529,6 +531,13 @@ class HaikuItems:
         return value is not None
 
     def execute_consultation(self, plan):
+        from . import deepseek_strategy
+        if deepseek_strategy.enabled() and deepseek_strategy.is_strategic_plan(plan):
+            response = deepseek_strategy.response_from_plan(plan)
+            if response is None:
+                self.agent.log('HAIKU strategic handback malformed')
+                return 0
+            return deepseek_strategy.execute_decision(self.agent, self, response)
         # Information-only operations may leave the native turn unchanged. Consume
         # the new same-turn receipt in ONE fresh bounded decision, never a loop.
         self._reconsult_after_information = False
@@ -1175,6 +1184,11 @@ class HaikuItems:
         if provider not in ('anthropic', 'deepseek'):
             self.agent.log(f'HAIKU refused: unsupported item advisor provider {provider!r}')
             return None
+        if provider == 'deepseek' and self.calls >= jf_config.HAIKU_MAX_CALLS:
+            self.agent.log('HAIKU refused: call cap reached')
+            return None
+        from . import deepseek_strategy
+        strategic = deepseek_strategy.enabled()
         if provider == 'anthropic':
             import anthropic
         a, bl = self.agent, self.agent.blstats
@@ -1184,6 +1198,12 @@ class HaikuItems:
         self._advisor_meta = {}
         self._advisor_history_evicted = 0
         self._deepseek_bound_state = None
+        self._deepseek_bound_snapshot_id = None
+        self._strategic_no_action_snapshot = None
+        self._strategic_packet = None
+        self._strategic_item_candidates = []
+        self._strategic_decision = None
+        self._strategic_snapshot_id = None
         pre_state = None
         if provider == 'deepseek':
             from .item.consultation import observation_state
@@ -1209,6 +1229,7 @@ class HaikuItems:
         if self.__dict__.get('_outcomes'):
             prompt += '\nRecent item outcomes (history; current facts take precedence): ' + json.dumps(self._outcomes[-4:])
         if jf_config.HAIKU_ACTION_MENU:
+            candidates = []
             before = a.rng.get_state() if jf_config.HAIKU_DRY else None
             candidates = self._candidate_actions()
             nested = sum(len(b.content.items) for b in a.inventory.items
@@ -1233,7 +1254,30 @@ class HaikuItems:
                 a.log(f'HAIKU DeepSeek public snapshot unavailable: {type(error).__name__}')
             if self._deepseek_history:
                 prompt += '\nEarlier exchanges are historical public observations; newest facts in this message supersede them.'
+        strategic_candidates = []
+        if strategic:
+            if jf_config.HAIKU_ACTION_MENU:
+                strategic_candidates = candidates
+            else:
+                before = a.rng.get_state()
+                strategic_candidates = self._candidate_actions()
+                after = a.rng.get_state()
+                self._menu_rng_unchanged = (before[0] == after[0] and
+                    before[1].tobytes() == after[1].tobytes() and before[2:] == after[2:])
+                a.log(f'HAIKU strategic candidate bot RNG unchanged: {self._menu_rng_unchanged}')
+            strategic_packet = deepseek_strategy.build_packet(
+                a, self, item_candidates=strategic_candidates)
+            if not strategic_packet.get('available'):
+                a.log(f'HAIKU DeepSeek strategic packet unavailable: '
+                      f'{strategic_packet.get("reason") or "unknown"}')
+                self._record_decision(prompt, None, None)
+                return None
+            self._strategic_packet = strategic_packet
+            self._strategic_item_candidates = strategic_candidates
+            prompt += deepseek_strategy.prompt_section(strategic_packet)
         self._system_text = cached_system()
+        if strategic:
+            self._system_text += '\n' + deepseek_strategy.strategic_system()
         if self.client is None:
             if provider == 'anthropic':
                 self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
@@ -1303,6 +1347,42 @@ class HaikuItems:
             self._record_decision(prompt, None, text)
             a.log('HAIKU DeepSeek plan refused: public observation changed during request')
             return None
+        if strategic:
+            try:
+                response = deepseek_strategy.decode_response(text)
+            except Exception:  # noqa: BLE001
+                self._record_decision(prompt, None, text)
+                a.log(f'HAIKU unparsed strategic: {text[-200:]!r}')
+                return None
+            check = deepseek_strategy.validate_decision(
+                a, self._strategic_packet, response,
+                self._strategic_item_candidates, haiku=self)
+            if not check['ok']:
+                self._advisor_meta = dict(self._advisor_meta, strategic_refusal=check['reason'])
+                self._record_decision(prompt, None, text)
+                a.log(f'HAIKU DeepSeek strategic refused: {check["reason"]}')
+                return None
+            self._strategic_decision = response['decision']
+            self._strategic_snapshot_id = response['snapshot_id']
+            self._deepseek_bound_state = pre_state
+            self._deepseek_bound_snapshot_id = response['snapshot_id']
+            combined = history + [{'role': 'user', 'content': prompt},
+                                  {'role': 'assistant', 'content': text}]
+            while len(combined) > 2 and _history_size(combined) > limit:
+                combined = combined[2:]
+                self._advisor_history_evicted += 1
+            if self._advisor_history_evicted:
+                a.log(f'HAIKU DeepSeek history evicted {self._advisor_history_evicted} complete pairs')
+            self._deepseek_history = combined
+            plan = [{'action': 'strategic',
+                     '_strategy_decision': response['decision'],
+                     '_strategy_snapshot_id': response['snapshot_id']}]
+            self._record_decision(prompt, plan, text)
+            selected = response['decision'].get('target_id') or response['decision'].get('item_action') or ''
+            a.log(f'HAIKU strategic ({time.time() - t0:.1f}s): '
+                  f'{response["decision"].get("action")} {selected} '
+                  f'({str(response["decision"].get("food_training_hypothesis", ""))[:80]})')
+            return plan
         try:
             decoded = self._decode_action_response(text)
             plan = decoded.get('actions', [])
@@ -1420,12 +1500,23 @@ class HaikuItems:
         try:
             path = os.path.join(os.environ.get('JF_LOG_DIR', '.'), f'item-decisions-{os.getpid()}.jsonl')
             with open(path, 'a') as f:
+                strategic_packet = self.__dict__.get('_strategic_packet') or {}
                 base = {'schema': 1, 't': int(self.agent.blstats.time), 'call': self.calls,
                         'system_sha256': hashlib.sha256(self.__dict__.get('_system_text', SYSTEM).encode()).hexdigest(),
                         'menu_rng_unchanged': self.__dict__.get('_menu_rng_unchanged'),
                         'prompt': prompt, 'actions': plan, 'response': response,
                         'preparation': self.__dict__.get('_preparation'),
-                        'preparation_refused': self.__dict__.get('_preparation_refused')}
+                        'preparation_refused': self.__dict__.get('_preparation_refused'),
+                        'strategic_decision': self.__dict__.get('_strategic_decision'),
+                        'strategic_snapshot_id': self.__dict__.get('_strategic_snapshot_id'),
+                        'strategic_metadata': {
+                            'packet_available': strategic_packet.get('available'),
+                            'packet_reason': strategic_packet.get('reason'),
+                            'packet_snapshot_id': strategic_packet.get('snapshot_id'),
+                            'bound_snapshot_id': self.__dict__.get('_deepseek_bound_snapshot_id'),
+                            'no_action_recorded_snapshot': self.__dict__.get('_strategic_no_action_snapshot'),
+                            'decision': self.__dict__.get('_strategic_decision'),
+                        }}
                 if getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek':
                     meta = getattr(self, '_advisor_meta', {}) or {}
                     record = dict(base,
@@ -1759,6 +1850,9 @@ class HaikuItems:
     def executable(self, plan):
         """the plan's actions that would pass the safety filter and resolve to an item, without touching the game
         (bag contents count as resolvable; they are taken out only at execution)"""
+        from . import deepseek_strategy
+        if deepseek_strategy.enabled() and deepseek_strategy.is_strategic_plan(plan):
+            return deepseek_strategy.executable(self, plan)
         a, out = self.agent, []
         freeing_accessories = []
         if not isinstance(plan, list):

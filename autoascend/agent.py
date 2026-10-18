@@ -1131,6 +1131,16 @@ class Agent:
         self.blstats = BLStats(*self.last_observation['blstats'])
         self.glyphs = self.last_observation['glyphs']
 
+        if getattr(jf_config, 'DEEPSEEK_STRATEGIC', False) and \
+                getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek':
+            try:
+                from .deepseek_strategy import observe as observe_deepseek_strategy
+                observe_deepseek_strategy(self, observation)
+            except Exception as error:  # noqa: BLE001 -- public history must not break the game
+                if getattr(self, '_deepseek_strategy_observe_error', None) != type(error).__name__:
+                    self._deepseek_strategy_observe_error = type(error).__name__
+                    self.log(f'DEEPSEEK strategy history unavailable: {type(error).__name__}')
+
         self.stats_logger.log_cumulative_value('max_turns_on_position',
                                                key=(self.current_level().dungeon_number,
                                                     self.current_level().level_number,
