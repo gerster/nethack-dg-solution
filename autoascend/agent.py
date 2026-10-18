@@ -665,6 +665,32 @@ class Agent:
         self._luck_penalty_until = (t // 600 + owed + n) * 600 + 2
         self.log(f'LUCK -{n} ({why}): no prayer until t{self._luck_penalty_until}')
 
+    def _observe_prayer_misfortune(self):
+        """Keep public divine anger distinct from temporary Luck penalties."""
+        pet_guilt = 'You feel guilty about losing your pet like this.'
+        # NetHack3.6.7 hack.c:1876-1886: this exact displacement-death
+        # receipt adds god anger and -15 alignment, NOT -5 Luck. The existing
+        # failed-prayer state already means divine anger blocks normal prayer.
+        if pet_guilt in (self.single_message or '') and not getattr(self, '_public_divine_anger', False):
+            self._public_divine_anger = True
+            self.prayer_failed = True
+            self.log('PRAYER anger known from pet displacement death; normal prayers blocked')
+        if getattr(self, '_public_divine_anger', False) and any(
+                text in (self.single_message or '') for text in
+                ('seems mollified', 'feeling of reconciliation')):
+            # pray.c:1697-1703/1727-1738: these receipts establish anger0.
+            # Keep any separately observed Luck penalty; pet guilt itself has none.
+            self._public_divine_anger = False
+            self.prayer_failed = False
+            self.log('PRAYER known divine anger cleared by public sacrifice receipt')
+        if jf_config.LUCK_LEDGER and self.message and getattr(self, 'blstats', None) is not None:
+            for message, amount in self._BAD_LUCK_MSGS:
+                if message == 'You feel guilty' and pet_guilt in self.message:
+                    continue
+                if message in self.message and getattr(self, '_bad_luck_seen', None) != (self.blstats.time, message):
+                    self._bad_luck_seen = (self.blstats.time, message)
+                    self.add_bad_luck(amount, message)
+
     def _regen_watch(self):
         """(2026-10-09, David: 'regeneration is easy to identify') allmain.c moveloop: without Regeneration a hero at XL
         <= 9 heals only on turns divisible by 42/(XL+2)+1, at XL >= 10 only every 3rd turn; with it, every turn. Three
@@ -816,6 +842,7 @@ class Agent:
         # RECOVER_SACRIFICE: pray.c dosacrifice -- 'You have a feeling of reconciliation' / 'seems mollified' = anger 0;
         # Luck -3 from the failure times out at +1 per 600 turns (no luckstone) -> hold prayers ~1800 turns more
         if jf_config.RECOVER_SACRIFICE and getattr(self, 'blstats', None) is not None and self.prayer_failed and \
+                not getattr(self, '_public_divine_anger', False) and \
                 ('seems mollified' in (self.single_message or '') or
                  'feeling of reconciliation' in (self.single_message or '')):
             self.prayer_failed = False
@@ -898,11 +925,7 @@ class Agent:
                         self.log(f'SOKO hole at {(hy, hx)} plugged: forgotten')
             except Exception:  # noqa: BLE001
                 pass
-        if jf_config.LUCK_LEDGER and self.message and getattr(self, 'blstats', None) is not None:
-            for m, n in self._BAD_LUCK_MSGS:
-                if m in self.message and getattr(self, '_bad_luck_seen', None) != (self.blstats.time, m):
-                    self._bad_luck_seen = (self.blstats.time, m)
-                    self.add_bad_luck(n, m)
+        self._observe_prayer_misfortune()
         if jf_config.SACRIFICE_TIMEOUT_SIGNAL and self.message and \
                 any(m in self.message for m in self._TIMEOUT_ZERO_MSGS) and getattr(self, 'blstats', None) is not None:
             if getattr(self, '_prayer_timeout_zero_turn', None) != self.blstats.time:
@@ -1760,6 +1783,10 @@ class Agent:
         if jf_config.GEHENNOM_DIVE and self.current_level().dungeon_number == 1:
             return False
         if getattr(self, '_sim_no_prayers', False):   # dev only: SIM_RESCUE_PRAYER
+            return False
+        # hack.c:1884-1886 explicitly reports lasting anger, not a guessed
+        # elapsed-time penalty. Preserve the existing certain-death gamble.
+        if getattr(self, '_public_divine_anger', False) and not certain_death:
             return False
         # (ours) JF_SOKO_DIGBREAK: a broken Sokoban boulder costs Luck -1 (trap.c sokoban_guilt); praying at Luck < 0
         # angers the god (pray.c can_pray p_type 1 -> angrygods). Luck times out toward 0 at moves % 600 == 0.
