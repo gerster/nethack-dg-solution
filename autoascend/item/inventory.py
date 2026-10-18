@@ -1937,6 +1937,73 @@ class Inventory:
                 self._defer_blocked_collection(error, 'container inspect')
                 raise
 
+    def _container_opening_tool(self, box):
+        a = self.agent
+        if not box.is_container() or not box.content.locked or box not in (self.items_below_me or []) or \
+                box.shop_status != Item.NOT_SHOP or not box.is_chest() or \
+                a.character.prop.polymorph or a.character.prop.blind or a.character.prop.hallu or \
+                a.get_visible_monsters() or a.blstats.hitpoints < max(15, a.blstats.max_hitpoints // 2):
+            return None
+        if any(a._observation['misc']) or int(a._observation['blstats'][nh.NLE_BL_CONDITION]) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_LEV):
+            return None
+        main = self.items.main_hand
+        if main is not None and main.status == Item.CURSED and getattr(main.objs[0], 'bi', False):
+            return None
+        boxes = [i for i in self.items_below_me if (i.is_container() or i.is_possible_container()) and i.is_chest()]
+        if len(boxes) != 1 or self._here() in self.multi_container_squares:
+            return None
+        tool = next((i for i in self.items if i.is_unambiguous() and
+                     i.object.name in ('skeleton key', 'lock pick', 'credit card') and
+                     i.status != Item.CURSED and i.shop_status == Item.NOT_SHOP), None)
+        if tool is not None:
+            key = (self._here(), box.container_id or box.text, tool.glyphs[0])
+            count, until = self.__dict__.get('_box_unlock_retries', {}).get(key, (0, -1))
+            if count >= 3 and a.blstats.time < until:
+                return None
+        return tool
+
+    def _unlock_known_container(self, box):
+        tool = self._container_opening_tool(box)
+        if tool is None:
+            return False
+        # lock.c:380-445 applies a key/pick/card at the player's floor square.
+        # Never answer yes to locking an already open box; no forcing or kicking.
+        key = (self._here(), box.container_id or box.text, tool.glyphs[0])
+        retries = self.__dict__.setdefault('_box_unlock_retries', {})
+        count, until = retries.get(key, (0, -1))
+        if count >= 3 and self.agent.blstats.time < until:
+            return False
+        retries[key] = (count + 1 if self.agent.blstats.time < until else 1, self.agent.blstats.time + 300)
+        history = len(self.agent._message_history)
+        letter = self.items.get_letter(tool)
+        already_open = False
+        def gen():
+            nonlocal already_open
+            if 'What do you want to use or apply?' in self.agent.single_message or 'What do you want to apply?' in self.agent.single_message:
+                yield letter
+            if 'direction' in self.agent.single_message:
+                yield '.'
+            message = self.agent.single_message.lower()
+            if '; unlock it?' in message or '; pick its lock?' in message:
+                yield 'y'
+            elif '; lock it?' in message:
+                already_open = True
+                yield 'n'
+            elif '; fix ' in message:
+                yield 'n'
+        with self.agent.atom_operation():
+            self.agent.step(A.Command.APPLY, gen())
+        messages = ' '.join(self.agent._message_history[history:] + [self.agent.message or ''])
+        if check_if_triggered_container_trap(messages):
+            raise AgentPanic('triggered trap while unlocking container')
+        success = already_open or any(text in messages for text in ('succeed in unlocking the box', 'succeed in unlocking the chest',
+                                                   'succeed in picking the lock'))
+        self.agent.log(f'CONTAINER unlock verified={success}: {box.text!r} with {tool.text!r}: {messages[-160:]!r}')
+        if not success:
+            return False
+        box.content.reset()
+        return True
+
     @utils.debug_log('inventory.check_containers')
     @Strategy.wrap
     def check_containers(self):
@@ -1954,7 +2021,8 @@ class Inventory:
             # checking one container re-reads the pile: a later item of the old list is stale (25 asserts in disc12)
             if item not in self.agent.inventory.items_below_me:
                 continue
-            if item.is_possible_container():
+            locked = item.is_container() and item.content.locked
+            if item.is_possible_container() or (locked and self._container_opening_tool(item) is not None):
                 # an unidentified bag may be a bag of tricks: 'It develops a huge set of teeth and bites
                 # you!' (d10) killed an XL1 that had just prayed out of a bear trap
                 if hurt and any(o.name == 'bag of tricks' for o in item.objs):
@@ -1968,7 +2036,13 @@ class Inventory:
                         raise AgentPanic('triggered trap while looting')
                     if item not in self.agent.inventory.items_below_me:
                         continue
+                if locked and not self._unlock_known_container(item):
+                    continue
                 self.check_container_content(item)
+                # The first inspection can discover the lock. Reuse the same
+                # trap-checked floor box, then read actual contents only on success.
+                if item.content is not None and item.content.locked and self._unlock_known_container(item):
+                    self.check_container_content(item)
         if not yielded:
             yield False
 
