@@ -2688,6 +2688,22 @@ class Agent:
     def search(self, max_count=1):
         assert max_count >= 1
         trace = self._food_search_observation(sys._getframe(1).f_code.co_name, max_count)
+        if os.environ.get('JF_PACK_FOOD_TRACE') == '1':
+            try:
+                import json
+                from .exploration_trace import capture_search
+                bl = self.blstats
+                self.log('SEARCH decision ' + json.dumps(dict(
+                    t=int(bl.time), level=list(map(int, self.current_level().key())),
+                    position=[int(bl.y), int(bl.x)], requested=int(max_count),
+                    owner=sys._getframe(1).f_code.co_name,
+                    public_hp=[int(bl.hitpoints), int(bl.max_hitpoints)],
+                    public_hunger=int(bl.hunger_state),
+                    public_controller_snapshot=capture_search(self)), sort_keys=True))
+            except Exception as error:
+                if not getattr(self, '_search_decision_trace_error', False):
+                    self.log(f'SEARCH decision unavailable: {type(error).__name__}')
+                self._search_decision_trace_error = True
         with self.panic_if_position_changes():
             with self.atom_operation():
                 if max_count > 1:
