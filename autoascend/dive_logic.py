@@ -331,7 +331,7 @@ EARLY_DIVE_XL = 0
 # corpses (497 meals vs our 732) and made ~10% of the kills (no XP for us); food is what the grind runs
 # out of (hunger prayers, their failures, starvation). Take it down to Dlvl 2 and come back up alone
 # (a pet only follows when adjacent, and can't climb stairs on its own).
-DITCH_PET = os.environ.get("JF_DITCH_PET") == "1"   # (ours) env switch for races
+DITCH_PET = jf_config.DITCH_PET
 DITCH_PET_AFTER = 300          # turns into the game (Dlvl 1 explored, its '>' known)
 DITCH_PET_BUDGET = 300
 DWARF_HUNT_TURNS = 400         # per level
