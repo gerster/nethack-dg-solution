@@ -38,6 +38,16 @@ class ItemPriority(ItemPriorityBase):
     _GOAL_WANDS = frozenset(('digging', 'sleep', 'teleportation', 'cold', 'fire', 'lightning', 'wishing', 'striking',
                              'magic missile', 'speed monster'))
 
+    @staticmethod
+    def early_food_density(item):
+        """Known staples and nonrotting lichen, using public type/weight only."""
+        from .item.hunger import STAPLES
+        if item.is_corpse() and item.monster_id == MON.id_from_name('lichen'):
+            return MON.permonst(item.monster_id + nh.GLYPH_MON_OFF).cnutrit / max(item.unit_weight(), 1)
+        if item.is_food() and not item.is_corpse() and item.is_unambiguous() and item.object.name in STAPLES:
+            return item.nutrition_per_weight()
+        return None
+
     def _split(self, items, forced_items, weight_capacity):
         remaining_weight = weight_capacity
         ret_inv = {}
@@ -88,9 +98,11 @@ class ItemPriority(ItemPriorityBase):
             for item in items:
                 if item.equipped:
                     add_item(item)
-            for item in items:
-                if item.is_corpse() and item.monster_id == MON.id_from_name('lichen'):
-                    add_item(item)
+            # Preserve denser staple food instead of exchanging an800nutrition
+            # ration for a200nutrition lichen (objects.c:779; monst.c lichen).
+            early_food = [(self.early_food_density(item), item) for item in items]
+            for density, item in sorted((x for x in early_food if x[0] is not None), key=lambda x: -x[0]):
+                add_item(item)
 
         boh = O.from_name('bag of holding')
         boh_on = jf_config.BAG_OF_HOLDING and not getattr(self.agent, '_boh_cursed', False)

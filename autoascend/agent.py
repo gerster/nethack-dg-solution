@@ -5109,9 +5109,12 @@ class Agent:
             if monster_id == MON.id_from_name('lichen') and self.global_logic.milestone <= Milestone.SOLVE_SOKOBAN:
                 # The early pack allocator puts lichen ahead of droppable loot.
                 # Do not eat it merely because that loot currently fills the pack.
+                lichen_density = MON.permonst(monster_id + nh.GLYPH_MON_OFF).cnutrit / max(
+                    MON.permonst(monster_id + nh.GLYPH_MON_OFF).cwt, 1)
+                density = self.global_logic.item_priority.early_food_density
                 weight = sum(item.weight() for item in flatten_items(self.inventory.items)
                              if not self.inventory._droppable(item) or item.equipped or
-                             item.is_corpse() and item.monster_id == monster_id)
+                             density(item) is not None and density(item) >= lichen_density)
                 return weight + MON.permonst(monster_id + nh.GLYPH_MON_OFF).cwt <= self.character.carrying_capacity
             weight = sum(item.weight() for item in flatten_items(self.inventory.items))
         except Exception:
