@@ -5110,7 +5110,7 @@ class Agent:
                 # The early pack allocator puts lichen ahead of droppable loot.
                 # Do not eat it merely because that loot currently fills the pack.
                 weight = sum(item.weight() for item in flatten_items(self.inventory.items)
-                             if not self.inventory._droppable(item) or
+                             if not self.inventory._droppable(item) or item.equipped or
                              item.is_corpse() and item.monster_id == monster_id)
                 return weight + MON.permonst(monster_id + nh.GLYPH_MON_OFF).cwt <= self.character.carrying_capacity
             weight = sum(item.weight() for item in flatten_items(self.inventory.items))

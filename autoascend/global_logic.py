@@ -86,6 +86,9 @@ class ItemPriority(ItemPriorityBase):
         # items were allocated above; arrange_items drops displaced gear before pickup.
         if self.agent.global_logic.milestone <= Milestone.SOLVE_SOKOBAN and not self.agent.global_logic.dive.diving:
             for item in items:
+                if item.equipped:
+                    add_item(item)
+            for item in items:
                 if item.is_corpse() and item.monster_id == MON.id_from_name('lichen'):
                     add_item(item)
 
