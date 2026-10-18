@@ -94,8 +94,19 @@ class Bot:
         if turn != self._wd_turn:
             self._wd_turn, self._wd_since = turn, now
             return
-        if self._wd_fired or self._steps < 100 or now - self._wd_since < _WATCHDOG_S:
+        if self._wd_fired or self._steps < 100:
             return          # (the first ~100 moves may wait on a cold numba compile)
+        trusted_finished = getattr(self._driver, 'trusted_advisor_finished', None)
+        finished = trusted_finished(now) if callable(trusted_finished) else None
+        if finished is not None:
+            last = getattr(self, '_wd_advisor_finished', None)
+            if last is None or finished > last:
+                self._wd_advisor_finished = finished
+                if finished > self._wd_since:
+                    self._wd_since = finished
+                    return
+        if now - self._wd_since < _WATCHDOG_S:
+            return
         self._wd_fired = True
         try:
             import json

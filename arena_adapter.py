@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import math
 import os
 import queue
 import threading
@@ -12,10 +13,31 @@ from typing import Any
 
 import nle.nethack as nh
 from autoascend import agent as autoascend_agent
+from autoascend import jf_config
 from autoascend import jf_log
 
 _ACTIONS = tuple(nh.ACTIONS)
 _ACTION_TO_INDEX = {int(action): index for index, action in enumerate(_ACTIONS)}
+_ADVISOR_WAIT_MARGIN = 0.5
+
+
+def _finite_nonnegative(value):
+    return (not isinstance(value, bool) and isinstance(value, (int, float))
+            and math.isfinite(value) and value >= 0)
+
+
+def _positive_finite(value):
+    return (not isinstance(value, bool) and isinstance(value, (int, float))
+            and math.isfinite(value) and value > 0)
+
+
+def _deepseek_advisor_enabled():
+    return getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
+
+
+def _configured_advisor_timeout():
+    value = getattr(jf_config, 'DEEPSEEK_TIMEOUT', None)
+    return float(value) if _positive_finite(value) else None
 
 
 class AgentHang(autoascend_agent.AgentPanic):
@@ -144,6 +166,9 @@ class AutoAscendDriver:
         self._sent_first_action = False
         self._restarts = 0
         self._fallback_action = _ACTION_TO_INDEX[int(autoascend_agent.A.Command.ESC)]
+        self._advisor_wait_total = 0.0
+        self._advisor_wait_agent = None
+        self._advisor_wait_seen = 0.0
 
     def reset(self, initial_observation: Mapping[str, Any]) -> None:
         del initial_observation
@@ -151,6 +176,9 @@ class AutoAscendDriver:
         self._restarts = 0
         self._episode_start = time.monotonic()
         self._gave_up = False
+        self._advisor_wait_total = 0.0
+        self._advisor_wait_agent = None
+        self._advisor_wait_seen = 0.0
         self._start(fresh_game=True)
 
     def _start(self, fresh_game: bool) -> None:
@@ -176,6 +204,66 @@ class AutoAscendDriver:
         self._restarts += 1
         self._start(fresh_game=False)
 
+    def _advisor_wait_seconds(self) -> float:
+        """Cumulative bounded actual DeepSeek request wait for this game."""
+        if not _deepseek_advisor_enabled():
+            return 0.0
+        agent = self._agent
+        if agent is None:
+            return self._advisor_wait_total
+        value = getattr(agent, '_advisor_wait_seconds', 0.0)
+        if not _finite_nonnegative(value):
+            value = 0.0
+        value = float(value)
+        if agent is not self._advisor_wait_agent:
+            self._advisor_wait_agent = agent
+            self._advisor_wait_seen = 0.0
+            self._advisor_wait_total += value
+        elif value > self._advisor_wait_seen:
+            self._advisor_wait_total += value - self._advisor_wait_seen
+        self._advisor_wait_seen = max(self._advisor_wait_seen, value)
+        return self._advisor_wait_total
+
+    def _trusted_advisor_deadline(self, now: float) -> float | None:
+        if not _deepseek_advisor_enabled() or self._agent is None:
+            return None
+        deadline = getattr(self._agent, '_advisor_request_deadline', None)
+        if not _positive_finite(deadline) or deadline <= now:
+            return None
+        timeout = _configured_advisor_timeout()
+        if timeout is None or deadline - now > timeout + _ADVISOR_WAIT_MARGIN:
+            return None
+        return float(deadline)
+
+    def _await_advisor_deadline(self):
+        if not _deepseek_advisor_enabled():
+            return None
+        now = time.monotonic()
+        deadline = self._trusted_advisor_deadline(now)
+        if deadline is None:
+            return None
+        wait = deadline + _ADVISOR_WAIT_MARGIN - now
+        if wait <= 0:
+            return None
+        try:
+            return self._env.next_action_index(timeout=wait)
+        except queue.Empty:
+            return None
+
+    def trusted_advisor_finished(self, now: float) -> float | None:
+        if not _deepseek_advisor_enabled() or self._agent is None:
+            return None
+        if _configured_advisor_timeout() is None:
+            return None
+        if getattr(self._agent, '_advisor_request_deadline', None) is not None:
+            return None
+        finished = getattr(self._agent, '_advisor_request_finished', None)
+        if not _positive_finite(finished):
+            return None
+        if finished > now + _ADVISOR_WAIT_MARGIN:
+            return None
+        return float(finished)
+
     def act(self, observation: Mapping[str, Any]) -> int:
         try:
             return self._act(observation)
@@ -186,7 +274,8 @@ class AutoAscendDriver:
     def _act(self, observation: Mapping[str, Any]) -> int:
         if self._env is None or self._gave_up:
             return self._fallback_action
-        if time.monotonic() - self._episode_start > self.WALL_BUDGET_SECONDS:
+        now = time.monotonic()
+        if now - self._episode_start - self._advisor_wait_seconds() > self.WALL_BUDGET_SECONDS:
             jf_log.log("DRIVER wall-clock budget exhausted: ending the episode")
             self._gave_up = True
             self.close()
@@ -204,6 +293,11 @@ class AutoAscendDriver:
         try:
             action = self._env.next_action_index(timeout=timeout)
         except queue.Empty:
+            advisor_action = self._await_advisor_deadline()
+            if advisor_action is not None:
+                self._sent_first_action = True
+                self._warm = True
+                return advisor_action
             if not self._sent_first_action:
                 return self._fallback_action
             # livelock: interrupt the agent thread and give it a moment to recover

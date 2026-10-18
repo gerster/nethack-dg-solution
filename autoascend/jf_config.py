@@ -628,6 +628,12 @@ ZAPPER_OFFLINE = False        # keep off the 8 lines of a monster seen zapping a
 
 # (2026-10-10) HAIKU_ITEMS: Claude Haiku 5.5 decides item actions in calm moments (autoascend/haiku_items.py)
 HAIKU_ITEMS = False
+ITEM_ADVISOR_PROVIDER = 'anthropic'  # 'deepseek' opt-in; unsupported values fail closed
+DEEPSEEK_MODEL = 'deepseek/deepseek-v4.1-flash-1017'
+DEEPSEEK_REASONING = 'high'
+DEEPSEEK_MAX_TOKENS = 65536  # technical answer limit, not a spend cap
+DEEPSEEK_TIMEOUT = 480       # technical transport timeout, not a spend cap
+DEEPSEEK_HISTORY_BYTES = 2000000
 HAIKU_SELECTIVE = False  # experimental: at most one high-confidence intervention, otherwise none
 HAIKU_ACTION_MENU = False  # experimental: show guard-approved candidate action/letter/bag tuples
 HAIKU_HIGH_VALUE_ONLY = False  # experimental: skip calm detection/light and unneeded drop turns

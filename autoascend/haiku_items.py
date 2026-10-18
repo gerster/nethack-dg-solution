@@ -417,6 +417,10 @@ class HaikuItems:
         self.last_t = -10 ** 9
         self.last_sig = None
         self.client = None
+        self._deepseek_history = []
+        self._deepseek_bound_state = None
+        self._advisor_meta = {}
+        self._advisor_history_evicted = 0
 
     # --- when ---------------------------------------------------------------------------------------------------
     def _inv(self):
@@ -1167,11 +1171,27 @@ class HaikuItems:
 
     # --- ask ----------------------------------------------------------------------------------------------------
     def ask(self):
-        import anthropic
+        provider = getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic')
+        if provider not in ('anthropic', 'deepseek'):
+            self.agent.log(f'HAIKU refused: unsupported item advisor provider {provider!r}')
+            return None
+        if provider == 'anthropic':
+            import anthropic
         a, bl = self.agent, self.agent.blstats
         inv = self._inv()
         self._preparation = None
         self._preparation_refused = None
+        self._advisor_meta = {}
+        self._advisor_history_evicted = 0
+        self._deepseek_bound_state = None
+        pre_state = None
+        if provider == 'deepseek':
+            from .item.consultation import observation_state
+            pre_state = observation_state(a)
+            if not self._calm() or not pre_state.get('available') or \
+                    not pre_state.get('normal_input') or pre_state.get('parsed_inventory_disagreements'):
+                a.log('HAIKU DeepSeek planning refused: unbound or noncalm public state')
+                return None
         if self.calls == 0:
             a.log('HAIKU item strategy doctrine v3: calm preparation counts; compare ID information gain and existing escape coverage')
         self.last_sig, self.last_t = self._sig(), bl.time
@@ -1204,21 +1224,85 @@ class HaikuItems:
             prompt += '\nGuard-approved candidate actions: ' + json.dumps(candidates)
         from .item.consultation import boundary
         prompt += '\nItem consultation boundary: ' + json.dumps(boundary(self, candidates if jf_config.HAIKU_ACTION_MENU else []))
+        if provider == 'deepseek':
+            prompt += '\nNewest public observation_state (authoritative; supersedes older history): ' + json.dumps(pre_state)
+            try:
+                from .public_snapshot import environment_snapshot, snapshot_prompt
+                prompt += snapshot_prompt(environment_snapshot(a))
+            except Exception as error:  # noqa: BLE001
+                a.log(f'HAIKU DeepSeek public snapshot unavailable: {type(error).__name__}')
+            if self._deepseek_history:
+                prompt += '\nEarlier exchanges are historical public observations; newest facts in this message supersede them.'
         self._system_text = cached_system()
         if self.client is None:
-            self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
+            if provider == 'anthropic':
+                self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
+            else:
+                try:
+                    from .deepseek_advisor import DeepSeekClient
+                    self.client = DeepSeekClient()
+                except Exception as error:  # noqa: BLE001
+                    a.log(f'HAIKU DeepSeek config refused: {type(error).__name__}')
+                    return None
+        messages = [{'role': 'user', 'content': prompt}]
+        history = []
+        if provider == 'deepseek':
+            history = list(getattr(self, '_deepseek_history', []))
+            limit = getattr(jf_config, 'DEEPSEEK_HISTORY_BYTES', 2000000)
+            current = messages[-1]
+            def _history_size(rows):
+                return len(json.dumps(rows, separators=(',', ':')).encode('utf-8'))
+            while history and _history_size(history + [current]) > limit and len(history) >= 2:
+                history = history[2:]
+                self._advisor_history_evicted += 1
+            if self._advisor_history_evicted:
+                a.log(f'HAIKU DeepSeek history evicted {self._advisor_history_evicted} complete pairs')
+            messages = history + [current]
         t0 = time.time()
+        request_start = None
+        request_bound = None
+        if provider == 'deepseek':
+            request_start = time.monotonic()
+            request_bound = getattr(self.client, 'timeout',
+                                    getattr(jf_config, 'DEEPSEEK_TIMEOUT', 0.0))
+            a._advisor_request_deadline = request_start + request_bound
         try:
             r = self.client.messages.create(
                 **self._request_options(3000),
                 system=[{'type': 'text', 'text': self._system_text, 'cache_control': {'type': 'ephemeral'}}],
-                messages=[{'role': 'user', 'content': prompt}])
+                messages=messages)
         except Exception as e:  # noqa: BLE001
+            self._advisor_meta = getattr(e, 'metadata', None) or {'status': type(e).__name__}
             self._record_decision(prompt, None, None)
             a.log(f'HAIKU call failed: {type(e).__name__}: {str(e)[:120]}')
             return None
+        finally:
+            if provider == 'deepseek':
+                finished = time.monotonic()
+                try:
+                    bound = float(request_bound)
+                    if not (0.0 < bound < float('inf')):
+                        bound = float(getattr(jf_config, 'DEEPSEEK_TIMEOUT', 0.0))
+                    elapsed = max(0.0, finished - request_start)
+                    contribution = min(elapsed, bound + 0.5) if bound > 0.0 else 0.0
+                    previous = float(getattr(a, '_advisor_wait_seconds', 0.0))
+                    if not (0.0 <= previous < float('inf')):
+                        previous = 0.0
+                    a._advisor_wait_seconds = previous + contribution
+                except (TypeError, ValueError):
+                    pass
+                finally:
+                    a._advisor_request_deadline = None
+                    a._advisor_request_finished = finished
+        if provider == 'deepseek':
+            self._advisor_meta = getattr(r, 'metadata', None) or {}
         self._log_usage(r, t0)
         text = ''.join(b.text for b in r.content if b.type == 'text')
+        if provider == 'deepseek' and observation_state(a) != pre_state:
+            self._advisor_meta = dict(self._advisor_meta, status='binding_refused')
+            self._record_decision(prompt, None, text)
+            a.log('HAIKU DeepSeek plan refused: public observation changed during request')
+            return None
         try:
             decoded = self._decode_action_response(text)
             plan = decoded.get('actions', [])
@@ -1229,6 +1313,16 @@ class HaikuItems:
             a.log(f'HAIKU unparsed: {text[-200:]!r}')
             return None
         self._preparation, self._preparation_refused = self._validate_preparation(decoded.get('preparation'), plan, candidates if jf_config.HAIKU_ACTION_MENU else [])
+        if provider == 'deepseek':
+            self._deepseek_bound_state = pre_state
+            combined = history + [{'role': 'user', 'content': prompt},
+                                  {'role': 'assistant', 'content': text}]
+            while len(combined) > 2 and _history_size(combined) > limit:
+                combined = combined[2:]
+                self._advisor_history_evicted += 1
+            if self._advisor_history_evicted:
+                a.log(f'HAIKU DeepSeek history evicted {self._advisor_history_evicted} complete pairs')
+            self._deepseek_history = combined
         self._record_decision(prompt, plan, text)
         a.log(f'HAIKU plan ({time.time() - t0:.1f}s): ' +
               '; '.join(f"{p.get('action')} {p.get('letter')} ({str(p.get('why', ''))[:60]})" for p in plan))
@@ -1284,6 +1378,21 @@ class HaikuItems:
 
     @staticmethod
     def _request_options(max_tokens):
+        provider = getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic')
+        if provider == 'deepseek':
+            model = getattr(jf_config, 'DEEPSEEK_MODEL', None)
+            reasoning = getattr(jf_config, 'DEEPSEEK_REASONING', None)
+            deepseek_tokens = getattr(jf_config, 'DEEPSEEK_MAX_TOKENS', None)
+            if not isinstance(model, str) or not model:
+                raise ValueError('unsupported DeepSeek model')
+            if reasoning not in ('low', 'medium', 'high', 'xhigh', 'max'):
+                raise ValueError(f'unsupported DeepSeek reasoning: {reasoning!r}')
+            if not isinstance(deepseek_tokens, int) or isinstance(deepseek_tokens, bool) or deepseek_tokens <= 0:
+                raise ValueError('invalid DeepSeek max tokens')
+            return {'model': model, 'max_tokens': deepseek_tokens,
+                    'reasoning': {'effort': reasoning}}
+        if provider != 'anthropic':
+            raise ValueError(f'unsupported item advisor provider: {provider!r}')
         effort = jf_config.HAIKU_EFFORT
         if effort not in ('low', 'medium', 'high', 'xhigh', 'max'):
             raise ValueError(f'unsupported Haiku effort: {effort!r}')
@@ -1311,15 +1420,30 @@ class HaikuItems:
         try:
             path = os.path.join(os.environ.get('JF_LOG_DIR', '.'), f'item-decisions-{os.getpid()}.jsonl')
             with open(path, 'a') as f:
-                record = {'schema': 1, 't': int(self.agent.blstats.time), 'call': self.calls,
-                                    'model': jf_config.HAIKU_MODEL,
-                                    'effort': jf_config.HAIKU_EFFORT,
-                                    'thinking': 'disabled' if jf_config.HAIKU_NO_THINKING else 'adaptive',
-                                    'system_sha256': hashlib.sha256(self.__dict__.get('_system_text', SYSTEM).encode()).hexdigest(),
-                                    'menu_rng_unchanged': self.__dict__.get('_menu_rng_unchanged'),
-                                    'prompt': prompt, 'actions': plan, 'response': response,
-                                    'preparation': self.__dict__.get('_preparation'),
-                                    'preparation_refused': self.__dict__.get('_preparation_refused')}
+                base = {'schema': 1, 't': int(self.agent.blstats.time), 'call': self.calls,
+                        'system_sha256': hashlib.sha256(self.__dict__.get('_system_text', SYSTEM).encode()).hexdigest(),
+                        'menu_rng_unchanged': self.__dict__.get('_menu_rng_unchanged'),
+                        'prompt': prompt, 'actions': plan, 'response': response,
+                        'preparation': self.__dict__.get('_preparation'),
+                        'preparation_refused': self.__dict__.get('_preparation_refused')}
+                if getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek':
+                    meta = getattr(self, '_advisor_meta', {}) or {}
+                    record = dict(base,
+                                  provider=meta.get('provider') or 'UNKNOWN',
+                                  model=meta.get('model') or 'UNKNOWN',
+                                  effort=meta.get('effort') or jf_config.DEEPSEEK_REASONING,
+                                  thinking=jf_config.DEEPSEEK_REASONING,
+                                  response_id=meta.get('id') or 'UNKNOWN',
+                                  stop_reason=meta.get('stop_reason') or 'UNKNOWN',
+                                  transport_status=meta.get('status') or 'UNKNOWN',
+                                  raw_usage=meta.get('raw_usage') or {},
+                                  advisor_metadata=meta,
+                                  timeout=meta.get('timeout'),
+                                  history_evicted=getattr(self, '_advisor_history_evicted', 0))
+                else:
+                    record = dict(base, model=jf_config.HAIKU_MODEL,
+                                  effort=jf_config.HAIKU_EFFORT,
+                                  thinking='disabled' if jf_config.HAIKU_NO_THINKING else 'adaptive')
                 from .item.consultation import observation_state
                 record['native_public_state'] = observation_state(self.agent)
                 if jf_config.HAIKU_ENV_SNAPSHOT:
@@ -1334,15 +1458,33 @@ class HaikuItems:
 
     def _log_usage(self, r, t0, kind='plan'):
         a = self.agent
-        u = r.usage
+        u = getattr(r, 'usage', None)
+        if getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek':
+            meta = getattr(self, '_advisor_meta', {}) or {}
+            record = {'t': int(a.blstats.time), 'kind': kind, 'secs': round(time.time() - t0, 2),
+                      'provider': meta.get('provider') or getattr(r, 'provider', 'UNKNOWN'),
+                      'model': meta.get('model') or getattr(r, 'model', 'UNKNOWN'),
+                      'effort': meta.get('effort') or jf_config.DEEPSEEK_REASONING,
+                      'thinking': jf_config.DEEPSEEK_REASONING,
+                      'stop_reason': getattr(r, 'stop_reason', None) or meta.get('stop_reason') or 'UNKNOWN',
+                      'response_id': meta.get('id') or getattr(r, 'id', 'UNKNOWN'),
+                      'in': getattr(u, 'input_tokens', None),
+                      'out': getattr(u, 'output_tokens', None),
+                      'cache_read': getattr(u, 'cache_read_input_tokens', None),
+                      'cache_write': getattr(u, 'cache_creation_input_tokens', None),
+                      'raw_usage': meta.get('raw_usage') or {},
+                      'advisor_metadata': meta,
+                      'timeout': meta.get('timeout')}
+        else:
+            record = {'t': int(a.blstats.time), 'kind': kind, 'secs': round(time.time() - t0, 2), 'in': u.input_tokens,
+                      'effort': jf_config.HAIKU_EFFORT,
+                      'thinking': 'disabled' if jf_config.HAIKU_NO_THINKING else 'adaptive',
+                      'stop_reason': getattr(r, 'stop_reason', None),
+                      'out': u.output_tokens, 'cache_read': u.cache_read_input_tokens or 0,
+                      'cache_write': u.cache_creation_input_tokens or 0}
         try:
             with open(os.path.join(os.environ.get('JF_LOG_DIR', '.'), f'haiku-{os.getpid()}.jsonl'), 'a') as f:
-                f.write(json.dumps({'t': int(a.blstats.time), 'kind': kind, 'secs': round(time.time() - t0, 2), 'in': u.input_tokens,
-                                    'effort': jf_config.HAIKU_EFFORT,
-                                    'thinking': 'disabled' if jf_config.HAIKU_NO_THINKING else 'adaptive',
-                                    'stop_reason': getattr(r, 'stop_reason', None),
-                                    'out': u.output_tokens, 'cache_read': u.cache_read_input_tokens or 0,
-                                    'cache_write': u.cache_creation_input_tokens or 0}) + '\n')
+                f.write(json.dumps(record) + '\n')
         except OSError:
             pass
 
@@ -1750,6 +1892,11 @@ class HaikuItems:
             q = next((f for f in self.FOLLOW_UPS if f in msg), None)
             if q is None:
                 return
+            provider = getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic')
+            if provider not in ('anthropic', 'deepseek'):
+                a.log('HAIKU follow-up refused: unsupported item advisor provider')
+                a.step(A.Command.ESC)
+                return
             inv = self._inv()
             prompt = (f"The game asks: {msg.strip()!r}\nInventory:\n" + '\n'.join(f'{l} - {x}' for l, x in inv) +
                       f"\nDlvl {a.blstats.depth}, XL {a.blstats.experience_level}.\nTask: scroll follow-up.")
@@ -1764,21 +1911,58 @@ class HaikuItems:
                 a.log('HAIKU follow-up refused: call cap reached')
                 a.step(A.Command.ESC)
                 return
+            if provider == 'deepseek' and self.client is None:
+                try:
+                    from .deepseek_advisor import DeepSeekClient
+                    self.client = DeepSeekClient()
+                except Exception as error:  # noqa: BLE001
+                    a.log(f'HAIKU follow-up refused: DeepSeek config {type(error).__name__}')
+                    a.step(A.Command.ESC)
+                    return
             self.calls += 1
             t0 = time.time()
+            request_start = None
+            request_bound = None
+            if provider == 'deepseek':
+                request_start = time.monotonic()
+                request_bound = getattr(self.client, 'timeout',
+                                        getattr(jf_config, 'DEEPSEEK_TIMEOUT', 0.0))
+                a._advisor_request_deadline = request_start + request_bound
             try:
                 r = self.client.messages.create(**self._request_options(2000),
                                                 system=[{'type': 'text', 'text': cached_system(),
                                                          'cache_control': {'type': 'ephemeral'}}],
                                                 messages=[{'role': 'user', 'content': prompt}])
+                if provider == 'deepseek':
+                    self._advisor_meta = getattr(r, 'metadata', None) or {}
                 self._log_usage(r, t0, 'follow_up')
                 text = ''.join(b.text for b in r.content if b.type == 'text')
                 ans = self._decode_json_response(text).get('answer')
                 if not isinstance(ans, str) or not 1 <= len(ans) <= 40 or any(ord(c) < 32 for c in ans):
                     ans = None
             except Exception as e:  # noqa: BLE001
+                if provider == 'deepseek':
+                    self._advisor_meta = getattr(e, 'metadata', None) or {'status': type(e).__name__}
                 a.log(f'HAIKU follow-up failed: {type(e).__name__}')
                 ans = None
+            finally:
+                if provider == 'deepseek':
+                    finished = time.monotonic()
+                    try:
+                        bound = float(request_bound)
+                        if not (0.0 < bound < float('inf')):
+                            bound = float(getattr(jf_config, 'DEEPSEEK_TIMEOUT', 0.0))
+                        elapsed = max(0.0, finished - request_start)
+                        contribution = min(elapsed, bound + 0.5) if bound > 0.0 else 0.0
+                        previous = float(getattr(a, '_advisor_wait_seconds', 0.0))
+                        if not (0.0 <= previous < float('inf')):
+                            previous = 0.0
+                        a._advisor_wait_seconds = previous + contribution
+                    except (TypeError, ValueError):
+                        pass
+                    finally:
+                        a._advisor_request_deadline = None
+                        a._advisor_request_finished = finished
             a.log(f'HAIKU follow-up {msg.strip()[:60]!r} -> {ans!r}')
             if ans and q == 'What do you want to charge?':
                 target = self._peek(ans) if re.fullmatch(r'[A-Za-z]', ans) else None
@@ -1836,6 +2020,14 @@ class HaikuItems:
         from nle.nethack import actions as A
         a = self.agent
         did = 0
+        if getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek':
+            bound = getattr(self, '_deepseek_bound_state', None)
+            from .item.consultation import observation_state
+            if bound is None or not self._calm() or observation_state(a) != bound:
+                a.log('HAIKU DeepSeek handback: first execution boundary unbound, stale or noncalm')
+                self._deepseek_bound_state = None
+                return 0
+            self._deepseek_bound_state = None
         for index, p in enumerate(plan[:1 if jf_config.HAIKU_SELECTIVE else 8]):
             if index and not self._calm():
                 a.log('HAIKU handback: situation no longer calm; remaining actions abandoned')
