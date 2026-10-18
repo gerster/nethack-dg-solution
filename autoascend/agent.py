@@ -4376,7 +4376,15 @@ class Agent:
                 self.log(f'UNSTICK praying for the cursed {worn.text!r}')
                 self._pray_reason = 'cursed blindfold'
                 self.pray()
-            return
+                # pray.c:463-465,501-511 uncurses but does not remove the tool.
+                # Finish the public-confirmed recovery before the 50-turn retry.
+                self.inventory.items.update(force=True)
+                worn = next((i for i in self.inventory.items if i.objs and
+                             i.objs[0].name in self._FEYE_TOOLS and i.equipped), None)
+                if worn is None or worn.status not in (Item.UNCURSED, Item.BLESSED):
+                    return
+            else:
+                return
         letter = self.inventory.items.get_letter(worn)
 
         def remove():
