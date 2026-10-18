@@ -3006,6 +3006,7 @@ class Agent:
     def _engrave_impl(self, text):
         assert '\r' not in text
         ret = False
+        self._last_engrave_material_refusal = None
         def refresh_engraving():
             # invent.c:3567,3573-3585: ':' takes a turn while blind.
             # Don't spend an extra attacked turn inside this atomic action
@@ -3065,6 +3066,12 @@ class Agent:
                 yield 'n'
             while self._observation['misc'][2]:
                 yield ' '
+            # engrave.c:974-980: dust cannot replace an ENGRAVE/BURN message.
+            # This is a completed command, not a bad surface/input transaction.
+            if 'You cannot wipe out the message that is' in self.single_message:
+                self._last_engrave_material_refusal = (
+                    self.current_level().key(), int(self.blstats.y), int(self.blstats.x))
+                return
             if 'What do you want to write in the dust here?' not in self.single_message:
                 self._forbidden_engrave_position = (self.blstats.y, self.blstats.x)
                 yield A.Command.ESC

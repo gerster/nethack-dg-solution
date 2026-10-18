@@ -2099,6 +2099,8 @@ class DiveLogic:
         engraving = (agent.inventory.engraving_below_me or '').lower()
         if engraving != 'elbereth':
             self._hold_squares.discard(here)
+            if getattr(self, '_durable_hold_square', None) == here:
+                self._durable_hold_square = None
             yield False
         # the holds themselves run above us; don't undo a shelter that is about to be needed again
         if bl.hunger_state >= Hunger.WEAK or bl.hitpoints < ELBERETH_REST_UNTIL * bl.max_hitpoints or \
@@ -2113,10 +2115,57 @@ class DiveLogic:
             # (bug fix 2026-09-30) not with a fast killer about (dbg127 s10307: wiped at 80/89 = 90%, the vigil's cap,
             # 11 turns later the leocrotta took 71 -> 0 in two turns)
             yield False
+        durable = getattr(self, '_durable_hold_square', None) == here
+        if durable and self._hold_exit_square() is None:
+            # Let ordinary exploration choose its next action rather than
+            # repeatedly try an impossible dust overwrite or claim release.
+            yield False
         yield True
-        self._hold_squares.discard(here)
-        agent.log(f'HOLD over: wiping our Elbereth at {here[1:]}')
-        agent.engrave('x')
+        if not durable:
+            agent.log(f'HOLD over: wiping our Elbereth at {here[1:]}')
+            agent.engrave('x')
+            if (agent.current_level().key(), agent.blstats.y, agent.blstats.x) != here:
+                self._hold_squares.discard(here)
+                return
+            if agent.character.prop.blind or any(agent.last_observation['misc']):
+                return  # deferred/unfinished floor verification is UNKNOWN
+            if (agent.inventory.engraving_below_me or '').lower() != 'elbereth':
+                self._hold_squares.discard(here)
+                return
+            if getattr(agent, '_last_engrave_material_refusal', None) != here:
+                return
+            self._durable_hold_square = here
+        # Recheck protection needs after the failed overwrite's actual turn.
+        bl = agent.blstats
+        if bl.hunger_state >= Hunger.WEAK or bl.hitpoints < ELBERETH_REST_UNTIL * bl.max_hitpoints or \
+                agent.hostile_near(3):
+            return
+        fk = getattr(self, '_fast_hostile_seen', None)
+        if fk is not None and bl.time - fk[0] <= 40 and fk[1] in jf_config.WIPE_FAST_NAMES:
+            return
+        step = self._hold_exit_square()
+        if step is None:
+            return
+        agent.log(f'HOLD over: leaving durable Elbereth at {here[1:]} via {step}')
+        agent.move(*step)
+        if agent.current_level().key() == here[0] and (agent.blstats.y, agent.blstats.x) == step:
+            self._hold_squares.discard(here)
+            self._durable_hold_square = None
+
+    def _hold_exit_square(self):
+        """One existing BFS edge onto previously visited, currently clear floor."""
+        agent = self.agent
+        if any(agent.last_observation['misc']) or int(agent.blstats.prop_mask) & (
+                nh.BL_MASK_BLIND | nh.BL_MASK_STUN | nh.BL_MASK_CONF | nh.BL_MASK_HALLU):
+            return None
+        level = agent.current_level()
+        distances = agent.bfs()
+        floor = G.FLOOR | G.STAIR_UP | G.STAIR_DOWN
+        for step in agent.neighbors(agent.blstats.y, agent.blstats.x, shuffle=False):
+            if distances[step] == 1 and level.was_on[step] and not level.shop_interior[step] and \
+                    agent.glyphs[step] in floor and level.objects[step] not in G.TRAPS:
+                return step
+        return None
 
     def _fast_hp_loss(self):
         bl = self.agent.blstats
