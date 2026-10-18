@@ -2171,7 +2171,78 @@ class Inventory:
                 score = nutrition / unit - dis[y, x] / 1000
                 if best is None or score > best[0]:
                     best = (score, int(y), int(x), item.object.name, unit)
+        # A far-look describes the visible top item, not the complete pile.
+        # Keep these offers separate from level.items, which is an underfoot
+        # pile cache (pager.c:224-235; shk.c:2008-2016).
+        bl = self.agent.blstats
+        for (key, y, x), offer in self.__dict__.get('_shop_food_offers', {}).items():
+            if (key != level.key() or dis[y, x] < 0 or not level.shop_interior[y, x]
+                    or int(self.agent.glyphs[y, x]) != offer['glyph']
+                    or offer['context'] != (int(bl.hunger_state), int(bl.charisma))
+                    or not 0 <= int(bl.time) - offer['t'] < 100):
+                continue
+            item = offer['item']
+            unit = item.price / max(1, item.count or 1)
+            if unit > gold:
+                continue
+            score = self.BUY_FOOD_NUTRITION[item.object.name] / unit - dis[y, x] / 1000
+            if best is None or score > best[0]:
+                best = (score, int(y), int(x), item.object.name, unit)
         return best
+
+    def _unvisited_shop_food_target(self, dis):
+        """Select an adjacent visible food appearance without probing the UI."""
+        a = self.agent
+        bl, level = a.blstats, a.current_level()
+        if (a.character.prop.blind or a.character.prop.hallu
+                or not level.shop_interior[bl.y, bl.x]):
+            return None
+        attempts = self.__dict__.get('_shop_food_offer_attempts', {})
+        for y, x in a.neighbors(bl.y, bl.x, shuffle=False):
+            glyph = int(a.glyphs[y, x])
+            if (glyph not in G.NORMAL_OBJECTS or dis[y, x] < 0
+                    or not level.shop_interior[y, x]
+                    or int(level.shop_type[y, x]) not in self._FOOD_SHOPS
+                    or ord(nh.objclass(nh.glyph_to_obj(glyph)).oc_class) != nh.FOOD_CLASS):
+                continue
+            if any(i.glyphs and glyph in i.glyphs and i.price
+                   for i in (level.items[y, x] or [])):
+                continue
+            key = (level.key(), int(y), int(x), glyph,
+                   int(bl.hunger_state), int(bl.charisma))
+            if attempts.get(key, -1000) + 100 > bl.time:
+                continue
+            return int(y), int(x), glyph, key
+        return None
+
+    def _inspect_shop_food_offer(self, target):
+        """Bind a public top-item quote; never walk or fill the pile cache."""
+        a, level = self.agent, self.agent.current_level()
+        y, x, glyph, key = target
+        if (level.key() != key[0] or max(abs(y - a.blstats.y), abs(x - a.blstats.x)) > 1
+                or a.character.prop.blind or a.character.prop.hallu
+                or not level.shop_interior[a.blstats.y, a.blstats.x]
+                or not level.shop_interior[y, x] or int(a.glyphs[y, x]) != glyph):
+            return False
+        self.__dict__.setdefault('_shop_food_offer_attempts', {})[key] = int(a.blstats.time)
+        quote = self.item_manager.shop_quote_text(a.farlook(y, x))
+        if (quote is None or a.current_level() is not level
+                or int(a.glyphs[y, x]) != glyph):
+            return False
+        try:
+            item = self.item_manager.get_item_from_text(quote, glyph=glyph, position=(y, x))
+        except (TruncatedItemText, ValueError):
+            return False
+        if (not item.is_unambiguous() or glyph not in item.glyphs or item.shop_status != Item.FOR_SALE
+                or item.object.name not in self.BUY_FOOD_NUTRITION or not item.price):
+            return False
+        context = (int(a.blstats.hunger_state), int(a.blstats.charisma))
+        if context != key[-2:]:
+            return False
+        self.__dict__.setdefault('_shop_food_offers', {})[(level.key(), y, x)] = dict(
+            item=item, glyph=glyph, context=context, t=int(a.blstats.time))
+        a.log(f'SHOP food offer inspected remotely at {(y, x)}: {quote!r}; pile remains uninspected')
+        return True
 
     def pay_or_drop_unpaid(self):
         """Never walk off with unpaid goods: pay (one item on the bill: '... for N zorkmids.  Pay? [yn]',
@@ -2669,6 +2740,12 @@ class Inventory:
                 yield True
                 self._refresh_food_quote(refresh)
                 return  # reconsider purchase with fresh evidence on the next strategy pass
+        if target is None and jf_config.SHOP_FOOD_LOOK:
+            discovery = self._unvisited_shop_food_target(dis)
+            if discovery is not None:
+                yield True
+                self._inspect_shop_food_offer(discovery)
+                return
         if target is None and jf_config.SHOP_FOOD_LOOK and self.carried_nutrition() < 1500 and bl.gold >= 20:
             # Inspect the nearest known unpriced food (30 squares per level at most).
             # Try a bound public far-look quote before walking onto merchandise.
@@ -2714,7 +2791,12 @@ class Inventory:
                 return
         items = [i for i in self.items_below_me
                  if i.shop_status == Item.FOR_SALE and i.is_unambiguous() and i.object.name == name]
-        if not items:
+        if agent.current_level() is not level or not items:
+            return
+        # Arrival may cross a hunger/price boundary. Buy only what the current
+        # underfoot quote says we can pay for, not the earlier remote offer.
+        price = items[0].price / max(1, items[0].count or 1) if items[0].price else None
+        if not price or price > agent.blstats.gold:
             return
         agent.log(f'SHOP buying {name} for {price} (gold {bl.gold})')
         self.pickup(items[0], 1)
