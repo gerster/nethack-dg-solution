@@ -1319,7 +1319,18 @@ class Agent:
                     if jf_config.CORPSE_GLYPH_CHECK and self.glyphs[y, x] != corpse_glyph:
                         continue
                     if all(map(lambda item: item.is_corpse() and item.monster_id != monster_id, level.items[y, x])):
-                        level.corpses_to_eat[y, x][monster_id] = self.blstats.time
+                        # A kill need not leave a corpse; the displayed body can
+                        # be an older one hidden under the victim. Cached items
+                        # can be empty/stale, so preserve even an unknown age.
+                        # eat.c:1609-1635; mkobj.c:1193-1199 decay is variable.
+                        remembered = level.corpses_to_eat[y, x].setdefault(monster_id, self.blstats.time)
+                        if remembered != self.blstats.time and os.environ.get('JF_PACK_FOOD_TRACE') == '1':
+                            try:
+                                self.log(f'CORPSE age preserved direct species={mname!r} '
+                                         f'pos=({int(y)},{int(x)}) creation={int(remembered)} '
+                                         f'now={int(self.blstats.time)}')
+                            except Exception:
+                                self._corpse_age_trace_error = True
                         recorded.append((int(y), int(x)))
                 # tour only: the dive's eating is dive-safety's (the first food arm's dives did worse)
                 if jf_config.CORPSE_TRACK and not self.global_logic.dive.diving:
@@ -1349,7 +1360,6 @@ class Agent:
 
     _DIRS = {'n': (-1, 0), 's': (1, 0), 'e': (0, 1), 'w': (0, -1),
              'ne': (-1, 1), 'nw': (-1, -1), 'se': (1, 1), 'sw': (1, -1)}
-    CORPSE_ROT_AGE = 250   # corpses rot away by then (mkobj.c start_corpse_timeout): older records are stale
 
     def _track_kill_positions(self, mname, level, recorded_now):
         """CORPSE_TRACK: kill squares the glyph-disappearance test above misses. In two jf14 grinds 27% of the
@@ -1357,8 +1367,9 @@ class Agent:
         pack monsters with a same-kind neighbour; a remembered non-corpse item on the square), and a corpse
         of unknown age is never eaten: 47 of the 125 edible corpses we stood on had no age, and the pet ate
         most of them. Sources here: our last attack's target square / the first square of that kind along
-        the throw, and a square whose victim glyph turned into its corpse. An existing record younger than
-        CORPSE_ROT_AGE is kept, so a corpse never looks younger than it may be."""
+        the throw, and a square whose victim glyph turned into its corpse.
+        Decay is variable (mkobj.c:1193-1199), so keep any existing record until public
+        pile inspection clears it; a new kill cannot freshen an older body."""
         glyph = MON.from_name(mname)
         monster_id = glyph - nh.GLYPH_MON_OFF
         corpse_glyph = MON.body_from_name(mname)
@@ -1390,7 +1401,7 @@ class Agent:
             if any(item.is_corpse() and item.monster_id == monster_id for item in level.items[y, x]):
                 continue
             old = level.corpses_to_eat.get((y, x))
-            if old is not None and monster_id in old and self.blstats.time - old[monster_id] < self.CORPSE_ROT_AGE:
+            if old is not None and monster_id in old:
                 continue
             level.corpses_to_eat[y, x][monster_id] = self.blstats.time
             added.append((y, x))
