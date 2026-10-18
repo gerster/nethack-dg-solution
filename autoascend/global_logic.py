@@ -82,6 +82,13 @@ class ItemPriority(ItemPriorityBase):
                 w = (w + 1) // 2  # BAG_OF_HOLDING: inside the bag it weighs half (assumed uncursed)
             remaining_weight -= w
 
+        # Early survival food precedes discretionary loot. Equipped/nondroppable
+        # items were allocated above; arrange_items drops displaced gear before pickup.
+        if self.agent.global_logic.milestone <= Milestone.SOLVE_SOKOBAN and not self.agent.global_logic.dive.diving:
+            for item in items:
+                if item.is_corpse() and item.monster_id == MON.id_from_name('lichen'):
+                    add_item(item)
+
         boh = O.from_name('bag of holding')
         boh_on = jf_config.BAG_OF_HOLDING and not getattr(self.agent, '_boh_cursed', False)
         for item in items:

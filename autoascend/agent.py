@@ -18,7 +18,7 @@ from . import utils
 from .character import Character
 from .exceptions import AgentPanic, AgentFinished, AgentChangeStrategy
 from .exploration_logic import ExplorationLogic
-from .global_logic import GlobalLogic
+from .global_logic import GlobalLogic, Milestone
 from .glyph import MON, C, Hunger, G, SHOP, SS
 from .item import Item, flatten_items
 from .item.inventory import Inventory
@@ -5106,6 +5106,13 @@ class Agent:
         # only if the item priority can keep it (it keeps items in order within character.carrying_capacity):
         # a heavy pack left a jf14 lichen corpse neither picked up nor eaten while we walked over it for 400 turns
         try:
+            if monster_id == MON.id_from_name('lichen') and self.global_logic.milestone <= Milestone.SOLVE_SOKOBAN:
+                # The early pack allocator puts lichen ahead of droppable loot.
+                # Do not eat it merely because that loot currently fills the pack.
+                weight = sum(item.weight() for item in flatten_items(self.inventory.items)
+                             if not self.inventory._droppable(item) or
+                             item.is_corpse() and item.monster_id == monster_id)
+                return weight + MON.permonst(monster_id + nh.GLYPH_MON_OFF).cwt <= self.character.carrying_capacity
             weight = sum(item.weight() for item in flatten_items(self.inventory.items))
         except Exception:
             return False
