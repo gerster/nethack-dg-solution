@@ -1938,6 +1938,9 @@ class Agent:
             return False
         if any(i.category == nh.FOOD_CLASS for i in flatten_items(self.inventory.items)):
             return False
+        below = self.inventory.items_below_me
+        if below is None or any(i.category == nh.FOOD_CLASS for i in flatten_items(below)):
+            return False  # never gamble over known floor food or an unobserved square
         if bl.time - self.last_prayer_turn >= self._faint_prayer_gap():
             return False  # normal hunger rules already cover this interval
         return self.is_safe_to_pray(jf_config.DESPERATE_PRAYER_GAP)
