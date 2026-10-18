@@ -1,4 +1,5 @@
 import difflib
+import json
 import os
 import re
 
@@ -554,6 +555,28 @@ class ExplorationLogic:
                 # select random closest to_explore tile
                 i = self.agent.rng.randint(len(nonzero_y))
                 target_y, target_x = nonzero_y[i], nonzero_x[i]
+
+                if os.environ.get('JF_PACK_FOOD_TRACE') == '1':
+                    try:
+                        bl = self.agent.blstats
+                        trace_level = self.agent.current_level()
+                        self.agent.log('EXPLORE decision ' + json.dumps(dict(
+                            t=int(bl.time), level=list(map(int, trace_level.key())),
+                            position=[int(bl.y), int(bl.x)],
+                            target=[int(target_y), int(target_x)],
+                            public_hunger=int(bl.hunger_state),
+                            public_hp=[int(bl.hitpoints), int(bl.max_hitpoints)],
+                            search_prio_limit=search_prio_limit,
+                            dynamic_search_fallback=bool(dynamic_search_fallback),
+                            reachable_visit_tiles=int(np.count_nonzero(to_visit & (dis != -1))),
+                            reachable_search_tiles=int(np.count_nonzero(to_search & (dis != -1))),
+                            target_is_visit=bool(to_visit[target_y, target_x]),
+                            target_is_search=bool(to_search[target_y, target_x]),
+                            target_search_count=int(trace_level.search_count[target_y, target_x]),
+                            scope='Cached public controller state; no extra BFS, refresh or RNG draw.'),
+                            sort_keys=True))
+                    except Exception:
+                        self.agent._explore_decision_trace_error = True
 
                 with self.agent.env.debug_tiles(to_explore, color=(0, 0, 255, 64)):
                     self.agent.go_to(target_y, target_x, fast=fast_go_to, debug_tiles_args=dict(
