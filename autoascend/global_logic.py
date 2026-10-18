@@ -5546,7 +5546,7 @@ class GlobalLogic:
             # lowest priority: a peaceful dwarf's pick-axe while in the Mines (dive_logic.DWARF_HUNT)
             .preempt(self.agent, [
                 self.dive.hunt_strategy(),
-                self.dive.ditch_pet_strategy(),
+                self.dive.ditch_pet_strategy().repeat(),
                 # a tour-mode pick trip looks for the Mines branch itself (dive_logic.FAST_BRANCH)
                 self.dive.trip_branch_strategy(),
             ])
