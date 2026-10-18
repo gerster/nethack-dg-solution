@@ -45,6 +45,50 @@ def enabled():
         getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
 
 
+def cadence_state(haiku):
+    """Read-only public decision events; no routing, commands or native memory."""
+    agent = haiku.agent
+    bl = agent.blstats
+    return (int(bl.dungeon_number), int(bl.level_number),
+            int(bl.experience_level), int(bl.hunger_state),
+            _current_stair_direction(agent, allow_cached=True), haiku._sig())
+
+
+def intensive_due(haiku):
+    """Called only after the shared call cap and calm-state guards pass."""
+    now = int(haiku.agent.blstats.time)
+    gap = now - haiku.last_t
+    previous = getattr(haiku, '_strategic_cadence_state', None)
+    current = cadence_state(haiku)
+    if previous is None:
+        return gap > 0
+    # A fresh public observation after a bounded action deserves feedback.
+    # Limit consecutive feedback calls so no-progress actions cannot eat the cap.
+    feedback = getattr(haiku, '_strategic_feedback', None)
+    if feedback and now > int(feedback['t']) and \
+            (getattr(haiku, '_strategic_feedback_chain', 0) < 3 or
+             gap >= jf_config.DEEPSEEK_EVENT_GAP):
+        return True
+    # Hungry/weak transitions are decision events, not a 300-turn item timer.
+    if current[3] != previous[3] and current[3] >= 2 and gap >= 1:
+        return True
+    if current != previous and gap >= jf_config.DEEPSEEK_EVENT_GAP:
+        return True
+    return gap >= jf_config.DEEPSEEK_IDLE_GAP
+
+
+def mark_consultation(haiku):
+    haiku._strategic_cadence_state = cadence_state(haiku)
+    if getattr(haiku, '_strategic_feedback', None):
+        chain = getattr(haiku, '_strategic_feedback_chain', 0)
+        if int(haiku.agent.blstats.time) - haiku.last_t >= jf_config.DEEPSEEK_EVENT_GAP:
+            chain = 0
+        haiku._strategic_feedback_chain = chain + 1
+    else:
+        haiku._strategic_feedback_chain = 0
+    haiku._strategic_feedback = None
+
+
 def _canonical(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
@@ -1197,6 +1241,15 @@ def _receipt(haiku, response, status, before, target=None, stop_reason=None,
     }
     if extra:
         record.update(extra)
+    # This receipt contains public observations only. Preserve the actual result,
+    # including refusal/UNKNOWN, rather than implying the requested action worked.
+    haiku._strategic_last_result = record
+    if response.get('decision', {}).get('action') != 'continue_bot':
+        haiku._strategic_feedback = {'t': int(agent.blstats.time)}
+    append_history_event(_history(agent), {
+        't': int(agent.blstats.time), 'kind': 'consultant_action_result',
+        'result': record,
+    })
     _write_receipt(agent, record)
 
 

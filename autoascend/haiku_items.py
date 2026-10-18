@@ -1150,6 +1150,9 @@ class HaikuItems:
             return False
         if not self._calm():
             return False
+        from . import deepseek_strategy
+        if deepseek_strategy.enabled() and jf_config.DEEPSEEK_INTENSIVE:
+            return deepseek_strategy.intensive_due(self)
         sig = self._sig()
         gap = bl.time - self.last_t
         return (sig != self.last_sig and gap >= jf_config.HAIKU_MIN_GAP) or gap >= jf_config.HAIKU_MAX_GAP
@@ -1214,6 +1217,8 @@ class HaikuItems:
                 return None
         if self.calls == 0:
             a.log('HAIKU item strategy doctrine v3: calm preparation counts; compare ID information gain and existing escape coverage')
+        if strategic and jf_config.DEEPSEEK_INTENSIVE:
+            deepseek_strategy.mark_consultation(self)
         self.last_sig, self.last_t = self._sig(), bl.time
         self.calls += 1
         lvl = a.current_level()

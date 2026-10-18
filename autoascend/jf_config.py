@@ -630,6 +630,9 @@ ZAPPER_OFFLINE = False        # keep off the 8 lines of a monster seen zapping a
 HAIKU_ITEMS = False
 ITEM_ADVISOR_PROVIDER = 'anthropic'  # 'deepseek' opt-in; unsupported values fail closed
 DEEPSEEK_STRATEGIC = False  # opt-in strategic consultant; valid only when ITEM_ADVISOR_PROVIDER=deepseek
+DEEPSEEK_INTENSIVE = False  # experimental event-driven consultation, shared calm/cap guards
+DEEPSEEK_EVENT_GAP = 30     # changed inventory/level/XL/stair decision debounce
+DEEPSEEK_IDLE_GAP = 500     # unchanged-state heartbeat; not a food/prayer policy
 DEEPSEEK_MODEL = 'deepseek/deepseek-v4.1-flash-1017'
 DEEPSEEK_REASONING = 'high'
 DEEPSEEK_MAX_TOKENS = 65536  # technical answer limit, not a spend cap
