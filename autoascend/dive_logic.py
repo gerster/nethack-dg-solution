@@ -5816,6 +5816,22 @@ class DiveLogic:
             if acted and agent.blstats.time == before:
                 agent.search(1)  # a refused dig must not spin at one native turn
             return bool(acted)  # no tool / Sokoban: let exploration or the solver act
+        # Reuse the fresh BFS edge masks, as Agent.path already does. A stair
+        # can be adjacent but unreachable because this diagonal is illegal;
+        # forcing it bypassed the >600-load corner rule 600 times in hk446.
+        # NetHack3.6.7 hack.c:675-699,837-844; agent.py:_diagonal_step_ok.
+        if pos[0] != y and pos[1] != x:
+            walkable = getattr(agent, '_bfs_walkable', None)
+            diagonal = getattr(agent, '_bfs_walkable_diagonally', None)
+            if walkable is not None and diagonal is not None:
+                can_squeeze = (agent.inventory.items.total_weight <= 600 and
+                               agent.current_level().dungeon_number != Level.SOKOBAN)
+                if not agent._diagonal_step_ok((walkable, diagonal, can_squeeze), *pos, y, x):
+                    key = (agent.current_level().key(), pos, (y, x))
+                    if getattr(self, '_stair_edge_refusal', None) != key:
+                        agent.log(f'DIVE stair approach yields: BFS refuses diagonal {pos}->{(y, x)}')
+                        self._stair_edge_refusal = key
+                    return False
         agent.move(agent.calc_direction(pos[0], pos[1], y, x))
         return True
 
