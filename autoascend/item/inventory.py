@@ -1055,9 +1055,14 @@ class Inventory:
                             '; eat one? [ynq]' in self.agent.message:
                         # (ours) JF_EAT_FIX: an interrupted meal leaves 'a partly eaten X corpse', which the old
                         # exact text match never offered to finish ('no such food' panics with food on the square)
-                        names = [item.text]
-                        if os.environ.get("JF_EAT_FIX") == "1" and ' partly eaten ' not in item.text:
-                            parts = item.text.split(' ', 1)
+                        # LOOK adds a shop accounting suffix which EAT's
+                        # plain doname prompt omits (objnam.c:1273-1284;
+                        # eat.c:3163-3170). Ownership was checked by the caller;
+                        # normalize only this non-price suffix for matching.
+                        floor_name = re.sub(r' \(no charge\)$', '', item.text)
+                        names = [floor_name]
+                        if os.environ.get("JF_EAT_FIX") == "1" and ' partly eaten ' not in floor_name:
+                            parts = floor_name.split(' ', 1)
                             if len(parts) == 2 and parts[0] in ('a', 'an'):
                                 names.append('a partly eaten ' + parts[1])
                         # (bug fix 2026-09-29) a named corpse ('a kobold corpse named #old here; eat it?' -- global_logic calls old corpses 'old') never matched:
