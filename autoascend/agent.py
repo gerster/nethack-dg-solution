@@ -504,6 +504,13 @@ class Agent:
                 self.log(f'TRACE {action!r} {"/".join(getattr(self.env, "dbg_stack", [])[-6:])} '
                          f'msg={(self.message or "")[:100]!r} '
                          f'obs={obs_hash.hexdigest()[:16]} rng={rng_hash}')
+        if os.environ.get('JF_PACK_FOOD_TRACE') == '1':
+            try:
+                from .item.floor_food_trace import record
+                record(self, action)
+            except Exception:
+                # Diagnostic failures must never interrupt a game.
+                self._floor_food_trace_error = True
         observation, reward, done, info = self.env.step(action)
         observation = {k: v.copy() for k, v in observation.items()}
         self.step_count += 1
