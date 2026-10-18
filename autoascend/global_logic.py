@@ -240,6 +240,12 @@ class ItemPriority(ItemPriorityBase):
                            key=lambda x: -x.nutrition_per_weight() - 1000 * (x.objs[0].name == 'sprig of wolfsbane')):
             add_item(item)
 
+        # Lichen corpses never rot (NetHack 3.6.7 src/eat.c:52-53).
+        # Use the normal food weight/slot budget, not LICHEN_RESERVE as a collection cap.
+        for item in items:
+            if item.is_corpse() and item.monster_id == MON.id_from_name('lichen'):
+                add_item(item)
+
         if jf_config.KEEP_LIZARD:
             # (2026-10-09, doctrine audit gap 2) one lizard corpse is always kept: the stoning cure
             liz = next((i for i in items if i.is_corpse() and i.monster_id == MON.from_name('lizard') - nh.GLYPH_MON_OFF), None)

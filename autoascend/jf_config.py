@@ -261,8 +261,8 @@ CLAIM_MAX_AGE = 15   # 25 tried 2026-09-30 (dev139 vs dev135, fresh seeds): hung
 # eat poisonous corpses (not only when Weak) at HP >= max(POISON_EATS_MIN_HP, 60%) during the tour
 POISON_EATS = False   # (2026-09-30 q12poison vs q11base: same hunger prayers per 1000 turns, games 30% shorter, median depth 5 -> 3: keep off)
 POISON_EATS_MIN_HP = 40
-# carry up to this many lichen/lizard corpses as a food reserve instead of eating them off the floor while not
-# Weak (0: off)
+# Store lichen while not Weak when enabled; normal pack capacity limits collection, not this count.
+# This count still limits the mixed lizard reserve (0: disable floor-meal deferral).
 LICHEN_RESERVE = 0
 # the Dlvl 1 grind ends (DIVE_XL) only fed: Not Hungry within DIVE_FED_GAP turns of the last hunger prayer, or
 # carrying >= DIVE_FED_FOOD nutrition; else it waits for the next hunger prayer (at most DIVE_FED_MAX_WAIT turns)

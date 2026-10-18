@@ -5087,7 +5087,8 @@ class Agent:
                    if item.is_corpse() and item.monster_id in self.RESERVE_CORPSE_IDS)
 
     def reserve_corpse(self, monster_id):
-        """LICHEN_RESERVE: keep a lichen/lizard corpse (they never rot) instead of eating it off the floor while
+        """LICHEN_RESERVE enables storing lichen without a count cap; capacity still governs.
+        Keep a lichen/lizard corpse (they never rot) instead of eating it off the floor while
         not Weak. Eaten at once it only lengthens whatever cycle we are in; carried, eat_from_inventory spends it
         when Weak before a safe prayer gap -- the starved cycles (31% of the base grinds' prayer cycles turned
         Weak 800-899 turns after the last prayer, 26% fainted, and all 9 fainting deaths came in cycles that
@@ -5099,7 +5100,8 @@ class Agent:
             return True
         if not (jf_config.LICHEN_RESERVE and monster_id in self.RESERVE_CORPSE_IDS and
                 self.blstats.hunger_state < Hunger.WEAK and not self.global_logic.dive.diving and
-                self.carried_reserve_corpses() < jf_config.LICHEN_RESERVE):
+                (monster_id == MON.id_from_name('lichen') or
+                 self.carried_reserve_corpses() < jf_config.LICHEN_RESERVE)):
             return False
         # only if the item priority can keep it (it keeps items in order within character.carrying_capacity):
         # a heavy pack left a jf14 lichen corpse neither picked up nor eaten while we walked over it for 400 turns
