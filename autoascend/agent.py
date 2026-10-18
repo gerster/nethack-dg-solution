@@ -2748,6 +2748,38 @@ class Agent:
         self._record_food_search(trace)
         return True
 
+    def _bind_arrival_stair(self, origin, origin_pos, direction):
+        """Bind public reciprocal terrain, not a possibly displaced hero landing.
+
+        NetHack 3.6.7 do.c:1488-1511 places stair arrivals, then
+        do.c:1217-1240,1561-1564 can move the hero one square on collision.
+        An ambiguous or unobserved endpoint remains unbound.
+        """
+        arrival = self.current_level()
+        landing = (int(self.blstats.y), int(self.blstats.x))
+        reciprocal = G.STAIR_UP if direction == '>' else G.STAIR_DOWN
+        self.update_level()
+        if arrival.objects[landing] not in reciprocal:
+            self.check_terrain(force=True)
+        if arrival.objects[landing] in reciprocal:
+            endpoint = landing
+        else:
+            candidates = [(int(y), int(x)) for y, x in
+                          zip(*utils.isin(arrival.objects, reciprocal).nonzero())
+                          if max(abs(int(y) - landing[0]), abs(int(x) - landing[1])) <= 1]
+            endpoint = candidates[0] if len(candidates) == 1 else None
+        old = origin.stair_destination.pop(origin_pos, None)
+        if old is not None and old[0] == arrival.key() and \
+                arrival.stair_destination.get(old[1]) == (origin.key(), origin_pos):
+            del arrival.stair_destination[old[1]]
+        if endpoint is None:
+            self.log(f'STAIR binding unresolved: {origin.key()} {origin_pos} -> {arrival.key()} near {landing}')
+            return
+        origin.stair_destination[origin_pos] = (arrival.key(), endpoint)
+        arrival.stair_destination[endpoint] = (origin.key(), origin_pos)
+        if endpoint != landing:
+            self.log(f'STAIR displaced arrival: landing {landing}, public stair {endpoint}')
+
     def direction(self, y, x=None):
         if x is not None:
             dir = self.calc_direction(self.blstats.y, self.blstats.x, y, x)
@@ -2895,11 +2927,7 @@ class Agent:
             with self.atom_operation():
                 self.direction(dir)
                 assert self.current_level().key() != level.key(), self.message
-                level.stair_destination[expected_y, expected_x] = \
-                    (self.current_level().key(), (self.blstats.y, self.blstats.x))
-                # TODO: one way portals (elemental and astral planes)
-                self.current_level().stair_destination[
-                    (self.blstats.y, self.blstats.x)] = (level.key(), (expected_y, expected_x))
+                self._bind_arrival_stair(level, (expected_y, expected_x), dir)
 
         else:
             from_y, from_x = self.blstats.y, self.blstats.x
