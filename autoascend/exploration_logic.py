@@ -558,6 +558,7 @@ class ExplorationLogic:
 
                 if os.environ.get('JF_PACK_FOOD_TRACE') == '1':
                     try:
+                        from .exploration_trace import capture
                         bl = self.agent.blstats
                         trace_level = self.agent.current_level()
                         self.agent.log('EXPLORE decision ' + json.dumps(dict(
@@ -573,6 +574,7 @@ class ExplorationLogic:
                             target_is_visit=bool(to_visit[target_y, target_x]),
                             target_is_search=bool(to_search[target_y, target_x]),
                             target_search_count=int(trace_level.search_count[target_y, target_x]),
+                            public_controller_snapshot=capture(self.agent, trace_level, dis),
                             scope='Cached public controller state; no extra BFS, refresh or RNG draw.'),
                             sort_keys=True))
                     except Exception:
