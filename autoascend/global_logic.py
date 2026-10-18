@@ -1963,8 +1963,9 @@ class GlobalLogic:
                     agent.blstats.time - getattr(self, '_ring_trial_t', agent.blstats.time) > jf_config.TRIAL_RING_TIMEOUT and \
                     'cursed' not in tr.text.replace('uncursed', ''):
                 # (2026-10-09) a silent trial ring may be regeneration / hunger (eat.c gethungry: +1 nutrition every other
-                # turn): disc99 s10465 wore regeneration 1500 turns, went Weak twice, prayed it away, died. The rings worth
-                # a trial announce themselves at once; the silent ones are the sink's job
+                # turn): disc99 s10465 wore regeneration 1500 turns, went Weak twice, prayed it away, died.
+                # Silence does not mean useless: slow digestion is also silent. Coarse Normal hunger
+                # for300turns cannot identify it; explicit identification remains needed before retention.
                 yield True
                 self._remove_ring(tr, f'trial ring silent for {jf_config.TRIAL_RING_TIMEOUT} turns')
                 self._ring_rejected.add(trial)
