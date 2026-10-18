@@ -5577,8 +5577,7 @@ class GlobalLogic:
                 .condition(lambda: jf_config.DIVE_EAT and self.dive.diving and not self.agent.prayer_failed and
                            self.agent.blstats.hunger_state >= Hunger.HUNGRY and
                            self.dive.edible_corpse_within(jf_config.DIVE_EAT_RADIUS)),
-                self.agent.eat_staple_from_ground()
-                .condition(lambda: self.agent.blstats.hunger_state == Hunger.HUNGRY),
+                self.agent.eat_staple_from_ground(),
                 self.agent.eat_from_inventory().every(5),
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
@@ -5715,11 +5714,6 @@ class GlobalLogic:
                 self.agent.critical_healing(),
                 self.agent.blind_combat_escape(),
                 self.agent.unihorn(),
-                # Full-HP, calm, owned underfoot food must precede the faint
-                # hold and hunger-only prayer. Reuse its existing safety guard;
-                # Hungry travel retains the original lower-priority hook.
-                self.agent.eat_staple_from_ground()
-                .condition(lambda: self.agent.blstats.hunger_state in (Hunger.WEAK, Hunger.FAINTING)),
                 self.agent.emergency_strategy(),
                 # At critical HP the existing healing/deadly-status response
                 # must precede another unseen-threat engraving (seed34128).
