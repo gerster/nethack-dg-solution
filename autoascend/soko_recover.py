@@ -14,6 +14,7 @@ import time
 from .glyph import SS
 from . import sokorecover
 from . import jf_config
+from .exceptions import AgentPanic, AgentChangeStrategy, AgentFinished
 
 KEY = {'h': (0, -1), 'l': (0, 1), 'k': (-1, 0), 'j': (1, 0), 'y': (-1, -1), 'u': (-1, 1), 'b': (1, -1), 'n': (1, 1)}
 PITS = frozenset({SS.S_pit, SS.S_spiked_pit})
@@ -203,6 +204,10 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
                                  memory_mb=1536 if long_ else 1024)
         try:
             r = sokorecover.solve(obs, lim)
+        except (AgentPanic, AgentChangeStrategy, AgentFinished):
+            # arena_adapter.AgentHang is an AgentPanic: preserve scheduler recovery,
+            # not a solver "no plan" verdict (agent.py handle_exception).
+            raise
         except Exception as e:      # never let the solver take the game down
             log(f'SOKO RECOVER error {type(e).__name__}: {e}')
             return None
@@ -237,6 +242,8 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
                                                               memory_mb=1536))
     except _DetDone:
         pass
+    except (AgentPanic, AgentChangeStrategy, AgentFinished):
+        raise
     except Exception as e:      # never let the solver take the game down
         log(f'SOKO RECOVER error {type(e).__name__}: {e}')
         return None
