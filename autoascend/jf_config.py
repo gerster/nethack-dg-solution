@@ -261,6 +261,8 @@ CORPSE_TRACK = True
 CLAIM_CORPSES = True
 CLAIM_DIST = 3
 CLAIM_MAX_AGE = 15   # 25 tried 2026-09-30 (dev139 vs dev135, fresh seeds): hunger prayers 0.36 -> 0.43/1k, Sokoban entries 8 -> 5; kept 15
+# Experimental ownership handoff; keeps existing corpse rules and eye safety.
+PASSIVE_EYE_CORPSE_CLAIM = False
 # eat poisonous corpses (not only when Weak) at HP >= max(POISON_EATS_MIN_HP, 60%) during the tour
 POISON_EATS = False   # (2026-09-30 q12poison vs q11base: same hunger prayers per 1000 turns, games 30% shorter, median depth 5 -> 3: keep off)
 POISON_EATS_MIN_HP = 40

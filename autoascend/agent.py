@@ -4052,6 +4052,48 @@ class Agent:
                     self.log(f'FIGHT letting go of {"passive " if passive else "unreached "}{mon.mname} at {(int(y), int(x))} '
                              f'after {bl.time - ent[0]} turns in view{track_note}')
 
+    def _passive_eye_corpse_ready(self):
+        """Public, query-free admission to the existing fresh-corpse service.
+
+        Floating eyes have no active attack; their gaze is a melee passive
+        (NetHack3.6.7 uhitm.c:2875-2909). This never permits eye melee.
+        """
+        if not jf_config.PASSIVE_EYE_CORPSE_CLAIM or not jf_config.CLAIM_CORPSES:
+            return False
+        b = self.blstats
+        if (self.global_logic.milestone.name != 'BE_ON_FIRST_LEVEL'
+                or self.global_logic.dive.diving or b.prop_mask
+                or any(self.last_observation['misc']) or self.character.prop.blind
+                or self.character.prop.hallu or self.character.prop.polymorph
+                or not self.corpse_appetite()):
+            return False
+        mask = self.monster_tracker.monster_mask & ~self.monster_tracker.peaceful_monster_mask
+        if not mask.any() or not all(self._is_floating_eye_at(y, x)
+                                     for y, x in zip(*mask.nonzero())):
+            return False
+        level = self.current_level()
+        for (y, x), corpses in level.corpses_to_eat.items():
+            if (level.shop[y, x] or
+                    max(abs(y - b.y), abs(x - b.x)) > jf_config.CLAIM_DIST):
+                continue
+            for monster_id, age in corpses.items():
+                if (0 <= b.time - age <= jf_config.CLAIM_MAX_AGE
+                        and not self.reserve_corpse(monster_id)
+                        and self._is_corpse_editable(monster_id, age)):
+                    return True
+        return False
+
+    def _service_passive_eye_corpse(self):
+        if not self._passive_eye_corpse_ready():
+            return False
+        before = self.step_count
+        self.eat_corpses_from_ground(only_below_me=False, max_dist=jf_config.CLAIM_DIST,
+                                     max_age=jf_config.CLAIM_MAX_AGE).run()
+        acted = self.step_count > before
+        if acted:
+            self.log('FEYE corpse service: existing fresh-corpse routine ran before passive wait')
+        return acted  # No action must not restart a zero-input fight loop.
+
     @utils.debug_log('fight2')
     @Strategy.wrap
     def fight2(self):
@@ -4105,6 +4147,9 @@ class Agent:
                 # UI commands can be preempted and the fight can end meanwhile.
                 # Re-enter selection with fresh state after this command boundary.
                 continue
+
+            if self._service_passive_eye_corpse():
+                continue  # Rebind threats and state after the ordinary meal/approach.
 
             move_priority_heatmap, actions = combat.fight_heur.get_priorities(self, monsters=monsters)
             actions.extend(combat.fight_heur.get_move_actions(self, dis, move_priority_heatmap))
