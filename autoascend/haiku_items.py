@@ -1832,7 +1832,7 @@ class HaikuItems:
         return done
 
     def execute(self, plan):
-        from .exceptions import AgentPanic
+        from .exceptions import AgentPanic, AgentChangeStrategy
         from nle.nethack import actions as A
         a = self.agent
         did = 0
@@ -2084,6 +2084,12 @@ class HaikuItems:
                 did += 1
                 a.log(f'HAIKU did {act} {item.text!r} -> {"ok" if ok is not False else "refused by game"}: '
                       f'{message_before_refresh[:80]!r}')
+            except AgentChangeStrategy:
+                # Preserve the scheduler handoff. A bite may have completed,
+                # but the full action postcondition has not been verified;
+                # finally must not publish the optimistic dispatch-time True.
+                ok = False
+                raise
             except (AgentPanic, AssertionError) as e:
                 ok = False  # An interrupted native operation is not a verified completed action.
                 a.log(f'HAIKU {act} {item.text!r} failed: {type(e).__name__}: {str(e)[:100]}')
