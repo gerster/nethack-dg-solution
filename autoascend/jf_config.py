@@ -378,6 +378,9 @@ FAINT_GUARD_IDLE = True
 FAINT_GUARD_IDLE_WEAK = 30
 # the reactive guard also in the rescue dive after a failed prayer (no idle hold there: the dive must go on)
 FAINT_GUARD_RESCUE = False
+# Opt-in: public successful Hungry->Hungry rescue, then food-empty Fainting.
+# Existing DESPERATE_PRAYER_GAP only; native/feature-active gameplay gates pending.
+HUNGER_POST_RESCUE_PRAYER = False
 # one-action hold strategies (Elbereth rest, water demon vigil, faint shelter/guard) repeat while their own
 # condition holds, instead of letting one step of a lower strategy run between two hold actions
 # (dive_logic._hold_loop)

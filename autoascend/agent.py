@@ -68,6 +68,7 @@ class Agent:
         self.last_bfs_dis = None
         self.last_bfs_step = None
         self.last_prayer_turn = None
+        self._last_prayer_left_hungry_turn = None
         self.prayer_hold_until = -1
         self._fainting_since = None   # turn Fainting was first seen (jf_config.STARVE_CLOCK)
         self._weak_since = None       # turn Weak was first seen (jf_config.THREAT_PRAYER_GAP)
@@ -1917,6 +1918,30 @@ class Agent:
         self._pray_reason = f'hunger-threat {threat} est={self.uhunger_weak_estimate()}'
         return True
 
+    def _post_rescue_hunger_prayer_due(self):
+        """Opt-in food-empty bridge after a publicly confirmed nonfeeding rescue.
+
+        pray.c:201-202,261-262,365-373: Hungry is minor trouble; an urgent
+        rescue can consume cooldown without feeding. This is still a gamble,
+        not a hidden-timeout safety claim. Preserve normal public prayer holds.
+        """
+        if not jf_config.HUNGER_POST_RESCUE_PRAYER or not jf_config.DESPERATE_PRAYER_GAP:
+            return False
+        bl = self.blstats
+        if bl.hunger_state != Hunger.FAINTING or self.prayer_failed or self.last_prayer_turn is None or \
+                getattr(self, '_last_prayer_left_hungry_turn', None) != self.last_prayer_turn:
+            return False
+        if any(self.last_observation['misc']) or self.character.prop.blind or self.character.prop.hallu:
+            return False
+        level = self.current_level()
+        if level.dungeon_number == 1 or (int(bl.y), int(bl.x)) in level.altars:
+            return False
+        if any(i.category == nh.FOOD_CLASS for i in flatten_items(self.inventory.items)):
+            return False
+        if bl.time - self.last_prayer_turn >= self._faint_prayer_gap():
+            return False  # normal hunger rules already cover this interval
+        return self.is_safe_to_pray(jf_config.DESPERATE_PRAYER_GAP)
+
     def fainting_prayer_due(self):
         """A hunger prayer while Fainting: DT6A/s13 rule (a fixed gap) or the starvation clock."""
         bl = self.blstats
@@ -1927,6 +1952,9 @@ class Agent:
         if self.threat_prayer_due():
             return True
         if self._paralysis_prayer_due():
+            return True
+        if self._post_rescue_hunger_prayer_due():
+            self._pray_reason = 'post-rescue food-empty Fainting'
             return True
         if not jf_config.STARVE_CLOCK:
             if self.is_safe_to_pray(self._faint_prayer_gap()):
@@ -2122,6 +2150,8 @@ class Agent:
                    not item.is_corpse() for item in flatten_items(self.inventory.items))
 
     def pray(self):
+        self._last_prayer_left_hungry_turn = None  # interrupted/unclear prayers never inherit eligibility
+        hunger0 = self.blstats.hunger_state
         gap = None if self.last_prayer_turn is None else self.blstats.time - self.last_prayer_turn
         self.log(f'PRAY hp={self.blstats.hitpoints}/{self.blstats.max_hitpoints} hunger={self.blstats.hunger_state} '
                  f'gap={gap} reason={self._pray_reason}')
@@ -2166,6 +2196,8 @@ class Agent:
             outcome = 'ok'
         else:
             outcome = 'unclear'
+        if outcome == 'ok' and hunger0 == Hunger.HUNGRY and self.blstats.hunger_state == Hunger.HUNGRY:
+            self._last_prayer_left_hungry_turn = self.last_prayer_turn
         # (2026-10-10) measurable prayer outcomes (early-game hazard work: failed prayers start most early deaths)
         self.log(f'PRAY result {outcome} gap={gap}: {messages[-140:]!r}')
         # TODO: return value
