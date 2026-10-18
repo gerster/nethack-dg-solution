@@ -6132,7 +6132,7 @@ class Agent:
         return total
 
     def edible_carried_food(self):
-        """Normal food first; retain wolfsbane until Weak, then use it as an emergency reserve."""
+        """Ready supported meals first; retain all existing emergency fallbacks."""
         lizard = MON.from_name('lizard') - nh.GLYPH_MON_OFF
         # Keep the last stoning cure normally. Release it while Weak if no other
         # ready meal and no eligible hunger prayer (or a known failed prayer):
@@ -6153,7 +6153,12 @@ class Agent:
         if self.blstats.hunger_state >= Hunger.WEAK:
             food.extend(i for i in items if i.category == nh.FOOD_CLASS and
                         i.objs[0].name == 'sprig of wolfsbane')
-        return food
+        # Use the same public calm-meal contract as the bounded item interface.
+        # Inventory letter order must not choose tripe (eat.c:1806-1820) or an
+        # old egg (eat.c:1875-1880) ahead of a ready normal meal. Keep fallback
+        # foods available, and preserve order within each group.
+        from .item.hunger import _meal_type_refusal
+        return sorted(food, key=lambda item: _meal_type_refusal(self, item) is not None)
 
     @utils.debug_log('cure_disease')
     @Strategy.wrap
