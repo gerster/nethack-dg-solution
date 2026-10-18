@@ -1,12 +1,21 @@
 """Read-only public floor-food command ownership; never a policy input."""
 import json
+import re
 import sys
 
 
-def record(agent, action):
+def public_staple_look_name(message):
     from .hunger import STAPLES
+    names = '|'.join(re.escape(n) for n in sorted(STAPLES, key=len, reverse=True))
+    pattern = (r'You see here (?:an? |\d+ )?(?:(?:blessed|uncursed|cursed|partly eaten) )*'
+               r'(' + names + r')s?(?=\s*(?:\(|\.))')
+    match = re.search(pattern, message or '')
+    return match[1] if match else None
+
+
+def record(agent, action):
     message = agent.message or ''
-    if 'You see here ' not in message or not any(name in message for name in STAPLES):
+    if 'You see here ' not in message or public_staple_look_name(message) is None:
         return
     b = agent.blstats
     inv = vars(agent.inventory)
