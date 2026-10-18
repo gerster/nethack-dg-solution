@@ -15,6 +15,7 @@ from . import power
 from . import castle_power
 from .character import Character
 from .dive_logic import DiveLogic
+from .food_excursion import FoodExcursion
 from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
 from .glyph import Hunger, G, MON, SS
 from .item import Item, flatten_items
@@ -381,6 +382,7 @@ class GlobalLogic:
         self.mines_not_found = False
 
         self.dive = DiveLogic(agent)
+        self.food_excursion = FoodExcursion(self)
         self._ring_rejected = set()   # per game (the class-level set leaked rejections between games in a worker)
 
     def _soko_budget_expired(self, since):
@@ -5540,6 +5542,7 @@ class GlobalLogic:
     def global_strategy(self):
         return (
             self.current_strategy().repeat()
+            .preempt(self.agent, [self.food_excursion.strategy()])
             # lowest priority: a peaceful dwarf's pick-axe while in the Mines (dive_logic.DWARF_HUNT)
             .preempt(self.agent, [
                 self.dive.hunt_strategy(),

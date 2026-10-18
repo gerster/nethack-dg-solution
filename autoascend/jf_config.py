@@ -589,6 +589,7 @@ SOKO_EXPLORE_HERE = True
 # Diagnostic route trade-off; default preserves the existing search/ping-pong fix.
 # NetHack3.6.7 dungeon.def:22-24, dungeon.c:350-379: Oracle5..9, branch one floor below.
 SOKO_ORACLE_EXPLORE_TURNS = 1500
+HUNGER_FOOD_EXCURSION = False  # Experimental finite first-D2 food trip; no default route/XL change.
 
 # READ_SCROLLS (ON 2026-09-29, David: identify the pile first): read-test unknown scrolls in open room squares when safe
 READ_SCROLLS = True

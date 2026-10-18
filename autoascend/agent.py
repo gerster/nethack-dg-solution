@@ -1214,6 +1214,8 @@ class Agent:
         assert all((func in self.on_update for func in funcs))
 
         with self.disallow_step_calling():
+            if jf_config.HUNGER_FOOD_EXCURSION:
+                self.global_logic.food_excursion.observe()
             if os.environ.get('JF_DANGER_CAPTURE') == '1':
                 from .danger_capture import capture
                 try:
@@ -2714,6 +2716,9 @@ class Agent:
 
     def search(self, max_count=1):
         assert max_count >= 1
+        if jf_config.HUNGER_FOOD_EXCURSION and self.global_logic.food_excursion.request_search(
+                sys._getframe(1).f_code.co_name):
+            self.call_update_functions()
         trace = self._food_search_observation(sys._getframe(1).f_code.co_name, max_count)
         if os.environ.get('JF_PACK_FOOD_TRACE') == '1':
             try:
