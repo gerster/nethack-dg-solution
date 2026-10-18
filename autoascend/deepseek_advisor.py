@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from . import jf_config
 
 _ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
-_EFFORTS = {'low', 'medium', 'high', 'xhigh', 'max'}
+_EFFORTS = {'none', 'low', 'medium', 'high', 'xhigh', 'max'}
 
 
 class DeepSeekError(Exception):

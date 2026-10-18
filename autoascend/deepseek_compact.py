@@ -1,0 +1,94 @@
+"""Current public state + bounded relevant summary, never conversation replay."""
+import json
+
+SYSTEM = '''Advise a normal lawful dwarven female Valkyrie in NetHack 3.6.7.
+Goal: survive and progress toward Sokoban prize; no tactical combat or Sokoban puzzle control.
+Choose exactly one offered legal action, or continue_bot. Legal does not mean useful.
+Use current public state as authority. Missing facts are UNKNOWN: never invent nutrition,
+prayer cooldown/success, unidentified effects, corpse safety or unseen resources.
+Retain useful armor and escape/cure resources; do not remove gear or consume food without benefit.
+Food income, training and progression compete; avoid repeating failed moves. Travel does not
+acquire food. Cached targets may be stale; no reachability or success is guaranteed.
+Hunger codes0=satiated,1=normal,2=hungry,3=weak,4=fainting. Exact nutrition is unknown.
+When fed and safe, prefer continue_bot over pointless item use. When Hungry/Weak with an
+eligible meal, compare eating now against waiting for an uncertain rescue. Guards remain authoritative.
+Output only {"snapshot_id":"copy current ID","choice":"one menu ID"}.
+Optional "reason" is at most one short sentence. No other fields, explanations or markdown.'''
+
+
+def system():
+    # Preserve already-reviewed item/mechanics knowledge, not historical game turns.
+    from .haiku_items import cached_system
+    return (cached_system() + '\nStrategic choice schema replaces all item JSON schemas above.\n' + SYSTEM)
+
+
+def summary(history, now):
+    """Small factual event summary. No previous maps, inventory dumps or replies."""
+    events = history.get('events', []) if isinstance(history, dict) else []
+    result = {'coverage': history.get('coverage', {}) if isinstance(history, dict) else {},
+              'recent_events': [], 'limits': 'Selected public events only; omitted history unknown.'}
+    selected = []
+    for event in reversed(events):
+        t = event.get('t')
+        if not isinstance(t, (int, float)) or t > now or now-t > 500:
+            continue
+        kind = event.get('kind')
+        row = {'t': t, 'kind': kind}
+        if kind == 'consultant_action_result':
+            r = event.get('result', {})
+            row.update(action=r.get('decision', {}).get('action'), status=r.get('status'),
+                       stop_reason=r.get('stop_reason'), verified=r.get('verified'))
+        elif kind == 'public_message' and any(tag in ('food_or_hunger_text','prayer_text') for tag in event.get('tags', [])):
+            row['text'] = str(event.get('text', ''))[:180]
+        elif kind == 'status_change':
+            changes = {k:v for k,v in event.get('changes', {}).items() if k in ('hunger','xl','level_key')}
+            if not changes:continue
+            row['changes'] = changes
+        else:
+            continue
+        selected.append(row)
+        if len(selected) >= 6:break
+    result['recent_events'] = list(reversed(selected))
+    return result
+
+
+def request(packet):
+    """Pure builder. Keep current strategic facts, one map and exact legal tuples."""
+    choices = {}
+    for action in packet.get('candidates', {}).get('strategic_actions', []):
+        choices['a'+str(len(choices))] = dict(action)
+    for action in packet.get('candidates', {}).get('item_actions', []):
+        choices['a'+str(len(choices))] = {'action':'item','item_action':dict(action)}
+    env = packet.get('environment_snapshot', {})
+    current = packet.get('current', {})
+    public = {
+        'snapshot_id':packet['snapshot_id'], 'hero':packet.get('hero'),
+        'level':packet.get('current_level'), 'inventory':current.get('inventory', []),
+        'readiness':packet.get('public_readiness'), 'map':packet.get('public_map'),
+        'monsters':env.get('monsters', []),'last_message':env.get('last_public_message'),
+        'targets':packet.get('targets', {}), 'controller':packet.get('public_controller'),
+        'summary':summary(packet.get('public_history', {}), packet.get('hero', {}).get('time', 0)),
+        'legal_actions':choices,
+    }
+    return json.dumps(public,separators=(',', ':')), choices
+
+
+def decode(text, packet, choices):
+    from .deepseek_strategy import decode_response
+    response = decode_response(text)
+    if 'choice' not in response:
+        return response  # Older full schema is still subject to all existing validation.
+    if set(response)-{'snapshot_id','choice','reason'}:
+        raise ValueError('extra compact response fields')
+    if response.get('snapshot_id') != packet['snapshot_id']:
+        raise ValueError('stale compact response')
+    choice = response.get('choice')
+    if not isinstance(choice,str) or choice not in choices:
+        raise ValueError('unlisted compact choice')
+    reason = response.get('reason')
+    if reason is not None and (not isinstance(reason,str) or len(reason)>240):
+        raise ValueError('invalid compact reason')
+    decision = dict(choices[choice])
+    decision.update(food_training_hypothesis=reason or 'Menu selection; model explanation not requested.',
+                    contingent_plan='Observe bounded result and return to ordinary controller.', needs_capability=None)
+    return {'snapshot_id':response['snapshot_id'],'decision':decision}

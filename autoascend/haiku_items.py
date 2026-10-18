@@ -1265,8 +1265,6 @@ class HaikuItems:
                 prompt += snapshot_prompt(environment_snapshot(a))
             except Exception as error:  # noqa: BLE001
                 a.log(f'HAIKU DeepSeek public snapshot unavailable: {type(error).__name__}')
-            if self._deepseek_history:
-                prompt += '\nEarlier exchanges are historical public observations; newest facts in this message supersede them.'
         strategic_candidates = []
         if strategic:
             if jf_config.HAIKU_ACTION_MENU:
@@ -1290,7 +1288,9 @@ class HaikuItems:
             prompt += deepseek_strategy.prompt_section(strategic_packet)
         self._system_text = cached_system()
         if strategic:
-            self._system_text += '\n' + deepseek_strategy.strategic_system()
+            from . import deepseek_compact
+            prompt, self._strategic_choices = deepseek_compact.request(strategic_packet)
+            self._system_text = deepseek_compact.system()
         if self.client is None:
             if provider == 'anthropic':
                 self.client = anthropic.Anthropic(api_key=_key(), timeout=30.0, max_retries=2)
@@ -1304,17 +1304,7 @@ class HaikuItems:
         messages = [{'role': 'user', 'content': prompt}]
         history = []
         if provider == 'deepseek':
-            history = list(getattr(self, '_deepseek_history', []))
-            limit = getattr(jf_config, 'DEEPSEEK_HISTORY_BYTES', 2000000)
-            current = messages[-1]
-            def _history_size(rows):
-                return len(json.dumps(rows, separators=(',', ':')).encode('utf-8'))
-            while history and _history_size(history + [current]) > limit and len(history) >= 2:
-                history = history[2:]
-                self._advisor_history_evicted += 1
-            if self._advisor_history_evicted:
-                a.log(f'HAIKU DeepSeek history evicted {self._advisor_history_evicted} complete pairs')
-            messages = history + [current]
+            self._deepseek_history = []
         t0 = time.time()
         request_start = None
         request_bound = None
@@ -1362,7 +1352,7 @@ class HaikuItems:
             return None
         if strategic:
             try:
-                response = deepseek_strategy.decode_response(text)
+                response = deepseek_compact.decode(text, self._strategic_packet, self._strategic_choices)
             except Exception:  # noqa: BLE001
                 self._record_decision(prompt, None, text)
                 a.log(f'HAIKU unparsed strategic: {text[-200:]!r}')
@@ -1379,14 +1369,7 @@ class HaikuItems:
             self._strategic_snapshot_id = response['snapshot_id']
             self._deepseek_bound_state = pre_state
             self._deepseek_bound_snapshot_id = response['snapshot_id']
-            combined = history + [{'role': 'user', 'content': prompt},
-                                  {'role': 'assistant', 'content': text}]
-            while len(combined) > 2 and _history_size(combined) > limit:
-                combined = combined[2:]
-                self._advisor_history_evicted += 1
-            if self._advisor_history_evicted:
-                a.log(f'HAIKU DeepSeek history evicted {self._advisor_history_evicted} complete pairs')
-            self._deepseek_history = combined
+            self._deepseek_history = []  # Do not retain full turns for the next request.
             plan = [{'action': 'strategic',
                      '_strategy_decision': response['decision'],
                      '_strategy_snapshot_id': response['snapshot_id']}]
@@ -1408,14 +1391,7 @@ class HaikuItems:
         self._preparation, self._preparation_refused = self._validate_preparation(decoded.get('preparation'), plan, candidates if jf_config.HAIKU_ACTION_MENU else [])
         if provider == 'deepseek':
             self._deepseek_bound_state = pre_state
-            combined = history + [{'role': 'user', 'content': prompt},
-                                  {'role': 'assistant', 'content': text}]
-            while len(combined) > 2 and _history_size(combined) > limit:
-                combined = combined[2:]
-                self._advisor_history_evicted += 1
-            if self._advisor_history_evicted:
-                a.log(f'HAIKU DeepSeek history evicted {self._advisor_history_evicted} complete pairs')
-            self._deepseek_history = combined
+            self._deepseek_history = []  # Do not retain full turns for the next request.
         self._record_decision(prompt, plan, text)
         a.log(f'HAIKU plan ({time.time() - t0:.1f}s): ' +
               '; '.join(f"{p.get('action')} {p.get('letter')} ({str(p.get('why', ''))[:60]})" for p in plan))
@@ -1478,7 +1454,7 @@ class HaikuItems:
             deepseek_tokens = getattr(jf_config, 'DEEPSEEK_MAX_TOKENS', None)
             if not isinstance(model, str) or not model:
                 raise ValueError('unsupported DeepSeek model')
-            if reasoning not in ('low', 'medium', 'high', 'xhigh', 'max'):
+            if reasoning not in ('none', 'low', 'medium', 'high', 'xhigh', 'max'):
                 raise ValueError(f'unsupported DeepSeek reasoning: {reasoning!r}')
             if not isinstance(deepseek_tokens, int) or isinstance(deepseek_tokens, bool) or deepseek_tokens <= 0:
                 raise ValueError('invalid DeepSeek max tokens')
