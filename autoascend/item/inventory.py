@@ -1992,6 +1992,19 @@ class Inventory:
         level = agent.current_level()
         inspected = False
         try:
+            # pager.c:224-252: adjacent far-look sees the top object's
+            # appearance and can quote its price without stepping onto it.
+            # Reuse the existing same-glyph/type/count quote binding; an
+            # unavailable or ambiguous quote keeps the arrival fallback.
+            if not agent.character.prop.blind and not agent.character.prop.hallu:
+                glyph = int(agent.glyphs[y, x])
+                key = (level.key(), int(y), int(x), glyph,
+                       int(agent.blstats.hunger_state), int(agent.blstats.charisma))
+                if self._refresh_food_quote((y, x, glyph, key)):
+                    level.__dict__.setdefault('shop_food_looked', set()).add((y, x))
+                    agent.log(f'SHOP food price inspected remotely at {(y, x)}')
+                    inspected = True
+                    return True
             agent.go_to(y, x)
             if agent.current_level() is not level or (agent.blstats.y, agent.blstats.x) != (y, x):
                 return False
@@ -2583,9 +2596,8 @@ class Inventory:
                 self._refresh_food_quote(refresh)
                 return  # reconsider purchase with fresh evidence on the next strategy pass
         if target is None and jf_config.SHOP_FOOD_LOOK and self.carried_nutrition() < 1500 and bl.gold >= 20:
-            # (2026-09-30) hunger loop: prices are only known after stepping on an item ('for sale, N zorkmids'), and
-            # the bot never walked over a shop's food (q02shop: 92 of 242 no-purchase reasons 'no food for sale seen').
-            # Walk onto the nearest unpriced food item in a food-selling shop (30 squares per level at most)
+            # Inspect the nearest known unpriced food (30 squares per level at most).
+            # Try a bound public far-look quote before walking onto merchandise.
             looked = level.__dict__.setdefault('shop_food_looked', set())
             cands = []
             for y, x in zip(*(level.shop_interior & (level.item_count > 0)).nonzero()):
