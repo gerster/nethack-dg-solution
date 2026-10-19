@@ -3,8 +3,9 @@ import math
 
 KINDS=('continue_bot','forage','travel','take_stair','eat','wear','take_off','put_on','remove','wield','inspect_buc','read','quaff','drop')
 CONTEXT=('bias','hp_fraction','hunger','xl','ac','time_10000','food_count','food_count_known','food_target_count','food_target_count_known')
-FEATURES=tuple(f'{kind}:{name}' for kind in KINDS for name in CONTEXT)
-VERSION=1
+DETAILS=('nutrition_known','nutrition_1000','meal_refused','armor_delta_known','armor_ac_benefit','armor_estimated_enchantment','target_distance_known','target_distance','target_food','target_up','target_down','item_reference_known','item_worn','item_public_cursed','armor_fact_known','armor_slot','armor_mc','armor_ac_contribution')
+FEATURES=tuple(f'{kind}:{name}' for kind in KINDS for name in CONTEXT)+DETAILS
+VERSION=2
 
 
 def vector(packet,action):
@@ -18,6 +19,44 @@ def vector(packet,action):
     if not all(math.isfinite(x) for x in context):raise ValueError('nonfinite context')
     result=[0.]*len(FEATURES);offset=KINDS.index(kind)*len(CONTEXT)
     result[offset:offset+len(CONTEXT)]=context
+    # Candidate-specific public facts; same-verb alternatives must not collapse.
+    detail={name:0. for name in DETAILS}
+    item=action.get('item_action') or {};ref=item.get('letter')
+    if ref is not None:
+        known=next((i for i in packet.get('inventory',[]) if i.get('ref')==ref),{})
+        text=known.get('text','')
+        detail['item_reference_known']=float(bool(known))
+        detail['item_worn']=float(any(tag in text for tag in ('(being worn)','(on left hand)','(on right hand)')))
+        detail['item_public_cursed']=float('cursed' in text.split())
+        armor_fact=next((f for f in pc.get('public_armor_comparisons',[]) if f.get('ref')==ref),{})
+        if armor_fact:
+            detail['armor_fact_known']=1.
+            for feature,key in (('armor_slot','slot'),('armor_mc','armor_mc'),('armor_ac_contribution','ac_contribution')):
+                if isinstance(armor_fact.get(key),(int,float)):detail[feature]=float(armor_fact[key])/10.
+    if kind=='eat':
+        food=next((f for f in pc.get('hunger_planning',{}).get('food',[]) if f.get('ref')==ref),{})
+        nutrition=food.get('base_nutrition_per_full_unit')
+        if isinstance(nutrition,(int,float)):
+            detail['nutrition_known']=1.;detail['nutrition_1000']=nutrition/1000.
+        detail['meal_refused']=float(bool(food.get('meal_refusal')))
+    if kind=='wear':
+        armor=next((f for f in pc.get('public_armor_comparisons',[]) if f.get('ref')==ref),{})
+        delta=armor.get('ac_delta_if_worn')
+        if isinstance(delta,(int,float)) and not armor.get('replacement_unknown',True):
+            detail['armor_delta_known']=1.;detail['armor_ac_benefit']=-delta/10.
+            detail['armor_estimated_enchantment']=float(bool(armor.get('ac_estimate_assumes_plus_zero')))
+    if kind in ('travel','take_stair'):
+        target=packet.get('targets',{}).get(action.get('target_id'),{})
+        pos=target.get('position_yx');hero_pos=hero.get('position_yx')
+        if isinstance(pos,list) and len(pos)==2 and isinstance(hero_pos,list) and len(hero_pos)==2:
+            detail['target_distance_known']=1.
+            detail['target_distance']=max(abs(pos[0]-hero_pos[0]),abs(pos[1]-hero_pos[1]))/100.
+        detail['target_food']=float(target.get('kind')=='food')
+        detail['target_up']=float(target.get('direction')=='<')
+        detail['target_down']=float(target.get('direction')=='>')
+    values=[detail[name] for name in DETAILS]
+    if not all(math.isfinite(v) for v in values):raise ValueError('nonfinite candidate facts')
+    result[len(KINDS)*len(CONTEXT):]=values
     return result
 
 
@@ -39,5 +78,7 @@ def rank(packet,current_snapshot_id,model):
             if not math.isfinite(score):return None
             scores.append((score,key))
     except (KeyError,TypeError,ValueError,OverflowError):return None
-    # Stable menu order breaks ties. No absent action can be manufactured.
-    return max(scores,key=lambda p:p[0])[1]
+    # Ambiguous best alternatives abstain rather than hiding a representation gap.
+    best=max(s for s,_ in scores)
+    winners=[key for s,key in scores if abs(s-best)<=1e-12]
+    return winners[0] if len(winners)==1 else None
