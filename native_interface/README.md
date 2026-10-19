@@ -65,3 +65,19 @@ Stale-request/wrong-key controls send no native input. This in-process bridge
 is not installed in the production arena's separate process. Voluntary drop
 is not fried-tin loss. Source: NetHack 3.6.7 src/wield.c:259 (dowield),
 NLE win/rl/winrl.cc:1014 (question callback, unpatched reference).
+
+`fried_recovery_check.py` reuses the existing fixed native meal fixture without
+editing it. It substitutes only the isolated engine and in-process AgentBridge.
+Four cases: actual fried tin + recovery/ordinary-task resumption, boiled tin,
+welded primary, passive-eye + competing throw refusal. Reports each case,
+public messages, task events, ordinary handoff and actual bound wield count.
+Wizard setup is explicit, not a replay of the exact historical Excalibur game.
+
+Arena integration audit: nethackers/arena/environment.py:106-121 returns public
+observation mappings; arena/sandbox.py:139-152 sends those mappings over its
+connection. A public request envelope can therefore travel with observations;
+ctypes handles must remain in the engine process. dg_dev/arena_adapter.py must
+bind responses against the latest delivered request and intended action. A
+separate native-library choice also needs oracle ABI validation before a full
+game; successful in-process fixtures do not waive that gate. The current source
+interface remains opt-in development code, absent from the normal game runner.
