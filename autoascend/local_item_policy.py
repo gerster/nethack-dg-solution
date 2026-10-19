@@ -50,6 +50,8 @@ class LocalItemPolicy:
         if not p.get('available'):return None
         from .deepseek_compact import request
         p=json.loads(request(p)[0])
+        from .local_food_facts import target_food_facts
+        p.setdefault('controller',{}).setdefault('public_context',{})['food_target_observations']=target_food_facts(self.agent,p.get('targets',{}))
         p['legal_actions']={k:a for k,a in p['legal_actions'].items() if a.get('action') in ('continue_bot','item')}
         selected=rank_supported(p,p['snapshot_id'],self.model,decision_domain='calm_item_preference')
         return dict(packet=p,selected=selected,model_sha256=self.sha256)
