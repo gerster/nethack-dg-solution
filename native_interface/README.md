@@ -37,3 +37,10 @@ is per native input suspension, so each text character has a fresh binding.
 The adapter must have sole input ownership during a transaction; callers must
 not retain it across native resets. Source references: winrl.cc wrappers;
 win/tty/wintty.c:3000-3090 assigns actual selectors before tty_select_menu.
+
+`pagination_check.py` exercises the native five-page command list, compares
+public observations on/off, matches page text to the tty screen and refuses
+a previous-page request without input. A tty input hook records the actual
+current page; exported menu rows contain only that page, not all cached rows.
+Source: win/tty/wintty.c:1903-2024. Auto-assigned selectable letters, group
+selection and count selection remain unverified.

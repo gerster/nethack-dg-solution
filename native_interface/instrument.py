@@ -10,7 +10,10 @@ helper = r'''
 #include <cstdlib>
 static std::string public_kind = "key", public_prompt, public_choices;
 static int public_default = 0;
-static int public_menu_window = -1;
+static int public_menu_window = -1, public_menu_page = -1;
+extern "C" void nle_public_menu_page(int window, int page) {
+    if (window == public_menu_window) public_menu_page = page;
+}
 static unsigned long long public_sequence = 0;
 static std::string public_snapshot;
 static std::string public_quote(const std::string &s) {
@@ -38,17 +41,17 @@ struct PublicPromptScope {
     }
 };
 struct PublicMenuScope {
-    int previous;
-    PublicMenuScope(int window) : previous(public_menu_window) { public_menu_window = window; }
-    ~PublicMenuScope() { public_menu_window = previous; }
+    int previous, previous_page;
+    PublicMenuScope(int window) : previous(public_menu_window), previous_page(public_menu_page) { public_menu_window = window; public_menu_page = -1; }
+    ~PublicMenuScope() { public_menu_window = previous; public_menu_page = previous_page; }
 };
 static std::string public_menu_json() {
     std::string rows = "[";
     if (public_menu_window >= 0 && public_menu_window < MAXWIN) {
         struct WinDesc *window = wins[public_menu_window];
-        if (window && window->type == NHW_MENU) {
+        if (window && window->type == NHW_MENU && public_menu_page >= 0 && public_menu_page < window->npages) {
             bool first = true;
-            for (tty_menu_item *item = window->mlist; item; item = item->next) {
+            for (tty_menu_item *item = window->plist[public_menu_page]; item != window->plist[public_menu_page + 1]; item = item->next) {
                 if (!first) rows += ",";
                 first = false;
                 rows += "{\"text\":" + public_quote(item->str ? item->str : "")
@@ -67,6 +70,7 @@ static void public_request_capture(bool more) {
       + ",\"prompt\":" + public_quote(public_prompt)
       + ",\"choices\":" + public_quote(public_choices)
       + ",\"default_key\":" + std::to_string(public_default)
+      + ",\"menu_page\":" + std::to_string(public_menu_window >= 0 ? public_menu_page : -1)
       + ",\"menu_rows\":" + public_menu_json() + "}";
 }
 extern "C" const char *nle_public_request_json() { return public_snapshot.c_str(); }
@@ -84,4 +88,14 @@ for needle, addition in [
     assert text.count(needle) == 1
     text = text.replace(needle, addition + '\n' + needle)
 path.write_text(text)
+tty = BASE / '_work/source/win/tty/wintty.c'
+tty_text = tty.read_text()
+assert 'nle_public_menu_page' not in tty_text
+# Both input paths in process_menu_window expose only the page being displayed.
+for needle in ('            dmore(cw, resp);', '            xwaitforspace(resp);'):
+    assert tty_text.count(needle) == 1
+    tty_text = tty_text.replace(needle,
+        '            nle_public_menu_page(window, curr_page);\n' + needle)
+tty_text = 'extern void nle_public_menu_page(int, int);\n' + tty_text
+tty.write_text(tty_text)
 print('Applied public shadow hooks; response execution remains opt-in')
