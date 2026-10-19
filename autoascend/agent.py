@@ -2395,6 +2395,9 @@ class Agent:
     def _feye_junk(self):
         """(ours) JF_FEYE_RANGED: something expendable to throw at a floating eye (a spare weapon, a rock)."""
         for i in self.inventory.items:
+            recovery=getattr(self.inventory,'meal_equipment',None)
+            if recovery is not None and recovery.protects(i):
+                continue
             if i.equipped or i.shop_status == Item.UNPAID or not i.objs:
                 continue
             name = i.objs[0].name
@@ -2530,6 +2533,10 @@ class Agent:
         return True
 
     def fire(self, item, direction):
+        recovery=getattr(self.inventory,'meal_equipment',None)
+        if recovery is not None and recovery.protects(item):
+            self.log('FIRE retained weapon owned by pending meal recovery')
+            return False
         if 'Mjollnir' in (item.text or '') and item is not self.inventory.items.main_hand:
             self.log('FIRE refused unwielded Mjollnir before native action')
             return False

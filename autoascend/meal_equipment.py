@@ -60,6 +60,11 @@ class MealEquipment:
         if not self.pending:
             self.outcome = 'no_greasy_loss_observed'
 
+    def protects(self, item):
+        """The restoration task owns this item until native wield or explicit failure."""
+        return bool((self.active or self.pending) and self.expected is not None and
+                    item is not None and identity(item)==self.expected)
+
     def resolve(self):
         matches = [i for i in self.agent.inventory.items if identity(i) == self.expected]
         return matches[0] if len(matches) == 1 else None

@@ -1206,7 +1206,7 @@ class Inventory:
 
         for launcher in launchers:
             for ammo in ammo_list + additional_ammo:
-                if ammo.is_fired_projectile(launcher):
+                if not self.meal_equipment.protects(ammo) and ammo.is_fired_projectile(launcher):
                     if launcher.status in [Item.UNCURSED, Item.BLESSED] or \
                             (allow_unknown_status and launcher.status == Item.UNKNOWN):
                         valid_combinations.append((launcher, ammo))
@@ -1219,7 +1219,7 @@ class Inventory:
             if not allow_wielded_melee:
                 wielded_melee_weapon = self.items.main_hand
             valid_combinations.extend([(None, i) for i in items
-                                       if i.is_thrown_projectile()
+                                       if not self.meal_equipment.protects(i) and i.is_thrown_projectile()
                                        and i != best_melee_weapon and i != wielded_melee_weapon])
 
         return valid_combinations
