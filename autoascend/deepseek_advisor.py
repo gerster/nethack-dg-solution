@@ -141,6 +141,9 @@ class DeepSeekClient:
         }
         return _ENDPOINT, payload
 
+    def _attempt(self, request, timeout):
+        return _transport_attempt(request, timeout)
+
     def create(self, **options):
         self.request_info = {}
         system = _text(options.get('system'))
@@ -175,7 +178,7 @@ class DeepSeekClient:
             remaining = deadline - time.monotonic()
             if remaining <= 0: break
             try:
-                raw, http_status = _transport_attempt(request, min(self.attempt_timeout, remaining))
+                raw, http_status = self._attempt(request, min(self.attempt_timeout, remaining))
                 attempts.append({'status': 'success'})
                 self.request_info['attempts'] = attempts
                 break

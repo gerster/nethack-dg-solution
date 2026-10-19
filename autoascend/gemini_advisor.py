@@ -4,10 +4,14 @@ The legacy provider flag 'deepseek' selects OpenRouter/executor infrastructure;
 GEMINI_CACHED_CORE and the exact model select this route. No Anthropic fallback.
 """
 import hashlib
+import fcntl
+import os
+import time
+import urllib.error
 import json
 from pathlib import Path
 from . import jf_config
-from .deepseek_advisor import DeepSeekClient, DeepSeekError
+from .deepseek_advisor import DeepSeekClient, DeepSeekError, _transport_attempt
 
 
 def core_system():
@@ -22,6 +26,62 @@ class GeminiClient(DeepSeekClient):
                 or self.model != 'google/gemini-3.8-flash'
                 or self.reasoning != 'low' or self.max_tokens != 8192):
             raise DeepSeekError('config', {'status': 'config_refused'})
+
+    def _rate_slot(self, cooldown=None):
+        # One batch-scoped reservation ledger across workers. This limits bursts,
+        # never consultations or spend. No credentials or game state are stored.
+        directory = os.environ.get('JF_LOG_DIR')
+        if not directory:
+            raise DeepSeekError('config', {'status': 'config_refused', 'detail': 'Gemini gameplay pacing needs batch log directory'})
+        path = Path(directory) / 'gemini-rate.json'
+        with path.open('a+') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            stream.seek(0)
+            try:
+                state = json.load(stream)
+            except ValueError:
+                state = {}
+            now = time.time()
+            interval = max(6., min(30., float(state.get('interval', 6.))))
+            if cooldown is not None:
+                state.update(interval=min(30., interval * 2), next_start=max(float(state.get('next_start', 0)), now + cooldown))
+                wait = 0.
+            else:
+                start = max(now, float(state.get('next_start', 0)))
+                wait = start - now
+                state.update(interval=interval, next_start=start + interval)
+            stream.seek(0);stream.truncate();json.dump(state, stream);stream.flush()
+            return wait
+
+    def _attempt(self, request, timeout):
+        deadline = time.monotonic() + timeout
+        rate_events = self.request_info.setdefault('rate_events', [])
+        while True:
+            wait = self._rate_slot()
+            remaining = deadline - time.monotonic()
+            if wait >= remaining:
+                time.sleep(max(0., remaining))
+                raise TimeoutError('Gemini pacing deadline')
+            if wait:
+                time.sleep(wait)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Gemini pacing deadline')
+            try:
+                return _transport_attempt(request, remaining)
+            except urllib.error.HTTPError as error:
+                if error.code != 429:
+                    raise
+                try:
+                    cooldown = max(1., float(error.headers.get('Retry-After', 30)))
+                except (ValueError, TypeError, AttributeError):
+                    cooldown = 30.
+                self._rate_slot(cooldown=cooldown)
+                rate_events.append({'status': 429, 'retry_after_seconds': cooldown})
+                error.close()
+                if deadline - time.monotonic() <= cooldown:
+                    time.sleep(max(0., deadline - time.monotonic()))
+                    raise TimeoutError('Gemini rate-limit deadline') from None
 
     def _wire(self, messages):
         prefix = core_system()
