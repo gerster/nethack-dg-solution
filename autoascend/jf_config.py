@@ -880,3 +880,6 @@ if _raw:
         if _name not in _applied and _name in globals() and not _name.startswith('_'):
             globals()[_name] = _value
 
+
+# Local trained alternate-door experiment; empty keeps ordinary search unchanged.
+LOCAL_DOOR_MODEL = ""

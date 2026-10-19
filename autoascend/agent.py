@@ -2734,6 +2734,12 @@ class Agent:
 
     def search(self, max_count=1):
         assert max_count >= 1
+        if not getattr(self, '_local_door_loaded', False):
+            from .local_door_policy import from_config
+            self._local_door_policy = from_config(self)
+            self._local_door_loaded = True
+        if self._local_door_policy is not None and self._local_door_policy.try_search(sys._getframe(1).f_code.co_name):
+            return True
         if jf_config.HUNGER_FOOD_EXCURSION and self.global_logic.food_excursion.request_search(
                 sys._getframe(1).f_code.co_name):
             self.call_update_functions()
