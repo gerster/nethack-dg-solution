@@ -1,6 +1,6 @@
 # Isolated public interface development
 
-Shadow structured requests only; no bot consumer or response interface. Design: tooling repository
+Structured requests and opt-in test response adapter; no bot consumer. Design: tooling repository
 `docs/public_native_interface.md`. Build files ignored under `_work`.
 From project root, use its existing `.venv/bin/python`:
 
@@ -23,6 +23,17 @@ After the initial load gate, apply `instrument.py`, rerun `build.py`, then
 `shadow_check.py`. Instrumentation refuses double application. Shadow receipt
 compares all selected public arrays byte-for-byte across identical scripted inputs.
 The request kind distinguishes native questions, text, extended-command entry,
-menu and More; ordinary key/direction semantics remain unclassified. No menu rows
-or selectors are exported yet. `NLE_PUBLIC_SHADOW=1` enables capture only in the
+menu and More; ordinary key/direction semantics remain unclassified. Menu rows
+come from actual tty records at input suspension, after selector assignment.
+Only displayed strings, selectors and user selection flags are exported. `NLE_PUBLIC_SHADOW=1` enables capture only in the
 isolated library; the test does not alter bot runtime configuration.
+
+`response_check.py` verifies actual menu-selected dagger wield and cancellation,
+plus stale/foreign/tampered/invalid/replayed requests consuming zero native keys.
+`response.py` binds a wrapper-session nonce and exact current native request.
+Only ESC and unique menu item selectors are authorized. No generic command,
+question, text or group-selection executor; no pagination guarantee. Sequence
+is per native input suspension, so each text character has a fresh binding.
+The adapter must have sole input ownership during a transaction; callers must
+not retain it across native resets. Source references: winrl.cc wrappers;
+win/tty/wintty.c:3000-3090 assigns actual selectors before tty_select_menu.

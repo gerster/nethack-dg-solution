@@ -10,6 +10,7 @@ helper = r'''
 #include <cstdlib>
 static std::string public_kind = "key", public_prompt, public_choices;
 static int public_default = 0;
+static int public_menu_window = -1;
 static unsigned long long public_sequence = 0;
 static std::string public_snapshot;
 static std::string public_quote(const std::string &s) {
@@ -36,14 +37,37 @@ struct PublicPromptScope {
         public_choices = choices; public_default = def;
     }
 };
+struct PublicMenuScope {
+    int previous;
+    PublicMenuScope(int window) : previous(public_menu_window) { public_menu_window = window; }
+    ~PublicMenuScope() { public_menu_window = previous; }
+};
+static std::string public_menu_json() {
+    std::string rows = "[";
+    if (public_menu_window >= 0 && public_menu_window < MAXWIN) {
+        struct WinDesc *window = wins[public_menu_window];
+        if (window && window->type == NHW_MENU) {
+            bool first = true;
+            for (tty_menu_item *item = window->mlist; item; item = item->next) {
+                if (!first) rows += ",";
+                first = false;
+                rows += "{\"text\":" + public_quote(item->str ? item->str : "")
+                    + ",\"selector\":" + std::to_string((unsigned char)item->selector)
+                    + ",\"selected\":" + (item->selected ? "true" : "false") + "}";
+            }
+        }
+    }
+    return rows + "]";
+}
 static void public_request_capture(bool more) {
     if (!std::getenv("NLE_PUBLIC_SHADOW")) return;
     ++public_sequence;
     public_snapshot = "{\"schema\":1,\"sequence\":" + std::to_string(public_sequence)
-      + ",\"kind\":" + public_quote(more ? "more" : public_kind)
+      + ",\"kind\":" + public_quote(more && public_kind == "key" ? "more" : public_kind)
       + ",\"prompt\":" + public_quote(public_prompt)
       + ",\"choices\":" + public_quote(public_choices)
-      + ",\"default_key\":" + std::to_string(public_default) + "}";
+      + ",\"default_key\":" + std::to_string(public_default)
+      + ",\"menu_rows\":" + public_menu_json() + "}";
 }
 extern "C" const char *nle_public_request_json() { return public_snapshot.c_str(); }
 '''
@@ -55,9 +79,9 @@ for needle, addition in [
     ('    in_yn_function = true;', '    PublicPromptScope public_scope("question", question_, choices, def);'),
     ('    return tty_get_ext_cmd();', '    PublicPromptScope public_scope("extended_command", nullptr, nullptr, 0);'),
     ('    in_getlin = true;', '    PublicPromptScope public_scope("text", prompt, nullptr, 0);'),
-    ('    int response = tty_select_menu(wid, how, menu_list);', '    PublicPromptScope public_scope("menu", nullptr, nullptr, 0);'),
+    ('    int response = tty_select_menu(wid, how, menu_list);', '    PublicPromptScope public_scope("menu", nullptr, nullptr, 0);\n    PublicMenuScope public_menu_scope(wid);'),
 ]:
     assert text.count(needle) == 1
     text = text.replace(needle, addition + '\n' + needle)
 path.write_text(text)
-print('Applied shadow hooks; menu rows and response consumer intentionally absent')
+print('Applied public shadow hooks; response execution remains opt-in')

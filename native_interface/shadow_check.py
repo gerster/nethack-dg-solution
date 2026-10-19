@@ -11,7 +11,7 @@ BASE = Path(__file__).resolve().parent
 WORK = BASE / '_work'
 KEYS = ('message', 'blstats', 'misc', 'tty_chars', 'tty_colors', 'tty_cursor', 'inv_strs', 'inv_letters')
 # Inventory display, wield selection/cancel, eat selection/cancel, name text/cancel.
-ACTIONS = [32] * 8 + list(b'i\x1b' + b'w\x1b' + b'e\x1b' + b'#name\n\x1b') + [46] * 3
+ACTIONS = [32] * 8 + list(b'i\x1b' + b'w*\x1b' + b'e\x1b' + b'#name\n\x1b') + [46] * 3
 
 def run(enabled):
     env = {'NLE_PUBLIC_SHADOW': '1'} if enabled else {}
@@ -54,6 +54,8 @@ def main():
     assert all(a < b for a, b in zip(sequences, sequences[1:]))
     questions = [row for row in events if row['event']['kind'] == 'question']
     assert questions, 'No native question exercised'
+    menus = [row for row in events if row['event']['kind'] == 'menu']
+    assert menus and any(row['event']['menu_rows'] for row in menus), 'No native menu exercised'
     for row in questions:
         prompt = row['event']['prompt']
         assert prompt and prompt in row['message'], (prompt, row['message'])
@@ -62,10 +64,10 @@ def main():
         'frames_per_arm': len(on), 'installed_unchanged': True,
         'library_sha256': hashlib.sha256((WORK / 'build/libnethack.so').read_bytes()).hexdigest(),
         'window_patch_sha256': hashlib.sha256((WORK / 'source/win/rl/winrl.cc').read_bytes()).hexdigest(),
-        'events': events, 'limitations': ['No menu rows/selectors', 'No response consumer or session binding',
+        'events': events, 'limitations': ['No response consumer or session binding',
             'Scripted input only; no gameplay or learned-policy efficacy evidence']}
     (WORK / 'shadow_receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
-    print(json.dumps({'frames': len(on), 'question_frames': len(questions), 'neutrality': 'PASS'}))
+    print(json.dumps({'frames': len(on), 'question_frames': len(questions), 'menu_frames': len(menus), 'neutrality': 'PASS'}))
 
 if __name__ == '__main__':
     main()
