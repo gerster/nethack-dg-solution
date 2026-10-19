@@ -10,6 +10,8 @@ helper = r'''
 #include <cstdlib>
 static std::string public_kind = "key", public_prompt, public_choices;
 static int public_default = 0;
+static bool public_command_pending = false;
+extern "C" void nle_public_command_begin() { public_command_pending = true; }
 static int public_menu_window = -1, public_menu_page = -1;
 extern "C" void nle_public_menu_page(int window, int page) {
     if (window == public_menu_window) public_menu_page = page;
@@ -66,12 +68,13 @@ static void public_request_capture(bool more) {
     if (!std::getenv("NLE_PUBLIC_SHADOW")) return;
     ++public_sequence;
     public_snapshot = "{\"schema\":1,\"sequence\":" + std::to_string(public_sequence)
-      + ",\"kind\":" + public_quote(more && public_kind == "key" ? "more" : public_kind)
+      + ",\"kind\":" + public_quote(more && public_kind == "key" ? "more" : (public_command_pending && public_kind == "key" ? "command" : public_kind))
       + ",\"prompt\":" + public_quote(public_prompt)
       + ",\"choices\":" + public_quote(public_choices)
       + ",\"default_key\":" + std::to_string(public_default)
       + ",\"menu_page\":" + std::to_string(public_menu_window >= 0 ? public_menu_page : -1)
       + ",\"menu_rows\":" + public_menu_json() + "}";
+    public_command_pending = false;
 }
 extern "C" const char *nle_public_request_json() { return public_snapshot.c_str(); }
 '''
@@ -99,3 +102,11 @@ for needle in ('            dmore(cw, resp);', '            xwaitforspace(resp);
 tty_text = 'extern void nle_public_menu_page(int, int);\n' + tty_text
 tty.write_text(tty_text)
 print('Applied public shadow hooks; response execution remains opt-in')
+
+cmd = BASE / '_work/source/src/cmd.c'
+cmd_text = cmd.read_text()
+assert 'nle_public_command_begin' not in cmd_text
+needle = '    iflags.in_parse = TRUE;'
+assert cmd_text.count(needle) == 1
+cmd_text = cmd_text.replace(needle, needle + '\n    nle_public_command_begin();')
+cmd.write_text('extern void nle_public_command_begin(void);\n' + cmd_text)

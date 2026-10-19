@@ -44,3 +44,14 @@ a previous-page request without input. A tty input hook records the actual
 current page; exported menu rows contain only that page, not all cached rows.
 Source: win/tty/wintty.c:1903-2024. Auto-assigned selectable letters, group
 selection and count selection remain unverified.
+
+`wield_task_check.py` runs carried dagger wield and original sword restoration
+through the task adapter, handles at most four More acknowledgements and verifies
+actual public weapon-in-hand plus normal-command receipts. Missing target, task
+restart and foreign question controls send zero inputs. `src/cmd.c:5784-5869`
+provides a one-shot command-entry event; count/prefix continuations remain key
+requests. This avoids mistaking an arbitrary unclassified key prompt for a
+command boundary. The task stops unresolved on unexpected input; it cannot
+resume movement itself. English wield prompt matching remains a compatibility
+check, not a claim that every semantic prompt is natively typed. No production
+bot hook, fried-tin/drop pickup integration, welded or active-threat controls yet.

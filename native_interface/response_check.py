@@ -62,7 +62,7 @@ def main():
             cancel = bound.request()
             obs, done = bound.respond(cancel, 27)
             assert not done and getter() != json.dumps(cancel['request']).encode()
-            assert json.loads(getter())['kind'] == 'key'
+            assert json.loads(getter())['kind'] == 'command'
             assert len(calls) == 2
             receipt = {'schema': 1, 'native_dagger_wield_verified': True,
                 'native_cancel_to_normal_input': True, 'refusals_zero_native_inputs': rejected,
