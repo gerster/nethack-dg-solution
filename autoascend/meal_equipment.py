@@ -55,6 +55,7 @@ class MealEquipment:
         current = self.agent.inventory.items.main_hand
         self.pending = (self.drop is not None and self.expected is not None and
                         (current is None or identity(current) != self.expected))
+        self.agent.log(f'MEAL equipment handoff pending={self.pending} drop={self.drop} expected={self.expected!r}')
         if not self.pending:
             self.outcome = 'no_greasy_loss_observed'
 
@@ -100,10 +101,17 @@ class MealEquipment:
         b = a.blstats
         mask = a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask
         nearby = mask[max(0, b.y-5):b.y+6, max(0, b.x-5):b.x+6].any()
-        return (self.pending and not self.active and
-                a.current_level().key() == self.drop[0] and
-                not a.character.prop.polymorph and not a.character.prop.blind and
-                not any(a._observation['misc']) and not nearby)
+        eligible = (self.pending and not self.active and
+                    a.current_level().key() == self.drop[0] and
+                    not a.character.prop.polymorph and not a.character.prop.blind and
+                    not any(a._observation['misc']) and not nearby)
+        if self.pending:
+            # Diagnostic deduplication only; never a decision input or native action.
+            why=(bool(self.active),a.current_level().key()==self.drop[0],bool(a.character.prop.polymorph),bool(a.character.prop.blind),bool(any(a._observation['misc'])),bool(nearby))
+            if getattr(self,'_diagnostic_defer',None)!=why:
+                self._diagnostic_defer=why
+                a.log(f'MEAL equipment eligibility={bool(eligible)} active,same_level,poly,blind,prompt,nearby_hostile={why}')
+        return eligible
 
     @Strategy.wrap
     def strategy(self):
