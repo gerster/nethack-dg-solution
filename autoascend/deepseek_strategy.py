@@ -778,7 +778,7 @@ def _unavailable(reason, binding):
 def _controller_config():
     names = (
         'DEEPSEEK_STRATEGIC', 'ITEM_ADVISOR_PROVIDER', 'HAIKU_ITEMS',
-        'HAIKU_MAX_CALLS', 'HAIKU_MIN_GAP', 'HAIKU_MAX_GAP',
+        'HAIKU_MIN_GAP', 'HAIKU_MAX_GAP',
         'GRIND_LEVELS', 'GRIND_END_XL', 'GRIND_DEEP_XL', 'GRIND_STAGNANT',
         'DEEPSEEK_REASONING', 'DEEPSEEK_MAX_TOKENS', 'DEEPSEEK_TIMEOUT',
     )

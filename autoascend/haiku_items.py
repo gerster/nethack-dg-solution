@@ -401,7 +401,7 @@ def cached_system():
                      "can consult after one observed turn; inventory/level/XL/stair changes are debounced "
                      f"{jf_config.DEEPSEEK_EVENT_GAP} turns; idle heartbeat {jf_config.DEEPSEEK_IDLE_GAP}. "
                      "After three consecutive action feedback calls, feedback waits for the event debounce. "
-                     "Calm guards and the shared 200-call cap still apply. No future consultation is guaranteed.")
+                     "Calm guards still apply; DeepSeek consultations have no per-game call cap. No future consultation is guaranteed.")
     return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES + INFORMATION_VALUE_RULES + RING_FOOD_RULES
 
 
@@ -550,7 +550,7 @@ class HaikuItems:
         # the new same-turn receipt in ONE fresh bounded decision, never a loop.
         self._reconsult_after_information = False
         total = self.execute(plan)
-        if self._reconsult_after_information and self.calls < jf_config.HAIKU_MAX_CALLS and self._calm():
+        if self._reconsult_after_information and self._calls_available() and self._calm():
             self._reconsult_after_information = False
             self.agent.log('HAIKU reconsult after observed public information')
             follow = self.ask()
@@ -1152,9 +1152,14 @@ class HaikuItems:
             out.extend('food=' + i.text for i in self.agent.inventory.items if i.category == nh.FOOD_CLASS)
         return tuple(sorted(out))
 
+    def _calls_available(self):
+        # DeepSeek strategy usage is explicitly uncapped by the user.
+        return (getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
+                or getattr(self, 'calls', 0) < jf_config.HAIKU_MAX_CALLS)
+
     def due(self):
         a, bl = self.agent, self.agent.blstats
-        if not jf_config.HAIKU_ITEMS or self.calls >= jf_config.HAIKU_MAX_CALLS or a.last_observation is None:
+        if not jf_config.HAIKU_ITEMS or not self._calls_available() or a.last_observation is None:
             return False
         if not self._calm():
             return False
@@ -1195,7 +1200,7 @@ class HaikuItems:
         if provider not in ('anthropic', 'deepseek'):
             self.agent.log(f'HAIKU refused: unsupported item advisor provider {provider!r}')
             return None
-        if provider == 'deepseek' and self.calls >= jf_config.HAIKU_MAX_CALLS:
+        if not self._calls_available():
             self.agent.log('HAIKU refused: call cap reached')
             return None
         from . import deepseek_strategy
@@ -1512,6 +1517,7 @@ class HaikuItems:
                                   model=meta.get('model') or 'UNKNOWN',
                                   effort=meta.get('effort') or jf_config.DEEPSEEK_REASONING,
                                   thinking=jf_config.DEEPSEEK_REASONING,
+                                  effective_call_limit=None,
                                   response_id=meta.get('id') or 'UNKNOWN',
                                   stop_reason=meta.get('stop_reason') or 'UNKNOWN',
                                   transport_status=meta.get('status') or 'UNKNOWN',
@@ -1717,7 +1723,7 @@ class HaikuItems:
         # genocide / charging: Haiku answers the follow-up (_follow_up); a cursed (or unknown-BUC) one backfires --
         # reverse genocide surrounds us with the monster, cursed charging drains the wand
         # (the game's own text: item.status turns unknown BUC into UNCURSED -- see global_logic buc_seen)
-        if act == 'read' and name in ('charging', 'genocide') and getattr(self, 'calls', 0) >= jf_config.HAIKU_MAX_CALLS:
+        if act == 'read' and name in ('charging', 'genocide') and not self._calls_available():
             return 'no call allowance for required scroll follow-up'
         if act == 'read' and name == 'charging' and not any(self._charging_refusal(i) is None for i in self.agent.inventory.items):
             return 'charging has no supported public safe target'
@@ -1989,7 +1995,7 @@ class HaikuItems:
                     a.step(A.Command.ESC)
                     return
                 prompt += '\nGuard-approved charging targets: ' + json.dumps(targets)
-            if self.calls >= jf_config.HAIKU_MAX_CALLS:
+            if not self._calls_available():
                 a.log('HAIKU follow-up refused: call cap reached')
                 a.step(A.Command.ESC)
                 return
