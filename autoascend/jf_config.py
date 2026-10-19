@@ -879,6 +879,7 @@ ELBERETH_LAWFUL_MINIONS = True
 LOCAL_DOOR_MODEL = ""
 
 # Explicit local trained calm-item artifact; empty disables the runtime consumer.
+LOCAL_WISH_MODEL = ""  # local trained wish artifact; opt-in, no advisor
 LOCAL_ITEM_MODEL = ""
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:

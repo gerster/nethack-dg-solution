@@ -56,7 +56,7 @@ WISH_LEV_RING = 'blessed ring of levitation'
 WISH_LS = 'blessed amulet of life saving'
 WISH_SPEED = 'blessed greased +2 speed boots'
 # wishes whose object has a random appearance (gray dragon scale mail is known on sight)
-WISH_OBJECTS = {WISH_LEV_RING: LEV_RING, WISH_LS: LS_AMULET, WISH_SPEED: SPEED_BOOTS}   # (ours) others need no learning: armor is identified when worn
+WISH_OBJECTS = {'blessed greased +2 cloak of magic resistance': O.from_name('cloak of magic resistance'), WISH_LEV_RING: LEV_RING, WISH_LS: LS_AMULET, WISH_SPEED: SPEED_BOOTS}   # (ours) others need no learning: armor is identified when worn
 
 
 def _prob(obj):
@@ -334,6 +334,11 @@ def _gemini_wish(agent, purpose, default):
 
 def wish_text(agent, purpose=None, ask=False):
     """ask=True only at the real wish prompt (agent.py); planning calls get the code's choice."""
+    if ask and purpose is None and getattr(jf_config, 'LOCAL_WISH_MODEL', ''):
+        from .local_wish_ranker import wish_at_prompt
+        local = wish_at_prompt(agent, jf_config.LOCAL_WISH_MODEL)
+        if local is not None:
+            return local
     default = _wish_text_code(agent, purpose)
     import os as _os
     if ask and _os.environ.get("JF_GEMINI_WISH") == "1":

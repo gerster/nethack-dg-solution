@@ -29,3 +29,44 @@ def choose(model,facts):
         if scores[ordered[0]]-scores[ordered[1]]<model['minimum_margin']:return None
         return ordered[0]
     except (KeyError,TypeError,ValueError):return None
+
+
+def public_facts(agent):
+    """Read existing public inventory only. No refresh, oracle, steps or API."""
+    from . import objects as O
+    from .item import Item
+    if agent.character.prop.polymorph or agent.character.prop.hallu:return None
+    items=list(agent.inventory.items)
+    worn=[i for i in items if i.equipped]
+    # Jewelry, ambiguous equipped types, and nonstandard weapons are unmodeled.
+    for i in worn:
+        if not i.is_unambiguous():return None
+        if not i.is_armor() and i.object.name not in ('long sword','dagger'):return None
+        if not i.is_armor() and ('named' in i.text or 'called' in i.text):return None
+    def slot(sub):return next((i for i in worn if i.is_armor() and i.object.sub==sub),None)
+    def cursed(i):
+        if i is None:return False
+        return True if i.status==Item.CURSED else False if i.status in (Item.UNCURSED,Item.BLESSED) else None
+    body,cloak=slot(O.ARM_SUIT),slot(O.ARM_CLOAK)
+    replacement=any(i.is_unambiguous() and i.object.name=='dwarvish mithril-coat' and not i.equipped for i in items)
+    # Replacement BUC must be public; carried unknown/known-cursed armor is not trained support.
+    if replacement:
+        replacement=any(i.is_unambiguous() and i.object.name=='dwarvish mithril-coat' and not i.equipped and i.status in (Item.UNCURSED,Item.BLESSED)for i in items)
+    facts=dict(body_cursed=cursed(body),cloak_cursed=cursed(cloak),replacement_available=replacement,mr_covered=any(getattr(i.object,'power',None)==O.ANTIMAGIC for i in worn))
+    return facts
+
+
+def wish_at_prompt(agent,path):
+    """Opt-in local artifact; rederive current facts at the native prompt only."""
+    import hashlib,json
+    from pathlib import Path
+    if 'For what do you wish?' not in (agent.single_message or '')+(agent.message or ''):return None
+    facts=public_facts(agent)
+    if facts is None:return None
+    try:
+        data=Path(path).read_bytes();model=json.loads(data);action=choose(model,facts)
+    except (OSError,ValueError,TypeError):return None
+    if action is None:return None
+    texts=dict(gdsm='blessed greased +2 gray dragon scale mail',cloak_mr='blessed greased +2 cloak of magic resistance',remove_curse='blessed scroll of remove curse')
+    agent.log('LOCAL_WISH '+json.dumps(dict(sha256=hashlib.sha256(data).hexdigest(),facts=facts,selected=action),sort_keys=True))
+    return texts[action]
