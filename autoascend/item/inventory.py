@@ -231,6 +231,33 @@ class Inventory:
                 (item is not None and getattr(item.objs[0], 'bi', False) and self.items.off_hand is not None):
             return False
 
+        # Opt-in public native protocol. Preserve Agent.step accounting/recoveries;
+        # never execute an independent raw-NLE task behind the agent's back.
+        native_request = getattr(self.agent.env, 'native_request', None)
+        native_bind = getattr(self.agent.env, 'bind_native_input', None)
+        if callable(native_request) and callable(native_bind):
+            from autoascend.meal_equipment import identity
+            expected_identity = identity(item) if item is not None else None
+            request = native_request()
+            if request['kind'] != 'command':
+                raise AgentPanic('Native wield requires command boundary')
+            with self.agent.atom_operation():
+                native_bind(request, A.Command.WIELD)
+                self.agent.step(A.Command.WIELD)
+                request = native_request()
+                if request['kind'] != 'question' or not request['prompt'].startswith('What do you want to wield?'):
+                    raise AgentPanic('Unexpected native wield continuation')
+                native_bind(request, ord(letter))
+                self.agent.step(ord(letter))
+            self.items.update(force=True)
+            current = self.items.main_hand
+            verified = (current is None if item is None else
+                        current is not None and identity(current) == expected_identity)
+            if native_request()['kind'] != 'command':
+                raise AgentPanic('Native wield handoff incomplete')
+            self.agent.log(f'NATIVE wield verified={verified}')
+            return verified
+
         with self.agent.atom_operation():
             self.agent.step(A.Command.WIELD)
             if "Don't be ridiculous" in self.agent.message:
