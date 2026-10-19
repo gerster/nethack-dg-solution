@@ -81,3 +81,11 @@ bind responses against the latest delivered request and intended action. A
 separate native-library choice also needs oracle ABI validation before a full
 game; successful in-process fixtures do not waive that gate. The current source
 interface remains opt-in development code, absent from the normal game runner.
+
+`transport_check.py` exercises an actual spawned process + Pipe + production
+ArenaEnvAdapter action/observation queues. Native engine/getter stay in parent;
+only public uint8 JSON arrays travel to child. Native dagger wield and normal
+command return verified; stale request/wrong bound key queue no action. Exact
+wire allowlist rejects added hidden fields. ArenaEnvAdapter enables native wield
+only after a valid envelope arrives and refuses disappearance mid-game. Ordinary
+observations leave the old parser path active. No full arena launcher/hook yet.

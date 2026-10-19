@@ -81,15 +81,40 @@ class ArenaEnvAdapter:
         self._actions: queue.Queue[Any] = queue.Queue(maxsize=1)
         self._observations: queue.Queue[Mapping[str, Any] | None] = queue.Queue(maxsize=1)
         self._closed = threading.Event()
+        self.native_interface_enabled = False
+        self._native_current = None
+        self._native_binding = None
 
     def step(self, action: Any) -> tuple[dict[str, Any], float, bool, dict[str, Any]]:
         if self._closed.is_set():
             raise autoascend_agent.AgentFinished()
+        if self._native_binding is not None:
+            expected, intended = self._native_binding
+            self._native_binding = None
+            if expected != self.native_request() or int(action) != intended:
+                raise ValueError('Stale native request or wrong bound action')
         self._actions.put(action)
         observation = self._observations.get()
         if observation is None or self._closed.is_set():
             raise autoascend_agent.AgentFinished()
+        from native_interface.transport import decode
+        request = decode(observation)
+        if self.native_interface_enabled and request is None:
+            raise ValueError('Native interface disappeared during game')
+        self.native_interface_enabled = request is not None
+        self._native_current = request
         return _copy_observation(observation), 0.0, False, {}
+
+    def native_request(self):
+        import copy
+        if self._native_current is None:
+            raise ValueError('No public native request delivered')
+        return copy.deepcopy(self._native_current)
+
+    def bind_native_input(self, expected, action):
+        if self._native_binding is not None or expected != self.native_request():
+            raise ValueError('Stale or overlapping native binding')
+        self._native_binding = (self.native_request(), int(action))
 
     def next_action_index(self, timeout: float) -> int:
         action = self._actions.get(timeout=timeout)

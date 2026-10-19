@@ -6,6 +6,7 @@ from contextlib import nullcontext
 class AgentBridge:
     def __init__(self, step, getter):
         self._step, self._getter = step, getter
+        self.native_interface_enabled = True
         self._expected = None
         self.bound_inputs = 0
 

@@ -235,7 +235,7 @@ class Inventory:
         # never execute an independent raw-NLE task behind the agent's back.
         native_request = getattr(self.agent.env, 'native_request', None)
         native_bind = getattr(self.agent.env, 'bind_native_input', None)
-        if callable(native_request) and callable(native_bind):
+        if getattr(self.agent.env, 'native_interface_enabled', False) and callable(native_request) and callable(native_bind):
             from autoascend.meal_equipment import identity
             expected_identity = identity(item) if item is not None else None
             request = native_request()
