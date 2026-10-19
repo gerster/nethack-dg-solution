@@ -5582,23 +5582,23 @@ class GlobalLogic:
         yield False
 
     def global_strategy(self):
-        base = self.current_strategy().repeat()
-        # Local route collection belongs below survival/combat preempts. The
-        # default path is identical; no callback is installed in ordinary play.
-        # Strategy.preempt in strategy.py preserves production task ownership.
+        base = (
+            self.current_strategy().repeat()
+            .preempt(self.agent, [self.food_excursion.strategy()])
+            .preempt(self.agent, [
+                self.dive.hunt_strategy(),
+                self.dive.ditch_pet_strategy().repeat(),
+                self.dive.trip_branch_strategy(),
+            ])
+        )
+        # A selected local route replaces competing exploration objectives,
+        # while the survival/combat layers below still preempt it normally.
+        # Default remains unchanged. See Strategy.preempt in strategy.py.
         route_observer = getattr(self.agent, '_local_route_observer', None)
         if route_observer is not None:
             base = base.preempt(self.agent, [Strategy(route_observer)])
         strategy = (
             base
-            .preempt(self.agent, [self.food_excursion.strategy()])
-            # lowest priority: a peaceful dwarf's pick-axe while in the Mines (dive_logic.DWARF_HUNT)
-            .preempt(self.agent, [
-                self.dive.hunt_strategy(),
-                self.dive.ditch_pet_strategy().repeat(),
-                # a tour-mode pick trip looks for the Mines branch itself (dive_logic.FAST_BRANCH)
-                self.dive.trip_branch_strategy(),
-            ])
             .preempt(self.agent, [
                 self.solve_sokoban_strategy()
                 .condition(lambda: self.milestone == Milestone.SOLVE_SOKOBAN and
