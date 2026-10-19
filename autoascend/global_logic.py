@@ -5405,6 +5405,20 @@ class GlobalLogic:
                 condition = lambda: goal() or self._tour_stalled()
 
             if condition():
+                # Source-owned local counterfactual boundary: continue the same
+                # production search for one fresh existing budget, or preserve
+                # ordinary abandonment. No callback in default play.
+                extension = getattr(self.agent, '_local_soko_abandon_observer', None)
+                if self.milestone == Milestone.FIND_SOKOBAN and \
+                        self.agent.current_level().dungeon_number != Level.SOKOBAN and \
+                        extension is not None and extension():
+                    now = int(self.agent.blstats.time)
+                    self._milestone_since[self.milestone] = now
+                    self._stall_anchor = None
+                    self.agent._local_soko_extension_receipt = {
+                        'time': now, 'milestone': self.milestone.name,
+                        'search_budget_restarted': True, 'stall_anchor_cleared': True}
+                    continue
                 if watch_stall and not self._stall_goal_met(goal) and self._tour_stalled() and \
                         self.milestone == Milestone.FIND_SOKOBAN and \
                         getattr(self, '_soko_stall_retries', 0) < int(os.environ.get("JF_SOKO_STALL_RETRY", 0)):
