@@ -42,7 +42,10 @@ class MealEquipment:
         if 'slippery' in message and 'eating' in message and token != self._last_slip:
             self._last_slip = token
             self.safe_after = int(a.blstats.time) + 16
-            self.drop = (a.current_level().key(), (int(a.blstats.y), int(a.blstats.x)))
+            # A later emergency meal may make fingers slippery again after
+            # a retreat. It must not relocate the original dropped weapon.
+            if self.drop is None:
+                self.drop = (a.current_level().key(), (int(a.blstats.y), int(a.blstats.x)))
 
     def finish(self):
         self.observe()
