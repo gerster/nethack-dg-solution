@@ -16,6 +16,7 @@ class MealEquipment:
         self.safe_after = 0
         self.pending = False
         self.outcome = None
+        self.failure = None
         self._last_slip = None
 
     def begin(self):
@@ -28,6 +29,7 @@ class MealEquipment:
         self.drop = None
         self.safe_after = 0
         self.outcome = None
+        self.failure = None
         return self.active
 
     def observe(self):
@@ -65,6 +67,34 @@ class MealEquipment:
         self.pending = False
         self.agent.log('MEAL equipment recovery: ' + outcome)
 
+    def fail(self, reason):
+        # Do not confuse failed original recovery with successful restoration.
+        # A bounded carried-weapon fallback runs through the same native checks.
+        self.failure = reason
+        self.agent.log('MEAL original weapon unresolved: ' + reason)
+
+    def fallback(self):
+        a = self.agent
+        inv = a.inventory
+        if inv.items.main_hand is not None:
+            self.end('degraded_held_weapon:' + self.failure)
+            return
+        weapon = inv.get_best_melee_weapon()
+        # Existing selector excludes unknown/cursed weapons; do not add a new
+        # risky identification/welding policy to an execution repair.
+        if weapon is None:
+            self.end('unresolved_unarmed:' + self.failure)
+            return
+        if int(a.blstats.time) < self.safe_after:
+            a.step(ord('.'))
+            return
+        expected = identity(weapon)
+        inv.wield(weapon, smart=False)
+        inv.items.update(force=True)
+        held = inv.items.main_hand
+        self.end(('degraded_wielded:' if held is not None and identity(held) == expected
+                  else 'unresolved_unarmed:') + self.failure)
+
     def eligible(self):
         a = self.agent
         b = a.blstats
@@ -80,6 +110,9 @@ class MealEquipment:
         a = self.agent
         yield self.eligible()
         inv = a.inventory
+        if self.failure is not None:
+            self.fallback()
+            return
         # Secure the item first; do not wield into a still-active Glib timeout.
         weapon = self.resolve()
         if weapon is None:
@@ -88,19 +121,19 @@ class MealEquipment:
                 before = (int(a.blstats.y), int(a.blstats.x))
                 a.go_to(y, x)
                 if (int(a.blstats.y), int(a.blstats.x)) == before:
-                    self.end('route_not_verified')
+                    self.fail('route_not_verified')
                 return
             inv._previous_blstats = None
             inv.items_below_me = inv.letters_below_me = inv.engraving_below_me = None
             inv.get_items_below_me()
             matches = [i for i in inv.items_below_me if identity(i) == self.expected]
             if len(matches) != 1:
-                self.end('unresolved_floor_identity')
+                self.fail('unresolved_floor_identity')
                 return
             inv.pickup(matches[0])
             inv.items.update(force=True)
             if self.resolve() is None:
-                self.end('pickup_not_verified')
+                self.fail('pickup_not_verified')
             return
         if int(a.blstats.time) < self.safe_after:
             a.step(ord('.'))
@@ -111,5 +144,7 @@ class MealEquipment:
         inv.wield(weapon, smart=False)
         inv.items.update(force=True)
         current = inv.items.main_hand
-        self.end('verified_wielded' if current is not None and identity(current) == self.expected
-                 else 'wield_not_verified')
+        if current is not None and identity(current) == self.expected:
+            self.end('verified_wielded')
+        else:
+            self.fail('wield_not_verified')
