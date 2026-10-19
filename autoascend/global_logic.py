@@ -5582,8 +5582,15 @@ class GlobalLogic:
         yield False
 
     def global_strategy(self):
+        base = self.current_strategy().repeat()
+        # Local route collection belongs below survival/combat preempts. The
+        # default path is identical; no callback is installed in ordinary play.
+        # Strategy.preempt in strategy.py preserves production task ownership.
+        route_observer = getattr(self.agent, '_local_route_observer', None)
+        if route_observer is not None:
+            base = base.preempt(self.agent, [Strategy(route_observer)])
         strategy = (
-            self.current_strategy().repeat()
+            base
             .preempt(self.agent, [self.food_excursion.strategy()])
             # lowest priority: a peaceful dwarf's pick-axe while in the Mines (dive_logic.DWARF_HUNT)
             .preempt(self.agent, [
