@@ -882,6 +882,7 @@ LOCAL_DOOR_MODEL = ""
 RETREAT_COMMIT = False  # bounded low-HP upstairs task; native gates before promotion
 LOCAL_WISH_MODEL = ""  # local trained wish artifact; opt-in, no advisor
 LOCAL_ITEM_MODEL = ""
+SOURCE_WEAPON_DAMAGE = False  # opt-in source-correct mundane damage estimate; native/fullgame gates required
 LOCAL_BOUNDARY_QUERY_ONLY = False  # observation-effect negative control
 LOCAL_BOUNDARY_MODEL = ""  # provisional exact-context local model, opt-in
 

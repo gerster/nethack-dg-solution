@@ -1,3 +1,5 @@
+from collections import Counter
+from functools import lru_cache
 import nle.nethack as nh
 
 from . import monster as MON
@@ -5,6 +7,34 @@ from . import screen_symbols as SS
 
 
 class WEA:
+    @staticmethod
+    @lru_cache(maxsize=512)
+    def expected_weapon_component(damage_str, enchantment=0, erosion=0):
+        """Mundane dmgval component, before separately modeled bonuses.
+
+        NetHack3.6.7 weapon.c:293-297,340-348; obj.h:83-86.
+        Apply floors to each roll, not to the average. Missing public enchantment
+        retains the caller's legacy zero assumption; this does not identify it.
+        """
+        if '-' in damage_str:raise NotImplementedError(damage_str)
+        distribution=Counter({0:1})
+        for term in damage_str.split('+'):
+            if 'd' in term:
+                count,sides=term.split('d');count=int(count or 1);sides=int(sides)
+                for _ in range(count):
+                    combined=Counter()
+                    for value,weight in distribution.items():
+                        for die in range(1,sides+1):combined[value+die]+=weight
+                    distribution=combined
+            else:
+                constant=int(term);distribution=Counter({value+constant:weight for value,weight in distribution.items()})
+        total=0
+        for value,weight in distribution.items():
+            value=max(0,value+enchantment)
+            if value>0:value=max(1,value-erosion)
+            total+=weight*value
+        return total/sum(distribution.values())
+
     @staticmethod
     def expected_damage(damage_str):
         if '-' in damage_str:
