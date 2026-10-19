@@ -1224,6 +1224,7 @@ class Agent:
         assert all((func in self.on_update for func in funcs))
 
         with self.disallow_step_calling():
+            self.inventory.meal_equipment.observe()
             if jf_config.HUNGER_FOOD_EXCURSION:
                 self.global_logic.food_excursion.observe()
             if os.environ.get('JF_DANGER_CAPTURE') == '1':

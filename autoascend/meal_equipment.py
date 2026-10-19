@@ -1,0 +1,112 @@
+"""Public-observation meal equipment obligation; survives strategy unwinding."""
+import re
+from autoascend.strategy import Strategy
+
+
+def identity(item):
+    return re.sub(r' \((?:weapon in hands?|alternate weapon; not wielded)\)', '', item.text)
+
+
+class MealEquipment:
+    def __init__(self, agent):
+        self.agent = agent
+        self.active = False
+        self.expected = None
+        self.drop = None
+        self.safe_after = 0
+        self.pending = False
+        self.outcome = None
+        self._last_slip = None
+
+    def begin(self):
+        # Do not overwrite an unresolved obligation with a subsequent meal.
+        if self.pending or self.active:
+            return False
+        weapon = self.agent.inventory.items.main_hand
+        self.expected = identity(weapon) if weapon is not None else None
+        self.active = self.expected is not None
+        self.drop = None
+        self.safe_after = 0
+        self.outcome = None
+        return self.active
+
+    def observe(self):
+        if not (self.active or self.pending):
+            return
+        a = self.agent
+        message = a.message.lower()
+        token = (int(a.blstats.time), message)
+        # eat.c:1378-1383 gives 5..15 turns of Glib; allmain.c:179-180
+        # invokes glibr each turn, do_wear.c:2205-2237 drops unwelded gear.
+        # Neither hidden Glib nor native inventory pointers are observations.
+        if 'slippery' in message and 'eating' in message and token != self._last_slip:
+            self._last_slip = token
+            self.safe_after = int(a.blstats.time) + 16
+            self.drop = (a.current_level().key(), (int(a.blstats.y), int(a.blstats.x)))
+
+    def finish(self):
+        self.observe()
+        self.active = False
+        current = self.agent.inventory.items.main_hand
+        self.pending = (self.drop is not None and self.expected is not None and
+                        (current is None or identity(current) != self.expected))
+        if not self.pending:
+            self.outcome = 'no_greasy_loss_observed'
+
+    def resolve(self):
+        matches = [i for i in self.agent.inventory.items if identity(i) == self.expected]
+        return matches[0] if len(matches) == 1 else None
+
+    def end(self, outcome):
+        self.outcome = outcome
+        self.pending = False
+        self.agent.log('MEAL equipment recovery: ' + outcome)
+
+    def eligible(self):
+        a = self.agent
+        b = a.blstats
+        mask = a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask
+        nearby = mask[max(0, b.y-5):b.y+6, max(0, b.x-5):b.x+6].any()
+        return (self.pending and not self.active and
+                a.current_level().key() == self.drop[0] and
+                not a.character.prop.polymorph and not a.character.prop.blind and
+                not any(a._observation['misc']) and not nearby)
+
+    @Strategy.wrap
+    def strategy(self):
+        a = self.agent
+        yield self.eligible()
+        inv = a.inventory
+        # Secure the item first; do not wield into a still-active Glib timeout.
+        weapon = self.resolve()
+        if weapon is None:
+            y, x = self.drop[1]
+            if (a.blstats.y, a.blstats.x) != (y, x):
+                before = (int(a.blstats.y), int(a.blstats.x))
+                a.go_to(y, x)
+                if (int(a.blstats.y), int(a.blstats.x)) == before:
+                    self.end('route_not_verified')
+                return
+            inv._previous_blstats = None
+            inv.items_below_me = inv.letters_below_me = inv.engraving_below_me = None
+            inv.get_items_below_me()
+            matches = [i for i in inv.items_below_me if identity(i) == self.expected]
+            if len(matches) != 1:
+                self.end('unresolved_floor_identity')
+                return
+            inv.pickup(matches[0])
+            inv.items.update(force=True)
+            if self.resolve() is None:
+                self.end('pickup_not_verified')
+            return
+        if int(a.blstats.time) < self.safe_after:
+            a.step(ord('.'))
+            return
+        if inv.items.main_hand is weapon:
+            self.end('verified_wielded')
+            return
+        inv.wield(weapon, smart=False)
+        inv.items.update(force=True)
+        current = inv.items.main_hand
+        self.end('verified_wielded' if current is not None and identity(current) == self.expected
+                 else 'wield_not_verified')

@@ -56,6 +56,8 @@ class Inventory:
 
     def __init__(self, agent):
         self.agent = agent
+        from autoascend.meal_equipment import MealEquipment
+        self.meal_equipment = MealEquipment(agent)
         self.item_manager = ItemManager(self.agent)
         self.items = InventoryItems(self.agent)
 
@@ -984,6 +986,17 @@ class Inventory:
         return False
 
     def eat(self, item, quaff=False, smart=True):
+        recovery = self.meal_equipment
+        owner = recovery.begin() if not quaff else False
+        try:
+            return self._eat_with_equipment(item, quaff=quaff, smart=smart)
+        finally:
+            if owner:
+                recovery.finish()
+                if recovery.pending:
+                    self.agent.call_update_functions()
+
+    def _eat_with_equipment(self, item, quaff=False, smart=True):
         # eat.c:1598-1635: globby food can cause fatal food poisoning.
         # No public freshness proof is bound to globs yet; do not use them as rations.
         if not quaff and item.is_glob():

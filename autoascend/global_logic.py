@@ -5739,6 +5739,7 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.dive.castle.crossing_strategy(),
             ])
+            .preempt(self.agent, [self.agent.inventory.meal_equipment.strategy().repeat()])
             .preempt(self.agent, [
                 self.agent.engulfed_fight(),
             ])
