@@ -4879,6 +4879,9 @@ class Agent:
         if not targeted:
             self._soko_exit_since = (level.key(), self.blstats.time - 250)   # retry after 50 turns
         if pick is not None:
+            from .meal_equipment import identity
+            primary = self.inventory.items.main_hand
+            expected_primary = identity(primary) if primary is not None else None
             self.log(f'{label}: breaking the boulder at {(by, bx)} with {pick.text!r}')
             try:
                 with self.atom_operation():
@@ -4897,9 +4900,20 @@ class Agent:
                 self.log(f'{label}: dig failed: {e}')
             self.inventory.items.update(force=True)
             try:
-                self.wield_best_melee_weapon()
-            except (AgentPanic, AssertionError):
-                pass
+                if expected_primary is not None:
+                    matches = [i for i in self.inventory.items if identity(i) == expected_primary]
+                    if len(matches) == 1:
+                        self.inventory.wield(matches[0])
+                        self.inventory.items.update(force=True)
+                        current = self.inventory.items.main_hand
+                        restored = current is not None and identity(current) == expected_primary
+                        self.log(f'{label}: primary restoration verified={restored}')
+                    else:
+                        self.log(f'{label}: primary restoration unresolved: identity matches={len(matches)}')
+                else:
+                    self.wield_best_melee_weapon()
+            except (AgentPanic, AssertionError) as error:
+                self.log(f'{label}: primary restoration interrupted: {error}')
         else:
             self.log(f'{label}: zapping {wand.text!r} at the boulder at {(by, bx)}')
             try:
