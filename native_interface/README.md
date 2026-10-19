@@ -89,3 +89,13 @@ command return verified; stale request/wrong bound key queue no action. Exact
 wire allowlist rejects added hidden fields. ArenaEnvAdapter enables native wield
 only after a valid envelope arrives and refuses disappearance mid-game. Ordinary
 observations leave the old parser path active. No full arena launcher/hook yet.
+
+`arena_hook.install` explicitly selects a hash-checked native library and nhdat
+inside a new arena process; importing the module does nothing. The real arena
+reset/step methods attach public packets. A getter resolves against the loaded
+engine then releases its extra dlopen reference, preserving NLE engine resets.
+`arena_hook_check.py` checks two real arena resets, distinct sessions, native
+search and unchanged installed library. It also checks default prize validation
+rejects this different engine and the independently validated explicit manifest
+accepts it. Tooling local_learning/validate_interface_prize.py runs both original
+prize fixture modes, retaining baseline validation unchanged. No fullgame yet.
