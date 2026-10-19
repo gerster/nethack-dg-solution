@@ -2770,8 +2770,16 @@ class DiveLogic:
         escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and bl.time < getattr(agent, '_escape_until', 0) and \
             any(m[3].mname in getattr(agent, '_escape_threats', ()) for m in self._near_hostiles(radius=3))
         in_trouble = in_trouble or escape
-        if crowd is None and (rb <= 0 or not in_trouble or not self._near_hostiles(radius=3)):
-            yield False
+        if crowd is None:
+            # Preserve short-circuit evaluation and native behavior; expose why a
+            # recently active retreat releases ownership before reaching stairs.
+            trigger = rb > 0 and in_trouble
+            nearby = self._near_hostiles(radius=3) if trigger else []
+            if not trigger or not nearby:
+                if bl.time - getattr(agent, '_last_retreat_t', -999) <= 20:
+                    agent.log(f'RETREAT release: reason={"no_near_hostiles" if trigger else "not_in_trouble"} '
+                              f'pos={(bl.y, bl.x)} hp={bl.hitpoints}/{bl.max_hitpoints}')
+                yield False
         if DIG_ESCAPE and crowd is None and self._dig_escape_action() is not None:
             # digging out under Elbereth beats walking to a '<' with the monsters following (base-jf14 s3 ping-
             # ponged between Medusa-3's ravens and a fire giant upstairs until it died)
