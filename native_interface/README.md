@@ -55,3 +55,13 @@ command boundary. The task stops unresolved on unexpected input; it cannot
 resume movement itself. English wield prompt matching remains a compatibility
 check, not a claim that every semantic prompt is natively typed. No production
 bot hook, fried-tin/drop pickup integration, welded or active-threat controls yet.
+
+`agent_bridge_check.py` exercises actual AutoAscend drop/pickup/wield/search.
+Optional env native_request/bind_native_input methods select native wield;
+otherwise the existing parser remains active. Every input goes through
+Agent.step and ordinary update/More handling. Request and intended key are
+rebound at the environment boundary. Public inventory verifies the primary.
+Stale-request/wrong-key controls send no native input. This in-process bridge
+is not installed in the production arena's separate process. Voluntary drop
+is not fried-tin loss. Source: NetHack 3.6.7 src/wield.c:259 (dowield),
+NLE win/rl/winrl.cc:1014 (question callback, unpatched reference).
