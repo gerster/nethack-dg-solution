@@ -1377,6 +1377,12 @@ class GlobalLogic:
         if policy is None:
             policy=self._local_boundary_policy=LocalBoundaryPolicy(self.agent,jf_config.LOCAL_BOUNDARY_MODEL)
         proposal=policy.proposal()
+        if jf_config.LOCAL_BOUNDARY_QUERY_ONLY:
+            if proposal is not None and not getattr(self,'_boundary_query_match_logged',False):
+                self._boundary_query_match_logged=True
+                self.agent.log('LOCAL boundary query-only supported choice; no execution')
+            yield False
+            return
         yield proposal is not None
         policy.execute(proposal)
 
