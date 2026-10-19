@@ -91,6 +91,11 @@ def request(packet):
 def decode(text, packet, choices):
     from .deepseek_strategy import decode_response
     response = decode_response(text)
+    if response == {'actions': []}:
+        # An empty legacy item reply requests no command. Keep ordinary control.
+        response = {'snapshot_id': packet['snapshot_id'], 'choice': next(
+            k for k, action in choices.items() if action == {'action': 'continue_bot'}),
+            'reason': 'Legacy empty item reply; no action requested.'}
     if 'choice' not in response:
         return response  # Older full schema is still subject to all existing validation.
     if set(response)-{'snapshot_id','choice','reason'}:
