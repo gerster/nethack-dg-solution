@@ -106,8 +106,12 @@ def decode(text, packet, choices):
     if not isinstance(choice,str) or choice not in choices:
         raise ValueError('unlisted compact choice')
     reason = response.get('reason')
-    if reason is not None and (not isinstance(reason,str) or len(reason)>240):
+    if reason is not None and not isinstance(reason,str):
         raise ValueError('invalid compact reason')
+    # Commentary never authorizes commands. Keep its size bounded without
+    # rejecting an otherwise valid, fresh legal selection; raw reply is logged.
+    if reason is not None:
+        reason = reason[:240]
     decision = dict(choices[choice])
     decision.update(food_training_hypothesis=reason or 'Menu selection; model explanation not requested.',
                     contingent_plan='Observe bounded result and return to ordinary controller.', needs_capability=None)
