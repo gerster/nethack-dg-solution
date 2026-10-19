@@ -1285,7 +1285,6 @@ class HaikuItems:
                 return None
             self._strategic_packet = strategic_packet
             self._strategic_item_candidates = strategic_candidates
-            prompt += deepseek_strategy.prompt_section(strategic_packet)
         self._system_text = cached_system()
         if strategic:
             from . import deepseek_compact
