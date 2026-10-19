@@ -879,6 +879,7 @@ ELBERETH_LAWFUL_MINIONS = True
 LOCAL_DOOR_MODEL = ""
 
 # Explicit local trained calm-item artifact; empty disables the runtime consumer.
+RETREAT_COMMIT = False  # bounded low-HP upstairs task; native gates before promotion
 LOCAL_WISH_MODEL = ""  # local trained wish artifact; opt-in, no advisor
 LOCAL_ITEM_MODEL = ""
 

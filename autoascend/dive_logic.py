@@ -2770,7 +2770,14 @@ class DiveLogic:
         escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and bl.time < getattr(agent, '_escape_until', 0) and \
             any(m[3].mname in getattr(agent, '_escape_threats', ()) for m in self._near_hostiles(radius=3))
         in_trouble = in_trouble or escape
-        if crowd is None:
+        pending = getattr(self, '_retreat_commit', None) if jf_config.RETREAT_COMMIT else None
+        if pending is not None:
+            key, target, until = pending
+            if key != agent.current_level().key() or bl.time > until or \
+                    bl.hitpoints >= rb * bl.max_hitpoints or \
+                    agent.current_level().objects[target] not in G.STAIR_UP:
+                self._retreat_commit = pending = None
+        if crowd is None and pending is None:
             # Preserve short-circuit evaluation and native behavior; expose why a
             # recently active retreat releases ownership before reaching stairs.
             trigger = rb > 0 and in_trouble
@@ -2808,10 +2815,20 @@ class DiveLogic:
             p = self._arrival_square[1]
             if 0 <= dis[p] <= reach and p not in ups:
                 ups.append(p)
+        if pending is not None:
+            if 0 <= dis[pending[1]] <= RETREAT_MAX_DISTANCE:
+                ups = [pending[1]]
+            else:
+                self._retreat_commit = None
+                yield False
         if not ups:
             yield False
         yield True
         y, x = min(ups, key=lambda p: dis[p])
+        if jf_config.RETREAT_COMMIT and bl.hitpoints < rb * bl.max_hitpoints:
+            until = pending[2] if pending is not None else bl.time + 2 * int(dis[y, x]) + 4
+            self._retreat_commit = (level.key(), (y, x), until)
+            agent.log(f'RETREAT committed: target={(int(y), int(x))} distance={int(dis[y,x])} until={until}')
         agent.log(f'RETREAT upstairs at hp {bl.hitpoints}/{bl.max_hitpoints}' + (' (post-prayer escape)' if escape else ''))
         agent._last_retreat_t = bl.time
         agent._last_retreat_lv = level.key()
@@ -2827,6 +2844,9 @@ class DiveLogic:
         finally:
             if (agent.blstats.y, agent.blstats.x, agent.current_level().key()) == start:
                 self._retreat_blocked_until = agent.blstats.time + 15
+                self._retreat_commit = None
+            elif agent.current_level().key() != start[2]:
+                self._retreat_commit = None
 
     # ---------------------------------------------------------------- mines
 
