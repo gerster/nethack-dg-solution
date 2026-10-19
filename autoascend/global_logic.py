@@ -3477,6 +3477,7 @@ class GlobalLogic:
                              if 0 <= sy < H and 0 <= sx < W and mons_now[sy, sx] and
                              MON.permonst(agent.glyphs[sy, sx]).mname not in self._SOKO_MELEE_OK) | \
             frozenset(getattr(lv, 'soko_blocks', ()))   # squares of pinned monsters (BotHack 'blocked 300 turns')
+        static_recovery_floor = floor.copy()
         for (sy, sx) in blockers:
             if (sy, sx) not in B0 and (sy, sx) not in holes0:
                 floor[sy, sx] = False
@@ -3493,7 +3494,8 @@ class GlobalLogic:
                 cells = lambda gl: set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, gl).nonzero()))
                 plan = soko_recover.solve(floor, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0,
                                           P0, cells(G.STAIR_UP), cells(G.STAIR_DOWN), lv.key(),
-                                          jf_config.SOKO_RECOVER_SECONDS, agent.log, allow_retry=True)
+                                          jf_config.SOKO_RECOVER_SECONDS, agent.log, allow_retry=True,
+                                          static_floor=static_recovery_floor, temporary_obstructions=blockers)
                 if plan == 'RETRY':
                     agent.search()      # one game turn: the watchdog restarts, the long search runs next step
                     return False

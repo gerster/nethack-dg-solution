@@ -8,6 +8,7 @@ own model and retained as an ordered push sequence for _soko_endgame_push.
 The bot's own go_to walks between pushes, so a monster or a surprise only means the next (boulders, holes) key misses
 and the board is solved again from the new position."""
 import json
+import copy
 import os
 import time
 
@@ -20,11 +21,13 @@ KEY = {'h': (0, -1), 'l': (0, 1), 'k': (-1, 0), 'j': (1, 0), 'y': (-1, -1), 'u':
 PITS = frozenset({SS.S_pit, SS.S_spiked_pit})
 
 
-def observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id):
+def observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, *, static_floor=None, temporary_obstructions=()):
     """floor/doors/closed: HxW bool arrays (y, x); B0/holes0: sets of (y, x). Returns (obs, (y0, x0)) or None."""
     # (bug fix 2026-09-29) a boulder and a hole on one square can't both be real (hack.c: the boulder fills it): a stale
     # hole memory under a boulder, or a mimic 'boulder' on a hole. Keep the boulder -- a mimic shows itself when pushed
     # and the board is solved again (dev29throw s22644: 'invalid_state: ... boulder/trap overlap', top level dropped)
+    if static_floor is not None:
+        floor = static_floor
     holes0 = set(holes0) - set(B0)
     ys, xs = floor.nonzero()
     if not len(ys):
@@ -54,7 +57,25 @@ def observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs
            'doors': door_recs,
            'runtime': {'profile': 'ordinary_grounded_v1', 'ready': True, 'sokoban_rules': bool(holes0),
                        'threats': [], 'prompt': None, 'temporary_obstructions': []}}
+    obs['runtime']['temporary_obstructions'] = [[int(x-x0), int(y-y0)] for y,x in sorted(temporary_obstructions)]
+    if temporary_obstructions:
+        obs['runtime']['ready'] = False
     return obs, (y0, x0)
+
+
+def planning_view(observed):
+    """Hypothetical static geometry only; never an execution-ready observation.
+
+    Native stance/push/blocker handlers remain authoritative in the controller.
+    The generic executor explicitly refuses this view.
+    """
+    view = copy.deepcopy(observed)
+    if observed['runtime']['temporary_obstructions']:
+        view['planning_only'] = True
+        view['execution_constraints'] = copy.deepcopy(observed['runtime'])
+        view['runtime']['temporary_obstructions'] = []
+        view['runtime']['ready'] = True
+    return view
 
 
 class PushSequence:
@@ -170,7 +191,7 @@ class _DetDone(Exception):
 
 
 def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log,
-          allow_retry=False):
+          allow_retry=False, *, static_floor=None, temporary_obstructions=()):
     key_ = (level_id, frozenset(B0), frozenset(holes0))
     was_pending = key_ in _LONG_PENDING
     if key_ in _LONG_PENDING:
@@ -187,10 +208,14 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
             log(f'SOKO RECOVER board timed out twice ({len(B0)} boulders, {len(holes0)} holes): not searching it again')
         return None
     holes0 = frozenset(holes0) - frozenset(B0)     # as in observation(): the boulder wins
-    built = observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id)
+    built = observation(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id,
+                        static_floor=static_floor, temporary_obstructions=temporary_obstructions)
     if built is None:
         return None
-    obs, _ = built
+    observed, _ = built
+    obs = planning_view(observed)
+    if obs.get('planning_only'):
+        log('SOKO RECOVER static planning only; native clearance still required: ' + str(observed['runtime']['temporary_obstructions']))
     t = time.time()
     if jf_config.DET_SOKO:
         # (2026-10-09) deterministic budgets: the same config run twice gave 35/132 different games, diverging when
@@ -257,7 +282,7 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
     if r.get('status') != 'solved':
         log(f'SOKO RECOVER {r.get("status")}: {r.get("reason")} ({len(B0)} boulders, {len(holes0)} holes, {dt:.1f}s)')
         # the exact board it refused, one line, for offline replay (failures are cached: once per board)
-        log('SOKO RECOVER obs ' + json.dumps(obs, separators=(',', ':')))
+        log('SOKO RECOVER obs ' + json.dumps(observed, separators=(',', ':')))
         return None
     ill = legal_on_obs(obs, r['commands'])
     if ill is not None:
@@ -274,4 +299,5 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         return None
     log(f'SOKO RECOVER solved: {n} pushes, {len(B0)} boulders, {len(holes0)} holes, {dt:.1f}s, '
         f'reference={r.get("reference_used")}')
+    plan.execution_constraints = observed['runtime']['temporary_obstructions']
     return plan

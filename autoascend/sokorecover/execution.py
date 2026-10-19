@@ -12,6 +12,7 @@ def execute(observation,result,send,observe,cancel=None):
     """
     issued=0;last=observation
     def stop(status,reason):return dict(status=status,reason=reason,issued=issued,last_observation=last)
+    if observation.get('planning_only'):return stop('blocked','hypothetical static plan requires fresh native clearance')
     if result.get('status')!='solved':return stop('blocked','only independently checked solved results may execute')
     try:
         parse(observation);replay(observation,result['commands'])
