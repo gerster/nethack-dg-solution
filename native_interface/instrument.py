@@ -1,0 +1,63 @@
+"""Apply public-only shadow hooks to the disposable NLE window port."""
+from pathlib import Path
+BASE = Path(__file__).resolve().parent
+path = BASE / '_work/source/win/rl/winrl.cc'
+text = path.read_text()
+if 'nle_public_request_json' in text:
+    raise SystemExit('Already instrumented; refusing duplicate patch')
+helper = r'''
+// Public UI callback metadata only. No object pointers, glyph IDs or engine state.
+#include <cstdlib>
+static std::string public_kind = "key", public_prompt, public_choices;
+static int public_default = 0;
+static unsigned long long public_sequence = 0;
+static std::string public_snapshot;
+static std::string public_quote(const std::string &s) {
+    std::string out = "\"";
+    const char *hex = "0123456789abcdef";
+    for (unsigned char c : s) {
+        if (c == '"' || c == '\\') { out += '\\'; out += c; }
+        else if (c < 32 || c >= 127) {
+            out += "\\u00"; out += hex[c >> 4]; out += hex[c & 15];
+        } else out += c;
+    }
+    return out + "\"";
+}
+struct PublicPromptScope {
+    std::string kind, prompt, choices;
+    int def;
+    PublicPromptScope(const char *k, const char *p, const char *c, int d)
+      : kind(public_kind), prompt(public_prompt), choices(public_choices), def(public_default) {
+        public_kind = k; public_prompt = p ? p : "";
+        public_choices = c ? c : ""; public_default = d;
+    }
+    ~PublicPromptScope() {
+        public_kind = kind; public_prompt = prompt;
+        public_choices = choices; public_default = def;
+    }
+};
+static void public_request_capture(bool more) {
+    if (!std::getenv("NLE_PUBLIC_SHADOW")) return;
+    ++public_sequence;
+    public_snapshot = "{\"schema\":1,\"sequence\":" + std::to_string(public_sequence)
+      + ",\"kind\":" + public_quote(more ? "more" : public_kind)
+      + ",\"prompt\":" + public_quote(public_prompt)
+      + ",\"choices\":" + public_quote(public_choices)
+      + ",\"default_key\":" + std::to_string(public_default) + "}";
+}
+extern "C" const char *nle_public_request_json() { return public_snapshot.c_str(); }
+'''
+text = text.replace('namespace nethack_rl\n{', helper + '\nnamespace nethack_rl\n{', 1)
+needle = '    int i = ((nle_obs *) nle_yield(TRUE))->action;'
+assert text.count(needle) == 1
+text = text.replace(needle, '    public_request_capture(xwaitingforspace);\n' + needle)
+for needle, addition in [
+    ('    in_yn_function = true;', '    PublicPromptScope public_scope("question", question_, choices, def);'),
+    ('    return tty_get_ext_cmd();', '    PublicPromptScope public_scope("extended_command", nullptr, nullptr, 0);'),
+    ('    in_getlin = true;', '    PublicPromptScope public_scope("text", prompt, nullptr, 0);'),
+    ('    int response = tty_select_menu(wid, how, menu_list);', '    PublicPromptScope public_scope("menu", nullptr, nullptr, 0);'),
+]:
+    assert text.count(needle) == 1
+    text = text.replace(needle, addition + '\n' + needle)
+path.write_text(text)
+print('Applied shadow hooks; menu rows and response consumer intentionally absent')
