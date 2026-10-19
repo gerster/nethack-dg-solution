@@ -1369,6 +1369,29 @@ class GlobalLogic:
                   f'losing={losing}, their dpt {tdpt:.1f})')
         agent.zap(w, agent.calc_direction(bl.y, bl.x, threat[1], threat[2]))
 
+    @utils.debug_log('local_items')
+    @Strategy.wrap
+    def local_items_step(self):
+        """Explicit trained local artifact, same native item guards, zero consults."""
+        if not jf_config.LOCAL_ITEM_MODEL:
+            yield False
+        from .local_item_policy import LocalItemPolicy
+        policy = getattr(self, '_local_item_policy', None)
+        if policy is None:
+            policy = self._local_item_policy = LocalItemPolicy(self.agent, jf_config.LOCAL_ITEM_MODEL)
+            self.agent.log('LOCAL item model loaded sha256=' + policy.sha256)
+        proposal = policy.propose()
+        selected = proposal.get('selected') if proposal else None
+        action = proposal['packet']['legal_actions'].get(selected) if proposal else None
+        if not action or action.get('action') != 'item':
+            yield False
+        snapshot = proposal['packet']['snapshot_id']
+        if getattr(self, '_local_item_last_snapshot', None) == snapshot:
+            yield False
+        yield True
+        self._local_item_last_snapshot = snapshot
+        policy.execute(proposal)
+
     @utils.debug_log('haiku_items')
     @Strategy.wrap
     def haiku_items_step(self):
@@ -5615,6 +5638,7 @@ class GlobalLogic:
                 self.agent.eat_from_inventory().every(5),
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
+                self.local_items_step().condition(lambda: bool(jf_config.LOCAL_ITEM_MODEL)).every(10),
                 self.haiku_items_step().condition(lambda: jf_config.HAIKU_ITEMS).every(10),
                 self.calm_items().every(10),
                 self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),

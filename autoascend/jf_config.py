@@ -883,3 +883,6 @@ if _raw:
 
 # Local trained alternate-door experiment; empty keeps ordinary search unchanged.
 LOCAL_DOOR_MODEL = ""
+
+# Explicit local trained calm-item artifact; empty disables the runtime consumer.
+LOCAL_ITEM_MODEL = ""
