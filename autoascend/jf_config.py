@@ -873,12 +873,6 @@ SOKO_TOP_AMMO_USE = True
 SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.
 ELBERETH_LAWFUL_MINIONS = True
 
-# (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
-# disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
-if _raw:
-    for _name, _value in json.loads(_raw).items():
-        if _name not in _applied and _name in globals() and not _name.startswith('_'):
-            globals()[_name] = _value
 
 
 # Local trained alternate-door experiment; empty keeps ordinary search unchanged.
@@ -886,3 +880,10 @@ LOCAL_DOOR_MODEL = ""
 
 # Explicit local trained calm-item artifact; empty disables the runtime consumer.
 LOCAL_ITEM_MODEL = ""
+
+# (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
+# disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
+if _raw:
+    for _name, _value in json.loads(_raw).items():
+        if _name not in _applied and _name in globals() and not _name.startswith('_'):
+            globals()[_name] = _value
