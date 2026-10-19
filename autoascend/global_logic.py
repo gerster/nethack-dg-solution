@@ -5582,7 +5582,7 @@ class GlobalLogic:
         yield False
 
     def global_strategy(self):
-        return (
+        strategy = (
             self.current_strategy().repeat()
             .preempt(self.agent, [self.food_excursion.strategy()])
             # lowest priority: a peaceful dwarf's pick-axe while in the Mines (dive_logic.DWARF_HUNT)
@@ -5806,3 +5806,7 @@ class GlobalLogic:
                 self.agent.feye_blocker(),
             ])
         )
+        # Optional local data-collector composition. Default path is unchanged;
+        # callback conditions must not issue parent keys (Strategy contract).
+        observer = getattr(self.agent, '_local_branch_observer', None)
+        return strategy.preempt(self.agent, [Strategy(observer)]) if observer is not None else strategy
