@@ -13,7 +13,7 @@ Hunger codes0=satiated,1=normal,2=hungry,3=weak,4=fainting. Exact nutrition is u
 When fed and safe, prefer continue_bot over pointless item use. When Hungry/Weak with an
 eligible meal, compare eating now against waiting for an uncertain rescue. Guards remain authoritative.
 Output only {"snapshot_id":"copy current ID","choice":"one menu ID"}.
-Optional "reason" is at most one short sentence. No other fields, explanations or markdown.'''
+Include "fact_checks" copying decision_facts.checks exactly. These typed facts are authoritative; do not contradict them in your reason. Optional "reason" is at most one short sentence. No other fields, explanations or markdown.'''
 
 
 def system():
@@ -85,6 +85,10 @@ def request(packet):
         'summary':summary(packet.get('public_history', {}), packet.get('hero', {}).get('time', 0)),
         'legal_actions':choices,
     }
+    from .specialist_facts import decision_facts
+    public['decision_facts'] = decision_facts(public)
+    public['decision_facts']['prayer'] = packet.get('prayer_support', public['decision_facts']['prayer'])
+    public['response_contract'] = {'snapshot_id': public['snapshot_id'], 'choice': 'one offered menu ID', 'fact_checks': public['decision_facts']['checks'], 'reason': 'optional short factual sentence'}
     return json.dumps(public,separators=(',', ':')), choices
 
 
@@ -97,9 +101,23 @@ def decode(text, packet, choices):
             k for k, action in choices.items() if action == {'action': 'continue_bot'}),
             'reason': 'Legacy empty item reply; no action requested.'}
     if 'choice' not in response:
-        return response  # Older full schema is still subject to all existing validation.
-    if set(response)-{'snapshot_id','choice','reason'}:
+        from .specialist_facts import validate_fact_checks, validate_reason
+        public = json.loads(request(packet)[0])
+        if not isinstance(response.get('decision'), dict):
+            return response  # Full strategic validator rejects missing decision.
+        if response['decision'].get('action') != 'continue_bot':
+            ok, why = validate_fact_checks(public, response.get('fact_checks'))
+            if not ok: raise ValueError(why)
+        ok, why = validate_reason(public, response.get('decision', {}).get('food_training_hypothesis'))
+        if not ok: raise ValueError(why)
+        return response  # Remaining full-schema/state legality checks still apply.
+    if set(response)-{'snapshot_id','choice','reason','fact_checks'}:
         raise ValueError('extra compact response fields')
+    from .specialist_facts import validate_fact_checks, validate_reason
+    public = json.loads(request(packet)[0])
+    ok, why = validate_fact_checks(public, response.get('fact_checks'))
+    if not ok and (response.get('fact_checks') is not None or choices.get(response.get('choice'), {}).get('action') != 'continue_bot'):
+        raise ValueError(why)
     if response.get('snapshot_id') != packet['snapshot_id']:
         raise ValueError('stale compact response')
     choice = response.get('choice')
@@ -108,6 +126,8 @@ def decode(text, packet, choices):
     reason = response.get('reason')
     if reason is not None and not isinstance(reason,str):
         raise ValueError('invalid compact reason')
+    ok, why = validate_reason(public, reason)
+    if not ok: raise ValueError(why)
     # Commentary never authorizes commands. Keep its size bounded without
     # rejecting an otherwise valid, fresh legal selection; raw reply is logged.
     if reason is not None:

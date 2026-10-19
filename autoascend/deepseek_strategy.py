@@ -36,7 +36,7 @@ _DECISION_KEYS = frozenset({
     'action', 'target_id', 'item_action', 'food_training_hypothesis',
     'contingent_plan', 'needs_capability',
 })
-_ACTIONS = frozenset({'continue_bot', 'travel', 'take_stair', 'forage', 'item'})
+_ACTIONS = frozenset({'continue_bot', 'travel', 'take_stair', 'forage', 'item', 'pray'})
 
 
 def enabled():
@@ -785,6 +785,32 @@ def _controller_config():
     return {name: getattr(jf_config, name, None) for name in names}
 
 
+def _prayer_offer(agent, haiku, item_candidates):
+    """Read public state only; preserve the ordinary controller's prayer gates."""
+    from .specialist_facts import prayer_contract
+    try:
+        level = _level_key(agent)
+        context = haiku._strategic_context()
+        public = {'hero': {'hunger': int(agent.blstats.hunger_state),
+                          'hp': int(agent.blstats.hitpoints), 'hpmax': int(agent.blstats.max_hitpoints),
+                          'time': int(agent.blstats.time)},
+                  'level': {'key': list(level)}, 'readiness': _public_readiness(agent, haiku),
+                  'controller': {'public_context': context},
+                  'legal_actions': {str(i): {'item_action': a} for i, a in enumerate(item_candidates)}}
+        public['readiness']['calm'] = bool(haiku._calm())
+        contract = prayer_contract(public)
+        if not contract['eligible']: return contract
+        if getattr(agent, 'prayer_failed', True) or getattr(agent, '_public_divine_anger', False):
+            return dict(contract, eligible=False, reason='public prayer failure/anger')
+        if (int(agent.blstats.y), int(agent.blstats.x)) in agent.current_level().altars:
+            return dict(contract, eligible=False, reason='altar prayers outside this contract')
+        if not agent.is_safe_to_pray(max(1500, agent.SAFE_HUNGER_PRAYER_GAP)):
+            return dict(contract, eligible=False, reason='ordinary prayer policy refused')
+        return contract
+    except Exception:
+        return {'eligible': False, 'reason': 'public prayer eligibility unavailable', 'success_guaranteed': False}
+
+
 def build_packet(agent, haiku, item_candidates=None):
     item_candidates = list(item_candidates or [])
     binding = _build_binding(agent, haiku)
@@ -812,6 +838,9 @@ def build_packet(agent, haiku, item_candidates=None):
 
     targets = binding.get('targets') or {}
     strategic_actions = [{'action': 'continue_bot'}, {'action': 'forage'}]
+    prayer = _prayer_offer(agent, haiku, item_candidates)
+    if prayer['eligible']:
+        strategic_actions.append({'action': 'pray'})
     for target_id in sorted(targets):
         target = targets[target_id]
         for action in target.get('offered_actions', ()):
@@ -890,6 +919,7 @@ def build_packet(agent, haiku, item_candidates=None):
             'source': ('AutoAscend tour/global controller and jf_config.  This explains current public '
                        'training/progression behavior from source/config; it does not infer hidden intent.'),
         },
+        'prayer_support': prayer,
         'public_history': history_packet(agent),
         'field_notes': [
             'Use hero.xl for experience level. observation_state.state.exp is experience POINTS per the supplied schema; do not treat it as XL.',
@@ -899,7 +929,7 @@ def build_packet(agent, haiku, item_candidates=None):
         'limits': [
             'Public raw NLE/Agent observations only; no native memory, true_name, BFS, RNG, refresh or commands in packet generation.',
             'Target IDs are opaque Python bindings to current-level observed positions; arbitrary coordinates are not accepted.',
-            'Item actions remain subject to the existing HaikuItems guards; strategic primitives are only the offered travel/take_stair/forage/continue_bot choices.',
+            'Item actions remain subject to the existing HaikuItems guards; strategic primitives are only the offered travel/take_stair/forage/guarded-pray/continue_bot choices.',
             'Non-Sokoban only; D1 upstairs exit and ordinary downstairs while floating fail closed at execution.',
         ],
     }
@@ -946,7 +976,7 @@ from the offered item tuple.  Never invent unoffered fields or capabilities.
 
 Return exactly ONE final JSON block with this shape:
 {"snapshot_id":"<copy current packet snapshot_id>","decision":{
-  "action":"continue_bot|travel|take_stair|forage|item",
+  "action":"continue_bot|travel|take_stair|forage|pray|item",
   "target_id":"<required only for travel/take_stair and exactly from targets>",
   "item_action":{"action":"...","letter":"...","...":"..."},
   "food_training_hypothesis":"short public-facts hypothesis",
@@ -1057,6 +1087,15 @@ def validate_response(packet, response, item_candidates=(), current_snapshot_id=
         if decision.get('target_id') is not None or decision.get('item_action') is not None:
             return _result(False, 'continue_bot must not choose target/item')
         return _result(True, 'continue_bot')
+
+    if action == 'pray':
+        if decision.get('target_id') is not None or decision.get('item_action') is not None:
+            return _result(False, 'pray must not choose target/item')
+        if packet.get('calm') is not True or packet.get('prayer_support', {}).get('eligible') is not True:
+            return _result(False, 'prayer is not currently offered')
+        if {'action': 'pray'} not in packet.get('candidates', {}).get('strategic_actions', []):
+            return _result(False, 'unlisted prayer capability')
+        return _result(True, 'guarded hunger prayer')
 
     if action == 'forage':
         if decision.get('target_id') is not None or decision.get('item_action') is not None:
@@ -1556,6 +1595,26 @@ def execute_decision(agent, haiku, response):
         _receipt(haiku, response, 'no_action', before,
                  stop_reason='continue_bot')
         return 0
+
+    if action == 'pray':
+        offer = _prayer_offer(agent, haiku, candidates)
+        if not offer['eligible']:
+            _receipt(haiku, response, 'refused', before, stop_reason=offer['reason'])
+            return 0
+        try:
+            agent._pray_reason = 'DeepSeek guarded hunger consultation'
+            agent.pray()
+            after = observation_state(agent)
+            old_h = (before.get('state') or {}).get('hunger')
+            new_h = (after.get('state') or {}).get('hunger')
+            improved = isinstance(old_h, int) and isinstance(new_h, int) and new_h < old_h
+            _receipt(haiku, response, 'prayer_public_hunger_improved' if improved else 'prayer_attempted', before,
+                     verified='public_hunger_improved' if improved else 'UNKNOWN',
+                     stop_reason='ordinary Agent.pray returned', extra={'executor': 'Agent.pray', 'success_guaranteed': False})
+            return 1
+        except (AgentChangeStrategy, AgentPanic, AssertionError) as error:
+            _receipt(haiku, response, 'interrupted', before, stop_reason=type(error).__name__, verified='UNKNOWN')
+            raise
 
     if action == 'item':
         clean = _clean_item(response['decision'].get('item_action'))
