@@ -995,6 +995,10 @@ class Inventory:
                 recovery.finish()
                 if recovery.pending:
                     self.agent.call_update_functions()
+                    # A meal can be called from a higher-priority combat task,
+                    # where the global lower-priority recovery callback is absent.
+                    # Resume only through the same guarded recovery strategy.
+                    recovery.strategy().repeat().run()
 
     def _eat_with_equipment(self, item, quaff=False, smart=True):
         # eat.c:1598-1635: globby food can cause fatal food poisoning.

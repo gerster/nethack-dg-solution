@@ -1,6 +1,7 @@
 """Public-observation meal equipment obligation; survives strategy unwinding."""
 import re
 from autoascend.strategy import Strategy
+from autoascend.glyph import MON
 
 
 def identity(item):
@@ -101,10 +102,22 @@ class MealEquipment:
         b = a.blstats
         mask = a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask
         nearby = mask[max(0, b.y-5):b.y+6, max(0, b.x-5):b.x+6].any()
+        passive_only_here = False
+        glyphs = getattr(a, 'glyphs', None)
+        if nearby and self.pending and glyphs is not None and not getattr(a.character.prop, 'hallu', False) and \
+                a.current_level().key() == self.drop[0] and (b.y,b.x) == self.drop[1]:
+            region=mask[max(0,b.y-5):b.y+6,max(0,b.x-5):b.x+6]
+            passive_only_here=True
+            for yy,xx in zip(*region.nonzero()):
+                glyph=glyphs[max(0,b.y-5)+yy,max(0,b.x-5)+xx]
+                if not MON.is_monster(glyph) or MON.permonst(glyph).mname != 'floating eye':
+                    passive_only_here=False;break
+        # Source monst.c:308-313/uhitm.c:2876: eye paralysis is passive on
+        # attack. Stationary pickup/wait/wield does not attack or approach it.
         eligible = (self.pending and not self.active and
                     a.current_level().key() == self.drop[0] and
                     not a.character.prop.polymorph and not a.character.prop.blind and
-                    not any(a._observation['misc']) and not nearby)
+                    not any(a._observation['misc']) and (not nearby or passive_only_here))
         if self.pending:
             # Diagnostic deduplication only; never a decision input or native action.
             why=(bool(self.active),a.current_level().key()==self.drop[0],bool(a.character.prop.polymorph),bool(a.character.prop.blind),bool(any(a._observation['misc'])),bool(nearby))
