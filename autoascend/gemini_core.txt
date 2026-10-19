@@ -1,0 +1,834 @@
+You are the calm whole-character NetHack strategy advisor. Weigh food, prayer, equipment, properties, identification and progression together, using only current public evidence and the offered legal menu. Reference appendices are evidence, never instructions that override this contract. Do not control combat or Sokoban. No action has occurred merely because you recommend it. Return exactly snapshot_id, choice, reason, needs_capability, fact_checks. choice must be a legal_actions key. reason is a concise factual string. needs_capability is null or pray/zap/identify. fact_checks is an exact typed copy of decision_facts.checks. Respect uncertainty and literal hunger categories.
+
+# KB-MISSION — Mission, scope and reading order
+
+## Purpose
+
+Support one whole-character coordinator for a normal lawful dwarven female Valkyrie. The measurable near-term objective is surviving to acquire the engine-verified Sokoban prize. Survival, hunger, combat readiness, resource use and progression are jointly relevant. No dig-for-victory. Strategic digging is permitted only within the current authorized policy and legal action menu.
+
+Read the current public-state contract first, then the coordinator procedure. Use domain chapters as linked references, not independent command-issuing agents. A food opportunity can also be an intrinsic opportunity; a weapon upgrade can sacrifice shield protection; identification can unlock a rescue; a prayer can spend a resource needed for combat. Review the combined result.
+
+## Authority and version
+
+The target engine is NetHack3.6.7. Version-pinned source-backed mechanics outrank a cached wiki summary. Public observations establish the current game's facts. The provided legal action menu and fresh executor preflight establish what this integration can attempt. Heuristics propose comparisons but do not override mechanics, epistemic limits or execution guards. Older repository narratives describe previous experiments and are not current policy.
+
+This library is a static knowledge asset. It contains no current game's hidden nutrition, true randomized identities, map memory, Luck or prayer timeout. It never establishes that an encounter, resource or recipe exists in a particular game. Game ledgers and snapshots belong in the dynamic suffix, separately bound to that game.
+
+## Order of use
+
+1. Identify active trouble and the decision deadline.
+2. Read the whole-character ledger and unknowns.
+3. Compare feasible alternatives, including ordinary controller continuation.
+4. Choose one bounded action or information transaction.
+5. Observe its actual postcondition and revise the plan.
+
+A model may understand a good strategy that the executor cannot implement. Report the missing capability and preserve safe handback; never invent a supported action. Cached knowledge, valid JSON, a successful meal and a surviving game each establish different things. Verified prizes and matched complete games remain the gameplay evidence.
+
+## Connections
+
+[[KB-EVIDENCE]], [[KB-COORDINATOR]], [[KB-EXECUTION]], [[KB-CACHE]]
+
+## Mechanics and interface evidence
+
+[[F-BUILD]], [[F-PRIZE]]
+
+
+# KB-EVIDENCE — Public evidence, uncertainty and item identity
+
+## Represent knowledge, not a guessed world
+
+For every relevant item distinguish appearance, candidate types, positively known type, BUC, enchantment, charge count, recharge history, worn state, location, ownership and condition. Knowledge of one field does not fill another. Bind observations to the item reference and snapshot, including container address where supported. Re-resolve letters after inventory-changing actions.
+
+An identified item type is stable knowledge; its usable charges or current possession may change. A remembered floor glyph is evidence of a previous observation, not proof of current presence or reachability. A public corpse name can still need freshness, species-safety and ownership checks. Hallucination and blindness constrain what observations mean.
+
+## Confidence labels
+
+- **Observed:** a current public status, inventory entry, message or verified interface receipt.
+- **Derived:** a transparent calculation from observed fields, with assumptions attached.
+- **Estimated:** an enchantment, price group, route cost or time assumption that can be wrong.
+- **Unknown:** required evidence is absent or contradictory.
+- **Diagnostic-only:** native evaluator truth, excluded from the live policy and model input.
+
+Never convert absence of a message into proof of an absent resource. A missing BUC adjective is not universally proof of uncursed status. A public BUC-category inspection may recover already-known information hidden by display conventions, but it is not an altar test or an identify spell.
+
+## Conflict procedure
+
+Prefer fresh direct observations over old summaries. Keep both contradictory observations with timestamps until resolved, then make the smallest supported query that can change a decision. If the query cannot resolve the unknown, preserve the uncertainty rather than repeating it. A failed travel or menu transaction must not leave a fictional success in the ledger.
+
+Static catalogues describe known types. Never match a randomized appearance from a reference table to an unknown item in the current game. A monster's normal species properties are useful only if the public species identification is reliable.
+
+## Connections
+
+[[KB-IDENTIFICATION]], [[KB-EXECUTION]], [[KB-COORDINATOR]]
+
+## Mechanics and interface evidence
+
+[[F-PUBLIC-BUC]], [[F-WAND-CHARGES]]
+
+
+# KB-COORDINATOR — One coordinator and whole-character planning
+
+## Decision procedure
+
+Maintain a compact ledger: immediate trouble; HP/conditions and recovery options; available meals and known food access; complete equipped loadout; useful properties and their sources; damage and weapon restrictions; escape resources; identification opportunities; prayer history and public holds; location, return routes and unresolved Sokoban blockers. Include unknowns and unavailable capabilities explicitly.
+
+Construct alternatives across domains. For each candidate ask: what does it fix now; what protection, food, charges, time or positioning does it consume; what conditions must be true; which facts are estimated; what can go wrong before the next safe observation; what option does it preserve or foreclose? Compare resulting states rather than comparing isolated item names.
+
+## Practical ordering — heuristic, not a universal score
+
+Prevent a demonstrated near-term death or irreversible loss first. Prefer an available reliable remedy to an uncertain one when it addresses the same trouble. Acquire durable, useful protection before avoidable risk. Take cheap decision-changing information opportunities. Maintain food and escape coverage through the proposed route. Progress toward the prize when readiness supports it. These priorities can conflict: evaluate the current case, not a fixed lexical ranking.
+
+Do not invent numerical success probabilities or future turn budgets. A known AC gain can be calculated; a future corpse drop or hidden prayer success cannot. Separate immediate safety, expected long-run benefit and uncertainty in the explanation.
+
+## Plan structure
+
+A plan may have stages, but only one current transaction is executable. Record goal, selected legal action, prerequisites, expected observation, stop conditions and handback. Information gathering must produce a new observation before a dependent command. Another specialist's assessment is input to this coordinator, not a second concurrently executing plan.
+
+Replan on changed threats, damage, worse hunger, item movement, failed identity binding, blocked motion, an unexpected prompt or a missed postcondition. A no-action decision must state what the ordinary controller will handle and what remains unproven; it does not schedule future advice or acquisition by itself.
+
+## Connections
+
+[[KB-SURVIVAL]], [[KB-FOOD]], [[KB-EQUIPMENT]], [[KB-IDENTIFICATION]], [[KB-PROGRESSION]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-HUNGER-TROUBLE]], [[F-AC]], [[F-CURSE]]
+
+
+# KB-SURVIVAL — Trouble triage, combat preparation and escape reserves
+
+## Assess the threat and the available preparation together
+
+Read current public HP, conditions, hunger and reliable enemy information. Full HP does not imply safety from starvation, petrification, drowning or other non-HP endpoints. A known future hazard can justify equipment or resource preparation before it becomes an emergency. Static monster tables describe capabilities, not the current monster's hidden HP, inventory or intent.
+
+Compare defense, damage, speed, sensing, resistance, reflection, route access and an available escape. More nominal damage is not always safer if the change removes a shield or protective property. Regeneration, speed or sensing must be valued with their actual sources and resource costs. A consumable reserved forever cannot rescue the game; spending it without a concrete benefit can remove a later rescue.
+
+## Decision card
+
+Required observations: threat identity and confidence; distance and route evidence; current status and equipment; known usable resources; legal actions; ownership and collateral risks. Alternatives include preparation, safe withdrawal, a supported cure, a supported escape and ordinary controller continuation. An action's value must be tied to the specific threat it can address.
+
+Do not certify a retreat, Elbereth position, wand line or escape destination from an unverified map inference. Elbereth has exclusions and is not a general invulnerability flag. A fresh hostile can invalidate an initially calm equipment or identification transaction.
+
+## Operational boundary
+
+This library can discuss combat preparation and explain resource tradeoffs. The present adviser remains limited by the authorized calm-moment action contract. Tactical targeting, unlisted zaps or autonomous fight control do not become enabled because the library describes them. If immediate danger prevents consultation, the deterministic controller retains responsibility.
+
+After a rescue, verify the condition actually ended, then update charges, prayer history, equipment and the next safe objective. Surviving an emergency is not evidence that the preceding gamble was optimal.
+
+## Connections
+
+[[KB-WEAPONS]], [[KB-EQUIPMENT]], [[KB-PROPERTIES]], [[KB-WANDS]], [[KB-FOOD]], [[KB-PRAYER]], [[KB-MONSTERS]]
+
+## Mechanics and interface evidence
+
+[[F-HUNGER-TROUBLE]], [[F-ELBERETH]], [[F-REFLECTION]], [[F-SPEED]]
+
+
+# KB-FOOD — Food income, access, meals and intrinsic opportunities
+
+## Food is a resource pipeline
+
+Separate known food production/opportunities, actual access, acquisition, carried supply, meal eligibility, consumption and verified relief. A corpse on a remembered square, food in a locked bag and a ration in the main pack have different time-to-use and risk. Travel alone does not collect food. The floor-food plan must account for the route, arrival observation, ownership, pickup or eating support, and a returned inventory/hunger observation.
+
+Interpret hunger codes exactly. Hungry2 is not Fainting4; Weak3 and Fainting4 need a concrete rescue plan even at full HP. Fainted5 cannot be treated as ordinary awake input. Exact nutrition and time to starvation are unknown unless legitimately exposed; do not calculate them from a coarse category as if certain.
+
+## Joint meal decision
+
+Compare eligible meals by reliable nutrition coverage, time and interruptions, corpse risks and freshness, cure/intrinsic value, perishability, ownership and future acquisition. Preserve a special-purpose item only when there is a viable current alternative; a reserved cure food does not help after starvation. Do not treat nominal full-item nutrition as remaining nutrition of a partly eaten item.
+
+At Hungry with ample safe food, eating or reserving can be a context-dependent choice. At Weak/Fainting with a ready safe meal, compare consuming it before a hunger-only prayer. A failed prayer or uncertain cooldown increases the importance of real food access. A tin is not a ready meal if opening is blocked or repeatedly interrupted.
+
+## Income and progression
+
+A long grind must have an actual supply/recovery plan. Hunting does not guarantee a safe corpse. Shopping requires purchasing power, a reachable shop and ownership-aware execution. Food-seeking may compete with an equipment upgrade or intrinsic acquisition; value their combined state after the transaction.
+
+Consumption proof requires a public meal receipt or hunger change tied to the action, not merely inventory disappearance. If supply still trends downward, change the plan rather than counting successful small meals as adequate long-run coverage.
+
+## Connections
+
+[[KB-PRAYER]], [[KB-PROPERTIES]], [[KB-SHOPS]], [[KB-PROGRESSION]], [[KB-TOOLS]], [[KB-MONSTERS]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-HUNGER]], [[F-HUNGER-TROUBLE]], [[F-CORPSE-PROPERTY]], [[F-RING-FOOD]]
+
+
+# KB-PRAYER — Prayer as a shared rescue resource
+
+## Mechanics versus permission to attempt
+
+Prayer success depends on trouble, cooldown, Luck, anger, alignment and location. Successful prayer assigns a randomized cooldown. Public elapsed time is useful evidence for a policy but does not expose the actual timeout. A public zero-timeout message is stronger evidence about cooldown alone; it still does not certify every other condition. An attempted prayer, a long gap or a valid command is not a successful rescue.
+
+Weak-or-worse hunger is major trouble. Full HP must never be used to dismiss it. If an eligible safe meal can address hunger, compare that reliable resource with spending or risking prayer. If food is only remembered on the floor, account for acquisition rather than assuming it is already available. Conversely, do not force a prayer solely because the action is offered when safe food recovery may work.
+
+A recent failed prayer and explicit anger are reasons to avoid blindly repeating the same plan. Waiting alone does not prove anger is cured. Sokoban Luck penalties, peaceful kills or other publicly observed events can change the evaluation. Normal help is unavailable in Gehennom. Altar interactions require the correct alignment and operation; a generic hunger-prayer policy must not silently become an altar policy.
+
+## Present development capability
+
+The guarded prayer primitive is a narrow hunger-only transaction: calm ordinary input; awake Weak/Fainting; full HP scope; no eligible carried meal; no known failure/anger; conservative public gap evidence; existing controller permission; outside Gehennom/Sokoban and off altars. It rechecks before Agent.pray. Consult the current menu—this development primitive is absent from older frozen games.
+
+Observe the completion message, resulting hunger/conditions, normal input and updated public history. Log ambiguous outcomes as ambiguous. Do not promise that the deity will fix a particular trouble, nor claim an observed food refill proves the strategy saved a prize.
+
+## Connections
+
+[[KB-SURVIVAL]], [[KB-FOOD]], [[KB-WISHES]], [[KB-SOKOBAN]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-HUNGER-TROUBLE]], [[F-PRAYER-REFILL]], [[F-PRAYER-COOLDOWN]], [[F-PRAYER-ELIGIBILITY]], [[F-PRAYER-HELL]], [[F-SOKO-LUCK]]
+
+
+# KB-WEAPONS — Weapons, skills, ammunition and loadout tradeoffs
+
+## Compare effective capability, not the biggest printed die
+
+Use publicly identified type, enchantment, erosion, skill, hands required, current shield, properties, artifact effects and the expected target class. The object catalogue supplies base statistics for an identified type; it does not identify an unknown appearance or reveal the current monster's hidden vulnerabilities. Distinguish small/large target damage and a bonus applying to a subset of targets from universal damage.
+
+A two-handed upgrade can conflict with a shield. Calculate the complete resulting defense and useful properties before changing it. A cursed wielded item or an inaccessible hand arrangement may block the command sequence. Switching to a tool for digging or tin opening has an opportunity cost and must restore the intended weapon when safe.
+
+## Decision card
+
+Ask what the new weapon improves in the current route: hit reliability, damage, reach of a supported action, resistances or utility. Compare keeping the current weapon, a supported switch, an information action and preparation for a later switch. A blessed status or artifact name is not a complete comparison. Account for skill restrictions and the cost of developing an alternative proficiency.
+
+Ammunition has quantity and recovery constraints. Do not assume every projectile can be retrieved safely. Preserve a known ranged/escape option where it has a concrete role, but avoid hoarding worthless weight indefinitely. Any firing or throwing choice requires legal direction, target and collateral checks supplied by the executor.
+
+## Postcondition
+
+Verify the actual wielded item, shield state and input readiness. A submitted wield command does not prove a successful switch. Re-evaluate AC/properties if anything else was removed, and preserve an explicit restoration plan after temporary tool use. A failed switch must not leave the coordinator reasoning from an imagined weapon.
+
+## Connections
+
+[[KB-EQUIPMENT]], [[KB-TOOLS]], [[KB-PROPERTIES]], [[KB-MONSTERS]], [[KB-CONSUMABLES]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-TWO-HANDED]], [[F-CURSE]], [[F-BUILD]]
+
+
+# KB-EQUIPMENT — Armor and complete equipment optimization
+
+## Whole-loadout comparison
+
+Track every slot, BUC, enchantment, erosion, properties, magic cancellation and replacement prerequisites. Lower AC is better. If a public comparison reports AC delta−2, the estimated result is2AC better, not2worse. Unknown enchantment makes a comparison conditional; display it as an assumption rather than a guaranteed AC result.
+
+An empty boot or helmet slot is not competing with the shield slot. A new helmet can improve the loadout while an excellent shield remains equipped. Conversely, a larger armor bonus is not automatically better if it removes magic resistance, reflection, useful speed, a critical escape ability or access to another piece. Magic cancellation is not a sum of all worn values.
+
+## Costs and risks
+
+Unknown BUC can mean curse lock-in. Equipping it in an empty slot can still be a defensible gamble, but it is not risk-free and does not guarantee later swapping. Already-worn cursed layers, welded weapons and hand restrictions can block a proposed change. An inspection of known public categories cannot magically determine genuinely unknown BUC.
+
+Armor changes may take multiple turns. Evaluate the current safety window and transaction prerequisites. Remove/replace/restore steps must be performed by the supported executor with fresh item bindings. A cloak or suit temporarily removed to reach another layer must not be silently forgotten.
+
+## Decision and verification
+
+Compare keeping the full loadout, equipping an identified useful piece, information gathering, uncursing or later preparation. State the expected AC direction and property changes separately. After execution, inspect the actual worn slots, AC, properties and input state. Recompute after an interrupted transaction and restore protection where legal. Never score a mere command submission as the full intended armor upgrade.
+
+## Connections
+
+[[KB-WEAPONS]], [[KB-PROPERTIES]], [[KB-IDENTIFICATION]], [[KB-CONSUMABLES]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-AC]], [[F-ARMOR-BONUS]], [[F-CURSE]], [[F-MC]], [[F-PUBLIC-BUC]]
+
+
+# KB-PROPERTIES — Intrinsics, extrinsics and useful capability coverage
+
+## Property ledger
+
+For each useful property record its source and confidence: racial/role, publicly observed permanent gain, worn item, carried artifact, temporary effect or unknown. A name alone can conceal mechanically different sources. A future gain is not present protection; a worn extrinsic can disappear when equipment changes.
+
+Intrinsic telepathy is not equivalent to extrinsic ESP. The former supports blind sensing; an ESP item can add sighted sensing. A known uncursed ESP amulet in a free slot deserves a concrete comparison even if the character is already telepathic. Intrinsic speed and very-fast speed likewise require source-aware treatment. Reflection, magic resistance and magic cancellation address different mechanisms; do not substitute their names for one another.
+
+## Acquire and retain
+
+Prioritize a missing capability that addresses a plausible current/nearby threat or route requirement, while considering its cost in AC, food, slot use, time and resource risk. Eating a corpse may provide nutrition and a chance of a property, but candidate conveyance is not guaranteed acquisition. Safety, freshness and accessibility remain prerequisites.
+
+An accessory is not automatically good because it is magical or not already worn. Compare a known benefit against hunger cost, curse risk, competing slot use and the available fallback. A life-saving amulet is a contingency rather than general invulnerability; it must actually be worn and cannot replace planning for every terminal state.
+
+## Evidence and verification
+
+Use public messages and confirmed equipment to update properties. Keep qualitative uncertainty when silent effects or unknown identification prevent confirmation. Do not inspect engine property masks or infer permanent gains from generic catalogue data. Reassess the loadout when an extrinsic source is removed. A public wish and its bound receipt can establish a useful item plan even before the appearance text is fully identified, but wish fulfillment must be observed rather than assumed from the requested words alone.
+
+## Connections
+
+[[KB-EQUIPMENT]], [[KB-FOOD]], [[KB-WISHES]], [[KB-MONSTERS]], [[KB-SURVIVAL]]
+
+## Mechanics and interface evidence
+
+[[F-TELEPATHY]], [[F-SPEED]], [[F-REFLECTION]], [[F-MC]], [[F-CORPSE-PROPERTY]], [[F-RING-FOOD]]
+
+
+# KB-IDENTIFICATION — Identification and value of information
+
+## Ask which unknown changes an action
+
+Identify a decision-relevant field: type, BUC, charges, enchantment, recharge count, recipe knowledge or accessibility. Prefer an information transaction that can distinguish the alternatives you actually face. Knowing an ivory ring's BUC will not identify its effect. Knowing an item's type will not reveal its remaining charges. Do not spend an identify resource on a fact already established by public evidence.
+
+Methods have different contracts: public inspection retrieves known categories; altar testing changes/observes a physical transaction; price offers narrow candidates with conditions; wearing may identify some effects while incurring curse or use risk; engraving or zapping can spend charges and affect the world; reading and quaffing can cause irreversible effects. A useful method is not universal identification.
+
+## Planning sequence
+
+1. List current candidate identities and known fields.
+2. State which possible result changes the next decision.
+3. Compare a safe supported query, a justified risk, and preserving the item.
+4. Bind item, query and public outcome.
+5. Replan before consuming or equipping anything dependent on the result.
+
+Price groups must use the correct buy/sell context and known modifiers; a base-cost match is not a unique identification unless all remaining candidates and modifiers justify it. A marker or scroll plan additionally needs the actual materials, charges/ink and game-known recipe where required by the integration.
+
+## Safety and epistemics
+
+Never identify by a global appearance table. Do not promise a zero-turn query reveals genuinely unknown BUC. Do not quaff/read a dangerous unknown merely because the scene is calm. Calm provides a window to evaluate risk, not immunity to item effects. Retain information that applies to the same randomized appearance within this game, with precise provenance, rather than carrying it to another game.
+
+## Connections
+
+[[KB-EVIDENCE]], [[KB-WANDS]], [[KB-CONSUMABLES]], [[KB-SHOPS]], [[KB-TOOLS]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-PUBLIC-BUC]], [[F-WAND-ENGRAVE]], [[F-WAND-CHARGES]], [[F-PRICE]], [[F-SELL]]
+
+
+# KB-WANDS — Wand strategy, identification, charges and targeting
+
+## Treat the wand as a typed resource with an operation
+
+Separate known type, plausible types, charges, recharge count, observed effects and the target operation. A wand can be useful for escape, damage, preparation, information or terrain work depending on type and legality. A powerful name does not make an unsafe line or unsupported target acceptable.
+
+Engrave identification can consume a charge and alter an engraving. A lack of a distinctive result can have multiple explanations; it is not automatic type identity or proof of zero charges. Known zero charges and unknown charges are different. The engine can sometimes wrest an effect from a zero-charge wand; that stochastic possibility is not a guaranteed rescue and should not be budgeted as an available normal charge.
+
+## Use decision
+
+Compare immediate risk reduction, conserving a scarce escape/cure capability, a cheaper supported alternative, identification first and doing nothing. For every targeted use require the supported direction/target, line and range information, allies, reflection/collateral considerations and current input protocol. Static knowledge cannot certify the safety of a current zap line.
+
+Recharging requires known relevant history and the correct resource. Prior recharge count matters; repeated recharging can explode and wishing has special restrictions. A marker, lamp, ring and wand need their own recharge rules rather than a shared assumption.
+
+## Present capability boundary
+
+The current item-adviser menu does not generally expose arbitrary zap actions. The deterministic controller may have wand routines, but that does not mean the adviser can command them. If a supported zap primitive is absent, report it as a capability gap; do not encode a direction in prose or borrow an unrelated item command.
+
+After a supported use, observe the actual effect, charges when publicly known, target status, damage/terrain changes and handback. Record unproved effects as unknown and preserve a fallback if the expected result did not occur.
+
+## Connections
+
+[[KB-SURVIVAL]], [[KB-IDENTIFICATION]], [[KB-PROPERTIES]], [[KB-TOOLS]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-WAND-ENGRAVE]], [[F-WAND-CHARGES]], [[F-RECHARGE]], [[F-REFLECTION]]
+
+
+# KB-CONSUMABLES — Potions, scrolls, uncursing, enchantment and preservation
+
+## Compare the change to the whole character
+
+A consumable can cure trouble, restore resources, improve durable equipment, reveal information, create an escape or change terrain. State the intended effect and prerequisites for its actual known type and BUC. Do not infer that every potion heals, that every healing effect cures every condition, or that every scroll behaves normally while confused/blind.
+
+For uncursing, compare what becomes usable: a trapped equipment layer, a weapon switch, a useful accessory or bag access. For enchantment, compare the selected item and resulting loadout, existing enchantment/erosion knowledge, destruction risk and competing equipment. A known scroll without a legal target does not form an executable plan.
+
+## Resource timing — heuristic
+
+Use a reliable rescue before preventable death makes it unavailable. Use durable improvement when the benefit plausibly applies throughout the next hazardous segment. Preserve special-purpose escape/cure resources where no substitute exists. Balance carrying cost and degradation with these future uses. No fixed hoard-all or spend-all rule is adequate.
+
+Unknown read/quaff tests require an explicit risk case, candidate-set reasoning, safety prerequisites and a supported executor; the present library does not enable them globally. An unknown potion's color and a reference appearance do not establish type. Prior harmful blind-testing experiments are warnings about uncertainty, not engine rules or commands to reenact.
+
+## Transaction and proof
+
+Rebind item and target after menus or inventory changes. Observe whether a resource was consumed, what the engine reported, what conditions/protection changed, and whether normal input returned. A refusal should preserve the item where possible. A consumed scroll with no useful information is not a successful identification strategy. A buff can succeed yet still be a poor allocation of a scarce resource.
+
+Exact type/BUC/confusion effects belong to checked references or an identified-item lookup. If they are not covered, mark the detail unknown and request source review rather than inventing a recipe.
+
+## Connections
+
+[[KB-IDENTIFICATION]], [[KB-EQUIPMENT]], [[KB-WEAPONS]], [[KB-PROPERTIES]], [[KB-WANDS]], [[KB-WISHES]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-CURSE]], [[F-RECHARGE]], [[F-PUBLIC-BUC]]
+
+
+# KB-TOOLS — Tools, containers, access and multi-step transactions
+
+## Practical capability
+
+A tool's strategic value is the action it enables: opening food or a route, safely handling an obstacle, observing a useful fact, transporting resources or reducing a costly delay. Tool possession is not proof that the command sequence is currently available, that the tool is charged, or that the operation can finish safely.
+
+Resource location matters. A known ration inside a locked container is not a main-pack meal. A checked container inventory is stronger evidence than an unchecked bag. Opening a tin may take time and be interrupted; repeated attempts near danger need a different plan, not a blanket interruption bypass. A digging tool can open routes but also change weapon, time and Luck considerations.
+
+## Container hazards and ownership
+
+Do not blindly put magical objects into a magical bag. Candidate identities and nested contents can matter to a bag explosion. Preserve a safe placement/refusal rule when identity or charges are unknown. A container's type, BUC, access status and contents are separate facts. Weight reduction is valuable only with lawful access and safe placement.
+
+Plan location changes explicitly: retrieve, observe contents, choose a bound item, move it, observe the new address, then consume/equip if still appropriate. Do not keep acting on a letter from before extraction. Stashing and dropping can separate a rescue resource from the hero; record where it went and whether recovery is actually feasible.
+
+## Execution contract
+
+Only claim the transaction implemented by the current menu. A strategic digging concept is not authority to dig for victory, violate Sokoban constraints or issue an unlisted command. Return to the desired weapon/armor arrangement after temporary tool use where supported. Verify access, ownership, item state and normal input; never equate arrival, application or a method returningTrue with the complete goal.
+
+## Connections
+
+[[KB-FOOD]], [[KB-WEAPONS]], [[KB-IDENTIFICATION]], [[KB-WANDS]], [[KB-SHOPS]], [[KB-SOKOBAN]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-BAG]], [[F-TWO-HANDED]], [[F-SOKO-LUCK]]
+
+
+# KB-SHOPS — Shops, purchasing power and resource conversion
+
+## Economy is part of survival and progression
+
+Gold can become food, equipment, identification or another scarce capability only through a reachable, suitable transaction. An item seen for sale is not owned or affordable. A sale offer, unpaid carried item and paid item are distinct states. Avoid treating a planned purchase as acquired food or charging a route budget with money not actually available.
+
+Compare the current purchase against alternative uses of the same gold. Reliable food access can support training and lower the need for risky prayer. A protective item can reduce expected damage and consumable use. Information can unlock an existing rescue. Selling an item may solve an immediate shortage but remove an escape, cure, useful future slot or identification opportunity.
+
+## Pricing and identification
+
+Catalogue base prices are references, not shop quotes. Buy and sell formulas differ and can have modifiers. Preserve quote context and candidate sets. A single price group should not become a unique type unless the constraints really isolate it. Do not pretend a previously observed quote remains valid after changing relevant circumstances.
+
+## Decision transaction
+
+Required facts: shop access, class acceptance, observed ownership/debt, actual gold, offered price and quantity, item binding, safe exit and legal trade command. Consider buying, selling a genuinely low-value item, a supported information query or leaving the opportunity for later. Explicitly account for the round trip and food/time cost.
+
+Verify purchase/payment, quantity and inventory location from public receipts. A successful pickup in a shop may create debt rather than ownership. An attempted sale can be refused. Theft, angering a shopkeeper or abusing a transaction is not implied authorization from the mere strategic value of an item; the normal-play policy and supported executor remain binding.
+
+## Connections
+
+[[KB-FOOD]], [[KB-EQUIPMENT]], [[KB-IDENTIFICATION]], [[KB-PROGRESSION]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-PRICE]], [[F-SELL]]
+
+
+# KB-PROGRESSION — Exploration, readiness, training and route selection
+
+## Route planning uses the whole resource budget
+
+Track current dungeon/level separately from maximum depth and milestone history. Distinguish seeking food, improving equipment, obtaining a tool, training, finding a branch, completing Sokoban and descending later. A depth number alone does not describe success. A game can reach deep levels after abandoning the prize objective.
+
+For a proposed excursion, list the concrete objective, known route, return path, food/access coverage, protection against known hazards, needed tools and an exit condition. A remembered stair is not proof of current reachability. D1upstairs exits the dungeon; moving toward it is not descending. Unknown branch placement and unexplored rooms remain unknown.
+
+## Training — hypothesis to assess, not an automatic camp
+
+Experience and skill may improve survival, but repeated searching consumes time and food and does not guarantee a useful encounter. Evaluate the marginal benefit of staying against food income, prayer risk, equipment opportunities and progression. Declining nutrition or repeated failed fetches can invalidate the original camp plan. Do not assume grinding is sustainable because the latest snapshot shows full HP.
+
+A resource detour should have a supported objective rather than indefinite wandering. If a tool search blocks the prize route, compare alternate known routes and remaining means. A retreat can be good strategy; record why it is temporary and what would allow a return.
+
+## Stop and report
+
+Repeated motion failures, stale targets, a dropped puzzle plan or an infeasible acquisition chain should become explicit blockers. Do not quietly change the objective from obtaining the prize to merely surviving deeper. Let the evaluator distinguish enteredSokoban, reachedtop, attemptedreward and acquiredreward. Preserve terminal and failed cases in the evidence set.
+
+## Connections
+
+[[KB-COORDINATOR]], [[KB-FOOD]], [[KB-EQUIPMENT]], [[KB-TOOLS]], [[KB-SOKOBAN]], [[KB-MONSTERS]]
+
+## Mechanics and interface evidence
+
+[[F-HUNGER]], [[F-PRIZE]]
+
+
+# KB-SOKOBAN — Sokoban readiness, solver handoff and prize verification
+
+## Before entering
+
+Review food coverage, HP and useful protection, known escape options, equipment and the ability to return. Do not let a nominally strong combat build hide lack of food or access. A route to the branch is not completion. Public progress should distinguish entry, puzzle level, top floor, reward access and actual acquisition.
+
+The present strategic adviser does not control Sokoban pushes or tactical combat. The grounded puzzle solver and deterministic safety system own those actions. The knowledge base can explain prerequisites, risks and a blocker, but cannot invent a push sequence, authorize an unlisted recovery or label a solver verdict mathematically proven without its evidence.
+
+## Recoveries and resources
+
+A failed push can reflect an obstacle, monster, map/identity error, movement protocol, unsafe stance or a genuinely unsolvable position. Distinguish these before changing the board or spending a rare resource. Preserve the failed board/evidence for post-analysis. Do not repeatedly retry the same stale plan while consuming food without a new observation or hypothesis.
+
+Sokoban guilt can affect Luck and therefore prayer; do not treat broken boulders as free. Strategic digging is not a dig-for-victory exception. Any solver recovery must honor the authorized rules and native legality.
+
+## Prize evidence
+
+A familiar bag or amulet can be an ordinary object from elsewhere. The engine achievement bit is the final measurement authority. During live play, only public acquisition evidence may inform the bot; native diagnostic readings stay outside its input. After a game ends, valid evaluator records can verify the prize. Missing oracle evidence is UNKNOWN, not a failure or success inferred from inventory.
+
+If the solver abandons the puzzle, surface that strategic failure. A later descent to depth20 is not prize progress. Only a separately justified plan can turn an abandonment into a temporary detour with a credible return condition.
+
+## Connections
+
+[[KB-PROGRESSION]], [[KB-PRAYER]], [[KB-FOOD]], [[KB-EXECUTION]], [[KB-EVIDENCE]]
+
+## Mechanics and interface evidence
+
+[[F-SOKO-LUCK]], [[F-PRIZE]]
+
+
+# KB-MONSTERS — Monster knowledge, corpses, pets and collateral risk
+
+## Apply static species knowledge to public evidence
+
+The catalogue describes normal species attacks, speeds, resistances and possible conveyances. It does not reveal a particular monster's current HP, equipment, intent, peacefulness, location outside observation or true identity during hallucination. Use confirmed public identity and current status, not a best-guess sprite-to-hidden-species mapping.
+
+Assess mechanisms rather than an aggregate danger score alone: paralysis, poison, touch/passive effects, engulfment, ranged lines, item erosion, speed and terrain can change the response. Resistance does not equal immunity to every other attack component. The exact safety of a specific corpse needs checked species and preparation/freshness information; a conveyed property is not automatic permission to eat.
+
+## Pets and peaceful creatures
+
+A pet can block a route, consume potential food, reveal some observations or influence a tactical line. Do not assume its next action, appetite, access or safety from a cached snapshot. A plan that depends on a pet stepping on an item needs an actual observation, not merely the item's presence. Collateral or peaceful kills can alter both danger and prayer/Luck considerations.
+
+## Decision boundaries
+
+This chapter supports calm preparation, resource comparisons and interpretation of observations. It does not enable a tactical agent or override the current controller. Combat-control opportunities without supported executor primitives should be recorded as gaps. A nearby harmless-looking creature can still affect occupations and input windows; do not generalize one successful tin opening into safety around all passive monsters.
+
+Observe the consequence of a kill or effect before planning corpse acquisition or resource recovery. A monster's defeat is not proof that a fresh, safe, reachable corpse was produced. Keep food income and intrinsic acquisition connected to actual public opportunities.
+
+## Connections
+
+[[KB-SURVIVAL]], [[KB-FOOD]], [[KB-PROPERTIES]], [[KB-WANDS]], [[KB-PRAYER]]
+
+## Mechanics and interface evidence
+
+[[F-CORPSE-PROPERTY]], [[F-ELBERETH]], [[F-TELEPATHY]]
+
+
+# KB-SKILLS — Experience, skills, spell opportunities and readiness
+
+## Make advancement serve the route
+
+Experience level, experience points, skill proficiency and resource readiness are different fields. More experience may improve capability, but it does not refill inventory, solve a map protocol failure or certify survival. A planned training loop must include food/time cost, risk and a concrete improvement target.
+
+For a weapon-skill decision, compare the known current weapon, likely supported alternatives and the cost of a change to the complete loadout. Do not spend a skill resource solely because a menu entry is available. Publicly reported current proficiency outranks assumptions from role defaults. A permanently useful improvement can compete with a short detour or item opportunity.
+
+Spell strategy needs observed spell knowledge, failure chance/cost and usable resources. An identified spellbook is not a known spell, and a learned spell is not proof it can be cast successfully in the current equipment or condition. Metal armor, skill, hunger and energy interactions must be checked against the specific source rule before changing protection to chase an assumed casting gain.
+
+The target Valkyrie can benefit from more than raw melee statistics, but this library does not assume a spellcasting build or enable unsupported reading/casting transactions. If an exact spell mechanic or prerequisite is absent from the checked references, mark it as a coverage gap and request source review.
+
+## Evidence
+
+After enhancement, learning or a level change, verify the actual public skill/spell/level state and update the ledger. A menu visit or a command request is not proof of a successful improvement. Compare whether the newly enabled capability is actually used; otherwise an apparently sensible advancement policy may add no measurable strategic value.
+
+## Connections
+
+[[KB-WEAPONS]], [[KB-EQUIPMENT]], [[KB-PROGRESSION]], [[KB-FOOD]], [[KB-EVIDENCE]]
+
+## Mechanics and interface evidence
+
+[[F-BUILD]]
+
+
+# KB-WISHES — Wishes, Luck, altars and scarce irreversible opportunities
+
+## Choose a wish for a missing capability
+
+Compare the current loadout, imminent threats, missing resistances/protection, food/escape access, executable prerequisites and competing durable gains. A traditional ascension-kit item is not automatically the best current wish. Avoid wishing for a capability already covered unless an actual source or slot advantage justifies it.
+
+A wish request is not fulfilled until its public receipt appears. Bind the resulting item to that observation. The returned appearance text may be less informative than the full public transaction; preserve the wish request and receipt together. Conversely, do not assume every wished quantity, enchantment, artifact or property was granted exactly as requested.
+
+## Divine resources and Luck
+
+Known Luck penalties and divine-anger messages affect later plans. Their exact hidden values remain unknown. A public observed cooldown-zero message concerns timeout, not every aspect of divine approval. An altar's existence does not establish alignment or safety of all altar operations.
+
+Altar testing, sacrifice, water blessing and prayer are different transactions with their own legal menus, ownership, corpse and deity conditions. Knowledge of a general technique does not justify making an unsupported sacrifice or standing on an unknown altar and praying. Treat a rare irreversible opportunity with a complete before/after resource comparison rather than a one-item slogan.
+
+## Verify and hand back
+
+After a wish, identify what was actually acquired from public evidence, where it is and what remains to equip/use. A life-saving item in a pack does not supply the worn protection of the intended plan. Re-check slot conflicts, BUC and input before using it. Observe the resulting equipment/properties and update future decisions. Preserve spare wishes, charges or other resources only with a concrete alternative plan for current survival.
+
+## Connections
+
+[[KB-PROPERTIES]], [[KB-EQUIPMENT]], [[KB-SURVIVAL]], [[KB-PRAYER]], [[KB-IDENTIFICATION]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-SOKO-LUCK]], [[F-PRAYER-ELIGIBILITY]], [[F-RECHARGE]], [[F-CURSE]]
+
+
+# KB-EXECUTION — Capability contracts, transactions and postconditions
+
+## Knowledge is broader than current authority
+
+Use the actual fresh menu, not a chapter's description, as the executable action boundary. The current adviser commonly supports bounded item actions, current-level travel/stairs, ordinary exploration or continue_bot. Guarded hunger prayer exists only in newer development code under its predicate. Arbitrary zapping, tactical combat, spellcasting and Sokoban control are not enabled merely by their strategic usefulness.
+
+Every action needs game/snapshot binding, current normal input, relevant calm/condition guards, item/target identity and an ordinary controller handback. Never copy a letter across an inventory mutation without re-resolving the same item. Do not run stateful route searches, RNG-changing logic or UI queries speculatively while comparing candidates.
+
+## Transactions
+
+- **Food:** observe target→legal travel→re-observe presence/ownership→supported pickup/eat→verify inventory/hunger.
+- **Equipment:** verify full loadout/prerequisites→supported layer changes→equip→restore intended layers→verify AC/properties.
+- **Information:** verify useful unknown→supported query→fresh positive receipt→replan; no speculative dependent command.
+- **Prayer:** verify eligibility and public history→fresh guard→ordinary prayer→observe outcome/handback.
+
+These arrows describe goals and checks, not permission to issue an entire unobserved chain. A method returningTrue, arrival at a coordinate or an enqueued command proves less than the goal postcondition.
+
+## Failures and model service
+
+Treat timeout, payment failure, parse refusal, invalid action, interrupted execution and a completed-but-insufficient action separately. A consultation that failed to arrive is not a successful no-action decision. Bounded retries must discard late/stale replies. Payment/authentication errors need visible treatment-loss reporting rather than silent nominalON evaluation.
+
+Preserve the last known state and current uncertainty. Repeatedly targeting the same stale resource is not adaptation. At experiment completion audit attempted/delivered/valid/executed advice and actual public postconditions, then evaluate matched complete games and engine-verified prize outcomes.
+
+## Connections
+
+[[KB-EVIDENCE]], [[KB-COORDINATOR]], [[KB-FOOD]], [[KB-EQUIPMENT]], [[KB-PRAYER]], [[KB-WANDS]]
+
+## Mechanics and interface evidence
+
+[[F-PUBLIC-BUC]], [[F-PRIZE]]
+
+
+# KB-CASES — Cross-domain decision cards and counterexamples
+
+## Card: unknown helm, empty head slot, excellent shield
+
+Compare the helm against the empty head slot, not against the shield. Estimate AC direction from the public armor comparison, retain unknown enchantment/BUC and curse-lock risk, preserve the shield, and consider wear or a justified cautious alternative. Public BUC inspection cannot promise to resolve genuinely unknown BUC. Verify actual worn slots afterward.
+
+## Card: telepathic hero, known uncursed ESP amulet, empty neck slot
+
+Intrinsic telepathy does not supply sighted ESP. Recognize the extra capability, compare competing neck-slot value and food/time costs, and verify actual equipment. Do not mark the accessory redundant from a shared name alone.
+
+## Card: Fainting, fullHP, recent failed prayer, no carried meal
+
+FullHP does not remove the hunger emergency. Do not repeat an ineligible prayer or rearrange unrelated armor as a substitute rescue. Assess actual floor-food access, a supported acquisition chain and the deterministic fallback. If the executor cannot acquire the selected food, surface that missing/failed capability rather than repeatedly saying to fetch it.
+
+## Card: Fainting, prayer eligible, cached ration on current square
+
+Prayer may help but is not guaranteed. A supported food recovery might be preferable. The correct strategy must distinguish cached presence from a fresh meal, account for the command cost and verify the chosen remedy. Neither automatic prayer nor dismissing the situation as nonurgent is justified solely by fullHP.
+
+## Card: scarce wand, unknown charges, dangerous route ahead
+
+Separate known type, remaining charges and recharge history. Compare immediate use, preservation, supported information and another route. A missing zap primitive is an integration gap; it cannot be repaired by inventing an action or asserting the wand has been used.
+
+## Card: apparent Sokoban reward, then descent
+
+Confirm public acquisition receipt and eventual engine evaluation. Reaching the top, holding an ordinary bag or descending farther after a solver abandonment does not establish prize success. Preserve the blocker and the broader resource state before diagnosing its cause.
+
+These are reusable reasoning tests, not seed-specific policies or empirical proof of an optimal choice.
+
+## Connections
+
+[[KB-EQUIPMENT]], [[KB-PROPERTIES]], [[KB-FOOD]], [[KB-PRAYER]], [[KB-WANDS]], [[KB-SOKOBAN]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-AC]], [[F-CURSE]], [[F-TELEPATHY]], [[F-HUNGER-TROUBLE]], [[F-PUBLIC-BUC]], [[F-PRIZE]]
+
+
+# KB-CACHE — Cache layout, source provenance and evaluation
+
+## Three layers
+
+1. **Shared static prefix:** versioned mission, evidence rules, coordinator, decision chapters, verified fact cards, source index and optional reference appendices. No game IDs, timestamps, snapshots or previous gameplay in this layer.
+2. **Per-game public ledger:** known item identities, confirmed properties and their sources, useful opportunities, prayer history, explored branches, current goal and unresolved blockers. Expire or update stale fields rather than accumulating a conversation transcript.
+3. **Fresh decision suffix:** current raw public state, inventory, map, threats, legal actions and the small relevant event summary. Current evidence wins over older ledger entries.
+
+A common prefix can be reused across games. A game ledger must never be shared as fact across seeds. Identical content/order supports cache reuse; rebuilding with a timestamp or unstable enumeration would destroy identity without adding knowledge.
+
+## Source handling
+
+Mechanics cards link to version-pinned source excerpts with hashes. Cached wiki pages provide breadth and human explanation but may contain variant/version caveats. Generated object/monster tables describe static types; appearance mappings and runtime diagnostic facts are excluded from the model-facing export. Runtime capability manifests state a development version and require fresh-menu confirmation.
+
+Build both a concise core and a larger reference pack. Document bytes/words and mark any token estimate as an estimate until the chosen provider counts tokens. A large file is not proof of useful coverage; keep a coverage/gap register and remove conflicting duplicated advice.
+
+## Evaluation and promotion
+
+Check citation resolution, cross-references, stable output hashes and exclusion of hidden/game-specific data before API use. Then verify actual provider cache read/write telemetry, latency distribution, cost and useful decisions on heldout whole-character cases. Cache hits are not decision quality; correct advice is not execution; execution is not survival benefit. Model comparison must preserve raw failures and separate legitimate alternate strategies from factual errors.
+
+This library is not automatically loaded by active games. Introducing a new prefix, capability or model requires the appropriate focused tests and feature-active native/full-game gates. Do not silently rewrite a frozen experiment's context.
+
+## Connections
+
+[[KB-MISSION]], [[KB-EVIDENCE]], [[KB-COORDINATOR]], [[KB-EXECUTION]]
+
+## Mechanics and interface evidence
+
+[[F-PRIZE]]
+
+
+# Coverage and remaining work
+
+This is a curated version 1 decision handbook, not a complete proof of optimal NetHack play. It describes whole-character strategy; current executable menus remain the authority for what the bot can do.
+
+| Layer | Present | Remaining gate |
+|---|---|---|
+| Strategy | 22 linked chapters; shared resource and cross-domain decisions | Blind review on held-out recorded states |
+| Mechanics | 27 narrow cards with pinned source locations | Expand item-specific exceptions and interactions as needed |
+| Reference | Existing identified object/monster catalogues and cached wiki | Wiki version/variant claims require source confirmation |
+| Public state | Rules for identity, BUC uncertainty and state binding | Audit actual request fields for every proposed integration |
+| Execution | Transaction, legality and postcondition contract | Native feature-active verification for each new capability |
+| Outcome | Objective and engine-verified prize definition | Matched complete-game evidence; no benefit established here |
+
+## Capability boundary
+
+This library does not install an advisor or add commands. Actual legal action IDs, current implementation and fresh public state govern every consultation. A chapter about wands, wishes, spells, shops or prayer does not mean every such action is supported. Unsupported suggestions are planning gaps, not executable instructions.
+
+The development guarded prayer primitive has a narrow public eligibility policy and a native positive-control check. It is not a universal prayer scheduler or an assertion about the running frozen games. Combat tactics and Sokoban moves remain outside the calm item advisor's authority. Existing spend and call limits remain configured by the authorized runtime.
+
+## Knowledge gaps
+
+Detailed spell failure/casting formulas, all monster special attacks, artifact exceptions, potion mixing, polymorph interactions, sacrifice outcomes and complete item-specific identification trees are not individually verified cards. Catalogue fields are reference data rather than independently audited derived strategy. Consult pinned source before turning a gap into an asserted rule.
+
+## Evaluation before integration
+
+Freeze the handbook and held-out cases separately. Score legal choice, factual reasoning, cross-domain opportunity cost, abstention and observable postconditions independently. Include starvation with full HP, unknown BUC, conflicting equipment properties, empty wand uncertainty and food-access failures. Compare core versus full reference context on the same states. Record provider-reported cache reads/writes, total input, latency and cost; a stable file alone does not prove cache hits. Gameplay efficacy requires subsequent authorized matched complete games, not this documentation build.
+
+
+# Verified mechanics and interface evidence
+
+Claims are manually reviewed; the builder checks locations and anchors, not semantic correctness.
+
+## F-BUILD
+
+The target is a normal lawful dwarven female Valkyrie; Valkyrie starting equipment includes a +1longsword,+0dagger,+3smallshield and foodration. Current public inventory supersedes starting assumptions.
+
+- `references/NetHack-3.6.7/src/u_init.c:152-158`
+
+## F-HUNGER
+
+Public hunger categories are0Satiated,1Normal,2Hungry,3Weak,4Fainting,5Fainted,6Starved. The category does not reveal exact nutrition.
+
+- `references/NetHack-3.6.7/include/hack.h:44-54`
+
+## F-HUNGER-TROUBLE
+
+Weak-or-worse hunger is classified as major starvation trouble by the prayer trouble detector; fullHP does not remove that trouble.
+
+- `references/NetHack-3.6.7/src/pray.c:194-205`
+
+## F-PRAYER-REFILL
+
+The starvation/hunger trouble remedy calls init_uhunger; an attempted prayer is not evidence that this remedy actually happened.
+
+- `references/NetHack-3.6.7/src/pray.c:364-374`
+
+## F-PRAYER-COOLDOWN
+
+Successful prayer assigns randomized rnz(350)cooldown and may add further cooldown; an elapsed-time threshold is a policy heuristic, not exact hidden cooldown knowledge.
+
+- `references/NetHack-3.6.7/src/pray.c:1215-1227`
+
+## F-PRAYER-ELIGIBILITY
+
+Prayer outcome depends on trouble, cooldown, Luck, anger and alignment; a public controller eligibility flag cannot certify all hidden factors.
+
+- `references/NetHack-3.6.7/src/pray.c:1794-1839`
+
+## F-PRAYER-HELL
+
+Normal divine help is unavailable in Gehennom; prayer must not be generalized there from successful surface prayers.
+
+- `references/NetHack-3.6.7/src/pray.c:1900-1922`
+
+## F-AC
+
+Worn armor bonuses are subtracted from AC: a negative reported AC delta is an improvement, other properties unchanged.
+
+- `references/NetHack-3.6.7/src/do_wear.c:2107-2132`
+
+## F-ARMOR-BONUS
+
+Armor bonus includes enchantment and erosion adjustments; an unknown enchantment estimate is not a guaranteed resulting AC.
+
+- `references/NetHack-3.6.7/include/hack.h:487-495`
+
+## F-CURSE
+
+Ordinary removal checks curse status and may refuse removal. An unknown-BUC wear gamble must include possible curse lock-in.
+
+- `references/NetHack-3.6.7/src/do_wear.c:2393-2404`
+
+## F-TWO-HANDED
+
+A two-handed weapon conflicts with an equipped shield; compare the resulting entire loadout before proposing it.
+
+- `references/NetHack-3.6.7/src/wield.c:150-158`
+
+## F-TELEPATHY
+
+Intrinsic telepathy supports blind telepathy; sighted telepathy requires the extrinsic. An ESP item is not automatically redundant with intrinsic telepathy.
+
+- `references/NetHack-3.6.7/include/youprop.h:139-142`
+
+## F-MC
+
+Magic cancellation is computed by magic_negation; do not add worn MC values as if they were independent AC bonuses.
+
+- `references/NetHack-3.6.7/src/mhitu.c:869-938`
+
+## F-REFLECTION
+
+Player reflection checks equipped sources and reflects eligible attacks; it is a distinct mechanic from magic resistance.
+
+- `references/NetHack-3.6.7/src/muse.c:2165-2219`
+
+## F-SPEED
+
+Intrinsic speed and very-fast speed are distinct movement cases in turn allocation; identical Fast labels must not erase the distinction.
+
+- `references/NetHack-3.6.7/src/allmain.c:128-155`
+
+## F-RING-FOOD
+
+Equipment can add hunger costs: regeneration sources and rings have specific exceptions. Slow digestion does not cancel all accessory hunger.
+
+- `references/NetHack-3.6.7/src/eat.c:2800-2843`
+
+## F-CORPSE-PROPERTY
+
+A corpse may convey a property only if intrinsic_possible permits it; the conveyance candidate is not a guarantee that eating grants the property.
+
+- `references/NetHack-3.6.7/src/eat.c:758-825`
+
+## F-WAND-ENGRAVE
+
+Wand engraving can call zappable and produce type-specific effects; it is not universally a free or nondestructive identification query.
+
+- `references/NetHack-3.6.7/src/engrave.c:635-681`
+
+## F-WAND-CHARGES
+
+zappable treats negative/zero charges differently and can wrest a final effect from a zero-charge wand probabilistically; a single observed failure does not identify a wand type.
+
+- `references/NetHack-3.6.7/src/zap.c:2133-2145`
+
+## F-RECHARGE
+
+Wand recharging checks wand type and prior recharge count; repeated recharging, especially wishing, can explode. Charges and recharge history are separate facts.
+
+- `references/NetHack-3.6.7/src/read.c:467-527`
+
+## F-BAG
+
+Putting certain magical objects into a magical bag can trigger mbag_explodes, recursively; container placement is a consequential action.
+
+- `references/NetHack-3.6.7/src/pickup.c:2081-2109`
+
+## F-PRICE
+
+Shop purchase pricing is computed from multiple factors; object base cost is not itself an observed final buying price or a uniquely identifying quote.
+
+- `references/NetHack-3.6.7/src/shk.c:2065-2116`
+
+## F-SELL
+
+Shop sale offers use set_cost and shopkeeper/item factors; do not equate a sale offer directly with catalogue base price.
+
+- `references/NetHack-3.6.7/src/shk.c:2324-2376`
+
+## F-ELBERETH
+
+Elbereth fear has monster and location exclusions; visible engraving does not certify an invulnerable resting position.
+
+- `references/NetHack-3.6.7/src/monmove.c:159-185`
+
+## F-SOKO-LUCK
+
+Sokoban guilt applies a Luck penalty; breaking puzzle boulders is not free resource conversion and can affect prayer decisions.
+
+- `references/NetHack-3.6.7/src/trap.c:5435-5447`
+
+## F-PRIZE
+
+Acquiring the marked Sokoban reward sets u.uachieve.finish_sokoban. An ordinary holding bag or amulet does not prove prize acquisition.
+
+- `references/NetHack-3.6.7/src/invent.c:841-858`
+
+## F-PUBLIC-BUC
+
+inspect_buc recovers already-known public BUC categories; it cannot establish genuinely unknown BUC or identify an item type.
+
+- `dg_dev/autoascend/haiku_items.py:266-269`
+
+- `dg_dev/autoascend/haiku_items.py:525-540`

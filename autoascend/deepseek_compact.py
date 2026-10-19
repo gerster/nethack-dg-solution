@@ -17,6 +17,10 @@ Include "fact_checks" copying decision_facts.checks exactly. These typed facts a
 
 
 def system():
+    from . import jf_config
+    if getattr(jf_config, 'GEMINI_CACHED_CORE', False):
+        from .gemini_advisor import core_system
+        return core_system()
     # Preserve already-reviewed item/mechanics knowledge, not historical game turns.
     from .haiku_items import cached_system
     return (cached_system() + '\nStrategic choice schema replaces all item JSON schemas above.\n' + SYSTEM)
@@ -89,6 +93,9 @@ def request(packet):
     public['decision_facts'] = decision_facts(public)
     public['decision_facts']['prayer'] = packet.get('prayer_support', public['decision_facts']['prayer'])
     public['response_contract'] = {'snapshot_id': public['snapshot_id'], 'choice': 'one offered menu ID', 'fact_checks': public['decision_facts']['checks'], 'reason': 'optional short factual sentence'}
+    from . import jf_config
+    if getattr(jf_config, 'GEMINI_CACHED_CORE', False):
+        public['response_contract'] = dict(snapshot_id=public['snapshot_id'], choice='one offered menu ID', reason='short factual sentence', needs_capability=None, fact_checks=public['decision_facts']['checks'])
     return json.dumps(public,separators=(',', ':')), choices
 
 
@@ -111,12 +118,16 @@ def decode(text, packet, choices):
         ok, why = validate_reason(public, response.get('decision', {}).get('food_training_hypothesis'))
         if not ok: raise ValueError(why)
         return response  # Remaining full-schema/state legality checks still apply.
-    if set(response)-{'snapshot_id','choice','reason','fact_checks'}:
+    from . import jf_config
+    gemini = getattr(jf_config, 'GEMINI_CACHED_CORE', False)
+    if gemini and (set(response) != {'snapshot_id','choice','reason','fact_checks','needs_capability'} or response.get('needs_capability') not in (None,'pray','zap','identify')):
+        raise ValueError('invalid Gemini response contract')
+    if set(response)-({'snapshot_id','choice','reason','fact_checks','needs_capability'} if gemini else {'snapshot_id','choice','reason','fact_checks'}):
         raise ValueError('extra compact response fields')
     from .specialist_facts import validate_fact_checks, validate_reason
     public = json.loads(request(packet)[0])
     ok, why = validate_fact_checks(public, response.get('fact_checks'))
-    if not ok and (response.get('fact_checks') is not None or choices.get(response.get('choice'), {}).get('action') != 'continue_bot'):
+    if not ok and (gemini or response.get('fact_checks') is not None or choices.get(response.get('choice'), {}).get('action') != 'continue_bot'):
         raise ValueError(why)
     if response.get('snapshot_id') != packet['snapshot_id']:
         raise ValueError('stale compact response')

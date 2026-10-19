@@ -628,6 +628,7 @@ ZAPPER_OFFLINE = False        # keep off the 8 lines of a monster seen zapping a
 
 # (2026-10-10) HAIKU_ITEMS: Claude Haiku 5.5 decides item actions in calm moments (autoascend/haiku_items.py)
 HAIKU_ITEMS = False
+GEMINI_CACHED_CORE = False  # opt-in Gemini-only Responses route on existing guarded strategic executor
 ITEM_ADVISOR_PROVIDER = 'anthropic'  # 'deepseek' opt-in; unsupported values fail closed
 DEEPSEEK_STRATEGIC = False  # opt-in strategic consultant; valid only when ITEM_ADVISOR_PROVIDER=deepseek
 DEEPSEEK_INTENSIVE = False  # experimental event-driven consultation, shared calm/cap guards

@@ -130,6 +130,17 @@ class DeepSeekClient:
                 'id': 'UNKNOWN', 'stop_reason': 'UNKNOWN', 'raw_usage': {},
                 'effort': self.reasoning, 'timeout': self.timeout, **self.request_info}
 
+    def _wire(self, messages):
+        payload = {
+            'model': self.model,
+            'messages': messages,
+            'max_tokens': self.max_tokens,
+            'reasoning': {'effort': self.reasoning},
+            'provider': {'only': ['Relace'], 'allow_fallbacks': False,
+                         'require_parameters': True, 'data_collection': 'deny'},
+        }
+        return _ENDPOINT, payload
+
     def create(self, **options):
         self.request_info = {}
         system = _text(options.get('system'))
@@ -148,20 +159,13 @@ class DeepSeekClient:
             messages.append({'role': message['role'], 'content': content})
         if not any(row['role'] == 'user' for row in messages):
             raise DeepSeekError('malformed', self._meta('malformed'))
-        payload = {
-            'model': self.model,
-            'messages': messages,
-            'max_tokens': self.max_tokens,
-            'reasoning': {'effort': self.reasoning},
-            'provider': {'only': ['Relace'], 'allow_fallbacks': False,
-                         'require_parameters': True, 'data_collection': 'deny'},
-        }
+        endpoint, payload = self._wire(messages)
         body = json.dumps(payload).encode('utf-8')
-        self.request_info = dict(request_sha256=hashlib.sha256(body).hexdigest(),
+        self.request_info.update(request_sha256=hashlib.sha256(body).hexdigest(),
                                  request_bytes=len(body), message_count=len(messages),
                                  system_sha256=hashlib.sha256(system.encode()).hexdigest())
         request = urllib.request.Request(
-            _ENDPOINT, data=body,
+            endpoint, data=body,
             headers={'Authorization': 'Bearer ' + _keychain_key(),
                      'Content-Type': 'application/json'},
             method='POST')

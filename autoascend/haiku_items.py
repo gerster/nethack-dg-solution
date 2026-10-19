@@ -1301,7 +1301,11 @@ class HaikuItems:
             else:
                 try:
                     from .deepseek_advisor import DeepSeekClient
-                    self.client = DeepSeekClient()
+                    if getattr(jf_config, 'GEMINI_CACHED_CORE', False):
+                        from .gemini_advisor import GeminiClient
+                        self.client = GeminiClient()
+                    else:
+                        self.client = DeepSeekClient()
                 except Exception as error:  # noqa: BLE001
                     a.log(f'HAIKU DeepSeek config refused: {type(error).__name__}')
                     return None
@@ -2002,7 +2006,11 @@ class HaikuItems:
             if provider == 'deepseek' and self.client is None:
                 try:
                     from .deepseek_advisor import DeepSeekClient
-                    self.client = DeepSeekClient()
+                    if getattr(jf_config, 'GEMINI_CACHED_CORE', False):
+                        from .gemini_advisor import GeminiClient
+                        self.client = GeminiClient()
+                    else:
+                        self.client = DeepSeekClient()
                 except Exception as error:  # noqa: BLE001
                     a.log(f'HAIKU follow-up refused: DeepSeek config {type(error).__name__}')
                     a.step(A.Command.ESC)
