@@ -882,6 +882,7 @@ LOCAL_DOOR_MODEL = ""
 RETREAT_COMMIT = False  # bounded low-HP upstairs task; native gates before promotion
 LOCAL_WISH_MODEL = ""  # local trained wish artifact; opt-in, no advisor
 LOCAL_ITEM_MODEL = ""
+LOCAL_BOUNDARY_MODEL = ""  # provisional exact-context local model, opt-in
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

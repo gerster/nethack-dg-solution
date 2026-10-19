@@ -1369,6 +1369,17 @@ class GlobalLogic:
                   f'losing={losing}, their dpt {tdpt:.1f})')
         agent.zap(w, agent.calc_direction(bl.y, bl.x, threat[1], threat[2]))
 
+    @utils.debug_log('local_boundary')
+    @Strategy.wrap
+    def local_boundary_step(self):
+        from .local_boundary_policy import LocalBoundaryPolicy
+        policy=getattr(self,'_local_boundary_policy',None)
+        if policy is None:
+            policy=self._local_boundary_policy=LocalBoundaryPolicy(self.agent,jf_config.LOCAL_BOUNDARY_MODEL)
+        proposal=policy.proposal()
+        yield proposal is not None
+        policy.execute(proposal)
+
     @utils.debug_log('local_items')
     @Strategy.wrap
     def local_items_step(self):
@@ -5669,6 +5680,11 @@ class GlobalLogic:
             ])
             .preempt(self.agent, [
                 self.agent.fight2(),
+            ])
+            .preempt(self.agent, [
+                # Public admission allows only passive eyes; outer emergency,
+                # food, prayer and equipment recoveries retain their priorities.
+                self.local_boundary_step().condition(lambda: bool(jf_config.LOCAL_BOUNDARY_MODEL)),
             ])
             # (2026-09-30) hunger loop q12poison s10290: 415 turns 'fighting' floating eyes / a blue jelly / a green mold
             # that never came near while Weak -> Fainting with 3 food rations in the pack (eating ranks below the
