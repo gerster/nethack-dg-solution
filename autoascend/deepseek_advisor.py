@@ -1,12 +1,16 @@
 """Opt-in OpenRouter DeepSeek transport for calm item consultation.
 
-Transport only: no native-state inspection, command execution, retries, or
+Transport only: no native-state inspection, command execution, unbounded retries, or
 fallback to Anthropic. Reasoning text is never used as executable output.
 """
 import getpass
 import hashlib
 import json
 import math
+import queue
+import socket
+import threading
+import time
 import subprocess
 import urllib.error
 import urllib.request
@@ -69,6 +73,26 @@ def _keychain_key():
     return key
 
 
+def _transport_attempt(request, timeout):
+    # A wall-clock bound also covers slow/trickling response bodies. A late
+    # response is discarded; the game never consumes advice from that attempt.
+    result = queue.Queue(maxsize=1)
+    def fetch():
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                value = (response.read(), getattr(response, 'status', 200))
+            result.put((True, value))
+        except Exception as error:
+            result.put((False, error))
+    threading.Thread(target=fetch, daemon=True).start()
+    try:
+        ok, value = result.get(timeout=timeout)
+    except queue.Empty:
+        raise TimeoutError('DeepSeek attempt deadline') from None
+    if not ok: raise value
+    return value
+
+
 class _Messages:
     def __init__(self, client):
         self._client = client
@@ -96,6 +120,8 @@ class DeepSeekClient:
             raise DeepSeekError('config', {'status': 'config_refused'})
         if isinstance(self.history_bytes, bool) or not isinstance(self.history_bytes, int) or self.history_bytes <= 0:
             raise DeepSeekError('config', {'status': 'config_refused'})
+        self.timeout = min(float(self.timeout), 120.0)
+        self.attempt_timeout = min(60.0, self.timeout)
         self.messages = _Messages(self)
         self.request_info = {}
 
@@ -139,15 +165,33 @@ class DeepSeekClient:
             headers={'Authorization': 'Bearer ' + _keychain_key(),
                      'Content-Type': 'application/json'},
             method='POST')
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                raw = response.read()
-                http_status = getattr(response, 'status', 200)
-        except urllib.error.HTTPError as error:
-            meta = self._meta('transport_failure')
-            meta['http_status'] = error.code
-            raise DeepSeekError('transport', meta) from None
-        except Exception:  # noqa: BLE001
+        deadline = time.monotonic() + self.timeout
+        attempts = []
+        for attempt in range(2):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0: break
+            try:
+                raw, http_status = _transport_attempt(request, min(self.attempt_timeout, remaining))
+                attempts.append({'status': 'success'})
+                self.request_info['attempts'] = attempts
+                break
+            except urllib.error.HTTPError as error:
+                # Payment/auth/provider errors are not slow-call retries.
+                attempts.append({'status': 'http_error', 'http_status': error.code})
+                self.request_info['attempts'] = attempts
+                meta = self._meta('transport_failure')
+                meta['http_status'] = error.code
+                raise DeepSeekError('transport', meta) from None
+            except Exception as error:
+                reason = error.reason if isinstance(error, urllib.error.URLError) else error
+                timed_out = isinstance(reason, (TimeoutError, socket.timeout))
+                attempts.append({'status': 'timeout' if timed_out else 'transport_failure'})
+                self.request_info['attempts'] = attempts
+                if not timed_out:
+                    raise DeepSeekError('transport', self._meta('transport_failure')) from None
+        else:
+            raise DeepSeekError('transport', self._meta('transport_failure')) from None
+        if not attempts or attempts[-1]['status'] != 'success':
             raise DeepSeekError('transport', self._meta('transport_failure')) from None
         try:
             data = json.loads(raw.decode('utf-8'))
