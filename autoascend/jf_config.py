@@ -895,6 +895,7 @@ ITEM_ID_MODEL = 'google/gemini-3.8-flash'
 ITEM_ID_MAX_CALLS = 20  # hard maximum accepted by gate: 200 consultations/game
 ITEM_ID_MIN_GAP = 200
 ITEM_ID_QUOTE_CHAIN = True  # capability ablation only; overall advisor remains default-off
+ITEM_ID_READ_REPLAN = False  # bounded event-driven follow-up; experimental
 ITEM_ID_RECORDED_PREFIX = None  # diagnostic only: sealed public decisions, never an efficacy arm
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:

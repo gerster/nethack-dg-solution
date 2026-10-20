@@ -40,6 +40,11 @@ class ItemIDAdvisor:
     def __init__(self,agent,client_factory=None):
         self.agent=agent;self.executor=IdentificationExecutor(agent);self.client_factory=client_factory
         self.calls=0;self.opportunities=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.attempted_methods=set();self.observed_inventories=set()
+        self.read_replan = False
+    def _identify_stock(self):
+        return sum(int(i.count) for i in self.agent.inventory.items
+                   if i.is_unambiguous() and i.object.name == 'identify'
+                   and i.shop_status not in (i.UNPAID, i.FOR_SALE))
     def _observation_key(self):
         a=self.agent;public={f['ref']:f for f in facts(a)}
         unresolved=[public[a.inventory.items.get_letter(i)] for i in a.inventory.items
@@ -72,7 +77,8 @@ class ItemIDAdvisor:
         if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return None
         cap=jf_config.ITEM_ID_MAX_CALLS;gap=jf_config.ITEM_ID_MIN_GAP
         if type(cap)is not int or not 1<=cap<=200 or type(gap)is not int or gap<1:return None
-        if max(self.calls,self.opportunities)>=cap or int(a.blstats.time)-self.last_turn<gap:return None
+        if max(self.calls,self.opportunities)>=cap:return None
+        if int(a.blstats.time)-self.last_turn<gap and not self.read_replan:return None
         # This route cannot silently run beside a broader model controller.
         if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return None
         if a.in_atom_operation or not e._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=2:return None
@@ -124,11 +130,13 @@ class ItemIDAdvisor:
         """Match a consultation's scheduler/cadence without constructing a client."""
         if self.prepare(shadow=True)!=proposal:return
         self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.opportunities+=1
+        self.read_replan = False
         self.agent.log('ITEM_ID shadow_continue '+json.dumps({'snapshot_id':proposal['packet']['snapshot_id']},sort_keys=True))
     def consult(self,proposal):
         fresh=self.prepare()
         if fresh!=proposal:return None
         p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1;self.opportunities+=1
+        self.read_replan = False
         self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))
         started=time.monotonic()
         timeout=90. if jf_config.ITEM_ID_PROVIDER=='deepseek' else 30.
@@ -174,6 +182,7 @@ class ItemIDAdvisor:
             executable=e.executable([dict(plan)])
             if len(executable)!=1:return 0
         information_before=facts(a)
+        identify_before = self._identify_stock()
         native_before=a.step_count
         previous=getattr(a,'_haiku_item_transaction',False);a._haiku_item_transaction=True
         try:
@@ -184,6 +193,19 @@ class ItemIDAdvisor:
                 if plan['action']=='altar_test':self.observed_inventories.clear()
             else:did=e.execute(executable)
             information_after=facts(a)
+            # read.c:1482-1506 consumes the scroll before identifying. Replan
+            # only after actual public knowledge gain and verified stock loss.
+            old = {f['ref']: f for f in information_before}
+            gain = any(f['ref'] in old and
+                       (set(old[f['ref']]['missing']) - set(f['missing'])) - {'buc'}
+                       for f in information_after)
+            remaining = self._identify_stock()
+            self.read_replan = bool(jf_config.ITEM_ID_READ_REPLAN and did and gain
+                                    and 0 < remaining < identify_before)
+            if self.read_replan:
+                a.log('ITEM_ID replan_granted '+json.dumps(
+                    {'identify_before':identify_before,'identify_remaining':remaining,
+                     'reason':'verified public knowledge gain after identify consumption'},sort_keys=True))
             scope={}
             if plan['action']=='quote_identify_target':
                 ref=plan['identify_target']

@@ -1432,6 +1432,22 @@ class GlobalLogic:
         result = advisor.consult(proposal)
         if result is not None and result['decision']['choice'] != 'continue':
             advisor.execute(result)
+        # A verified identify read can leave further known scrolls. Finish this
+        # bounded planning handoff before the ordinary auto-reader consumes them;
+        # the outer ten-turn strategy timer must not suppress the fresh event.
+        while advisor.read_replan:
+            proposal = advisor.prepare(shadow=True)
+            if proposal is None:
+                advisor.read_replan = False
+                break
+            if not jf_config.GEMINI_ITEM_ID:
+                advisor.shadow_continue(proposal)
+                break
+            result = advisor.consult(proposal)
+            if result is None:
+                break
+            if result is not None and result['decision']['choice'] != 'continue':
+                advisor.execute(result)
 
     @utils.debug_log('haiku_items')
     @Strategy.wrap
