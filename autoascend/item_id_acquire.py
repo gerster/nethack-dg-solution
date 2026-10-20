@@ -6,6 +6,7 @@ public goods, navigation, payment and inventory protocols. No blind purchasing.
 """
 import json
 from nle import nethack as nh
+from . import jf_config
 from .item import Item
 from .item.consultation import facts, observation_state
 
@@ -26,7 +27,7 @@ def candidates(a, useful):
             price, y, x, glyph = offer
             result.append(dict(action='buy_identify_target', y=int(y), x=int(x),
                                glyph=int(glyph), price=int(price), identify_target=ref))
-        for _, y, x, glyph, _ in a.inventory.item_id_shop_quote_candidates():
+        for _, y, x, glyph, _ in (a.inventory.item_id_shop_quote_candidates() if jf_config.ITEM_ID_QUOTE_CHAIN else []):
             possible = a.inventory.item_manager.possible_objects_from_glyph(glyph)
             if any(o.name == 'identify' for o in possible):
                 result.append(dict(action='quote_identify_target', y=int(y), x=int(x),
