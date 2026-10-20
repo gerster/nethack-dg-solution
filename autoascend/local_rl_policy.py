@@ -40,6 +40,9 @@ class LocalRLPolicy(LocalPrizeCriticPolicy):
             digest=hashlib.sha256((str(self.model['rollout_seed'])+p['snapshot_id']).encode()).digest()
             rng=np.random.default_rng(int.from_bytes(digest[:8],'little'));index=int(rng.choice(len(keys),p=probs))
         else:index=int(np.argmax(probs))
+        override=getattr(self.agent,'_local_policy_fork_override',None)
+        if override and override['snapshot_id']==p['snapshot_id']:
+            index=keys.index(override['selected'])
         self._decision={'keys':keys,'features':xs.tolist(),'probabilities':probs.tolist(),'selected_index':index,'snapshot_id':p['snapshot_id'],'turn':p['hero']['time'],'model_sha256':self.sha256}
         return keys[index]
 
@@ -52,6 +55,12 @@ class LocalRLPolicy(LocalPrizeCriticPolicy):
         if now-self._last_turn<100:return None
         p=super().propose()
         if p:
+            hook=getattr(self.agent,'_local_policy_fork_observer',None)
+            if hook is not None:
+                override=hook(p,self.executor)
+                if override is not None:
+                    p['selected']=override
+                    self._decision=dict(self._decision,selected_index=self._decision['keys'].index(override),fork_override=True)
             self._last_turn=now;self._cached=p
             self.agent.log('LOCAL item RL decision '+json.dumps(self._decision,sort_keys=True))
         return p
