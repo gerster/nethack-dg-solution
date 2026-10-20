@@ -20,7 +20,8 @@ if config_path and importlib.util.find_spec('nle') is not None:
         from native_interface.arena_hook import install
         from nethackers.arena.environment import NLEEnvironment
         install(NLEEnvironment, config['library'], config['hackdir'], config['engine_sha256'],
-            inventory_shadow=config.get('inventory_shadow',False))
+            inventory_shadow=config.get('inventory_shadow',False),
+            inventory_audit=config.get('inventory_audit',False))
         if os.environ.get('JF_PRIZE_ABI_MANIFEST') != config['prize_manifest']:
             raise RuntimeError('Native interface prize validation manifest mismatch')
         directory = os.environ.get('JF_LOG_DIR')
