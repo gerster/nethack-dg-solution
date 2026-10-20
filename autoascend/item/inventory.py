@@ -2335,6 +2335,14 @@ class Inventory:
                 return
             self.drop(unpaid)
 
+    def item_id_shop_quote_context(self):
+        """Public factors that can change these non-food shop quotes."""
+        a=self.agent;items=self.items;helm=items.helm
+        return {'charisma':int(a.blstats.charisma),
+                'low_tourist':bool(a.character.role==Character.TOURIST and a.blstats.experience_level<15),
+                'exposed_shirt':bool(items.shirt is not None and items.suit is None and items.cloak is None),
+                'helm_types':sorted(o.name for o in helm.objs) if helm is not None else []}
+
     def item_id_shop_quote_candidates(self):
         """Public adjacent quote capabilities; no native commands or travel."""
         a = self.agent
@@ -2356,6 +2364,10 @@ class Inventory:
                 continue
             if len(self.item_manager.possible_objects_from_glyph(glyph)) <= 1:
                 continue
+            cached = self.__dict__.get('_shop_quotes', {}).get((level.key(), int(y), int(x)))
+            if (cached is not None and cached['glyph'] == glyph
+                    and cached.get('context') == self.item_id_shop_quote_context()):
+                continue  # Shared evidence: neither automatic bot nor paid planner re-quotes unchanged knowledge.
             key = (level.key(), int(y), int(x), glyph, int(bl.charisma))
             if tried.get(key, -1000) + 100 > bl.time:
                 continue
@@ -2383,7 +2395,7 @@ class Inventory:
         self.item_manager._buy_price_identification((quoted,))
         after = sorted(o.name for o in self.item_manager.possible_objects_from_glyph(glyph))
         self.__dict__.setdefault('_shop_quotes', {})[(level.key(), y, x)] = dict(
-            glyph=glyph, text=quote, turn=int(a.blstats.time))
+            glyph=glyph, text=quote, turn=int(a.blstats.time), context=self.item_id_shop_quote_context())
         for item in self.items:
             if item.glyphs and glyph in item.glyphs:
                 self.item_manager.update_possible_objects(item)
