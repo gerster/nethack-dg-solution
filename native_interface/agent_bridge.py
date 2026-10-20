@@ -1,5 +1,6 @@
 """Opt-in in-process public native bridge; preserves AutoAscend's step path."""
 import json
+import uuid
 from contextlib import nullcontext
 
 
@@ -9,12 +10,15 @@ class AgentBridge:
         self.native_interface_enabled = True
         self._expected = None
         self.bound_inputs = 0
+        self._session = uuid.uuid4().hex
 
     def native_request(self):
         raw = self._getter()
         if not raw:
             raise ValueError('Native public interface unavailable')
-        return json.loads(raw)
+        request = json.loads(raw)
+        request['session'] = self._session
+        return request
 
     def bind_native_input(self, expected, action):
         if self._expected is not None or expected != self.native_request():

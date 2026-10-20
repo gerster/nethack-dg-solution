@@ -1016,6 +1016,15 @@ class Agent:
                 self.step(next_action, additional_action_iterator)
                 return
 
+        if jf_config.ID_MENU_PICK and getattr(self.env, 'native_interface_enabled', False):
+            from .native_identify import next_key
+            request = self.env.native_request()
+            key = next_key(self, request)
+            if key is not None:
+                self.env.bind_native_input(request, key)
+                self.step(key)
+                return
+
         # FIXME: self.update_state() won't be called on all states sometimes.
         #        Otherwise there are problems with atomic operations.
         # (2026-10-09) ID_MENU_PICK: invent.c menu_identify() is a PICK_ANY menu; the SPACE below confirmed it with
@@ -1025,7 +1034,8 @@ class Agent:
             self._id_menu_picks = 0
             self._id_menu_active = False
             self._id_menu_abort = False
-        elif jf_config.ID_MENU_PICK and getattr(self, 'inventory', None) is not None:
+        elif (jf_config.ID_MENU_PICK and not getattr(self.env, 'native_interface_enabled', False)
+              and getattr(self, 'inventory', None) is not None):
             scr = '\n'.join(bytes(r).decode('latin-1') for r in observation['tty_chars'])
             if 'What would you like to identify' in scr:
                 self._id_menu_active = True
