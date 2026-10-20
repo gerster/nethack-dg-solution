@@ -1669,18 +1669,20 @@ class Inventory:
             yielded = True
             self.skip_engrave_counter = 8
 
-            with self.agent.atom_operation():
-                wand_types = self._engrave_single_wand(item)
+            from .wand_probe_audit import record
+            with record(self,item) as recorded_result:
+                with self.agent.atom_operation():
+                    wand_types = self._engrave_single_wand(item)
+                    recorded_result(wand_types)
 
-                if wand_types is None:
-                    # there is a problem with engraving on this tile
-                    continue
+                    if wand_types is None:
+                        # there is a problem with engraving on this tile
+                        continue
 
-                self.item_manager._glyph_to_possible_wand_types[item.glyphs[0]] = wand_types
-                self.item_manager._already_engraved_glyphs.add(item.glyphs[0])
-                self.item_manager.possible_objects_from_glyph(item.glyphs[0])
-                self.agent.log(f'WAND engrave-tested {item.text!r}: {[o.name for o in wand_types]}')
-
+                    self.item_manager._glyph_to_possible_wand_types[item.glyphs[0]] = wand_types
+                    self.item_manager._already_engraved_glyphs.add(item.glyphs[0])
+                    self.item_manager.possible_objects_from_glyph(item.glyphs[0])
+                    self.agent.log(f'WAND engrave-tested {item.text!r}: {[o.name for o in wand_types]}')
             # uncomment for debugging (stopping when there is a new wand being identified)
             # print(len(self.item_manager.possible_objects_from_glyph(item.glyphs[0])))
             # print(self.item_manager._glyph_to_possible_wand_types)
