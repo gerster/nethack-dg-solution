@@ -1409,6 +1409,24 @@ class GlobalLogic:
         self._local_item_last_snapshot = snapshot
         policy.execute(proposal)
 
+    @utils.debug_log('item_id_advisor')
+    @Strategy.wrap
+    def item_id_advisor_step(self):
+        from .item_id_advisor import ItemIDAdvisor
+        advisor = self.__dict__.get('_item_id_advisor')
+        if advisor is None:
+            advisor = self._item_id_advisor = ItemIDAdvisor(self.agent)
+        proposal = advisor.prepare()
+        if proposal is None:
+            yield False
+            return
+        result = advisor.consult(proposal)
+        if result is None or result['decision']['choice'] == 'continue':
+            yield False
+            return
+        yield True
+        advisor.execute(result)
+
     @utils.debug_log('haiku_items')
     @Strategy.wrap
     def haiku_items_step(self):
@@ -5649,6 +5667,7 @@ class GlobalLogic:
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
                 self.local_items_step().condition(lambda: bool(jf_config.LOCAL_ITEM_MODEL)).every(10),
+                self.item_id_advisor_step().condition(lambda: jf_config.GEMINI_ITEM_ID).every(10),
                 self.haiku_items_step().condition(lambda: jf_config.HAIKU_ITEMS).every(10),
                 self.calm_items().every(10),
                 self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),

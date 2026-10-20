@@ -1,0 +1,152 @@
+"""Default-off identification-only consultation. Public state, bounded menu, one action.
+
+Mechanics: read.c identify effect; objnam.c:1344-1380 knowledge dimensions;
+invent.c:2944-2980 BUC category inspection reads existing knowledge only.
+"""
+import hashlib,json,time
+from pathlib import Path
+import nle.nethack as nh
+from . import jf_config
+from .haiku_items import HaikuItems
+from .item.consultation import facts,observation_state
+
+SYSTEM=Path(__file__).with_name('item_id_context.txt').read_text()
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
+class IdentificationExecutor(HaikuItems):
+    def ask(self):
+        raise RuntimeError('Identification executor cannot consult a broad advisor')
+    def _calls_available(self):
+        return False
+    def _follow_up(self,A):
+        # Known identify menus are owned by Agent._identify_menu_choice.
+        # Never invoke the legacy model-driven charging/genocide follow-up.
+        if any(q in (self.agent.single_message or self.agent.message or '') for q in self.FOLLOW_UPS):
+            self.agent.log('ITEM_ID refused unexpected scroll follow-up')
+            self.agent.step(A.Command.ESC)
+    def _refuse(self,act,item,freeing_accessories=()):
+        if act=='read' and item.is_unambiguous() and item.object.name=='identify':
+            return super()._refuse(act,item,freeing_accessories)
+        if act=='inspect_buc':return super()._refuse(act,item,freeing_accessories)
+        return 'outside identification-only authority'
+    def _candidate_actions(self):
+        return [p for p in super()._candidate_actions()
+                if p['action']=='inspect_buc' or (p['action']=='read' and p.get('identify_target'))]
+
+class ItemIDAdvisor:
+    def __init__(self,agent,client_factory=None):
+        self.agent=agent;self.executor=IdentificationExecutor(agent);self.client_factory=client_factory
+        self.calls=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.inspection_attempts=set()
+    def prepare(self):
+        """Pure opportunity gate. No commands, client construction, BFS or RNG."""
+        a=self.agent;e=self.executor
+        if not jf_config.GEMINI_ITEM_ID:return None
+        cap=jf_config.ITEM_ID_MAX_CALLS;gap=jf_config.ITEM_ID_MIN_GAP
+        if type(cap)is not int or not 1<=cap<=200 or type(gap)is not int or gap<1:return None
+        if self.calls>=cap or int(a.blstats.time)-self.last_turn<gap:return None
+        # This route cannot silently run beside a broader model controller.
+        if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return None
+        if a.in_atom_operation or not e._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=2:return None
+        item_facts=facts(a);by_ref={f['ref']:f for f in item_facts}
+        categories={nh.POTION_CLASS:'potion',nh.WAND_CLASS:'wand',nh.RING_CLASS:'ring',nh.AMULET_CLASS:'amulet',nh.SCROLL_CLASS:'scroll',nh.ARMOR_CLASS:'armor',nh.WEAPON_CLASS:'weapon',nh.TOOL_CLASS:'tool',nh.FOOD_CLASS:'food'}
+        for item in a.inventory.items:
+            by_ref[a.inventory.items.get_letter(item)]['class']=categories.get(item.category,'other')
+        useful=set()
+        for item in a.inventory.items:
+            ref=a.inventory.items.get_letter(item);f=by_ref[ref]
+            # Leave prioritization to Gemini; screen out information with no
+            # supported utility (coins, known empty redundant wands, full knowledge).
+            category=item.category
+            relevant=category in (nh.POTION_CLASS,nh.WAND_CLASS,nh.RING_CLASS,nh.AMULET_CLASS,
+                                  nh.ARMOR_CLASS,nh.WEAPON_CLASS,nh.SCROLL_CLASS)
+            relevant |= category==nh.TOOL_CLASS and f['known_type']=='magic marker'
+            missing=set(f['missing'])
+            # BUC alone on a wand does not reveal identity/charges or unlock use.
+            if category==nh.WAND_CLASS and (f['known_empty']or missing<= {'buc'}):relevant=False
+            if relevant and missing:useful.add(ref)
+        actions=[]
+        for plan in e._candidate_actions():
+            if '.'in plan.get('letter',''):continue # First version: main pack only.
+            if (plan['action']=='read' and plan.get('identify_target')in useful
+                    and set(by_ref[plan['identify_target']]['missing'])-{'buc'}):actions.append(plan)
+            elif (plan['action']=='inspect_buc' and plan['letter']in useful
+                  and digest(by_ref[plan['letter']])not in self.inspection_attempts):actions.append(plan)
+        if not actions:return None
+        menu={'continue':{'action':'continue'}}
+        menu.update({f'id{i}':p for i,p in enumerate(actions)})
+        healing=any(f['class']=='potion'and f['known_type']in ('healing','extra healing','full healing')for f in item_facts)
+        escape=any(f['class']in ('scroll','wand')and f['known_type']in ('teleportation','digging')for f in item_facts)
+        needs={'known_healing_potion_carried':healing,'known_escape_scroll_or_wand_carried':escape}
+        signature=digest({'items':item_facts,'actions':actions,'needs':needs})
+        if signature in self.seen:return None
+        state=observation_state(a)
+        if not state.get('available') or state.get('parsed_inventory_disagreements') or not state.get('normal_input'):return None
+        packet={'scope':'item_identification_only_v1','snapshot_id':digest(state),
+                'items':item_facts,'needs':needs,
+                'safety':{'hp':int(a.blstats.hitpoints),'hpmax':int(a.blstats.max_hitpoints),
+                          'hunger':int(a.blstats.hunger_state),'calm':True,'normal_input':True},
+                'legal_actions':menu,
+                'capability_limits':['Only the offered actions can be requested.',
+                  'Altar testing, price queries and wand engraving are automatic bot routines, not callable actions here.',
+                  'inspect_buc reveals existing public category knowledge only; unknown BUC can remain unknown.']}
+        return {'packet':packet,'signature':signature}
+    def consult(self,proposal):
+        fresh=self.prepare()
+        if fresh!=proposal:return None
+        p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1
+        self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))
+        started=time.monotonic()
+        self.agent._advisor_request_deadline=started+30.
+        try:
+            if self.client is None:
+                factory=self.client_factory or make_client
+                self.client=factory()
+            response=self.client.create(system=SYSTEM,messages=[{'role':'user','content':json.dumps(p,sort_keys=True)}])
+            self.agent.log('ITEM_ID usage '+json.dumps(getattr(response,'metadata',{}),sort_keys=True))
+            raw=''.join(block.text for block in response.content if getattr(block,'type','text')=='text')
+            decision=json.loads(raw)
+            if set(decision)!={'snapshot_id','choice','reason'}:raise ValueError('Unexpected response fields')
+            if decision['snapshot_id']!=p['snapshot_id']or not isinstance(decision['reason'],str):raise ValueError('Unbound response')
+            if decision['choice']not in p['legal_actions']:raise ValueError('Unoffered action')
+            self.agent.log('ITEM_ID decision '+json.dumps(decision,sort_keys=True))
+            return {'proposal':proposal,'decision':decision}
+        except Exception as exc:
+            self.agent.log('ITEM_ID refusal '+type(exc).__name__)
+            return None
+        finally:
+            finished=time.monotonic()
+            self.agent._advisor_request_deadline=None
+            self.agent._advisor_request_finished=finished
+            self.agent._advisor_wait_seconds=float(getattr(self.agent,'_advisor_wait_seconds',0.))+min(finished-started,30.5)
+    def execute(self,result):
+        if not result:return 0
+        proposal=result['proposal'];p=proposal['packet'];d=result['decision'];e=self.executor;a=self.agent
+        if a.in_atom_operation or digest(observation_state(a))!=p['snapshot_id']or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=2:return 0
+        if d['snapshot_id']!=p['snapshot_id']or d['choice']not in p['legal_actions']:return 0
+        plan=p['legal_actions'][d['choice']]
+        if plan['action']=='continue':return 0
+        # Repeat capability and target guards independently of model response.
+        if plan not in e._candidate_actions():return 0
+        executable=e.executable([dict(plan)])
+        if len(executable)!=1:return 0
+        if plan['action']=='inspect_buc':
+            target_fact=next(f for f in p['items']if f['ref']==plan['letter'])
+            if digest(target_fact)in self.inspection_attempts:return 0
+            self.inspection_attempts.add(digest(target_fact))
+        native_before=a.step_count
+        previous=getattr(a,'_haiku_item_transaction',False);a._haiku_item_transaction=True
+        try:
+            e._deepseek_bound_state=observation_state(a)
+            did=e.execute(executable)
+            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':getattr(e,'_outcomes',[]),'public_after':observation_state(a)},sort_keys=True))
+            return did
+        except Exception as exc:
+            a.log('ITEM_ID execution interrupted '+type(exc).__name__)
+            raise
+        finally:a._haiku_item_transaction=previous
+
+def make_client():
+    from .gemini_item_id import GeminiItemIDClient
+    return GeminiItemIDClient()

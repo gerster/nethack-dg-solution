@@ -886,6 +886,12 @@ SOURCE_WEAPON_DAMAGE = False  # opt-in source-correct mundane damage estimate; n
 LOCAL_BOUNDARY_QUERY_ONLY = False  # observation-effect negative control
 LOCAL_BOUNDARY_MODEL = ""  # provisional exact-context local model, opt-in
 
+# Identification-only Gemini path: default off, independent of broad advisors.
+GEMINI_ITEM_ID = False
+ITEM_ID_MODEL = 'google/gemini-3.8-flash'
+ITEM_ID_MAX_CALLS = 20  # hard maximum accepted by gate: 200 consultations/game
+ITEM_ID_MIN_GAP = 200
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:
