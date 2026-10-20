@@ -32,10 +32,17 @@ def _positive_finite(value):
 
 
 def _deepseek_advisor_enabled():
-    return getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
+    return (getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
+            or (getattr(jf_config, 'GEMINI_ITEM_ID', False)
+                and getattr(jf_config, 'ITEM_ID_PROVIDER', None) == 'deepseek'))
 
 
 def _configured_advisor_timeout():
+    # Item-ID publishes the same bounded deadline/wait receipts as the broad
+    # advisor, but has its own enable/provider flags and fixed request timeout.
+    if (getattr(jf_config, 'GEMINI_ITEM_ID', False)
+            and getattr(jf_config, 'ITEM_ID_PROVIDER', None) == 'deepseek'):
+        return 90.0
     value = getattr(jf_config, 'DEEPSEEK_TIMEOUT', None)
     return float(value) if _positive_finite(value) else None
 
