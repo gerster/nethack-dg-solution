@@ -200,7 +200,11 @@ class ItemIDAdvisor:
 def make_client():
     if jf_config.ITEM_ID_PROVIDER == 'deepseek':
         from .deepseek_item_id import DeepSeekItemIDClient
-        return DeepSeekItemIDClient()
+        client=DeepSeekItemIDClient()
+        if jf_config.ITEM_ID_RECORDED_PREFIX is not None:
+            from .item_id_replay import RecordedPrefixClient
+            client=RecordedPrefixClient(client,jf_config.ITEM_ID_RECORDED_PREFIX)
+        return client
     if jf_config.ITEM_ID_PROVIDER != 'gemini':
         raise ValueError('Unknown item-ID provider')
     from .gemini_item_id import GeminiItemIDClient
