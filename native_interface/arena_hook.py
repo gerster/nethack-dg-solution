@@ -5,18 +5,18 @@ from pathlib import Path
 from native_interface.transport import Producer
 
 
-def reader(path):
+def reader(path, symbol="nle_public_request_json"):
     # Resolve against already-loaded NLE. Do not retain a second dlopen reference:
     # NLE must be able to unload/reset the engine between games.
     import _ctypes
     dll = ctypes.CDLL(path)
-    address = ctypes.cast(dll.nle_public_request_json, ctypes.c_void_p).value
+    address = ctypes.cast(getattr(dll,symbol), ctypes.c_void_p).value
     getter = ctypes.CFUNCTYPE(ctypes.c_char_p)(address)
     _ctypes.dlclose(dll._handle)
     return getter
 
 
-def install(environment_class, library, hackdir, expected_sha256):
+def install(environment_class, library, hackdir, expected_sha256, inventory_shadow=False):
     from nle import nethack as public_nethack
     from nle.nethack import nethack as runtime
     library, hackdir = Path(library).resolve(), Path(hackdir).resolve()
@@ -39,7 +39,8 @@ def install(environment_class, library, hackdir, expected_sha256):
         self._public_native_producer = None
         observation = original_reset(self,*args,**kwargs)
         native = self._env.nethack
-        self._public_native_producer = Producer(reader(native.dlpath))
+        self._public_native_producer = Producer(reader(native.dlpath),
+            reader(native.dlpath,"nle_public_inventory_json") if inventory_shadow else None)
         return self._public_native_producer.attach(observation)
     def step(self,action):
         result = original_step(self,action)

@@ -62,8 +62,8 @@ assert text.count(needle) == 1
 text = text.replace(needle, needle + r'''
     public_inventory_snapshot = "{\"schema\":1,\"sequence\":" + std::to_string(public_sequence)
         + ",\"revision\":" + std::to_string(public_inventory_revision)
-        + ",\"available\":" + (public_inventory_available && !iflags.override_ID ? "true" : "false")
-        + ",\"items\":" + (public_inventory_available && !iflags.override_ID ? public_inventory_rows : "[]") + "}";
+        + ",\"available\":" + (public_inventory_available && !iflags.override_ID && !program_state.gameover ? "true" : "false")
+        + ",\"items\":" + (public_inventory_available && !iflags.override_ID && !program_state.gameover ? public_inventory_rows : "[]") + "}";
 ''', 1)
 needle = '    inventory_.clear();'
 assert text.count(needle) == 1
@@ -71,13 +71,13 @@ text = text.replace(needle, needle + '\n    std::string public_rows = "[";\n    
 needle = '            let_to_name(otmp->oclass, false, false) });'
 assert text.count(needle) == 1
 text = text.replace(needle, needle + '''
-        if (std::getenv("NLE_PUBLIC_SHADOW") && !iflags.override_ID) {
+        if (std::getenv("NLE_PUBLIC_SHADOW") && !iflags.override_ID && !program_state.gameover) {
             if (!public_first) public_rows += ",";
             public_first = false;
             public_rows += public_inventory_item(otmp, inventory_.back().str);
         }''', 1)
 needle = '\n}\n\nvoid\nNetHackRL::store_glyph'
 assert text.count(needle) == 1
-text = text.replace(needle, '\n    public_inventory_rows = public_rows + "]";\n    public_inventory_available = !iflags.override_ID;\n    ++public_inventory_revision;' + needle, 1)
+text = text.replace(needle, '\n    public_inventory_rows = public_rows + "]";\n    public_inventory_available = !iflags.override_ID && !program_state.gameover;\n    ++public_inventory_revision;' + needle, 1)
 path.write_text(text)
 print('Applied shadow inventory export; no actor consumer enabled')
