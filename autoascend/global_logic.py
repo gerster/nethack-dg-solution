@@ -1392,10 +1392,10 @@ class GlobalLogic:
         """Explicit trained local artifact, same native item guards, zero consults."""
         if not jf_config.LOCAL_ITEM_MODEL:
             yield False
-        from .local_item_policy import LocalItemPolicy
+        from .local_item_policy import load_local_item_policy
         policy = getattr(self, '_local_item_policy', None)
         if policy is None:
-            policy = self._local_item_policy = LocalItemPolicy(self.agent, jf_config.LOCAL_ITEM_MODEL)
+            policy = self._local_item_policy = load_local_item_policy(self.agent, jf_config.LOCAL_ITEM_MODEL)
             self.agent.log('LOCAL item model loaded sha256=' + policy.sha256)
         proposal = policy.propose()
         selected = proposal.get('selected') if proposal else None
