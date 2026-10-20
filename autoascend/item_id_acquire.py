@@ -12,9 +12,6 @@ from .item.consultation import facts, observation_state
 
 def candidates(a, useful):
     offer = a.inventory._identify_purchase_offer()
-    if offer is None:
-        return []
-    price, y, x, glyph = offer
     public = {f['ref']: f for f in facts(a)}
     result = []
     for item in a.inventory.items:
@@ -25,8 +22,15 @@ def candidates(a, useful):
                                          nh.POTION_CLASS, nh.SCROLL_CLASS)
                 or not (set(f['missing']) - {'buc'}) or f['known_empty']):
             continue
-        result.append(dict(action='buy_identify_target', y=int(y), x=int(x),
-                           glyph=int(glyph), price=int(price), identify_target=ref))
+        if offer is not None:
+            price, y, x, glyph = offer
+            result.append(dict(action='buy_identify_target', y=int(y), x=int(x),
+                               glyph=int(glyph), price=int(price), identify_target=ref))
+        for _, y, x, glyph, _ in a.inventory.item_id_shop_quote_candidates():
+            possible = a.inventory.item_manager.possible_objects_from_glyph(glyph)
+            if any(o.name == 'identify' for o in possible):
+                result.append(dict(action='quote_identify_target', y=int(y), x=int(x),
+                                   glyph=int(glyph), identify_target=ref))
     return result
 
 
@@ -69,3 +73,49 @@ def execute(a, plan, executor):
     receipt('identify_result', target_before=before, target_after=after,
             executed=int(did), information_gained=gained)
     return gained
+
+
+def _binding(a, ref):
+    item = next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == ref), None)
+    return None if item is None else (item.category, tuple(item.glyphs), item.count, item.shop_status)
+
+
+def quote_identify(a, plan, executor):
+    """Quote first; spend only through a freshly legal known-identify action."""
+    from . import item_id_methods as methods
+    ref = plan['identify_target']
+    if plan not in candidates(a, {ref}) or not executor._calm():
+        return False
+    binding = _binding(a, ref)
+    def receipt(stage, **kw):
+        a.log('ITEM_ID chain ' + json.dumps(dict(stage=stage, plan=plan,
+                                               step=int(a.step_count), **kw), sort_keys=True))
+    quote = {k: plan[k] for k in ('y', 'x', 'glyph')}
+    quote['action'] = 'quote_shop_item'
+    receipt('quote_start')
+    quoted = methods.execute(a, quote)
+    receipt('quote_result', information_gained=bool(quoted))
+    types = a.inventory.item_manager.possible_objects_from_glyph(plan['glyph'])
+    identified_scroll = len(types) == 1 and types[0].name == 'identify'
+    if not quoted or not identified_scroll or _binding(a, ref) != binding or not executor._calm():
+        receipt('followup_refused', reason='no new identify quote, target binding or calm changed')
+        return bool(quoted)
+    reads = [p for p in executor._candidate_actions()
+             if p['action'] == 'read' and p.get('identify_target') == ref]
+    if reads:
+        legal = executor.executable([reads[0]])
+        if len(legal) == 1:
+            executor._deepseek_bound_state = observation_state(a)
+            did = executor.execute(legal)
+            receipt('owned_identify_result', executed=int(did))
+        else:
+            receipt('followup_refused', reason='owned identify read preflight refused')
+        return bool(quoted)
+    buys = [p for p in candidates(a, {ref}) if p['action'] == 'buy_identify_target'
+            and all(p[k] == plan[k] for k in ('y', 'x', 'glyph'))]
+    if len(buys) == 1:
+        did = execute(a, buys[0], executor)
+        receipt('purchase_identify_result', information_gained=bool(did))
+    else:
+        receipt('followup_refused', reason='no matching guarded identify purchase')
+    return bool(quoted)

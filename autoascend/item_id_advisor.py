@@ -117,7 +117,7 @@ class ItemIDAdvisor:
                           'hunger':int(a.blstats.hunger_state),'calm':True,'normal_input':True},
                 'legal_actions':menu,
                 'capability_limits':['Only the offered actions can be requested.',
-                  'Local altar/engraving/quotes plus offered buy_identify_target chains are callable; purchase chains reuse existing adjacent-shop navigation, food reserve, ownership verification and a bound target read.',
+                  'Local altar/engraving/quotes plus offered buy_identify_target and contingent quote_identify_target chains are callable; purchase chains reuse existing adjacent-shop navigation, food reserve, ownership verification and a bound target read.',
                   'Public BUC-menu observations are not paid identification opportunities.']}
         return {'packet':packet,'signature':signature}
     def shadow_continue(self,proposal):
@@ -165,7 +165,7 @@ class ItemIDAdvisor:
         plan=p['legal_actions'][d['choice']]
         if plan['action']=='continue':return 0
         # Recheck each backend's actual capabilities, independently of model output.
-        local=plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target')
+        local=plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
         if local:
             if plan not in self._methods():return 0
             self.attempted_methods.add(self._method_key(plan))
@@ -179,10 +179,18 @@ class ItemIDAdvisor:
         try:
             e._deepseek_bound_state=observation_state(a)
             if local:
-                did=int(acquire.execute(a,plan,e)if plan['action']=='buy_identify_target'else methods.execute(a,plan))
+                if plan['action']=='quote_identify_target':did=int(acquire.quote_identify(a,plan,e))
+                else:did=int(acquire.execute(a,plan,e)if plan['action']=='buy_identify_target'else methods.execute(a,plan))
                 if plan['action']=='altar_test':self.observed_inventories.clear()
             else:did=e.execute(executable)
-            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':getattr(e,'_outcomes',[]) if not local else [],'information_before':information_before,'information_after':facts(a),'public_after':observation_state(a)},sort_keys=True))
+            information_after=facts(a)
+            scope={}
+            if plan['action']=='quote_identify_target':
+                ref=plan['identify_target']
+                before=next((f for f in information_before if f['ref']==ref),None)
+                after=next((f for f in information_after if f['ref']==ref),None)
+                scope={'information_scope':'carried' if before and after and before!=after else 'ground'}
+            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':getattr(e,'_outcomes',[]) if not local else [],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
             return did
         except Exception as exc:
             a.log('ITEM_ID execution interrupted '+type(exc).__name__)
