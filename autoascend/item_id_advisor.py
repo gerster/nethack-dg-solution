@@ -115,7 +115,11 @@ class ItemIDAdvisor:
         if signature in self.seen:return None
         state=observation_state(a)
         if not state.get('available') or state.get('parsed_inventory_disagreements') or not state.get('normal_input'):return None
-        environment=methods.context(a)
+        try:
+            environment=self._environment()
+        except ValueError as error:
+            a.log('ITEM_ID refused native inventory: '+str(error))
+            return None
         packet={'scope':'item_identification_only_v1','snapshot_id':digest({'observation':state,'environment':environment}),
                 'environment':environment,
                 'items':item_facts,'needs':needs,
@@ -184,10 +188,21 @@ class ItemIDAdvisor:
             self.agent._advisor_request_deadline=None
             self.agent._advisor_request_finished=finished
             self.agent._advisor_wait_seconds=float(getattr(self.agent,'_advisor_wait_seconds',0.))+min(finished-started,timeout+0.5)
+    def _environment(self):
+        environment=methods.context(self.agent)
+        from .native_inventory_context import context
+        native_inventory=context(self.agent)
+        if native_inventory is not None:
+            environment=dict(environment,native_inventory=native_inventory)
+        return environment
     def execute(self,result):
         if not result:return 0
         proposal=result['proposal'];p=proposal['packet'];d=result['decision'];e=self.executor;a=self.agent
-        if a.in_atom_operation or digest({'observation':observation_state(a),'environment':methods.context(a)})!=p['snapshot_id']or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=2:return 0
+        try:
+            environment=self._environment()
+        except ValueError:
+            return 0
+        if a.in_atom_operation or digest({'observation':observation_state(a),'environment':environment})!=p['snapshot_id']or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=2:return 0
         if d['snapshot_id']!=p['snapshot_id']or d['choice']not in p['legal_actions']:return 0
         plan=p['legal_actions'][d['choice']]
         if plan['action']=='continue':return 0

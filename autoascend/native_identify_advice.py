@@ -57,6 +57,16 @@ def collect_and_choose(agent, request, state):
                 'hunger':int(agent.blstats.hunger_state),'calm':True,'normal_input':False},
         legal_actions={'continue':{'action':'continue'},**{f'id{n}':{'action':'select_identify_target','letter':f['ref']}for n,f in enumerate(items)}},
         capability_limits=['Choose an actual eligible identify target only; no new scroll read, item use, movement or combat.'])
+    from .native_inventory_context import context as native_inventory_context
+    try:
+        native_inventory = native_inventory_context(agent)
+    except ValueError as error:
+        agent.log('ITEM_ID refused native inventory: '+str(error))
+        return None
+    if native_inventory is not None:
+        packet['environment']['native_inventory'] = native_inventory
+        packet['snapshot_id'] = digest({'request':request,'pages':pages,'items':items,
+                                        'native_inventory':native_inventory})
     result = advisor.consult_native_menu(packet, request)
     if not result or result['decision']['choice']=='continue':
         state['visited'].clear()
