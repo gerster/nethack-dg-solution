@@ -20,6 +20,10 @@ class GeminiItemIDClient(GeminiClient):
         items={item['ref']:item for item in p['items']}
         for action in p['legal_actions'].values():
             if action=={'action':'continue'}:continue
+            if (action.get('action')=='select_identify_target'
+                    and set(action)=={'action','letter'} and action['letter'] in items
+                    and p.get('decision_boundary')=='native_identify_menu'):
+                continue
             if action.get('action')=='inspect_buc'and set(action)=={'action','letter'}:continue
             if (action.get('action')in ('altar_test','engrave_wand')and set(action)=={'action','letter'}
                     and action['letter']in items):continue

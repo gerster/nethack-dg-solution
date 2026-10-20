@@ -135,6 +135,25 @@ class ItemIDAdvisor:
     def consult(self,proposal):
         fresh=self.prepare()
         if fresh!=proposal:return None
+        return self._consult_ready(proposal)
+    def consult_native_menu(self, packet, request):
+        """Already-open public identify menu; no reading/movement authority."""
+        a = self.agent
+        cap = jf_config.ITEM_ID_MAX_CALLS
+        if (not jf_config.GEMINI_ITEM_ID or not jf_config.ITEM_ID_NATIVE_MENU
+                or type(cap) is not int or not 1 <= cap <= 200
+                or jf_config.ITEM_ID_RECORDED_PREFIX is not None
+                or max(self.calls,self.opportunities) >= jf_config.ITEM_ID_MAX_CALLS
+                or not self.executor._calm() or a.env.native_request() != request
+                or request['kind'] != 'menu'):
+            return None
+        if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:
+            return None
+        result = self._consult_ready({'packet':packet,'signature':digest(packet)})
+        if a.env.native_request() != request:
+            return None
+        return result
+    def _consult_ready(self,proposal):
         p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1;self.opportunities+=1
         self.read_replan = False
         self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))

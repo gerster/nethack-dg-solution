@@ -3,6 +3,7 @@
 Every byte is rebound by ArenaEnvAdapter; no object IDs or native memory.
 """
 import re
+import json
 from nle import nethack as nh
 
 TITLE = re.compile(r'What would you like to identify (first|next)\?')
@@ -11,6 +12,14 @@ TITLE = re.compile(r'What would you like to identify (first|next)\?')
 def next_key(agent, request):
     state = getattr(agent, '_native_identify', None)
     if request['kind'] == 'command':
+        if state:
+            observed = {chr(int(k)):bytes(v).split(b'\0')[0].decode('latin1')
+                        for k,v in zip(agent._observation['inv_letters'],agent._observation['inv_strs']) if k}
+            for selection in state.get('advised_selections', []):
+                after = observed.get(selection['ref'])
+                agent.log('ITEM_ID native_menu_receipt '+json.dumps(
+                    {**selection,'after_text':after,'public_text_changed':
+                     after is not None and after != selection['before_text']},sort_keys=True))
         agent._native_identify = None
         return None
     if request['kind'] == 'more':
@@ -36,8 +45,13 @@ def next_key(agent, request):
         matches = [r for r in rows if r['selector'] == selector]
         if request['menu_page'] != page or len(matches) != 1 or not matches[0]['selected']:
             raise ValueError('Native identify selection not acknowledged')
+        for selection in state.get('advised_selections', []):
+            if selection['ref'] == chr(selector):
+                selection['confirmed'] = True
         state['pending'] = None
         state['visited'].clear()
+        state['advice_done'] = False
+        state.pop('advice_pages', None)
         state['picks'] += 1
         if target:
             agent._haiku_identify_target = None
@@ -45,6 +59,10 @@ def next_key(agent, request):
         return 13
     if state['picks'] >= 8:
         return 27
+    from .native_identify_advice import collect_and_choose
+    advice_key = collect_and_choose(agent, request, state)
+    if advice_key is not None:
+        return advice_key
     page = request['menu_page']
     if page in state['visited']:
         agent.log('NATIVE identify target absent; cancel')
