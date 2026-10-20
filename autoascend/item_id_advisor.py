@@ -39,7 +39,7 @@ class IdentificationExecutor(HaikuItems):
 class ItemIDAdvisor:
     def __init__(self,agent,client_factory=None):
         self.agent=agent;self.executor=IdentificationExecutor(agent);self.client_factory=client_factory
-        self.calls=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.attempted_methods=set();self.observed_inventories=set()
+        self.calls=0;self.opportunities=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.attempted_methods=set();self.observed_inventories=set()
     def _observation_key(self):
         a=self.agent;public={f['ref']:f for f in facts(a)}
         unresolved=[public[a.inventory.items.get_letter(i)] for i in a.inventory.items
@@ -66,13 +66,13 @@ class ItemIDAdvisor:
         public=facts(self.agent)
         useful={f['ref']for f in public if set(f['missing'])-{'buc'} and not f['known_empty']}
         return [p for p in methods.candidates(self.agent)+acquire.candidates(self.agent,useful) if self._method_key(p)not in self.attempted_methods]
-    def prepare(self):
+    def prepare(self, shadow=False):
         """Pure opportunity gate. No commands, client construction, BFS or RNG."""
         a=self.agent;e=self.executor
-        if not jf_config.GEMINI_ITEM_ID:return None
+        if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return None
         cap=jf_config.ITEM_ID_MAX_CALLS;gap=jf_config.ITEM_ID_MIN_GAP
         if type(cap)is not int or not 1<=cap<=200 or type(gap)is not int or gap<1:return None
-        if self.calls>=cap or int(a.blstats.time)-self.last_turn<gap:return None
+        if max(self.calls,self.opportunities)>=cap or int(a.blstats.time)-self.last_turn<gap:return None
         # This route cannot silently run beside a broader model controller.
         if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return None
         if a.in_atom_operation or not e._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=2:return None
@@ -120,10 +120,15 @@ class ItemIDAdvisor:
                   'Local altar/engraving/quotes plus offered buy_identify_target chains are callable; purchase chains reuse existing adjacent-shop navigation, food reserve, ownership verification and a bound target read.',
                   'Public BUC-menu observations are not paid identification opportunities.']}
         return {'packet':packet,'signature':signature}
+    def shadow_continue(self,proposal):
+        """Match a consultation's scheduler/cadence without constructing a client."""
+        if self.prepare(shadow=True)!=proposal:return
+        self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.opportunities+=1
+        self.agent.log('ITEM_ID shadow_continue '+json.dumps({'snapshot_id':proposal['packet']['snapshot_id']},sort_keys=True))
     def consult(self,proposal):
         fresh=self.prepare()
         if fresh!=proposal:return None
-        p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1
+        p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1;self.opportunities+=1
         self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))
         started=time.monotonic()
         timeout=90. if jf_config.ITEM_ID_PROVIDER=='deepseek' else 30.

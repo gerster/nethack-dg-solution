@@ -1416,15 +1416,18 @@ class GlobalLogic:
         advisor = self.__dict__.get('_item_id_advisor')
         if advisor is None:
             advisor = self._item_id_advisor = ItemIDAdvisor(self.agent)
-        proposal = advisor.prepare()
+        proposal = advisor.prepare(shadow=True)
         if proposal is None and not advisor.observation_needed():
             yield False
             return
         yield True
         # Public inventory observations belong to Python, not a paid BUC plan.
         advisor.observe()
-        proposal = advisor.prepare()
+        proposal = advisor.prepare(shadow=True)
         if proposal is None:
+            return
+        if not jf_config.GEMINI_ITEM_ID:
+            advisor.shadow_continue(proposal)
             return
         result = advisor.consult(proposal)
         if result is not None and result['decision']['choice'] != 'continue':
