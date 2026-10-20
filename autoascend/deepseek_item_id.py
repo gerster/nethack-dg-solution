@@ -12,15 +12,20 @@ class DeepSeekItemIDClient(DeepSeekClient):
             raise DeepSeekError('config')
         self.reasoning = 'high'
         self.max_tokens = 8192
-        self.timeout = self.attempt_timeout = 30.
+        self.timeout = self.attempt_timeout = 90.
         self.history_bytes = 100000
         self.request_info = {}
 
     def _wire(self, messages):
         # Reuse the exact public packet and identification-only menu validation.
         GeminiItemIDClient._wire(self, messages)
-        self.request_info.update(transport='deepseek_item_id_chat', requested_provider='Relace')
-        return DeepSeekClient._wire(self, messages)
+        route = jf_config.ITEM_ID_DEEPSEEK_ROUTE
+        if route not in ('Relace', 'deepinfra/fp8', 'deepseek'):
+            raise DeepSeekError('config')
+        self.request_info.update(transport='deepseek_item_id_chat', requested_provider=route)
+        endpoint, payload = DeepSeekClient._wire(self, messages)
+        payload['provider']['only'] = [route]
+        return endpoint, payload
 
     def _decode(self, data):
         result = super()._decode(data)

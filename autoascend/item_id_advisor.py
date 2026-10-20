@@ -123,7 +123,8 @@ class ItemIDAdvisor:
         p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1
         self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))
         started=time.monotonic()
-        self.agent._advisor_request_deadline=started+30.
+        timeout=90. if jf_config.ITEM_ID_PROVIDER=='deepseek' else 30.
+        self.agent._advisor_request_deadline=started+timeout
         try:
             if self.client is None:
                 factory=self.client_factory or make_client
@@ -139,12 +140,15 @@ class ItemIDAdvisor:
             return {'proposal':proposal,'decision':decision}
         except Exception as exc:
             self.agent.log('ITEM_ID refusal '+type(exc).__name__)
+            metadata=getattr(exc,'metadata',None)
+            if isinstance(metadata,dict):
+                self.agent.log('ITEM_ID failure '+json.dumps(metadata,sort_keys=True))
             return None
         finally:
             finished=time.monotonic()
             self.agent._advisor_request_deadline=None
             self.agent._advisor_request_finished=finished
-            self.agent._advisor_wait_seconds=float(getattr(self.agent,'_advisor_wait_seconds',0.))+min(finished-started,30.5)
+            self.agent._advisor_wait_seconds=float(getattr(self.agent,'_advisor_wait_seconds',0.))+min(finished-started,timeout+0.5)
     def execute(self,result):
         if not result:return 0
         proposal=result['proposal'];p=proposal['packet'];d=result['decision'];e=self.executor;a=self.agent
