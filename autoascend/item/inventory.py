@@ -1889,7 +1889,8 @@ class Inventory:
             yield False
 
     def _defer_blocked_collection(self, error, operation):
-        if not str(error).startswith('Monster on a next tile when moving:'):
+        if (not str(error).startswith('Monster on a next tile when moving:')
+                and 'end point is no longer accessible' not in str(error)):
             return False
         # Discovery and known-item fetching share the same physical routes.
         # Yield both collectors, not combat/solver or pickup at our feet.
@@ -1938,6 +1939,7 @@ class Inventory:
             except AgentPanic as e:
                 if 'no longer accessible' in str(e):
                     failed[(key, int(target_y), int(target_x))] = self.agent.blstats.time + 500
+                    self._defer_blocked_collection(e, 'inspect inaccessible route')
                 elif self._defer_blocked_collection(e, 'inspect'):
                     # A revealed blocker invalidates this fetch, not every use
                     # of the corridor. Keep the guard and let combat/the solver
