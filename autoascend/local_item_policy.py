@@ -121,5 +121,8 @@ class LocalPrizeCriticPolicy(LocalItemPolicy):
 
 def load_local_item_policy(agent,model_path):
     kind=json.loads(Path(model_path).read_text()).get('kind')
+    if kind=='local_reinforce_v1':
+        from .local_rl_policy import LocalRLPolicy
+        return LocalRLPolicy(agent,model_path)
     cls=LocalPrizeCriticPolicy if kind=='public_prize_critic_mlp_v1' else LocalItemPolicy
     return cls(agent,model_path)
