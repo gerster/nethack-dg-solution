@@ -42,8 +42,9 @@ def decode(observation):
 
 
 class Producer:
-    def __init__(self, getter):
+    def __init__(self, getter, inventory_getter=None):
         self._getter = getter
+        self._inventory_getter = inventory_getter
         self._session = uuid.uuid4().hex
 
     def attach(self, observation):
@@ -55,4 +56,11 @@ class Producer:
             raise ValueError('Native public request exceeds wire limit')
         output = dict(observation)
         output[KEY] = np.frombuffer(encoded, dtype=np.uint8).copy()
+        if self._inventory_getter is not None:
+            from native_interface.inventory import decode as decode_inventory
+            inventory = decode_inventory(self._inventory_getter(), request)
+            inventory_bytes = json.dumps(inventory, separators=(',',':')).encode()
+            if len(inventory_bytes) > 65536:
+                raise ValueError('Native inventory exceeds wire limit')
+            output['public_native_inventory'] = np.frombuffer(inventory_bytes, dtype=np.uint8).copy()
         return output

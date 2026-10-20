@@ -26,10 +26,29 @@ static std::string public_inventory_item(struct obj *obj, const std::string &dis
     bool wand = obj->oclass == WAND_CLASS;
     // Tools need additional subtype-specific visibility rules; defer them.
     bool enchanted = obj->known && (equipment || (ring && objects[obj->otyp].oc_charged));
+    std::string slots = "[";
+    const long masks[] = {W_WEP,W_SWAPWEP,W_QUIVER,W_ARM,W_ARMC,W_ARMH,W_ARMS,W_ARMG,W_ARMF,W_ARMU,W_AMUL,W_RINGL,W_RINGR,W_TOOL};
+    const char *names[] = {"weapon","alternate_weapon","quiver","body","cloak","helmet","shield","gloves","boots","shirt","amulet","left_ring","right_ring","eyewear"};
+    bool first = true;
+    for (int i = 0; i < 14; ++i) {
+        if (obj->owornmask & masks[i]) {
+            if (!first) slots += ",";
+            first = false;
+            slots += public_quote(names[i]);
+        }
+    }
+    slots += "]";
+    // Only classes with audited naming rules; no hidden type numeric IDs.
+    bool typed = wand || ring || obj->oclass == POTION_CLASS || obj->oclass == SCROLL_CLASS || obj->oclass == AMULET_CLASS;
+    bool identity_known = typed && obj->dknown && objects[obj->otyp].oc_name_known;
+    if (obj->oclass == AMULET_CLASS && (obj->otyp == AMULET_OF_YENDOR || obj->otyp == FAKE_AMULET_OF_YENDOR))
+        identity_known = obj->dknown && obj->known;
     return "{\"letter\":" + std::to_string((unsigned char)obj->invlet)
       + ",\"class\":" + std::to_string((unsigned char)obj->oclass)
       + ",\"quantity\":" + std::to_string(obj->quan)
       + ",\"display\":" + public_quote(display)
+      + ",\"slots\":" + slots
+      + ",\"identity\":" + (identity_known ? public_quote(OBJ_NAME(objects[obj->otyp])) : "null")
       + ",\"buc\":" + (obj->bknown ? public_quote(obj->cursed ? "cursed" : obj->blessed ? "blessed" : "uncursed") : "null")
       + ",\"enchantment\":" + (enchanted ? std::to_string(obj->spe) : "null")
       + ",\"charges\":" + (wand && obj->known ? std::to_string(obj->spe) : "null")

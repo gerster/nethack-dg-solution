@@ -5,7 +5,7 @@ Not an actor inventory provider: integration remains disabled pending full gates
 import json
 
 FIELDS = {'schema', 'sequence', 'revision', 'available', 'items'}
-ITEM_FIELDS = {'letter','class','quantity','display','buc','enchantment','charges','recharges'}
+ITEM_FIELDS = {'letter','class','quantity','display','buc','enchantment','charges','recharges','slots','identity'}
 
 
 def decode(raw, request):
@@ -35,6 +35,11 @@ def decode(raw, request):
         seen.add(item['letter'])
         if not isinstance(item['display'],str) or item['buc'] not in (None,'blessed','uncursed','cursed'):
             raise ValueError('Invalid public inventory description')
+        if item['identity'] is not None and not isinstance(item['identity'],str):
+            raise ValueError('Invalid public identity')
+        slots = {'weapon','alternate_weapon','quiver','body','cloak','helmet','shield','gloves','boots','shirt','amulet','left_ring','right_ring','eyewear'}
+        if not isinstance(item['slots'],list) or any(not isinstance(slot,str) or slot not in slots for slot in item['slots']) or len(set(item['slots'])) != len(item['slots']):
+            raise ValueError('Invalid equipment slots')
         for field in ('enchantment','charges','recharges'):
             if item[field] is not None and type(item[field]) is not int:
                 raise ValueError('Invalid known inventory value')
@@ -42,3 +47,17 @@ def decode(raw, request):
             raise ValueError('Partial charge knowledge')
     # Session is owned by the same per-game producer as the request, not native memory.
     return dict(packet, session=request['session'])
+
+
+def from_observation(observation, request):
+    """Decode transport with strict binding to the corresponding public request."""
+    import numpy as np
+    wire = observation.get('public_native_inventory')
+    if wire is None:
+        return None
+    if not isinstance(wire,np.ndarray) or wire.dtype != np.uint8 or wire.ndim != 1 or wire.size > 65536:
+        raise ValueError('Invalid inventory observation')
+    packet = json.loads(wire.tobytes())
+    if packet.pop('session', None) != request['session']:
+        raise ValueError('Foreign inventory session')
+    return decode(json.dumps(packet,separators=(',',':')).encode(),request)
