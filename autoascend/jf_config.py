@@ -896,6 +896,7 @@ ITEM_ID_MAX_CALLS = 20  # hard maximum accepted by gate: 200 consultations/game
 ITEM_ID_MIN_GAP = 200
 ITEM_ID_QUOTE_CHAIN = True  # capability ablation only; overall advisor remains default-off
 ITEM_ID_READ_REPLAN = False  # bounded event-driven follow-up; experimental
+ITEM_ID_QUOTE_PATH_CONTEXT = False  # public owned-appearance and conditional follow-up paths
 ITEM_ID_NATIVE_INVENTORY = False  # fresh structured public fields in advisor context
 ITEM_ID_NATIVE_MENU = False  # consult at actual ordinary identify target selection
 ITEM_ID_RECORDED_PREFIX = None  # diagnostic only: sealed public decisions, never an efficacy arm

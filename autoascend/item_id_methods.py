@@ -9,11 +9,12 @@ from .glyph import G
 from .item import Item
 from .item.consultation import public_buc,known_empty
 from .item.knowledge_ui import read_public_buc
+from . import jf_config
 
 
 def context(a):
     inv=a.inventory;im=inv.item_manager;lv=a.current_level();y,x=int(a.blstats.y),int(a.blstats.x)
-    return {'level':list(map(int,lv.key())), 'position_yx':[y,x],
+    result = {'level':list(map(int,lv.key())), 'position_yx':[y,x],
             'terrain':int(lv.objects[y,x]),'shop_here':bool(lv.shop[y,x]),
             'engraving':inv.engraving_below_me,
             'ground_clear':inv.items_below_me==[],
@@ -26,6 +27,10 @@ def context(a):
                 for (level,y,x),value in inv.__dict__.get('_shop_quotes',{}).items() if level==lv.key()],
             'price_ranges':{str(g):list(v)for g,v in im._glyph_to_price_range.items()},
             'tested_wand_appearances':sorted(map(int,im._already_engraved_glyphs))}
+    if jf_config.ITEM_ID_QUOTE_PATH_CONTEXT:
+        from .item_id_quote_paths import describe
+        result['quote_paths'] = describe(a,result['nearby_shop_objects'])
+    return result
 
 
 def candidates(a):
