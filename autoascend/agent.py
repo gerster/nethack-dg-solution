@@ -457,6 +457,16 @@ class Agent:
         if isinstance(action, str):
             assert len(action) == 1
             action = A.ACTIONS[A.ACTIONS.index(ord(action))]
+        # Absolute public-state veto, including forced fight and kick direction
+        # prompts. Never turn an inventory/ranged direction into movement.
+        reason = self._floating_eye_melee_reason(action)
+        if reason:
+            self.log('FLOATING_EYE melee veto: ' + reason)
+            action = A.Command.ESC if getattr(self, '_eye_attack_command', False) else A.Command.SEARCH
+        if action in (A.Command.FIGHT, A.Command.KICK):
+            self._eye_attack_command = True
+        elif getattr(self, '_eye_attack_command', False):
+            self._eye_attack_command = False
         if jf_config.TURN_ACCOUNT and getattr(self, 'blstats', None) is not None:
             self._turn_account(action)
         tr = os.environ.get("JF_STEP_TRACE")   # (2026-09-30) 'T0-T1': every action in that turn window, with its callers
@@ -2280,6 +2290,9 @@ class Agent:
                                 self.glyphs.copy())
 
     def melee_attack(self, y, x):
+        if self._is_floating_eye_at(y, x):
+            self.log('FLOATING_EYE melee veto: explicit target')
+            return False
         bl = self.blstats
         if jf_config.ENGULF_PRAY and (bl.hitpoints < bl.max_hitpoints / 7 or bl.hitpoints < 6) and \
                 utils.any_in(self.glyphs, G.SWALLOW):
@@ -2292,22 +2305,6 @@ class Agent:
             if safe:
                 self.pray()
                 return True
-        if jf_config.FEYE_BLIND and not self.character.prop.blind and self._is_floating_eye_at(y, x) and \
-                self._feye_safe_attack(y, x):
-            return True
-        feye_safe = os.environ.get("JF_FEYE_SAFE") == "1"
-        if (os.environ.get("JF_FEYE_RANGED") == "1" or feye_safe) and self._is_floating_eye_at(y, x) and \
-                not self._gaze_protected() and not getattr(self, '_feye_force_melee', False) and \
-                (feye_safe or self._last_turn - self._allow_attack_all_turn >= 3):
-            # no safe way this turn (pet in the line, ...): don't meet its gaze; after 20 such turns stop
-            # targeting eyes for 200 turns (no search loop inside fight2, see JF_FEYE_UNSTICK)
-            self._feye_waits = getattr(self, '_feye_waits', 0) + 1
-            if self._feye_waits >= 20:
-                self._feye_waits = 0
-                self._feye_pause_until = self.blstats.time + 200
-                self.log('FEYE no safe attack for 20 turns: leaving eyes alone for 200 turns')
-            self.search()
-            return True
         with self.panic_if_position_changes():
             assert self.glyphs[y, x] in G.MONS or self.glyphs[y, x] in G.INVISIBLE_MON or \
                    self.glyphs[y, x] in G.SWALLOW
@@ -2318,20 +2315,7 @@ class Agent:
     _FEYE_TOOLS = ('blindfold', 'towel')
 
     def _feye_safe_attack(self, y, x):
-        """FEYE_BLIND: hit a floating eye without meeting its gaze. uhitm.c passive(): the AD_PLYS freeze
-        (d(lvl+1, 70) turns, 127 at Wis <= 12 three times in four) needs canseemon(eye), so a blind hero hits it
-        safely. 121 freezes in 180 base5/base6 games (45 games); base6-jf16 s12 froze at T9224 and a rock mole
-        killed the 75-HP XL7 before it could move again.
-        1) a blindfold/towel carried (58 of 180 games had one; both are generated uncursed, mkobj.c): put it
-           on, attack the unseen eye with F+direction (attack_checks lets a forcefight through), take it off;
-        2) else throw at it (only where fight2's own ranged rules allow a throw: no pet/peaceful behind it,
-           no Watch about);
-        3) else the plain melee, as before (FEYE_FIX's refusal confined bots behind eyes for 55k-185k turns).
-        Returns True if the attack was handled here."""
-        tool = next((i for i in self.inventory.items if i.objs[0].name in self._FEYE_TOOLS and not i.equipped and
-                     i.status != Item.CURSED), None)
-        if tool is not None and not getattr(self, '_feye_blindfold_stuck', False):
-            return self._feye_blind_melee(tool, y, x)
+        """Try a ranged eye attack; melee is unconditionally forbidden."""
         dy, dx = y - self.blstats.y, x - self.blstats.x
         if not self.character.prop.polymorph and self.inventory.get_best_ranged_set()[1] is not None:
             monsters = self.get_visible_monsters()
@@ -2346,6 +2330,31 @@ class Agent:
                 self.log(f'FEYE throwing junk {junk.text!r} at the floating eye')
                 return self.fire(junk, self.calc_direction(self.blstats.y, self.blstats.x, y, x))
         return False
+
+    def _floating_eye_melee_reason(self, action):
+        """Known public target only; uhitm.c:2876-2904 passive gaze.
+
+        The user forbids even protected melee. Do not consult hidden native state.
+        """
+        directions = {A.CompassDirection.N: (-1, 0), A.CompassDirection.S: (1, 0),
+                      A.CompassDirection.E: (0, 1), A.CompassDirection.W: (0, -1),
+                      A.CompassDirection.NE: (-1, 1), A.CompassDirection.NW: (-1, -1),
+                      A.CompassDirection.SE: (1, 1), A.CompassDirection.SW: (1, -1)}
+        if action not in directions or getattr(self, 'blstats', None) is None:
+            return None
+        obs = getattr(self, '_observation', None)
+        if obs is None or (any(obs['misc']) and not getattr(self, '_eye_attack_command', False)):
+            return None
+        y, x = self.blstats.y, self.blstats.x
+        dy, dx = directions[action]
+        if self._is_floating_eye_at(y + dy, x + dx):
+            return 'known target'
+        if int(obs['blstats'][nh.NLE_BL_CONDITION]) & (nh.BL_MASK_STUN | nh.BL_MASK_CONF):
+            if any(self._is_floating_eye_at(yy, xx)
+                   for yy in range(max(0, y-1), min(self.glyphs.shape[0], y+2))
+                   for xx in range(max(0, x-1), min(self.glyphs.shape[1], x+2))):
+                return 'confused/stunned movement beside known eye'
+        return None
 
     def _disoriented_move_reason(self, action):
         """A requested safe direction can still attack a different adjacent tile."""
@@ -2438,60 +2447,15 @@ class Agent:
         """(ours) JF_FEYE_RANGED: a floating eye can be killed without meeting its gaze."""
         if self.character.prop.polymorph or self.blstats.time < getattr(self, '_feye_pause_until', 0):
             return False
-        tool = next((i for i in self.inventory.items if i.objs and i.objs[0].name in self._FEYE_TOOLS and
-                     not i.equipped and i.status != Item.CURSED), None)
-        return (tool is not None and not getattr(self, '_feye_blindfold_stuck', False)) or \
-            self.inventory.get_best_ranged_set()[1] is not None or self._feye_junk() is not None
+        return self.inventory.get_best_ranged_set()[1] is not None or self._feye_junk() is not None
 
     def _feye_blind_melee(self, tool, y, x):
-        # one atomic operation: no strategy may take over (and nothing re-reads the map) while we can't see
-        with self.atom_operation():
-            return self._feye_blind_melee_steps(tool, y, x)
+        self.log('FLOATING_EYE melee veto: blindfold helper')
+        return False
 
     def _feye_blind_melee_steps(self, tool, y, x):
-        letter = self.inventory.items.get_letter(tool)
-        hp0 = self.blstats.hitpoints
-
-        def put_on():
-            if 'What do you want to put on?' in self.single_message:
-                yield letter
-
-        self.step(A.Command.PUTON, put_on())
-        if not self.character.prop.blind:
-            self.log(f'FEYE could not put on {tool.text!r}: {self.message[:80]!r}')
-            self._feye_blindfold_stuck = True   # never retry this (e.g. a face already covered)
-            return False
-        self.log(f'FEYE blinded with {tool.text!r} to hit the floating eye at {(y, x)}')
-        d = self.calc_direction(self.blstats.y, self.blstats.x, y, x)
-        killed = False
-        for _ in range(8):
-            self.step(A.Command.FIGHT)
-            self.direction(d)
-            msg = self.message
-            if 'You kill' in msg or 'You destroy' in msg:
-                killed = True
-                break
-            if 'thin air' in msg:
-                break
-            # something else is chewing on us while we can't see: stop and look
-            if self.blstats.hitpoints < min(hp0 - 10, 0.6 * self.blstats.max_hitpoints):
-                break
-        self.inventory.items.update(force=True)
-        worn = next((i for i in self.inventory.items if i.objs[0].name in self._FEYE_TOOLS and i.equipped), None)
-        wletter = self.inventory.items.get_letter(worn) if worn is not None else letter
-
-        def remove():
-            if 'What do you want to remove?' in self.single_message:
-                yield wletter
-
-        self.step(A.Command.REMOVE, remove())
-        if self.character.prop.blind:
-            # a cursed one can't come off: pray.c counts it as major trouble (TROUBLE_CURSED_BLINDFOLD)
-            self.log(f'FEYE blindfold stuck: {self.message[:80]!r}')
-            self._feye_blindfold_stuck = True
-        self.inventory.items.update(force=True)
-        self.log(f'FEYE blind attack done: killed={killed}')
-        return True
+        self.log('FLOATING_EYE melee veto: blindfold steps')
+        return False
 
     def zap(self, item, direction):
         # astra: an empty wand prints "Nothing happens" without asking for a direction, and a blindly
@@ -4240,26 +4204,14 @@ class Agent:
                         self.log('PIT fight: in a pit beside an attacker, no stepping out')
                     actions = stay
 
-            if jf_config.FEYE_FIX and not self.character.prop.blind:
-                # never melee a floating eye we can see: its passive gaze freezes us for up to 127 turns. The
-                # exploration's stall breaker (allow_attack_all, below) keeps only attacks, and the eye's -110
-                # melee priority was then the best: 401 freezes in 223 dev games, 35 of them died frozen (a
-                # pony killed an XL7 grinder at 75/75 HP, gc-lf2 jf16 s4)
-                # ... except as the stall breaker's last resort when it is safe-ish: an eye blocking a dead-end
-                # corridor with no missiles left held a grind for 110k turns (grind-food g15h-public s10: stuck at
-                # (18,31)-(18,35) behind a floating eye, 97 prayers; the ledger's B003). A freeze averages ~100
-                # turns (d(lvl+1, 70), cap 127): only with nothing else hostile in view, near-full HP and fed
-                bl = self.blstats
-                others = [m for m in monsters if not self._is_floating_eye_at(m[1], m[2])]
-                feye_ok = self._gaze_protected() if os.environ.get("JF_FEYE_SAFE") == "1" else \
-                    allow_attack_all and not others and bl.hitpoints >= 0.9 * bl.max_hitpoints and \
-                    bl.hunger_state < Hunger.WEAK
-                if not feye_ok and os.environ.get("JF_FEYE_RANGED") == "1" and self._feye_can_safe_attack():
-                    feye_ok = True   # (ours) kill it for its corpse (telepathy) without meeting its gaze
-                if not feye_ok:
-                    feye_melee = [a for a in actions if a[1][0] == 'melee' and self._is_floating_eye_at(
-                        self.blstats.y + a[1][1], self.blstats.x + a[1][2])]
-                    actions = [a for a in actions if a not in feye_melee]
+            # Absolute policy: no melee/kick, including stall-breaker overrides.
+            feye_melee = [entry for entry in actions if entry[1][0] in ('melee', 'kick') and
+                          self._is_floating_eye_at(self.blstats.y + entry[1][1],
+                                                   self.blstats.x + entry[1][2])]
+            actions = [entry for entry in actions if entry not in feye_melee]
+            if feye_melee and getattr(self, '_eye_filter_logged_turn', None) != self.blstats.time:
+                self._eye_filter_logged_turn = self.blstats.time
+                self.log('FLOATING_EYE melee veto: combat candidates filtered')
             if jf_config.SPORE_SAFE:
                 # a gas spore whose blast would reach a pet, a peaceful or any @ is never hit: its -200 melee
                 # priority was still picked when the stall breaker below kept only attacks (see B006)
@@ -4276,31 +4228,13 @@ class Agent:
                 # (ours) JF_FEYE_UNSTICK: boxed in by floating eyes (FEYE_FIX filtered every melee) the search
                 # below looped inside fight2 for ~4000 turns, so the eat preempt never ran: s10027 starved on
                 # Dlvl 3 with a food ration in the pack between eyes at (6,44) and (6,46). Eat what we carry
-                # when Hungry; else take the freeze (~100 turns, nothing else in view) rather than wait forever
+                # when Hungry; otherwise preserve the absolute no-melee rule.
                 bl = self.blstats
                 food = [i for i in self.edible_carried_food()
                         if not self.inventory.tin_eating_blocked(i)]
                 if food and bl.hunger_state >= Hunger.HUNGRY:
                     self.log(f'FEYE_UNSTICK eating {food[0].text!r} between floating eyes')
                     self.inventory.eat(food[0])
-                    continue
-                # the freeze is only safe with nothing else about: the BFS-based monster list is empty when boxed
-                # in, so look at every hostile glyph within 12 (s10022: frozen at 56/69 HP, hill orcs around, kobold)
-                mt = self.monster_tracker
-                mask = mt.monster_mask & ~mt.peaceful_monster_mask
-                y0, x0 = bl.y, bl.x
-                others = [(y, x) for y, x in zip(*mask.nonzero()) if max(abs(y - y0), abs(x - x0)) <= 12 and
-                          (y, x) != (y0, x0) and not self._is_floating_eye_at(y, x)]
-                safe_melee = self._gaze_protected() if os.environ.get("JF_FEYE_SAFE") == "1" else \
-                    (bl.hitpoints >= 0.9 * bl.max_hitpoints and bl.hunger_state < Hunger.WEAK and not others)
-                if safe_melee:
-                    self.log('FEYE_UNSTICK boxed in by floating eyes: meleeing one')
-                    self._feye_force_melee = True
-                    try:
-                        wait_counter = self._fight2_perform_action(max(feye_melee, key=lambda x: x[0])[1],
-                                                                   wait_counter)
-                    finally:
-                        self._feye_force_melee = False
                     continue
             if not actions:
                 # nothing possible (cornered, inventory unknown): let a turn pass instead of a panic loop
@@ -4380,10 +4314,7 @@ class Agent:
     @utils.debug_log('feye_blocker')
     @Strategy.wrap
     def feye_blocker(self):
-        """(bug fix 2026-09-29) FEYE_BLOCKER: a floating eye that has pinned us to one square for 300+ turns, with no safe
-        way to kill it (no blindfold/towel, nothing to throw): disc4 s75119 searched next to one in a Sokoban corridor for
-        ~9500 turns and starved. uhitm.c passive(): its gaze paralyses for up to 127 turns -- alone, that beats starving.
-        Only with no other hostile within 7 squares and HP >= 50%."""
+        """Try ranged clearance of an eye blocker; never permit melee."""
         if not jf_config.FEYE_BLOCKER or self.character.prop.blind or self.character.prop.polymorph:
             yield False
         # (2026-10-09, early_deaths.md B) only in Sokoban (no other way through): elsewhere 4 early deaths came from
@@ -4419,8 +4350,7 @@ class Agent:
                     self.search()
                 return
             if MON.is_monster(g) and MON.permonst(g).mname in self._FIGHT_PASSIVE and \
-                    ((eye and not busy and bl.hunger_state < Hunger.WEAK and bl.hitpoints >= 0.75 * bl.max_hitpoints)
-                     or (not eye and bl.hitpoints >= 40)):
+                    (not eye and bl.hitpoints >= 40):
                 yield True
                 self.log(f'PASSIVE_BLOCKER {MON.permonst(g).mname} at {(blk[2], blk[3])} blocked us 20 times: attacking it')
                 with self.atom_operation():
@@ -4498,29 +4428,8 @@ class Agent:
             self.log(f'FEYE_BLOCKER throwing {ammo.text!r} at the floating eye instead of hitting it')
             if self.fire(ammo, self.calc_direction(self.blstats.y, self.blstats.x, y, x)):
                 return
-        # (2026-10-10) the unprotected melee only when really boxed in, after 1000 turns, with no other hostile seen for
-        # 100 turns: 7 of 80 hunt games died within 150 turns of an eye freeze (the 300-turn rule fired in 33 of 80,
-        # most of them not boxed in at all -- it only counted turns spent next to an eye)
-        if jf_config.FEYE_MELEE_STRICT:
-            first = getattr(self, '_feye_first', None)
-            if first is None or first[0] != here:
-                first = self._feye_first = (here, st[1])
-            st = first   # the real start (_feye_block_since is reset to t-290 on every try)
-            reach = int((self.bfs() != -1).sum())
-            seen = getattr(self, '_feye_other_hostile_t', -999)
-            if any(m[3].mname != 'floating eye' and not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]
-                   for m in self.get_visible_monsters()):
-                self._feye_other_hostile_t = seen = bl.time
-            if reach > 40 or bl.time - st[1] < 1000 or bl.time - seen < 100 or bl.hitpoints < bl.max_hitpoints:
-                if getattr(self, '_feye_wait_logged', None) != (here, bl.time // 200):
-                    self._feye_wait_logged = (here, bl.time // 200)
-                    self.log(f'FEYE_BLOCKER not meleeing (reach {reach}, pinned {bl.time - st[1]}, other hostile '
-                             f'{bl.time - seen} turns ago): searching instead')
-                self.search(5)
-                return
-        with self.atom_operation():
-            self.step(A.Command.FIGHT)
-            self.direction(y, x)
+        self.log('FLOATING_EYE melee veto: blocker has no safe ranged attack')
+        self.search()
 
     @utils.debug_log('gas_escape')
     @Strategy.wrap

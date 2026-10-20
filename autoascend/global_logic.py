@@ -3575,16 +3575,15 @@ class GlobalLogic:
                                 cells(G.STAIR_UP), cells(G.STAIR_DOWN), lv.key(), jf_config.SOKO_RECOVER_SECONDS,
                                 agent.log))
                         # SOKO_EYE_KILL: a floating eye (speed 1) won't move off the square in 300 turns (s21145 waited
-                        # there with full HP): go next to it and kill it (blindfold / throw first, else F-melee)
+                        # there with full HP): go next to it and try a ranged attack; melee is forbidden
                         eyes = [q for q in wait_blk if agent._is_floating_eye_at(*q)]
                         if ok[wk] and eyes and jf_config.SOKO_EYE_KILL and not agent._mobile_hostile_adjacent():   # (the eye itself is "near")
                             ey, ex = eyes[0]
                             if utils.adjacent((agent.blstats.y, agent.blstats.x), (ey, ex)):
                                 agent.log(f'SOKO_EYE_KILL attacking the floating eye on {(ey, ex)}')
                                 if not agent._feye_safe_attack(ey, ex):
-                                    with agent.atom_operation():
-                                        agent.step(A.Command.FIGHT)
-                                        agent.direction(ey, ex)
+                                    agent.log('FLOATING_EYE melee veto: Sokoban blocker has no ranged attack')
+                                    agent.search()
                                 return False
                             dis = agent.bfs()
                             adj = [(ey + dy, ex + dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx]
@@ -4305,35 +4304,8 @@ class GlobalLogic:
         self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
 
     def _soko_clearable_eye_after_break(self, gone):
-        """Public, local proof that this break exposes a safely fightable eye.
-
-        Do not alter the live map or assume arbitrary monsters can be cleared.
-        dig.c:374-385 removes the front rock; uhitm.c:2876-2898 makes an
-        eye's gaze harmless while blind/reflected/free-action protected.
-        """
-        agent = self.agent
-        bl = agent.blstats
-        dy, dx = int(gone[0]) - int(bl.y), int(gone[1]) - int(bl.x)
-        if abs(dy) + abs(dx) != 1 or bl.hitpoints != bl.max_hitpoints or bl.prop_mask or \
-                agent.character.prop.polymorph or getattr(agent, '_feye_blindfold_stuck', False) or \
-                bl.time < getattr(agent, '_feye_pause_until', 0):
-            return None
-        eye = (int(gone[0]) + dy, int(gone[1]) + dx)
-        if not (0 <= eye[0] < agent.glyphs.shape[0] and 0 <= eye[1] < agent.glyphs.shape[1]) or \
-                not agent._is_floating_eye_at(*eye):
-            return None
-        # Inspect cached public glyphs only: no speculative BFS or RNG calls.
-        mt = agent.monster_tracker
-        for y in range(max(0, int(bl.y)-1), min(agent.glyphs.shape[0], int(bl.y)+2)):
-            for x in range(max(0, int(bl.x)-1), min(agent.glyphs.shape[1], int(bl.x)+2)):
-                if mt.monster_mask[y, x] and not mt.peaceful_monster_mask[y, x]:
-                    glyph = agent.glyphs[y, x]
-                    if not MON.is_monster(glyph) or MON.permonst(glyph).mmove > 3:
-                        return None
-        protected = agent._gaze_protected()
-        tool = any(i.objs and i.objs[0].name in agent._FEYE_TOOLS and not i.equipped and
-                   i.status != Item.CURSED for i in agent.inventory.items)
-        return eye if protected or tool else None
+        """Melee-based clearance is forbidden, so it cannot justify a break."""
+        return None
 
     def _soko_solvable_without(self, gone, clear_eye=None):
         """(2026-09-30) Is this Sokoban board still solvable with the boulder at `gone` (y, x) destroyed? The whole-
