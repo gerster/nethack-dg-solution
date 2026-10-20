@@ -10,6 +10,7 @@ from . import jf_config
 from .haiku_items import HaikuItems
 from .item.consultation import facts,observation_state
 from . import item_id_methods as methods
+from . import item_id_acquire as acquire
 
 SYSTEM=(Path(__file__).with_name('item_id_context.txt').read_text()+'\nStatic source-backed base price catalogue:\n'+Path(__file__).with_name('item_id_spoilers.json').read_text())
 
@@ -58,11 +59,13 @@ class ItemIDAdvisor:
         methods.refresh_buc(self.agent)
     def _method_key(self,plan):
         a=self.agent
-        target=next((f for f in facts(a) if f['ref']==plan.get('letter')),None)
+        target=next((f for f in facts(a) if f['ref']==plan.get('letter',plan.get('identify_target'))),None)
         return digest({'plan':plan,'target':target,'level':list(map(int,a.current_level().key())),
                        'charisma':int(a.blstats.charisma)})
     def _methods(self):
-        return [p for p in methods.candidates(self.agent) if self._method_key(p)not in self.attempted_methods]
+        public=facts(self.agent)
+        useful={f['ref']for f in public if set(f['missing'])-{'buc'} and not f['known_empty']}
+        return [p for p in methods.candidates(self.agent)+acquire.candidates(self.agent,useful) if self._method_key(p)not in self.attempted_methods]
     def prepare(self):
         """Pure opportunity gate. No commands, client construction, BFS or RNG."""
         a=self.agent;e=self.executor
@@ -114,7 +117,7 @@ class ItemIDAdvisor:
                           'hunger':int(a.blstats.hunger_state),'calm':True,'normal_input':True},
                 'legal_actions':menu,
                 'capability_limits':['Only the offered actions can be requested.',
-                  'Only local altar tests, adjacent shop quotes and safety-cleared wand engraving are callable; no travel or purchases.',
+                  'Local altar/engraving/quotes plus offered buy_identify_target chains are callable; purchase chains reuse existing adjacent-shop navigation, food reserve, ownership verification and a bound target read.',
                   'Public BUC-menu observations are not paid identification opportunities.']}
         return {'packet':packet,'signature':signature}
     def consult(self,proposal):
@@ -157,7 +160,7 @@ class ItemIDAdvisor:
         plan=p['legal_actions'][d['choice']]
         if plan['action']=='continue':return 0
         # Recheck each backend's actual capabilities, independently of model output.
-        local=plan['action']in ('altar_test','engrave_wand','quote_shop_item')
+        local=plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target')
         if local:
             if plan not in self._methods():return 0
             self.attempted_methods.add(self._method_key(plan))
@@ -171,7 +174,7 @@ class ItemIDAdvisor:
         try:
             e._deepseek_bound_state=observation_state(a)
             if local:
-                did=int(methods.execute(a,plan))
+                did=int(acquire.execute(a,plan,e)if plan['action']=='buy_identify_target'else methods.execute(a,plan))
                 if plan['action']=='altar_test':self.observed_inventories.clear()
             else:did=e.execute(executable)
             a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':getattr(e,'_outcomes',[]) if not local else [],'information_before':information_before,'information_after':facts(a),'public_after':observation_state(a)},sort_keys=True))

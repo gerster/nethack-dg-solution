@@ -20,7 +20,7 @@ class DeepSeekItemIDClient(DeepSeekClient):
         # Reuse the exact public packet and identification-only menu validation.
         GeminiItemIDClient._wire(self, messages)
         route = jf_config.ITEM_ID_DEEPSEEK_ROUTE
-        if route not in ('Relace', 'deepinfra/fp8', 'deepseek'):
+        if route not in ('Relace', 'deepinfra/fp8', 'deepseek', 'inference-net/fp8'):
             raise DeepSeekError('config')
         self.request_info.update(transport='deepseek_item_id_chat', requested_provider=route)
         endpoint, payload = DeepSeekClient._wire(self, messages)

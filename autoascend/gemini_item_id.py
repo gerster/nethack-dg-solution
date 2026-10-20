@@ -28,6 +28,11 @@ class GeminiItemIDClient(GeminiClient):
             if (action.get('action')=='read'and set(action)=={'action','letter','identify_target'}
                     and items.get(action['letter'],{}).get('known_type')=='identify'
                     and action['identify_target']in items and action['identify_target']!=action['letter']):continue
+            if (action.get('action')=='buy_identify_target'
+                    and set(action)=={'action','y','x','glyph','price','identify_target'}
+                    and action['identify_target']in items
+                    and all(type(action[k])is int for k in ('y','x','glyph','price'))
+                    and 0<action['price']<=60):continue
             raise DeepSeekError('config')
         self.request_info.update(transport='gemini_item_id_responses',core_sha256=hashlib.sha256(SYSTEM.encode()).hexdigest(),requested_provider='google-vertex/global')
         return 'https://openrouter.ai/api/v1/responses',{'model':self.model,
