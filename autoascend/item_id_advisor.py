@@ -48,7 +48,7 @@ class ItemIDAdvisor:
         return digest(unresolved)if unresolved else None
     def observation_needed(self):
         a=self.agent
-        if (not jf_config.GEMINI_ITEM_ID or self.calls>=jf_config.ITEM_ID_MAX_CALLS or a.in_atom_operation
+        if (not (jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE) or a.in_atom_operation
                 or not self.executor._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=2):return False
         if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return False
         key=self._observation_key()

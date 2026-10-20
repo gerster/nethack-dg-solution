@@ -2369,6 +2369,10 @@ class Inventory:
                     and cached.get('context') == self.item_id_shop_quote_context()):
                 continue  # Shared evidence: neither automatic bot nor paid planner re-quotes unchanged knowledge.
             key = (level.key(), int(y), int(x), glyph, int(bl.charisma))
+            unavailable=self.__dict__.get('_shop_quote_unavailable', {}).get(key)
+            if (unavailable is not None and unavailable['context']==self.item_id_shop_quote_context()
+                    and unavailable['until']>bl.time):
+                continue
             if tried.get(key, -1000) + 100 > bl.time:
                 continue
             candidates.append((category != nh.SCROLL_CLASS, int(y), int(x), glyph, key))
@@ -2389,6 +2393,11 @@ class Inventory:
         # Accept only a complete native quoted object, not an inferred price.
         quote = self.item_manager.shop_quote_text(text)
         if quote is None:
+            # A shop-interior glyph does not prove this particular object is for sale.
+            # Do not repeatedly sell the same unavailable observation to the advisor.
+            self.__dict__.setdefault('_shop_quote_unavailable', {})[key] = dict(
+                glyph=glyph, position_yx=[y,x], turn=int(bl.time), until=int(bl.time)+1000,
+                context=self.item_id_shop_quote_context(), reason='no_public_sale_price')
             a.log(f'SHOP remote price unavailable at {(y, x)}: {text[:120]!r}')
             return
         quoted = self.item_manager.get_item_from_text(quote, glyph=glyph, position=(y, x))

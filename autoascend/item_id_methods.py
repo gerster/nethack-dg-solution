@@ -20,6 +20,8 @@ def context(a):
             'nearby_shop_objects':[{'position_yx':[y,x],'glyph':glyph,
                 'possible_types':sorted(o.name for o in im.possible_objects_from_glyph(glyph))}
                 for _,y,x,glyph,_ in inv.item_id_shop_quote_candidates()],
+            'unavailable_shop_quotes':[dict(value) for key,value in inv.__dict__.get('_shop_quote_unavailable',{}).items()
+                if key[0]==lv.key() and value['until']>a.blstats.time],
             'known_shop_quotes':[dict(position_yx=[int(y),int(x)],**value)
                 for (level,y,x),value in inv.__dict__.get('_shop_quotes',{}).items() if level==lv.key()],
             'price_ranges':{str(g):list(v)for g,v in im._glyph_to_price_range.items()},
