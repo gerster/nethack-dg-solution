@@ -13,7 +13,7 @@ def context(agent):
     snapshot = from_observation(observation,request)
     if snapshot is None or not snapshot['available']:
         raise ValueError('Native advisor inventory is unavailable')
-    return {'source':'native_player_public_v1','sequence':snapshot['sequence'],
+    return {'source':'native_player_public_v1','session':snapshot['session'],'sequence':snapshot['sequence'],
             'revision':snapshot['revision'],'items':[
                 {'ref':chr(item['letter']),**{k:v for k,v in item.items() if k!='letter'}}
                 for item in snapshot['items']],
