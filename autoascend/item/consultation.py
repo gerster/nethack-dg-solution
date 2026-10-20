@@ -1,5 +1,5 @@
 """Public item facts, decision ownership and observed bot receipts.
-No commands, native object flags, pathfinding or inferred success in this module.
+No commands, hidden native flags, pathfinding or inferred success in this module.
 """
 import re
 import nle.nethack as nh
@@ -10,6 +10,19 @@ NUMERIC_RINGS = {'protection', 'adornment', 'gain strength', 'gain constitution'
 
 
 def public_buc(agent, ref, item):
+    # Engine-public known BUC can be omitted by doname (for example a known +0
+    # weapon). Bind both request and displayed item before using this knowledge.
+    from .. import jf_config
+    if jf_config.ITEM_ID_NATIVE_INVENTORY and ref and '.' not in ref:
+        from ..native_inventory_context import context
+        try:
+            native=context(agent)
+        except ValueError:
+            native=None  # Existing text/receipt evidence remains usable.
+        if native is not None:
+            row=next((row for row in native['items'] if row['ref']==ref),None)
+            if row is not None and row['display']==item.text and row['buc'] is not None:
+                return row['buc']
     match = re.search(r'\b(blessed|uncursed|cursed)\b', item.text or '')
     if match:
         return match[1]
