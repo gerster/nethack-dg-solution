@@ -29,16 +29,15 @@ class IdentificationExecutor(HaikuItems):
     def _refuse(self,act,item,freeing_accessories=()):
         if act=='read' and item.is_unambiguous() and item.object.name=='identify':
             return super()._refuse(act,item,freeing_accessories)
-        if act=='inspect_buc':return super()._refuse(act,item,freeing_accessories)
         return 'outside identification-only authority'
     def _candidate_actions(self):
         return [p for p in super()._candidate_actions()
-                if p['action']=='inspect_buc' or (p['action']=='read' and p.get('identify_target'))]
+                if p['action']=='read' and p.get('identify_target')]
 
 class ItemIDAdvisor:
     def __init__(self,agent,client_factory=None):
         self.agent=agent;self.executor=IdentificationExecutor(agent);self.client_factory=client_factory
-        self.calls=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.inspection_attempts=set()
+        self.calls=0;self.last_turn=-10**9;self.seen=set();self.client=None
     def prepare(self):
         """Pure opportunity gate. No commands, client construction, BFS or RNG."""
         a=self.agent;e=self.executor
@@ -71,8 +70,6 @@ class ItemIDAdvisor:
             if '.'in plan.get('letter',''):continue # First version: main pack only.
             if (plan['action']=='read' and plan.get('identify_target')in useful
                     and set(by_ref[plan['identify_target']]['missing'])-{'buc'}):actions.append(plan)
-            elif (plan['action']=='inspect_buc' and plan['letter']in useful
-                  and digest(by_ref[plan['letter']])not in self.inspection_attempts):actions.append(plan)
         if not actions:return None
         menu={'continue':{'action':'continue'}}
         menu.update({f'id{i}':p for i,p in enumerate(actions)})
@@ -90,7 +87,7 @@ class ItemIDAdvisor:
                 'legal_actions':menu,
                 'capability_limits':['Only the offered actions can be requested.',
                   'Altar testing, price queries and wand engraving are automatic bot routines, not callable actions here.',
-                  'inspect_buc reveals existing public category knowledge only; unknown BUC can remain unknown.']}
+                  'Public BUC-menu observations are not paid identification opportunities.']}
         return {'packet':packet,'signature':signature}
     def consult(self,proposal):
         fresh=self.prepare()
@@ -131,10 +128,6 @@ class ItemIDAdvisor:
         if plan not in e._candidate_actions():return 0
         executable=e.executable([dict(plan)])
         if len(executable)!=1:return 0
-        if plan['action']=='inspect_buc':
-            target_fact=next(f for f in p['items']if f['ref']==plan['letter'])
-            if digest(target_fact)in self.inspection_attempts:return 0
-            self.inspection_attempts.add(digest(target_fact))
         native_before=a.step_count
         previous=getattr(a,'_haiku_item_transaction',False);a._haiku_item_transaction=True
         try:
