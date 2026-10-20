@@ -178,5 +178,10 @@ class ItemIDAdvisor:
         finally:a._haiku_item_transaction=previous
 
 def make_client():
+    if jf_config.ITEM_ID_PROVIDER == 'deepseek':
+        from .deepseek_item_id import DeepSeekItemIDClient
+        return DeepSeekItemIDClient()
+    if jf_config.ITEM_ID_PROVIDER != 'gemini':
+        raise ValueError('Unknown item-ID provider')
     from .gemini_item_id import GeminiItemIDClient
     return GeminiItemIDClient()
