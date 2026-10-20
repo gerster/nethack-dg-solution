@@ -1,4 +1,6 @@
 """Explicit item-ID-only DeepSeek transport; no broad strategic controller."""
+import time
+import urllib.error
 from . import jf_config
 from .deepseek_advisor import DeepSeekClient, DeepSeekError
 from .gemini_item_id import GeminiItemIDClient
@@ -20,12 +22,42 @@ class DeepSeekItemIDClient(DeepSeekClient):
         # Reuse the exact public packet and identification-only menu validation.
         GeminiItemIDClient._wire(self, messages)
         route = jf_config.ITEM_ID_DEEPSEEK_ROUTE
-        if route not in ('Relace', 'deepinfra/fp8', 'deepseek', 'inference-net/fp8'):
+        if route not in ('Relace', 'deepinfra/fp8', 'deepseek', 'inference-net/fp8', 'auto'):
             raise DeepSeekError('config')
         self.request_info.update(transport='deepseek_item_id_chat', requested_provider=route)
         endpoint, payload = DeepSeekClient._wire(self, messages)
-        payload['provider']['only'] = [route]
+        if route == 'auto':
+            # Same model, verified routes, existing privacy/parameter constraints.
+            payload['provider']['only'] = ['inference-net/fp8', 'deepinfra/fp8', 'Relace']
+            payload['provider']['allow_fallbacks'] = True
+        else:
+            payload['provider']['only'] = [route]
         return endpoint, payload
+
+    def _attempt(self, request, timeout):
+        deadline = time.monotonic() + timeout
+        for attempt in range(3):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('DeepSeek item-ID rate retry deadline')
+            try:
+                return super()._attempt(request, remaining)
+            except urllib.error.HTTPError as error:
+                if error.code != 429:
+                    raise
+                try:
+                    delay = max(1., float(error.headers.get('Retry-After', 2 ** attempt)))
+                except (ValueError, TypeError, AttributeError):
+                    delay = float(2 ** attempt)
+                remaining = deadline - time.monotonic()
+                retry = attempt < 2 and delay < remaining
+                self.request_info.setdefault('rate_events', []).append(
+                    dict(status=429, attempt=attempt + 1, retry_after_seconds=delay,
+                         retried=retry))
+                if not retry:
+                    raise
+                error.close()
+                time.sleep(delay)
 
     def _decode(self, data):
         result = super()._decode(data)

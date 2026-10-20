@@ -889,7 +889,7 @@ LOCAL_BOUNDARY_MODEL = ""  # provisional exact-context local model, opt-in
 # Identification-only Gemini path: default off, independent of broad advisors.
 GEMINI_ITEM_ID = False
 ITEM_ID_PROVIDER = 'gemini'  # explicit opt-in alternative: deepseek
-ITEM_ID_DEEPSEEK_ROUTE = 'inference-net/fp8'  # pinned verified route; other tested shared pools returned429
+ITEM_ID_DEEPSEEK_ROUTE = 'auto'  # same-model failover across verified privacy-compatible providers
 ITEM_ID_MODEL = 'google/gemini-3.8-flash'
 ITEM_ID_MAX_CALLS = 20  # hard maximum accepted by gate: 200 consultations/game
 ITEM_ID_MIN_GAP = 200
