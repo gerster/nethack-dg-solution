@@ -19,7 +19,8 @@ if config_path and importlib.util.find_spec('nle') is not None:
         sys.path.insert(0, config['python'])
         from native_interface.arena_hook import install
         from nethackers.arena.environment import NLEEnvironment
-        install(NLEEnvironment, config['library'], config['hackdir'], config['engine_sha256'])
+        install(NLEEnvironment, config['library'], config['hackdir'], config['engine_sha256'],
+            inventory_shadow=config.get('inventory_shadow',False))
         if os.environ.get('JF_PRIZE_ABI_MANIFEST') != config['prize_manifest']:
             raise RuntimeError('Native interface prize validation manifest mismatch')
         directory = os.environ.get('JF_LOG_DIR')
@@ -27,7 +28,7 @@ if config_path and importlib.util.find_spec('nle') is not None:
             output = Path(directory) / f'native-interface-runtime-{os.getpid()}.json'
             output.write_text(json.dumps({'status':'installed','pid':os.getpid(),
                 'config_sha256':os.environ['JF_NATIVE_INTERFACE_CONFIG_SHA'],
-                'engine_sha256':config['engine_sha256'],'prize_manifest':config['prize_manifest']})+'\n')
+                'engine_sha256':config['engine_sha256'],'inventory_shadow':config.get('inventory_shadow',False),'prize_manifest':config['prize_manifest']})+'\n')
     except BaseException as error:
         # Python normally swallows sitecustomize exceptions: fail closed instead.
         print('Native interface activation failed: ' + str(error), file=sys.stderr)
