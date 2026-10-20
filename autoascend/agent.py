@@ -463,7 +463,14 @@ class Agent:
         if reason:
             self.log('FLOATING_EYE melee veto: ' + reason)
             action = A.Command.ESC if getattr(self, '_eye_attack_command', False) else A.Command.SEARCH
-        if action in (A.Command.FIGHT, A.Command.KICK):
+        # Inventory letters share command bytes: ammunition 'F' is not Fight.
+        # cmd.c:4789-4804 interprets prefixes only at command input;
+        # dothrow.c:45-57 asks separately for the projectile direction.
+        native_request = (self.env.native_request()
+                          if getattr(self.env, 'native_interface_enabled', False) else None)
+        command_input = (native_request['kind'] == 'command' if native_request is not None
+                         else self._observation is not None and not any(self._observation['misc']))
+        if action in (A.Command.FIGHT, A.Command.KICK) and command_input:
             self._eye_attack_command = True
         elif getattr(self, '_eye_attack_command', False):
             self._eye_attack_command = False
