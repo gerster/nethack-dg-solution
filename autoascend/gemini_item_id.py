@@ -21,6 +21,10 @@ class GeminiItemIDClient(GeminiClient):
         for action in p['legal_actions'].values():
             if action=={'action':'continue'}:continue
             if action.get('action')=='inspect_buc'and set(action)=={'action','letter'}:continue
+            if (action.get('action')in ('altar_test','engrave_wand')and set(action)=={'action','letter'}
+                    and action['letter']in items):continue
+            if (action.get('action')=='quote_shop_item'and set(action)=={'action','y','x','glyph'}
+                    and all(type(action[k])is int for k in ('y','x','glyph'))):continue
             if (action.get('action')=='read'and set(action)=={'action','letter','identify_target'}
                     and items.get(action['letter'],{}).get('known_type')=='identify'
                     and action['identify_target']in items and action['identify_target']!=action['letter']):continue

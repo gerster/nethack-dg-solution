@@ -1417,15 +1417,18 @@ class GlobalLogic:
         if advisor is None:
             advisor = self._item_id_advisor = ItemIDAdvisor(self.agent)
         proposal = advisor.prepare()
-        if proposal is None:
-            yield False
-            return
-        result = advisor.consult(proposal)
-        if result is None or result['decision']['choice'] == 'continue':
+        if proposal is None and not advisor.observation_needed():
             yield False
             return
         yield True
-        advisor.execute(result)
+        # Public inventory observations belong to Python, not a paid BUC plan.
+        advisor.observe()
+        proposal = advisor.prepare()
+        if proposal is None:
+            return
+        result = advisor.consult(proposal)
+        if result is not None and result['decision']['choice'] != 'continue':
+            advisor.execute(result)
 
     @utils.debug_log('haiku_items')
     @Strategy.wrap

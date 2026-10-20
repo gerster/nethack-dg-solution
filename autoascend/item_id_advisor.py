@@ -9,8 +9,9 @@ import nle.nethack as nh
 from . import jf_config
 from .haiku_items import HaikuItems
 from .item.consultation import facts,observation_state
+from . import item_id_methods as methods
 
-SYSTEM=Path(__file__).with_name('item_id_context.txt').read_text()
+SYSTEM=(Path(__file__).with_name('item_id_context.txt').read_text()+'\nStatic source-backed base price catalogue:\n'+Path(__file__).with_name('item_id_spoilers.json').read_text())
 
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
@@ -37,7 +38,31 @@ class IdentificationExecutor(HaikuItems):
 class ItemIDAdvisor:
     def __init__(self,agent,client_factory=None):
         self.agent=agent;self.executor=IdentificationExecutor(agent);self.client_factory=client_factory
-        self.calls=0;self.last_turn=-10**9;self.seen=set();self.client=None
+        self.calls=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.attempted_methods=set();self.observed_inventories=set()
+    def _observation_key(self):
+        a=self.agent;public={f['ref']:f for f in facts(a)}
+        unresolved=[public[a.inventory.items.get_letter(i)] for i in a.inventory.items
+                    if i.category==nh.WAND_CLASS and not i.is_unambiguous()
+                    and public[a.inventory.items.get_letter(i)]['public_buc']is None]
+        return digest(unresolved)if unresolved else None
+    def observation_needed(self):
+        a=self.agent
+        if (not jf_config.GEMINI_ITEM_ID or self.calls>=jf_config.ITEM_ID_MAX_CALLS or a.in_atom_operation
+                or not self.executor._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=2):return False
+        if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return False
+        key=self._observation_key()
+        return key is not None and key not in self.observed_inventories
+    def observe(self):
+        if not self.observation_needed():return
+        self.observed_inventories.add(self._observation_key())
+        methods.refresh_buc(self.agent)
+    def _method_key(self,plan):
+        a=self.agent
+        target=next((f for f in facts(a) if f['ref']==plan.get('letter')),None)
+        return digest({'plan':plan,'target':target,'level':list(map(int,a.current_level().key())),
+                       'charisma':int(a.blstats.charisma)})
+    def _methods(self):
+        return [p for p in methods.candidates(self.agent) if self._method_key(p)not in self.attempted_methods]
     def prepare(self):
         """Pure opportunity gate. No commands, client construction, BFS or RNG."""
         a=self.agent;e=self.executor
@@ -70,6 +95,7 @@ class ItemIDAdvisor:
             if '.'in plan.get('letter',''):continue # First version: main pack only.
             if (plan['action']=='read' and plan.get('identify_target')in useful
                     and set(by_ref[plan['identify_target']]['missing'])-{'buc'}):actions.append(plan)
+        actions.extend(self._methods())
         if not actions:return None
         menu={'continue':{'action':'continue'}}
         menu.update({f'id{i}':p for i,p in enumerate(actions)})
@@ -80,13 +106,15 @@ class ItemIDAdvisor:
         if signature in self.seen:return None
         state=observation_state(a)
         if not state.get('available') or state.get('parsed_inventory_disagreements') or not state.get('normal_input'):return None
-        packet={'scope':'item_identification_only_v1','snapshot_id':digest(state),
+        environment=methods.context(a)
+        packet={'scope':'item_identification_only_v1','snapshot_id':digest({'observation':state,'environment':environment}),
+                'environment':environment,
                 'items':item_facts,'needs':needs,
                 'safety':{'hp':int(a.blstats.hitpoints),'hpmax':int(a.blstats.max_hitpoints),
                           'hunger':int(a.blstats.hunger_state),'calm':True,'normal_input':True},
                 'legal_actions':menu,
                 'capability_limits':['Only the offered actions can be requested.',
-                  'Altar testing, price queries and wand engraving are automatic bot routines, not callable actions here.',
+                  'Only local altar tests, adjacent shop quotes and safety-cleared wand engraving are callable; no travel or purchases.',
                   'Public BUC-menu observations are not paid identification opportunities.']}
         return {'packet':packet,'signature':signature}
     def consult(self,proposal):
@@ -120,20 +148,29 @@ class ItemIDAdvisor:
     def execute(self,result):
         if not result:return 0
         proposal=result['proposal'];p=proposal['packet'];d=result['decision'];e=self.executor;a=self.agent
-        if a.in_atom_operation or digest(observation_state(a))!=p['snapshot_id']or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=2:return 0
+        if a.in_atom_operation or digest({'observation':observation_state(a),'environment':methods.context(a)})!=p['snapshot_id']or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=2:return 0
         if d['snapshot_id']!=p['snapshot_id']or d['choice']not in p['legal_actions']:return 0
         plan=p['legal_actions'][d['choice']]
         if plan['action']=='continue':return 0
-        # Repeat capability and target guards independently of model response.
-        if plan not in e._candidate_actions():return 0
-        executable=e.executable([dict(plan)])
-        if len(executable)!=1:return 0
+        # Recheck each backend's actual capabilities, independently of model output.
+        local=plan['action']in ('altar_test','engrave_wand','quote_shop_item')
+        if local:
+            if plan not in self._methods():return 0
+            self.attempted_methods.add(self._method_key(plan))
+        else:
+            if plan not in e._candidate_actions():return 0
+            executable=e.executable([dict(plan)])
+            if len(executable)!=1:return 0
+        information_before=facts(a)
         native_before=a.step_count
         previous=getattr(a,'_haiku_item_transaction',False);a._haiku_item_transaction=True
         try:
             e._deepseek_bound_state=observation_state(a)
-            did=e.execute(executable)
-            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':getattr(e,'_outcomes',[]),'public_after':observation_state(a)},sort_keys=True))
+            if local:
+                did=int(methods.execute(a,plan))
+                if plan['action']=='altar_test':self.observed_inventories.clear()
+            else:did=e.execute(executable)
+            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':getattr(e,'_outcomes',[]) if not local else [],'information_before':information_before,'information_after':facts(a),'public_after':observation_state(a)},sort_keys=True))
             return did
         except Exception as exc:
             a.log('ITEM_ID execution interrupted '+type(exc).__name__)

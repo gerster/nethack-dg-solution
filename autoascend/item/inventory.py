@@ -2335,21 +2335,15 @@ class Inventory:
                 return
             self.drop(unpaid)
 
-    @utils.debug_log('inventory.inspect_shop_prices')
-    @Strategy.wrap
-    def inspect_shop_prices(self):
-        """Query one adjacent shop object without walking onto it or buying it.
-        pager.c:224-235,251 exposes appearance/price up close; shk.c:2008-2013
-        requires the hero and object in the same shop. No remote hidden types.
-        """
+    def item_id_shop_quote_candidates(self):
+        """Public adjacent quote capabilities; no native commands or travel."""
         a = self.agent
         level = a.current_level()
         bl = a.blstats
         if (a.character.prop.blind or a.character.prop.hallu or
                 not level.shop_interior[bl.y, bl.x] or
                 (a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask).any()):
-            yield False
-            return
+            return []
         tried = self.__dict__.setdefault('_shop_quote_attempts', {})
         candidates = []
         for y, x in a.neighbors(bl.y, bl.x, shuffle=False):
@@ -2366,12 +2360,17 @@ class Inventory:
             if tried.get(key, -1000) + 100 > bl.time:
                 continue
             candidates.append((category != nh.SCROLL_CLASS, int(y), int(x), glyph, key))
+        return candidates
+
+    def item_id_quote_shop(self, y, x, glyph):
+        """Reuse native far-look and existing price inference for one bound tile."""
+        candidates = [c for c in self.item_id_shop_quote_candidates()
+                      if c[1:4] == (y, x, glyph)]
         if not candidates:
-            yield False
-            return
-        yield True
-        _, y, x, glyph, key = min(candidates)
-        tried[key] = int(bl.time)
+            return False
+        a = self.agent; level = a.current_level(); bl = a.blstats
+        _, y, x, glyph, key = candidates[0]
+        self.__dict__.setdefault('_shop_quote_attempts', {})[key] = int(bl.time)
         before = sorted(o.name for o in self.item_manager.possible_objects_from_glyph(glyph))
         text = a.farlook(y, x)
         # Far-look prefixes a symbol/explanation and can repeat the message.
@@ -2389,6 +2388,19 @@ class Inventory:
             if item.glyphs and glyph in item.glyphs:
                 self.item_manager.update_possible_objects(item)
         a.log(f'SHOP remote price at {(y, x)}: {quote!r}; types {before} -> {after}')
+
+        return len(after) < len(before)
+
+    @utils.debug_log('inventory.inspect_shop_prices')
+    @Strategy.wrap
+    def inspect_shop_prices(self):
+        candidates = self.item_id_shop_quote_candidates()
+        if not candidates:
+            yield False
+            return
+        yield True
+        _, y, x, glyph, _ = min(candidates)
+        self.item_id_quote_shop(y, x, glyph)
 
     def _identify_purchase_offer(self, *, ignore_retry=None):
         """One adjacent publicly known identify scroll, with a useful owned target.
