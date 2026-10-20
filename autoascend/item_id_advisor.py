@@ -109,7 +109,7 @@ class ItemIDAdvisor:
         menu={'continue':{'action':'continue'}}
         menu.update({f'id{i}':p for i,p in enumerate(actions)})
         healing=any(f['class']=='potion'and f['known_type']in ('healing','extra healing','full healing')for f in item_facts)
-        escape=any(f['class']in ('scroll','wand')and f['known_type']in ('teleportation','digging')for f in item_facts)
+        escape=any(f['class']in ('scroll','wand')and f['known_type']in ('teleportation','digging')and not f['known_empty']for f in item_facts)
         needs={'known_healing_potion_carried':healing,'known_escape_scroll_or_wand_carried':escape}
         signature=digest({'items':item_facts,'actions':actions,'needs':needs})
         if signature in self.seen:return None
