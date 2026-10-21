@@ -2626,6 +2626,14 @@ class GlobalLogic:
 
         self.agent.go_to(*list(zip(*mask.nonzero()))[0])
 
+        # fountain.c:167-215/368-407 can remove the feature after a dip.
+        # Hero/object glyphs may leave cached terrain unchanged. Re-read public
+        # terrain after task activation/travel before opening a fresh DIP menu.
+        self.agent.check_terrain(force=True)
+        if self.agent.current_level().objects[self.agent.blstats.y, self.agent.blstats.x] not in G.FOUNTAIN:
+            self.agent.log('EXCAL fountain absent after public terrain refresh; replan')
+            return
+
         candidate = excalibur_candidate()
         if candidate is None:
             return
