@@ -141,7 +141,9 @@ class ItemIDAdvisor:
         escape=any(f['class']in ('scroll','wand')and f['known_type']in ('teleportation','digging')and not f['known_empty']for f in item_facts)
         needs={'known_healing_potion_carried':healing,'known_escape_scroll_or_wand_carried':escape}
         signature=digest({'items':item_facts,'actions':actions,'needs':needs,
-                          **({'hunger':int(a.blstats.hunger_state)} if jf_config.ITEM_ID_PREPARATION else {})})
+                          **({'hunger':int(a.blstats.hunger_state),
+                              'public_skill_levels':dict(getattr(a.character,'public_skill_observations',{}))}
+                             if jf_config.ITEM_ID_PREPARATION else {})})
         if signature in self.seen:return None
         state=observation_state(a)
         if not state.get('available') or state.get('parsed_inventory_disagreements') or not state.get('normal_input'):return None

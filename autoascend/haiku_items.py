@@ -1143,6 +1143,8 @@ class HaikuItems:
                 'recipe_observation_step': getattr(manager, 'discovery_observed_step', None), 'confirmed_message_tracked_properties': tracked,
                 'food_accessible': accessible, 'food_in_checked_bags': stored,
                 'public_armor_comparisons': armor,
+                'public_skill_levels': dict(getattr(a.character, 'public_skill_observations', {})),
+                'skill_limits': 'Cached player-visible #enhance rows only. Omitted skills are unknown, not Restricted. These are proficiency levels, not computed hit/damage or permission to switch weapons.',
                 'charge_knowledge': charge_knowledge,
                 'confirmed_passive_intrinsics': sorted(self._known_passive_intrinsics()),
                 'redundant_passive_accessories': [dict(ref=a.inventory.items.get_letter(i), reason=why)

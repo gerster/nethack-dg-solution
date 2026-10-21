@@ -281,6 +281,7 @@ class Character:
         self.self_glyph = None
         self.skill_levels = np.zeros(max(self.name_to_skill_type.values()) + 1, dtype=int)
         self.upgradable_skills = dict()
+        self.public_skill_observations = {}
 
         self.is_lycanthrope = False
         # 'rat' / 'jackal' / 'wolf' (were.c were_beastie families), None if unknown (LYCAN_FIXES)
@@ -589,6 +590,7 @@ class Character:
         if self.agent.popup[0] not in ('Current skills:', 'Pick a skill to advance:'):
             raise ValueError('Invalid ehance popup text format.' + str(self.agent.popup))
         self.upgradable_skills = dict()
+        observed = {}
         for line in self.agent.popup[1:]:
             if line.strip() in self.possible_skill_types or \
                     line.strip() == '(Skill flagged by "#" cannot be enhanced any further.)' or \
@@ -606,6 +608,10 @@ class Character:
                 assert letter not in self.upgradable_skills.values()
                 self.upgradable_skills[self.name_to_skill_type[skill_type]] = letter
             self.skill_levels[self.name_to_skill_type[skill_type]] = self.name_to_skill_level[skill_level]
+            observed[skill_type] = skill_level
+        # Only actual public #enhance rows, never zero-initialized defaults.
+        # NetHack3.6.7 weapon.c enhance_weapon_skill public menu.
+        self.public_skill_observations = observed
 
     def _get_str_dex_to_hit_bonus(self):
         bonus = 0
