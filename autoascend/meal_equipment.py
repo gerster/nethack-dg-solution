@@ -2,6 +2,7 @@
 import re
 from autoascend.strategy import Strategy
 from autoascend.glyph import MON
+from autoascend.exceptions import AgentPanic
 
 
 def identity(item):
@@ -145,7 +146,20 @@ class MealEquipment:
             y, x = self.drop[1]
             if (a.blstats.y, a.blstats.x) != (y, x):
                 before = (int(a.blstats.y), int(a.blstats.x))
-                a.go_to(y, x)
+                if a.bfs()[y, x] == -1:
+                    self.fail('route_not_verified')
+                    return
+                try:
+                    a.go_to(y, x)
+                except AgentPanic as error:
+                    # Route invalidation is an original-recovery failure;
+                    # preserve the interrupt and let the bounded fallback run
+                    # on the next eligible invocation. Other interruptions may
+                    # be transient and must retain the original obligation.
+                    if str(error) in ('end point is no longer accessible',
+                                      'go_to: path blocked at its first step'):
+                        self.fail('route_not_verified')
+                    raise
                 if (int(a.blstats.y), int(a.blstats.x)) == before:
                     self.fail('route_not_verified')
                 return
