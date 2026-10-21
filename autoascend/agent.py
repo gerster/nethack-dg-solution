@@ -2937,16 +2937,17 @@ class Agent:
         else:
             from_y, from_x = self.blstats.y, self.blstats.x
             was_in_pit = self.in_pit()
-            before_move_turn = int(self.blstats.time)
             self.direction(dir)
 
             # hack.c:1227-1233: climbing consumes movement without displacement,
             # including the successful climb. The route must retry from this square.
+            # Fast/Very_fast allows multiple actions per monster turn; a
+            # valid climb response need not advance BL_TIME (hack.c movement).
             pit_response = any(text in self.message for text in
                 ('You are still in a pit', 'You crawl to the edge of the pit', 'You climb from the pit'))
             if (self.blstats.y, self.blstats.x) == (from_y, from_x) and (
                     (was_in_pit and not self.message) or
-                    (pit_response and int(self.blstats.time) > before_move_turn)):
+                    pit_response):
                 self.log(f'MOVE pit climb without displacement: re-plan from current square; prior_known={was_in_pit}')
                 return False
 
