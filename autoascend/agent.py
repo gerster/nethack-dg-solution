@@ -2773,6 +2773,8 @@ class Agent:
                 if not getattr(self, '_search_decision_trace_error', False):
                     self.log(f'SEARCH decision unavailable: {type(error).__name__}')
                 self._search_decision_trace_error = True
+        search_trace_start = (int(self.step_count), int(self.blstats.time),
+                              int(self.blstats.y), int(self.blstats.x))
         with self.panic_if_position_changes():
             with self.atom_operation():
                 if max_count > 1:
@@ -2782,6 +2784,15 @@ class Agent:
                 self.current_level().search_count[self.blstats.y, self.blstats.x] += max_count
                 if 'You find ' in self.message:
                     self.check_terrain(force=True)
+        if os.environ.get('JF_PACK_FOOD_TRACE') == '1':
+            import json
+            self.log('SEARCH completed ' + json.dumps(dict(
+                start_step=search_trace_start[0], start_t=search_trace_start[1],
+                start_position=list(search_trace_start[2:]), requested=int(max_count),
+                end_step=int(self.step_count), end_t=int(self.blstats.time),
+                end_position=[int(self.blstats.y), int(self.blstats.x)],
+                observed_message=self.message,
+                scope='Public completion boundary; elapsed time is not necessarily search attempts (speed/interruption/preemption).'), sort_keys=True))
         self._record_food_search(trace)
         return True
 

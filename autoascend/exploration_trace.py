@@ -43,6 +43,7 @@ def capture_search(agent):
         'was_on': (level.was_on, 'u1'),
         'shop': (level.shop, 'u1'),
         'shop_interior': (level.shop_interior, 'u1'),
+        'specials': (agent.last_observation['specials'], 'u1'),
         'monster_mask': (agent.monster_tracker.monster_mask, 'u1'),
         'peaceful_monster_mask': (agent.monster_tracker.peaceful_monster_mask, 'u1'),
     }
