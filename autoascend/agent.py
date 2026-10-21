@@ -797,6 +797,8 @@ class Agent:
 
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
+        from .item_id_hero_context import observe as observe_attributes
+        observe_attributes(self, observation)
         if jf_config.ESCAPE_ZAPPERS:
             from .ranged_knowledge import observe as observe_zaps
             observe_zaps(self, observation)

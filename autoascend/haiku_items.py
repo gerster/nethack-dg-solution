@@ -1076,7 +1076,7 @@ class HaikuItems:
 
     def _strategic_context(self):
         from . import objects as O
-        from .item_id_hero_context import context as hero_context
+        from .item_id_hero_context import context as hero_context, attribute_history
         a = self.agent
         accessible, stored, unchecked, armor = [], [], [], []
         gear_properties = []
@@ -1141,6 +1141,7 @@ class HaikuItems:
             hunger['hunger_planning'] = knowledge(a)
         return {**hunger, 'current_bot_objective': goal,
                 'public_hero_status': hero_context(a),
+                'public_attribute_history': attribute_history(a),
                 'hero_status_limits': 'Current player-visible NLE blstats only, not base/max attributes, hidden stat caps, exact nutrition or prayer timeout. Strength fields retain the documented NLE 3..25 and 3..125 scales; do not treat the latter as ordinary strength or a percentile alone. Current attributes can include equipment/form effects.',
                 'game_discovered_scroll_recipes': sorted(recipes) if recipes is not None else None,
                 'recipe_observation_step': getattr(manager, 'discovery_observed_step', None), 'confirmed_message_tracked_properties': tracked,

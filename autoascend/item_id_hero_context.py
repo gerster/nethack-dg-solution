@@ -25,3 +25,38 @@ def decision_signature(agent):
     # XP progress alone does not create a new inventory consultation opportunity;
     # actual level/attribute/equipment-resource changes can. Full packet stays bound.
     return {k: v for k, v in context(agent).items() if k != 'experience_points'}
+
+
+_ATTRIBUTE_FIELDS = _FIELDS[:7]
+_HISTORY_LIMIT = 12
+
+
+def observe(agent, observation):
+    """Remember displayed changes only, including prompt/More observations.
+
+    NLE include/nletypes.h:21-47 supplies displayed attributes. This is an
+    observation ledger, not an inference of ABASE/AMAX (potion.c:596-636).
+    """
+    stats = observation['blstats']
+    current = {name: int(stats[getattr(nh, 'NLE_BL_' + key)])
+               for name, key in _ATTRIBUTE_FIELDS}
+    previous = getattr(agent, '_item_attribute_previous', None)
+    agent._item_attribute_previous = current
+    if previous is None or previous == current:
+        return
+    message = bytes(observation['message']).split(b'\0', 1)[0].decode('latin1')
+    changes = {key: {'before': previous[key], 'after': value}
+               for key, value in current.items() if previous[key] != value}
+    row = {'turn': int(stats[nh.NLE_BL_TIME]),
+           'dungeon_number': int(stats[nh.NLE_BL_DNUM]),
+           'dungeon_level': int(stats[nh.NLE_BL_DLEVEL]),
+           'hunger_state': int(stats[nh.NLE_BL_HUNGER]),
+           'changes': changes, 'observed_message': message}
+    agent._item_attribute_changes = (
+        getattr(agent, '_item_attribute_changes', []) + [row])[-_HISTORY_LIMIT:]
+
+
+def attribute_history(agent):
+    from copy import deepcopy
+    return {'observed_changes': deepcopy(getattr(agent, '_item_attribute_changes', [])),
+            'limits': 'Last 12 displayed attribute changes, with contemporaneous public messages; not a complete history or causal diagnosis. No hidden base/max attributes or guaranteed recoverable deficit. Equipment, form, temporary hunger penalties, exercise and drain can change displayed stats. A poison message alongside a decrease is evidence to assess, not proof every decrease is restorable. Later recovery can remove an earlier deficit; compare the full retained sequence and current state.'}
