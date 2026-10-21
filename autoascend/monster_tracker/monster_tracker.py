@@ -41,6 +41,8 @@ class MonsterTracker:
             regex = re.compile(r"^<(\d+),(\d+)>  ([\x00-\x7F])  ([a-zA-z-,' ]+)$")
 
             monsters = {}
+            # Retain exact public query rows for exceptional-path diagnosis.
+            self._last_public_monster_rows = tuple(self.agent.popup[index + 1:])
             for line in self.agent.popup[index + 1:]:
                 r = regex.search(line)
                 assert r is not None, line
@@ -85,6 +87,18 @@ class MonsterTracker:
                 for (y, x), name in all_monsters.items():
                     if not (self.monster_mask[y, x] or pet_mask[y, x] or (y, x) == (
                     self.agent.blstats.y, self.agent.blstats.x)):
+                        import json
+                        self.agent.log('MONSTER list mismatch public ' + json.dumps({
+                            'scope': 'public observations only',
+                            'level': list(map(int, self.agent.current_level().key())),
+                            'position': [int(self.agent.blstats.y), int(self.agent.blstats.x)],
+                            'condition': int(self.agent.last_observation['blstats'][nh.NLE_BL_CONDITION]),
+                            'mismatch_yx': [int(y), int(x)],
+                            'listed_name': name, 'observed_glyph': int(self.agent.glyphs[y, x]),
+                            'public_list_rows': list(getattr(self, '_last_public_monster_rows', ())),
+                            'listed_observations': [{'position': [int(yy), int(xx)], 'name': label,
+                                                    'glyph': int(self.agent.glyphs[yy, xx])}
+                                                   for (yy, xx), label in all_monsters.items()]}, sort_keys=True))
                         raise AgentPanic('monsters differs between list and glyphs')
                     if 'peaceful' in name and not pet_mask[y, x]:
                         self.peaceful_monster_mask[y, x] = 1
