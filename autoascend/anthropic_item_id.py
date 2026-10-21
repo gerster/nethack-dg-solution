@@ -38,6 +38,8 @@ class AnthropicItemIDClient:
             'transport': 'anthropic_item_id_messages',
             'requested_model': self.model,
             'response_model': getattr(response, 'model', None),
+            'stop_reason': getattr(response, 'stop_reason', None),
+            'stop_sequence': getattr(response, 'stop_sequence', None),
             'system_sha256': hashlib.sha256(system.encode()).hexdigest(),
             'usage': usage.model_dump() if hasattr(usage, 'model_dump') else dict(usage),
             'latency_seconds': time.monotonic() - started})

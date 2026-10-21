@@ -171,6 +171,8 @@ class ItemIDAdvisor:
             response=self.client.create(system=SYSTEM,messages=[{'role':'user','content':json.dumps(p,sort_keys=True)}])
             self.agent.log('ITEM_ID usage '+json.dumps(getattr(response,'metadata',{}),sort_keys=True))
             raw=''.join(block.text for block in response.content if getattr(block,'type','text')=='text')
+            a_response={'text':raw}
+            self.agent.log('ITEM_ID response '+json.dumps(a_response,sort_keys=True))
             decision=json.loads(raw)
             if set(decision)!={'snapshot_id','choice','reason'}:raise ValueError('Unexpected response fields')
             if decision['snapshot_id']!=p['snapshot_id']or not isinstance(decision['reason'],str):raise ValueError('Unbound response')
