@@ -16,7 +16,7 @@ def reader(path, symbol="nle_public_request_json"):
     return getter
 
 
-def install(environment_class, library, hackdir, expected_sha256, inventory_shadow=False, inventory_audit=False):
+def install(environment_class, library, hackdir, expected_sha256, inventory_shadow=False, inventory_audit=False, prefix_audit=False):
     from nle import nethack as public_nethack
     from nle.nethack import nethack as runtime
     library, hackdir = Path(library).resolve(), Path(hackdir).resolve()
@@ -44,7 +44,7 @@ def install(environment_class, library, hackdir, expected_sha256, inventory_shad
         output = self._public_native_producer.attach(observation)
         if inventory_audit:
             from native_interface.inventory_audit import Audit
-            self._inventory_audit = Audit()
+            self._inventory_audit = Audit(prefix=prefix_audit, session=self._public_native_producer._session)
             self._inventory_audit.observe(output)
         return output
     def step(self,action):
