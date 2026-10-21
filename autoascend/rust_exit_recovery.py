@@ -25,7 +25,7 @@ def permitted_cell(a, level):
 def healthy(a):
     b = a.blstats
     if (a.character.prop.polymorph or a.character.prop.blind or a.character.prop.hallu
-            or b.condition & (nh.BL_MASK_STUN | nh.BL_MASK_CONF)
+            or b.prop_mask & (nh.BL_MASK_STUN | nh.BL_MASK_CONF)
             or b.hitpoints < 0.8 * b.max_hitpoints or any(a.last_observation['misc'])):
         return False
     mask = a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask
