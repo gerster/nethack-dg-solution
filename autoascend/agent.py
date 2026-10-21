@@ -2946,10 +2946,14 @@ class Agent:
             # valid climb response need not advance BL_TIME (hack.c movement).
             pit_response = any(text in self.message for text in
                 ('You are still in a pit', 'You crawl to the edge of the pit', 'You climb from the pit'))
+            # trap.c:3125-3131 uses Norep for failed climbs: an ambient
+            # message may be the only visible text. A position-bound public
+            # pit memory remains valid until an observed exit or displacement.
             if (self.blstats.y, self.blstats.x) == (from_y, from_x) and (
-                    (was_in_pit and not self.message) or
-                    pit_response):
-                self.log(f'MOVE pit climb without displacement: re-plan from current square; prior_known={was_in_pit}')
+                    was_in_pit or pit_response):
+                self.log(f'MOVE pit climb without displacement: re-plan from current square; '
+                         f'prior_known={was_in_pit} ambient={bool(self.message and not pit_response)} '
+                         f'msg={self.message[:80]!r}')
                 return False
 
             if self.blstats.y != expected_y or self.blstats.x != expected_x:
