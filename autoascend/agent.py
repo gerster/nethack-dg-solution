@@ -2968,6 +2968,11 @@ class Agent:
             from_y, from_x = self.blstats.y, self.blstats.x
             was_in_pit = self.in_pit()
             was_in_web = self.in_web()
+            move_before = {'t': int(self.blstats.time),
+                           'level': list(map(int, self.current_level().key())),
+                           'position': [int(from_y), int(from_x)],
+                           'condition': int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]),
+                           'target_glyph': int(self.glyphs[expected_y, expected_x])}
             self.direction(dir)
 
             # hack.c:1227-1233: climbing consumes movement without displacement,
@@ -3020,6 +3025,19 @@ class Agent:
                     if getattr(self, '_frozen_pet_logged', None) != self.blstats.time:
                         self._frozen_pet_logged = self.blstats.time
                         self.log(f'GOTO frozen pet at {(expected_y, expected_x)}: avoiding it for 20 turns')
+                # Exceptional-path public receipt only; no native oracle, extra
+                # observation commands, RNG or routing decisions. Retain the
+                # starting condition even when stun/confusion ends on this move.
+                import json
+                self.log('MOVE mismatch public ' + json.dumps({
+                    'before': move_before,
+                    'expected': [int(expected_y), int(expected_x)],
+                    'after': {'t': int(self.blstats.time),
+                              'level': list(map(int, self.current_level().key())),
+                              'position': [int(self.blstats.y), int(self.blstats.x)],
+                              'condition': int(self.last_observation['blstats'][nh.NLE_BL_CONDITION])},
+                    'prior_bound_pit': bool(was_in_pit), 'prior_bound_web': bool(was_in_web),
+                    'message': self.message or '', 'scope': 'public observations only'}, sort_keys=True))
                 raise AgentPanic(f'agent position do not match after "move": '
                                  f'expected ({expected_y}, {expected_x}), got ({self.blstats.y}, {self.blstats.x}) '
                                  f'msg={(self.message or "")[:70]!r}')
