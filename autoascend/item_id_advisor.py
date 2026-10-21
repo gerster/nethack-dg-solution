@@ -13,6 +13,9 @@ from . import item_id_methods as methods
 from . import item_id_acquire as acquire
 
 SYSTEM=(Path(__file__).with_name('item_id_context.txt').read_text()+'\nStatic source-backed base price catalogue:\n'+Path(__file__).with_name('item_id_spoilers.json').read_text())
+from .item_id_knowledge import extend_context
+SYSTEM=extend_context(SYSTEM)
+
 
 def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()

@@ -1,0 +1,40 @@
+{
+  "sha256": "97835225751e041f5a8941f8321b0f505e10505360ee96c2940b4ce38509a3cc",
+  "refs": [
+    {
+      "path": "dg_dev/autoascend/playbooks/ref/Identification.txt",
+      "bytes": 13684,
+      "sha256": "66ba309ad9774c81a8288c23f82a8a9919623c0ecf7875a40747e8bf6ae73543"
+    },
+    {
+      "path": "references/NetHack-3.6.7/src/objects.c",
+      "bytes": 59856,
+      "sha256": "aa3fe3bf0e513f5db16f2da50a52ea8a509e99e34989c99366be1e88a16ce7b0"
+    },
+    {
+      "path": "references/NetHack-3.6.7/src/read.c",
+      "bytes": 93766,
+      "sha256": "ad0ca4c6c0e6ec7bb5c60df415e73c04852adf085bedf82a470155def341e597"
+    },
+    {
+      "path": "references/NetHack-3.6.7/src/objnam.c",
+      "bytes": 151160,
+      "sha256": "6592e0fcb124117f1722e4a24bf0a3b1c2e91d9cc8ae9588689664c7dc2094df"
+    },
+    {
+      "path": "references/NetHack-3.6.7/src/engrave.c",
+      "bytes": 43486,
+      "sha256": "d3aedff631a8f3c0171d6a287a676c45fd55fe2618d14d94a013491e96c9aefd"
+    },
+    {
+      "path": "references/NetHack-3.6.7/src/write.c",
+      "bytes": 13715,
+      "sha256": "9247cedc168c0e01c264e4fcacc77b3ad43a2da81adbb7e16418817a20257e45"
+    },
+    {
+      "path": "references/NetHack-3.6.7/src/do_wear.c",
+      "bytes": 93035,
+      "sha256": "2ab966c97f37a6dc5b27f3f3792af1a9a0ac2333ea7af44091b42887350b1b0e"
+    }
+  ]
+}

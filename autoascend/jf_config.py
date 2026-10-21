@@ -889,9 +889,10 @@ LOCAL_BOUNDARY_MODEL = ""  # provisional exact-context local model, opt-in
 # Identification-only Gemini path: default off, independent of broad advisors.
 GEMINI_ITEM_ID = False
 ITEM_ID_OBSERVE = False  # independent public observation control; match across advisor experiment arms
-ITEM_ID_PROVIDER = 'gemini'  # legacy default, disabled; approved explicit route: anthropic/claude-haiku-5-5
+ITEM_ID_PROVIDER = 'gemini'  # legacy default, disabled; explicit approved inventory routes: deepseek or anthropic
 ITEM_ID_DEEPSEEK_ROUTE = 'auto'  # same-model failover across verified privacy-compatible providers
 ITEM_ID_MODEL = 'google/gemini-3.8-flash'
+ITEM_ID_RICH_CONTEXT = False  # static source-backed reference appendix before cache breakpoint
 ITEM_ID_MAX_CALLS = None  # None: uncapped; optional positive int for explicit bounded experiments
 ITEM_ID_MIN_GAP = 200
 ITEM_ID_QUOTE_CHAIN = True  # capability ablation only; overall advisor remains default-off
