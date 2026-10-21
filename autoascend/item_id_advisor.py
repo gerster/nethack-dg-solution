@@ -218,6 +218,10 @@ class ItemIDAdvisor:
         information_before=facts(a)
         identify_before = self._identify_stock()
         native_before=a.step_count
+        # The executor retains a rolling history for later context. A receipt
+        # must bind only new outcome objects to this execution, even when that
+        # history is full and appending truncates it back to four entries.
+        prior_outcomes=tuple(getattr(e,'_outcomes',()))
         previous=getattr(a,'_haiku_item_transaction',False);a._haiku_item_transaction=True
         try:
             e._deepseek_bound_state=observation_state(a)
@@ -246,7 +250,7 @@ class ItemIDAdvisor:
                 before=next((f for f in information_before if f['ref']==ref),None)
                 after=next((f for f in information_after if f['ref']==ref),None)
                 scope={'information_scope':'carried' if before and after and before!=after else 'ground'}
-            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':getattr(e,'_outcomes',[]) if not local else [],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
+            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':[o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)] if not local else [],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
             return did
         except Exception as exc:
             a.log('ITEM_ID execution interrupted '+type(exc).__name__)
