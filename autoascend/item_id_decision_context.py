@@ -34,6 +34,12 @@ def enrich(packet):
         if ref in items:
             row['inventory_ref'] = ref
             row['target'] = dict(items[ref])
+        if action['action']=='write':
+            base = 14 if action['recipe']=='identify' else 16
+            row['blank_paper']=dict(items[action['paper']])
+            row['recipe']=action['recipe']
+            row['ink_cost_range']=[base//2,base-1]
+            row['ink_uncertainty']='Unknown is not empty. Newly generated markers start 30-99, but finding one alone does not prove unused stock. Too little ink can fail and may consume one blank scroll; exact count is not inferred.'
         if action['action']=='dip' and action.get('water')in items:
             row['holy_water_reagent']=dict(items[action['water']])
             row['expected_target_buc']='uncursed'if items.get(ref,{}).get('public_buc')=='cursed'else'blessed'

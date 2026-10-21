@@ -856,12 +856,20 @@ class HaikuItems:
         if self._public_buc(marker) not in ('uncursed', 'blessed') or self._public_buc(paper) not in ('uncursed', 'blessed'):
             return None
         ink = Item.parse_charge_counts(marker.uses)
-        if ink is None or ink[1] < self.WRITE_COSTS[recipe]:
+        # write.c:229-262: unknown ink can succeed; too-dry leaves paper
+        # intact, partial ink can consume it. Only the preparation advisor
+        # accepts this explicitly described uncertainty; legacy stays strict.
+        if ink is None:
+            from .item.consultation import known_empty
+            if not getattr(self, 'ALLOW_UNKNOWN_INK', False) or known_empty(self.agent, marker):
+                return None
+        elif ink[1] < self.WRITE_COSTS[recipe]:
             return None
         recipes = getattr(self.agent.inventory.item_manager, 'game_discovered_scrolls', None)
         return (marker, paper) if recipes is not None and recipe in recipes else None
 
     def _write_scroll(self, p):
+        self._last_write_outcome = None
         if not self._bound_references_match(p):
             return False
         from nle.nethack import actions as A
@@ -876,7 +884,9 @@ class HaikuItems:
         if (self._reference_text(marker) != p.get('_expected_item_text') or
                 self._reference_text(paper) != p.get('_expected_paper_text')):
             return False
-        before_ink = Item.parse_charge_counts(marker.uses)[1]
+        before_counts = Item.parse_charge_counts(marker.uses)
+        before_ink = before_counts[1] if before_counts is not None else None
+        before_paper = paper.count
         before_scrolls = sum(i.count for i in self.agent.inventory.items if i.category == nh.SCROLL_CLASS
                              and i.is_unambiguous() and i.object.name == p['recipe'])
         def keys():
@@ -894,13 +904,23 @@ class HaikuItems:
             yield from p['recipe'] + '\r'
         with self.agent.atom_operation():
             self.agent.step(A.Command.APPLY, keys())
+        writing_message = self.agent.message or ''
         self.agent.inventory.items.update(force=True)
         current = self._peek(p['letter'])
         after_scrolls = sum(i.count for i in self.agent.inventory.items if i.category == nh.SCROLL_CLASS
                             and i.is_unambiguous() and i.object.name == p['recipe'])
         after_ink = Item.parse_charge_counts(current.uses) if current is not None else None
-        return (after_ink is not None and after_ink[1] < before_ink
-                and after_scrolls > before_scrolls)
+        verified = after_scrolls > before_scrolls
+        # Output appearance/type and paper can merge/reletter; scroll gain is
+        # authority for successful writing, not an invented ink delta.
+        self._last_write_outcome = {'recipe': p['recipe'],
+            'ink_before': before_ink, 'ink_after': after_ink[1] if after_ink is not None else None,
+            'paper_count_before': before_paper, 'verified_scroll_gain': after_scrolls - before_scrolls,
+            'failure_reason': 'too_dry' if 'too dry to write' in writing_message else ('ran_dry' if 'marker dries out' in writing_message else None),
+            'message_tail': writing_message[-240:],
+            'verified_inventory_result': verified,
+            'limits': 'Unknown ink remains unknown; a failed attempt is not proof the marker started empty.'}
+        return verified
 
     def _armor_mc_range(self):
         worn = [i for i in self.agent.inventory.items if i.is_armor() and i.equipped]
@@ -2345,7 +2365,8 @@ class HaikuItems:
                     'meal_units_requested': p.get('units', 1) if act == 'eat' else None,
                     'meal_units_consumed': food_units_done if act == 'eat' else None,
                     'verified_equipment_result': bool(ok) if act in ('wear', 'put_on', 'wield', 'take_off', 'remove') else None,
-                    'verified_inventory_result': bool(ok) if act in ('read', 'quaff', 'drop', 'put_in', 'eat') else None,
+                    'verified_inventory_result': bool(ok) if act in ('read', 'quaff', 'drop', 'put_in', 'eat', 'write') else None,
+                    'writing_result': getattr(self, '_last_write_outcome', None) if act == 'write' else None,
                     'message': message_before_refresh})
                 self._outcomes = self._outcomes[-4:]
                 if ok is False:

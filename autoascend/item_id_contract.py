@@ -15,6 +15,17 @@ def validate_messages(messages, system):
                 and (p.get('environment',{}).get('ground_acquisition')or{}).get('pickup_safe')is True
                 and set(action)=={'action','ground_ref','count'}and type(action['count'])is int and 1<=action['count']<=10
                 and any(i['ground_ref']==action['ground_ref']and action['count']<=i['max_count']for i in (p.get('environment',{}).get('ground_acquisition')or{}).get('items',[]))):continue
+        if (preparation and action.get('action')=='write'
+                and set(action)=={'action','letter','paper','recipe'}
+                and action['letter']in items and action['paper']in items
+                and action['letter']!=action['paper']
+                and items[action['letter']].get('known_type')=='magic marker'
+                and items[action['letter']].get('public_buc')in ('uncursed','blessed')
+                and items[action['letter']].get('known_empty')is not True
+                and items[action['paper']].get('known_type')=='blank paper'
+                and items[action['paper']].get('public_buc')in ('uncursed','blessed')
+                and action['recipe']in ('identify','enchant armor','enchant weapon','remove curse')
+                and action['recipe']in p.get('environment',{}).get('inventory_preparation',{}).get('game_discovered_scroll_recipes',[])):continue
         if (preparation and action.get('action')=='dip'
                 and set(action)=={'action','letter','water'}
                 and action['letter']in items and action['water']in items

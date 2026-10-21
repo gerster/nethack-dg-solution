@@ -42,7 +42,8 @@ class IdentificationExecutor(HaikuItems):
                 if p['action']=='read' and p.get('identify_target')]
 
 class PreparationExecutor(IdentificationExecutor):
-    ACTIONS=frozenset(('wear','wield','put_on','remove','take_off','read','quaff','eat','dip'))
+    ALLOW_UNKNOWN_INK = True
+    ACTIONS=frozenset(('wear','wield','put_on','remove','take_off','read','quaff','eat','dip','write'))
     def _refuse(self,act,item,freeing_accessories=()):
         if act not in self.ACTIONS:
             return 'outside calm preparation authority'
