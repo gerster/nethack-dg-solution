@@ -1190,7 +1190,7 @@ class HaikuItems:
         gap = bl.time - self.last_t
         return (sig != self.last_sig and gap >= jf_config.HAIKU_MIN_GAP) or gap >= jf_config.HAIKU_MAX_GAP
 
-    def _calm(self):
+    def _calm(self, *, native_identify_request=None):
         """Read-only safety state, independent of consultation timing and call caps."""
         a, bl = self.agent, self.agent.blstats
         items = a.inventory.items
@@ -1198,7 +1198,23 @@ class HaikuItems:
             return False
         if a.last_observation is None:
             return False
-        if jf_config.HAIKU_HUNGER_PLANNING and (int(bl.hunger_state) >= 5 or any(a._observation['misc'])):
+        input_pending = any(a._observation['misc'])
+        if native_identify_request is not None:
+            # invent.c:2292-2312: an already-open identify PICK_ANY menu is
+            # the sole allowed input boundary; it grants no item-use authority.
+            from .native_identify import TITLE
+            r = native_identify_request
+            state = getattr(a, '_native_identify', None) or {}
+            rows = r.get('menu_rows', [])
+            if state.get('session') == r.get('session'):
+                rows = rows + [row for page in state.get('advice_pages', {}).values() for row in page]
+            if (not getattr(a.env, 'native_interface_enabled', False)
+                    or a.env.native_request() != r or r.get('kind') != 'menu'
+                    or not any(TITLE.search(row['text']) for row in rows)
+                    or any(a._observation['misc'][:2])):
+                return False
+            input_pending = False
+        if jf_config.HAIKU_HUNGER_PLANNING and (int(bl.hunger_state) >= 5 or input_pending):
             return False
         # (2026-10-11) never in Sokoban: a Haiku turn mid-puzzle resets the solver's plan (disc149: Sokoban top 40 -> 30)
         if a.current_level().dungeon_number == 4:   # Level.SOKOBAN
