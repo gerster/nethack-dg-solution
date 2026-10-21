@@ -5,10 +5,22 @@ from .deepseek_advisor import DeepSeekError
 def validate_messages(messages, system):
     if len(messages)!=2 or messages[0]!={'role':'system','content':system}or messages[1]['role']!='user':raise DeepSeekError('config')
     p=json.loads(messages[1]['content'])
-    if p.get('scope')!='item_identification_only_v1'or not p.get('snapshot_id'):raise DeepSeekError('config')
+    from . import jf_config
+    preparation=p.get('scope')=='inventory_preparation_v1' and jf_config.ITEM_ID_PREPARATION is True
+    if (p.get('scope')!='item_identification_only_v1' and not preparation)or not p.get('snapshot_id'):raise DeepSeekError('config')
     items={item['ref']:item for item in p['items']}
     for action in p['legal_actions'].values():
         if action=={'action':'continue'}:continue
+        if preparation and action.get('action')in ('wear','wield','put_on','remove','take_off','read','quaff','eat'):
+            allowed={'action','letter'}
+            if action['action']=='eat':allowed.add('units')
+            if action['action']=='put_on':allowed.add('replace')
+            if (set(action)<=allowed and {'action','letter'}<=set(action)
+                    and action['letter']in items and items[action['letter']]['known_type']is not None
+                    and ('replace'not in action or action['replace']in items)
+                    and ('units'not in action or type(action['units'])is int and action['units']in (1,2))):
+                continue
+
         if (action.get('action')=='select_identify_target'
                 and set(action)=={'action','letter'} and action['letter'] in items
                 and p.get('decision_boundary')=='native_identify_menu'):

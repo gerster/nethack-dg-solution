@@ -12,7 +12,7 @@ from .item.consultation import facts,observation_state
 from . import item_id_methods as methods
 from . import item_id_acquire as acquire
 
-SYSTEM=(Path(__file__).with_name('item_id_context.txt').read_text()+'\nStatic source-backed base price catalogue:\n'+Path(__file__).with_name('item_id_spoilers.json').read_text())
+SYSTEM=(Path(__file__).with_name('inventory_preparation_context.txt' if jf_config.ITEM_ID_PREPARATION else 'item_id_context.txt').read_text()+'\nStatic source-backed base price catalogue:\n'+Path(__file__).with_name('item_id_spoilers.json').read_text())
 from .item_id_knowledge import extend_context
 SYSTEM=extend_context(SYSTEM)
 
@@ -39,9 +39,25 @@ class IdentificationExecutor(HaikuItems):
         return [p for p in super()._candidate_actions()
                 if p['action']=='read' and p.get('identify_target')]
 
+class PreparationExecutor(IdentificationExecutor):
+    ACTIONS=frozenset(('wear','wield','put_on','remove','take_off','read','quaff','eat'))
+    def _refuse(self,act,item,freeing_accessories=()):
+        if act not in self.ACTIONS:
+            return 'outside calm preparation authority'
+        if not item.is_unambiguous():
+            return 'preparation requires a known item type'
+        if act in ('wear','wield','put_on') and self._public_buc(item) not in ('uncursed','blessed'):
+            return 'new equipment requires publicly known noncursed BUC'
+        return HaikuItems._refuse(self,act,item,freeing_accessories)
+    def _candidate_actions(self):
+        return [p for p in HaikuItems._candidate_actions(self)
+                if p['action']in self.ACTIONS and '.'not in p.get('letter','')
+                and not (p['action']=='read' and self._peek(p['letter']).object.name=='identify'
+                         and not p.get('identify_target'))]
+
 class ItemIDAdvisor:
     def __init__(self,agent,client_factory=None):
-        self.agent=agent;self.executor=IdentificationExecutor(agent);self.client_factory=client_factory
+        self.agent=agent;self.executor=(PreparationExecutor(agent) if jf_config.ITEM_ID_PREPARATION else IdentificationExecutor(agent));self.client_factory=client_factory
         self.calls=0;self.opportunities=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.attempted_methods=set();self.observed_inventories=set()
         self.read_replan = False
     def _identify_stock(self):
@@ -88,7 +104,7 @@ class ItemIDAdvisor:
         if int(a.blstats.time)-self.last_turn<gap and not self.read_replan:return None
         # This route cannot silently run beside a broader model controller.
         if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return None
-        if a.in_atom_operation or not e._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=2:return None
+        if a.in_atom_operation or not e._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return None
         item_facts=facts(a);by_ref={f['ref']:f for f in item_facts}
         categories={nh.POTION_CLASS:'potion',nh.WAND_CLASS:'wand',nh.RING_CLASS:'ring',nh.AMULET_CLASS:'amulet',nh.SCROLL_CLASS:'scroll',nh.ARMOR_CLASS:'armor',nh.WEAPON_CLASS:'weapon',nh.TOOL_CLASS:'tool',nh.FOOD_CLASS:'food'}
         for item in a.inventory.items:
@@ -109,7 +125,9 @@ class ItemIDAdvisor:
         actions=[]
         for plan in e._candidate_actions():
             if '.'in plan.get('letter',''):continue # First version: main pack only.
-            if (plan['action']=='read' and plan.get('identify_target')in useful
+            if jf_config.ITEM_ID_PREPARATION and not plan.get('identify_target'):
+                actions.append(plan)
+            elif (plan['action']=='read' and plan.get('identify_target')in useful
                     and set(by_ref[plan['identify_target']]['missing'])-{'buc'}):actions.append(plan)
         actions.extend(self._methods())
         if not actions:return None
@@ -118,7 +136,8 @@ class ItemIDAdvisor:
         healing=any(f['class']=='potion'and f['known_type']in ('healing','extra healing','full healing')for f in item_facts)
         escape=any(f['class']in ('scroll','wand')and f['known_type']in ('teleportation','digging')and not f['known_empty']for f in item_facts)
         needs={'known_healing_potion_carried':healing,'known_escape_scroll_or_wand_carried':escape}
-        signature=digest({'items':item_facts,'actions':actions,'needs':needs})
+        signature=digest({'items':item_facts,'actions':actions,'needs':needs,
+                          **({'hunger':int(a.blstats.hunger_state)} if jf_config.ITEM_ID_PREPARATION else {})})
         if signature in self.seen:return None
         state=observation_state(a)
         if not state.get('available') or state.get('parsed_inventory_disagreements') or not state.get('normal_input'):return None
@@ -127,7 +146,7 @@ class ItemIDAdvisor:
         except ValueError as error:
             a.log('ITEM_ID refused native inventory: '+str(error))
             return None
-        packet={'scope':'item_identification_only_v1','snapshot_id':digest({'observation':state,'environment':environment}),
+        packet={'scope':'inventory_preparation_v1' if jf_config.ITEM_ID_PREPARATION else 'item_identification_only_v1','snapshot_id':digest({'observation':state,'environment':environment}),
                 'environment':environment,
                 'items':item_facts,'needs':needs,
                 'safety':{'hp':int(a.blstats.hitpoints),'hpmax':int(a.blstats.max_hitpoints),
@@ -203,6 +222,17 @@ class ItemIDAdvisor:
         native_inventory=context(self.agent)
         if native_inventory is not None:
             environment=dict(environment,native_inventory=native_inventory)
+        if jf_config.ITEM_ID_PREPARATION:
+            context=self.executor._strategic_context()
+            hunger=context.get('hunger_planning',{})
+            for key in ('minimum_reconsultation_gap_turns','maximum_reconsultation_gap_turns'):
+                hunger.pop(key,None)
+            for food in hunger.get('food',[]):
+                food.pop('nominal_coverage_at_minimum_reconsultation',None)
+            context['consultation_schedule']={'minimum_gap_turns':jf_config.ITEM_ID_MIN_GAP,
+                'future_calm_consultation_guaranteed':False}
+            context['recent_executor_outcomes']=getattr(self.executor,'_outcomes',[])[-4:]
+            environment=dict(environment,inventory_preparation=context)
         return environment
     def execute(self,result):
         if not result:return 0
@@ -211,7 +241,7 @@ class ItemIDAdvisor:
             environment=self._environment()
         except ValueError:
             return 0
-        if a.in_atom_operation or digest({'observation':observation_state(a),'environment':environment})!=p['snapshot_id']or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=2:return 0
+        if a.in_atom_operation or digest({'observation':observation_state(a),'environment':environment})!=p['snapshot_id']or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return 0
         if d['snapshot_id']!=p['snapshot_id']or d['choice']not in p['legal_actions']:return 0
         plan=p['legal_actions'][d['choice']]
         if plan['action']=='continue':return 0
