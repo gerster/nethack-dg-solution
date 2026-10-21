@@ -34,6 +34,14 @@ def enrich(packet):
         if ref in items:
             row['inventory_ref'] = ref
             row['target'] = dict(items[ref])
+        if action.get('identify_target') in items:
+            row['identification_subject'] = dict(items[action['identify_target']])
+            row['identify_target_role'] = 'Carried item whose identity/BUC/charges are to be learned; not the scroll to read.'
+            if action['action'] == 'read':
+                row['identify_scroll_to_read'] = dict(items[action['letter']])
+            elif action['action'] in ('quote_identify_target', 'buy_identify_target'):
+                row['identify_resource_role'] = ('A separately verified owned identify scroll, or the quoted shop scroll only after it is established as identify, paid for and acquired. No read letter is promised yet.')
+                row['subject_appearance_match_to_shop_object'] = 'Not established by this action; do not infer a match from identify_target.'
         if action['action']=='write':
             base = 14 if action['recipe']=='identify' else 16
             row['blank_paper']=dict(items[action['paper']])
