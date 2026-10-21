@@ -137,6 +137,7 @@ class InventoryItems:
 
                 # applying a bag mid-fight wasted turns during a dive (leocrotta death); defer it
                 if (item.is_possible_container() or (item.is_container() and self._recheck_containers)) and \
+                        self.agent.inventory.container_inspection_available(item) and \
                         not (getattr(getattr(getattr(self.agent, 'global_logic', None), 'dive', None), 'diving', False)
                              and self.agent.get_visible_monsters()):
                     self.agent.inventory.check_container_content(item)

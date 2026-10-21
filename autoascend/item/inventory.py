@@ -74,6 +74,7 @@ class Inventory:
         self.multi_container_squares = set()  # (dungeon, level, y, x) where #loot asks 'Loot which containers?'
         self._debt_pay_turn = -1               # SHOP_RULES: last debt payment attempt
         self._shk_low = {}                    # B17: level key -> shopkeeper pays 3/8 (True) or 1/2 (False)
+        self._container_inspection_unavailable = set()  # public carried-item states with no container menu
         self._container_failures = {}         # (dungeon, level, y, x) -> failed use_container attempts
         self.unreachable_items_until = {}     # (dungeon, level, y, x) -> turn: items at a pit bottom out of reach
         self._dig_stash = None                # SHOP_DROPDIG: (dungeon, level, y, x, turn dropped)
@@ -486,11 +487,20 @@ class Inventory:
             self.agent.step(A.Command.ESC)
             raise AgentPanic('several containers here')
 
+    def _container_inspection_key(self, item):
+        ref = self.items.get_letter(item) if item in self.items.all_items else None
+        return (ref, item.text, tuple(sorted(item.glyphs)), tuple(sorted(o.name for o in item.objs)))
+
+    def container_inspection_available(self, item):
+        return self._container_inspection_key(item) not in self._container_inspection_unavailable
+
     def check_container_content(self, item):
         assert item.is_possible_container() or item.is_container()
         assert item in self.items.all_items or item in self.items_below_me
 
         is_bag_of_tricks = False
+        no_container_menu = False
+        inspection_key = self._container_inspection_key(item)
         if item.content is not None:
             content = item.content
             content.reset()
@@ -498,7 +508,7 @@ class Inventory:
             content = ContainerContent()
 
         def gen():
-            nonlocal content, is_bag_of_tricks
+            nonlocal content, is_bag_of_tricks, no_container_menu
 
             if 'You carefully open ' in self.agent.single_message or 'You open ' in self.agent.single_message:
                 yield ' '
@@ -539,6 +549,13 @@ class Inventory:
             if 'cat' in self.agent.message and ' inside the box is ' in self.agent.message:
                 raise AgentPanic('encountered a cat in a box')
 
+            if item in self.items.all_items and not self.agent.single_popup and not any(self.agent._observation['misc']):
+                # apply.c:3629-3630/makemon.c:2275-2317: applying an
+                # unknown bag can finish without a contents menu. Silence
+                # does not reveal its type or prove it empty. Do not repeatedly
+                # apply the same public item state during inventory refresh.
+                no_container_menu = True
+                return
             assert self.agent.single_popup, (self.agent.single_message)
             if '\no - ' not in '\n'.join(self.agent.single_popup):
                 # ':' sometimes doesn't display items correctly if there's >= 22 items (the first page isn't shown)
@@ -610,6 +627,11 @@ class Inventory:
                     self.agent.step('n')
                 self.agent.step('y', gen())
 
+            if no_container_menu:
+                self._container_inspection_unavailable.add(inspection_key)
+                self.agent.log('CONTAINER carried inspection produced no menu; public state deferred, contents unknown')
+                return
+            self._container_inspection_unavailable.discard(inspection_key)
             if is_bag_of_tricks:
                 assert item.content is None
                 raise AgentPanic('bag of tricks bites')
