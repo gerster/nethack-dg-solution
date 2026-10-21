@@ -14,6 +14,7 @@ from typing import Any
 import nle.nethack as nh
 from autoascend import agent as autoascend_agent
 from autoascend import jf_config
+from autoascend.item_id_limits import DEEPSEEK_HANDOFF_TIMEOUT
 from autoascend import jf_log
 
 _ACTIONS = tuple(nh.ACTIONS)
@@ -42,7 +43,7 @@ def _configured_advisor_timeout():
     # advisor, but has its own enable/provider flags and fixed request timeout.
     if (getattr(jf_config, 'GEMINI_ITEM_ID', False)
             and getattr(jf_config, 'ITEM_ID_PROVIDER', None) == 'deepseek'):
-        return 90.0
+        return DEEPSEEK_HANDOFF_TIMEOUT
     value = getattr(jf_config, 'DEEPSEEK_TIMEOUT', None)
     return float(value) if _positive_finite(value) else None
 

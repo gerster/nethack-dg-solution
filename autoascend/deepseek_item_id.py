@@ -2,6 +2,7 @@
 import time
 import urllib.error
 from . import jf_config
+from .item_id_limits import DEEPSEEK_REQUEST_TIMEOUT, DEEPSEEK_MAX_COMPLETION_TOKENS
 from .deepseek_advisor import DeepSeekClient, DeepSeekError
 from .gemini_item_id import GeminiItemIDClient
 
@@ -13,8 +14,8 @@ class DeepSeekItemIDClient(DeepSeekClient):
         if self.model != 'deepseek/deepseek-v4.1-flash-1017':
             raise DeepSeekError('config')
         self.reasoning = 'high'
-        self.max_tokens = 32768
-        self.timeout = self.attempt_timeout = 180.
+        self.max_tokens = DEEPSEEK_MAX_COMPLETION_TOKENS
+        self.timeout = self.attempt_timeout = DEEPSEEK_REQUEST_TIMEOUT
         self.history_bytes = 100000
         self.request_info = {}
 

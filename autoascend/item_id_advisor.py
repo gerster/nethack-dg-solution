@@ -7,6 +7,7 @@ import hashlib,json,time
 from pathlib import Path
 import nle.nethack as nh
 from . import jf_config
+from .item_id_limits import DEEPSEEK_HANDOFF_TIMEOUT
 from .haiku_items import HaikuItems
 from .item.consultation import facts,observation_state
 from . import item_id_methods as methods
@@ -189,8 +190,8 @@ class ItemIDAdvisor:
         p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1;self.opportunities+=1
         self.read_replan = False
         self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))
-        started=time.monotonic()
-        timeout=90. if jf_config.ITEM_ID_PROVIDER=='deepseek' else 30.
+        started=time.monotonic();accepted=False
+        timeout=DEEPSEEK_HANDOFF_TIMEOUT if jf_config.ITEM_ID_PROVIDER=='deepseek' else 30.
         self.agent._advisor_request_deadline=started+timeout
         try:
             if self.client is None:
@@ -205,7 +206,7 @@ class ItemIDAdvisor:
             if set(decision)!={'snapshot_id','choice','reason'}:raise ValueError('Unexpected response fields')
             if decision['snapshot_id']!=p['snapshot_id']or not isinstance(decision['reason'],str):raise ValueError('Unbound response')
             if decision['choice']not in p['legal_actions']:raise ValueError('Unoffered action')
-            self.agent.log('ITEM_ID decision '+json.dumps(decision,sort_keys=True))
+            self.agent.log('ITEM_ID decision '+json.dumps(decision,sort_keys=True));accepted=True
             return {'proposal':proposal,'decision':decision}
         except Exception as exc:
             self.agent.log('ITEM_ID refusal '+type(exc).__name__)
@@ -218,6 +219,7 @@ class ItemIDAdvisor:
             self.agent._advisor_request_deadline=None
             self.agent._advisor_request_finished=finished
             self.agent._advisor_wait_seconds=float(getattr(self.agent,'_advisor_wait_seconds',0.))+min(finished-started,timeout+0.5)
+            self.agent.log('ITEM_ID timing '+json.dumps({'snapshot_id':p['snapshot_id'],'elapsed_seconds':round(finished-started,6),'handoff_timeout_seconds':timeout,'decision_returned':accepted,'provider':jf_config.ITEM_ID_PROVIDER},sort_keys=True))
     def _environment(self):
         environment=methods.context(self.agent)
         from .native_inventory_context import context
