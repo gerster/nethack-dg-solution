@@ -1470,13 +1470,14 @@ class Agent:
             added.append((y, x))
         return added
 
-    _PIT_IN = ('You are still in a pit', 'You dig a pit in the', 'You fall into a pit', 'You land on a set of sharp iron')
+    _PIT_IN = ('You are still in a pit', 'You dig a pit in the', 'You fall into a pit', 'You fall into your pit', 'You land on a set of sharp iron')
 
     def _update_pit_state(self):
         """PIT_AWARE_FIGHT: where we last were in a pit (trap.c climb_pit: only move attempts get us out)."""
         here = (*self.current_level().key(), self.blstats.y, self.blstats.x)
         msg = self.message
-        if 'You crawl to the edge of the pit' in msg:
+        if any(text in msg for text in ('You crawl to the edge of the pit',
+                'You climb from the pit', 'You fly from the pit', 'You escape your pit')):
             self._in_pit_at = None
         elif any(s in msg for s in self._PIT_IN):
             self._in_pit_at = here
