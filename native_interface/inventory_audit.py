@@ -45,10 +45,20 @@ class Audit:
                 stream.write(json.dumps({'frame':self.frames,'action':None if action is None else int(action),
                     'public_sha256':self.history.hexdigest(),'actions_sha256':self.actions.hexdigest(),
                     'terminal':bool(terminal)},separators=(',',':'))+'\n')
-        if directory and (terminal or self.frames%1000==0):
-            path=Path(directory)/f'native-inventory-audit-{os.getpid()}.json'
-            packet={'frames':self.frames,'row_checks':self.row_checks,'unavailable':self.unavailable,'terminal':bool(terminal),'public_history_sha256':self.history.hexdigest(),'actions_sha256':self.actions.hexdigest(),'live_public_history_sha256':self.live_history.hexdigest(),'field_history_sha256':{key:value.hexdigest() for key,value in self.fields.items()}}
+        if directory and (terminal or self.frames == 1 or self.frames%1000==0):
+            path=Path(directory)/f'native-inventory-audit-{os.getpid()}-{self.game_serial}.json'
+            latest=Path(directory)/f'native-inventory-audit-{os.getpid()}.json'
+            packet={'schema':2,'session':self.session,'game_serial':self.game_serial,
+                    'audit_path':str(path),'terminal_observation_path':str(path.with_suffix('.npz')) if terminal else None,
+                    'prefix_path':str(self.prefix_path) if self.prefix_path is not None else None,'frames':self.frames,'row_checks':self.row_checks,'unavailable':self.unavailable,'terminal':bool(terminal),'public_history_sha256':self.history.hexdigest(),'actions_sha256':self.actions.hexdigest(),'live_public_history_sha256':self.live_history.hexdigest(),'field_history_sha256':{key:value.hexdigest() for key,value in self.fields.items()}}
             if terminal:
                 import numpy as np
                 np.savez_compressed(path.with_suffix('.npz'),**{k:v for k,v in observation.items() if not k.startswith('public_native_')})
-            temporary=path.with_suffix('.tmp');temporary.write_text(json.dumps(packet)+'\n');temporary.replace(path)
+                # Keep the old latest-worker name for existing single-game readers.
+                # Copy bytes: a hard link would let a later reset truncate the archive.
+                import shutil
+                shutil.copyfile(path.with_suffix('.npz'), latest.with_suffix('.npz'))
+            payload=json.dumps(packet)+'\n'
+            for destination in (path, latest):
+                temporary=destination.with_suffix('.tmp')
+                temporary.write_text(payload);temporary.replace(destination)
