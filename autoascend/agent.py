@@ -4540,8 +4540,13 @@ class Agent:
         if not jf_config.UNBOX:
             yield False
         level = self.current_level()
-        here = (*level.key(), self.blstats.y, self.blstats.x)
-        if int((self.bfs() != -1).sum()) > 1:
+        component = tuple(zip(*((self.bfs() != -1).nonzero())))
+        soko = level.dungeon_number == Level.SOKOBAN
+        # Recorded two-square pocket alternated search targets across an own pit.
+        # Bind the wait to the component, not the current square. Keep the
+        # existing Sokoban solver/recovery boundary unchanged.
+        here = (*level.key(), component)
+        if len(component) > (1 if soko else 2):
             self._unbox_since = None
             yield False
         since = getattr(self, '_unbox_since', None)
@@ -4558,13 +4563,40 @@ class Agent:
             yield False
         self._unbox_now = False
         y0, x0 = self.blstats.y, self.blstats.x
-        soko = level.dungeon_number == Level.SOKOBAN
-        boulders = [(y, x) for y, x in self.neighbors(y0, x0, shuffle=False)
-                    if self.glyphs[y, x] in G.BOULDER and (not soko or y == y0 or x == x0)]
+        stance = (y0, x0)
+        if len(component) == 2:
+            # Prefer an observed free destination outside the pocket. Native
+            # moverock still owns legality (hack.c:105-156); a monster or a
+            # changed square can refuse the push. Never infer unseen terrain.
+            exits = []
+            for sy, sx in component:
+                for by, bx in self.neighbors(sy, sx, shuffle=False):
+                    dy, dx = 2 * by - sy, 2 * bx - sx
+                    if (self.glyphs[by, bx] in G.BOULDER
+                            and 0 <= dy < level.objects.shape[0]
+                            and 0 <= dx < level.objects.shape[1]
+                            and level.walkable[dy, dx]
+                            and self.glyphs[dy, dx] not in G.BOULDER
+                            and (dy, dx) not in component):
+                        exits.append((int(self.bfs()[sy, sx]), (sy, sx), (by, bx)))
+            if not exits:
+                yield False
+            _, stance, boundary = min(exits)
+            boulders = [boundary]
+        else:
+            boulders = [(y, x) for y, x in self.neighbors(y0, x0, shuffle=False)
+                        if self.glyphs[y, x] in G.BOULDER and (not soko or y == y0 or x == x0)]
         if not boulders:
             yield False
         yield True
         self._unbox_since = (here, self.blstats.time)   # one round per 100 turns
+        if stance != (y0, x0):
+            self.go_to(*stance)
+            if (self.blstats.y, self.blstats.x) != stance or self.current_level() is not level:
+                return
+            y0, x0 = stance
+        if any(self.glyphs[y, x] not in G.BOULDER for y, x in boulders):
+            return
         if soko and jf_config.SOKO_RECOVER:
             # (bug fix 2026-09-29) boxed in on a Sokoban level is just a board position: the whole-board solver plans
             # from here. dev27rec s10283: UNBOX pushed one boulder blind and broke another (Luck -1), the level was
