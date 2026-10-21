@@ -1487,6 +1487,34 @@ class Agent:
     def in_pit(self):
         return getattr(self, '_in_pit_at', None) == (*self.current_level().key(), self.blstats.y, self.blstats.x)
 
+    _WEB_OUT = ('You disentangle yourself.', 'Sting cuts through the web!',
+                'You tear through a web!', 'You tear through your web!',
+                'You flow through a spider web.', 'You flow through your spider web.',
+                'You are no longer stuck in the web.', 'You orient yourself on the web.')
+
+    def _update_web_state(self):
+        """Public position-bound holding evidence, not native utrap state.
+
+        trap.c:1312-1394 announces entry; hack.c:1234-1255 announces escape
+        but Norep may suppress repeated failed struggles.
+        """
+        here = (*self.current_level().key(), self.blstats.y, self.blstats.x)
+        message = self.message
+        if any(text in message for text in self._WEB_OUT) or 'A web bursts into flames!' in message:
+            # zap.c:4438-4447 can destroy the holding web. Its unlocated
+            # message could also refer to another web: drop cached evidence,
+            # but do not treat it as a stationary-move success response.
+            # polyself.c:833-845 supplies the personal escape messages above.
+            self._web_at = None
+        elif ('You are stuck to the web.' in message or re.search(
+                r'You (?:stumble into|float into|are caught by) (?:a|your) spider web!', message)):
+            self._web_at = here
+        elif getattr(self, '_web_at', None) is not None and self._web_at != here:
+            self._web_at = None
+
+    def in_web(self):
+        return getattr(self, '_web_at', None) == (*self.current_level().key(), self.blstats.y, self.blstats.x)
+
     def _update_beartrap_state(self):
         """BEARTRAP_ESCAPE: where we are held by a bear trap (trap.c: utrap = rn1(4, 4))."""
         here = (*self.current_level().key(), self.blstats.y, self.blstats.x)
@@ -1641,6 +1669,7 @@ class Agent:
             self._update_level_sessile(level)
         if jf_config.PIT_AWARE_FIGHT:
             self._update_pit_state()
+        self._update_web_state()
         if jf_config.BEARTRAP_ESCAPE:
             self._update_beartrap_state()
         # (2026-10-10) ANGRY_SHK_AVOID: 'You hear someone cursing shoplifters' = an angry shopkeeper on this level (here
@@ -2938,6 +2967,7 @@ class Agent:
         else:
             from_y, from_x = self.blstats.y, self.blstats.x
             was_in_pit = self.in_pit()
+            was_in_web = self.in_web()
             self.direction(dir)
 
             # hack.c:1227-1233: climbing consumes movement without displacement,
@@ -2953,6 +2983,14 @@ class Agent:
                     was_in_pit or pit_response):
                 self.log(f'MOVE pit climb without displacement: re-plan from current square; '
                          f'prior_known={was_in_pit} ambient={bool(self.message and not pit_response)} '
+                         f'msg={self.message[:80]!r}')
+                return False
+
+            web_response = ('You are stuck to the web.' in self.message or
+                            any(text in self.message for text in self._WEB_OUT))
+            if (self.blstats.y, self.blstats.x) == (from_y, from_x) and (was_in_web or web_response):
+                self.log(f'MOVE web struggle without displacement: re-plan from current square; '
+                         f'prior_known={was_in_web} other_message={bool(self.message and not web_response)} '
                          f'msg={self.message[:80]!r}')
                 return False
 
