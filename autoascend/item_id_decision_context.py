@@ -34,6 +34,10 @@ def enrich(packet):
         if ref in items:
             row['inventory_ref'] = ref
             row['target'] = dict(items[ref])
+        if action['action']=='dip' and action.get('water')in items:
+            row['holy_water_reagent']=dict(items[action['water']])
+            row['expected_target_buc']='uncursed'if items.get(ref,{}).get('public_buc')=='cursed'else'blessed'
+            row['reagent_cost']='one potion of holy water if successful; stack target may be affected'
         if action['action']=='take_off':
             matches=[i for i in packet['environment'].get('inventory_preparation',{}).get('public_armor_comparisons',[])if i['ref']==ref and i.get('worn')]
             if len(matches)==1 and 'removal_effect'in matches[0]:row['armor_removal_effect']=dict(matches[0]['removal_effect'])

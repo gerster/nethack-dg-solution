@@ -15,6 +15,14 @@ def validate_messages(messages, system):
                 and (p.get('environment',{}).get('ground_acquisition')or{}).get('pickup_safe')is True
                 and set(action)=={'action','ground_ref','count'}and type(action['count'])is int and 1<=action['count']<=10
                 and any(i['ground_ref']==action['ground_ref']and action['count']<=i['max_count']for i in (p.get('environment',{}).get('ground_acquisition')or{}).get('items',[]))):continue
+        if (preparation and action.get('action')=='dip'
+                and set(action)=={'action','letter','water'}
+                and action['letter']in items and action['water']in items
+                and action['letter']!=action['water']
+                and items[action['letter']].get('known_type')is not None
+                and items[action['letter']].get('public_buc')in ('uncursed','cursed')
+                and items[action['water']].get('known_type')=='water'
+                and items[action['water']].get('public_buc')=='blessed'):continue
         if preparation and action.get('action')in ('wear','wield','put_on','remove','take_off','read','quaff','eat'):
             allowed={'action','letter'}
             if action['action']=='eat':allowed.add('units')
