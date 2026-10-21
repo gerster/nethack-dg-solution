@@ -274,6 +274,9 @@ class ItemIDAdvisor:
             if local:
                 if ground_pickup:
                     outcome=ground.execute(a,plan);did=int(bool(outcome and outcome['verified_inventory_result']))
+                    # The next planner sees observed acquisition, not just its previous intention.
+                    if outcome:
+                        e._outcomes=(getattr(e,'_outcomes',[])+[dict(outcome,t=int(a.blstats.time))])[-4:]
                     a.log('ITEM_ID ground_outcome '+json.dumps(outcome,sort_keys=True))
                 elif plan['action']=='quote_identify_target':did=int(acquire.quote_identify(a,plan,e))
                 else:did=int(acquire.execute(a,plan,e)if plan['action']=='buy_identify_target'else methods.execute(a,plan))
@@ -302,6 +305,12 @@ class ItemIDAdvisor:
             a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':([outcome]if ground_pickup and outcome else [])if local else [o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
             return did
         except Exception as exc:
+            if ground_pickup:
+                # A refresh can be preempted before pickup; never infer acquisition from a choice.
+                e._outcomes=(getattr(e,'_outcomes',[])+[dict(action='pickup_ground',
+                    status='interrupted',error_type=type(exc).__name__,
+                    count_requested=plan['count'],count_observed=None,
+                    verified_inventory_result=None,t=int(a.blstats.time))])[-4:]
             a.log('ITEM_ID execution interrupted '+type(exc).__name__)
             raise
         finally:a._haiku_item_transaction=previous
