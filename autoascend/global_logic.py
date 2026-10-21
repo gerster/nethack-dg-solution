@@ -5325,6 +5325,7 @@ class GlobalLogic:
             self.agent.search()
         while 1:
             explore_stairs_condition = lambda: False
+            rust_exit_epoch = getattr(self.agent, '_rust_exit_epoch', 0)
             restart = lambda: False   # ends the current strategy without finishing the milestone
             if self.milestone == Milestone.BE_ON_FIRST_LEVEL and self._pick_trip_active():
                 # PICK_TRIP_XL: a detour from the grind to the Mines for a dwarf's pick-axe, then back to
@@ -5576,7 +5577,8 @@ class GlobalLogic:
                 .preempt(self.agent, [
                     self.agent.exploration.explore_stairs(go_to_strategy, all=True).condition(explore_stairs_condition),
                 ])
-                .until(self.agent, lambda: condition() or restart())
+                .until(self.agent, lambda: condition() or restart() or
+                       getattr(self.agent, '_rust_exit_epoch', 0) != rust_exit_epoch)
             ).run()
 
     @Strategy.wrap
@@ -5717,6 +5719,7 @@ class GlobalLogic:
                 # boxed in by diagonal squeezes while carrying > 600 (jf_config.UNSQUEEZE)
                 self.agent.unsqueeze(),
                 self.agent.unbox_boulders(),
+                self.agent.recover_rust_exit(),
                 self.agent.soko_exit_break(),
                 self.agent.gas_escape(),
                 self.agent.unstick_blindfold(),

@@ -3260,7 +3260,8 @@ class Agent:
         )
         signature = (level.key(), int(y), int(x), self.inventory.items.total_weight,
                      self.inventory.items.gloves is None, self._last_turn,
-                     self._allow_walking_through_traps_turn, routing_memory,
+                     self._allow_walking_through_traps_turn,
+                     getattr(self, '_rust_exit_permission', None), routing_memory,
                      *(array.tobytes() for array in (self.glyphs, level.walkable, level.objects,
                        level.forbidden, level.forbidden_until, level.petrify_until, level.intact_doors,
                        self.monster_tracker.peaceful_monster_mask)))
@@ -3309,6 +3310,9 @@ class Agent:
                 elif (hy, hx) != (y, x):
                     walkable[hy, hx] = False
 
+        from .rust_exit_recovery import permitted_cell
+        rust_cell = permitted_cell(self, level)
+        rust_was_walkable = bool(walkable[rust_cell]) if rust_cell is not None else False
         if self._last_turn - self._allow_walking_through_traps_turn > 50:
             walkable &= ~utils.isin(level.objects, G.TRAPS)
         elif jf_config.SAFE_TRAP_WALK:
@@ -3319,6 +3323,11 @@ class Agent:
             exits_ok = dive.diving and not (jf_config.CLIMB_NO_FALL and dive.climbing())
             walkable &= ~utils.isin(level.objects, self.UNSAFE_TRAPS if exits_ok
                                     else self.UNSAFE_TRAPS | self.LEVEL_EXIT_TRAPS)
+
+        # A bounded recovery can admit one necessary rust-trap tile, never
+        # another trap type or foreign level. Preserve all other path masks.
+        if rust_cell is not None:
+            walkable[rust_cell] = rust_was_walkable
 
         # a shopkeeper blocks the door to anyone carrying a pick-axe or mattock ('Will you please leave
         # your pick-axe outside?'): walking to the goods (check_items) looped at shop doors for 3000-16000
@@ -4612,6 +4621,16 @@ class Agent:
         walkable[boulders & (level.shop | level.shop_interior)] = False
         from .boulder_recovery import exit_obstruction
         return exit_obstruction(component, exits, walkable, boulders)
+
+    @Strategy.wrap
+    def recover_rust_exit(self):
+        from .rust_exit_recovery import plan, execute
+        proposal = plan(self)
+        if proposal is None:
+            yield False
+            return
+        yield True
+        return execute(self, proposal)
 
     @utils.debug_log('unbox_boulders')
     @Strategy.wrap

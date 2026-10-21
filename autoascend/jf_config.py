@@ -330,6 +330,7 @@ VALLEY_FIGHT_STALL_TURNS = 25
 # enters polymorph/fire/sleeping gas/magic/anti-magic/rust traps, nor trap doors/holes/level teleporters in the tour
 # ON (train 2): robustness b2 guard; +0.14 over the 2 games it fired in (b1)
 SAFE_TRAP_WALK = True
+RUST_EXIT_RECOVERY = False  # bounded selected-tile recovery; native/full-game gates first
 # exploration with nothing left but searching, while unexplored ground lies beyond a known trap: walk through
 # (the safe kinds of) traps at once instead of after ~80 visits' worth of searching one square
 # ON (train 2): robustness b2 guard (dive only, after TRAP_RESORT_MIN_TURNS on the level)
