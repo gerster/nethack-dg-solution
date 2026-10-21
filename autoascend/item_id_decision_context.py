@@ -34,6 +34,9 @@ def enrich(packet):
         if ref in items:
             row['inventory_ref'] = ref
             row['target'] = dict(items[ref])
+        if action['action']=='take_off':
+            matches=[i for i in packet['environment'].get('inventory_preparation',{}).get('public_armor_comparisons',[])if i['ref']==ref and i.get('worn')]
+            if len(matches)==1 and 'removal_effect'in matches[0]:row['armor_removal_effect']=dict(matches[0]['removal_effect'])
         if action['action']=='pickup_ground':
             matches=[i for i in (packet['environment'].get('ground_acquisition')or{}).get('items',[])if i['ground_ref']==action['ground_ref']]
             if len(matches)==1:row['ground_target']=dict(matches[0])

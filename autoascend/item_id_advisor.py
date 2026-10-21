@@ -227,7 +227,8 @@ class ItemIDAdvisor:
         if native_inventory is not None:
             environment=dict(environment,native_inventory=native_inventory)
         if jf_config.ITEM_ID_PREPARATION:
-            context=self.executor._strategic_context()
+            from .item_id_armor_context import enrich as armor_context
+            context=armor_context(self.agent,self.executor._strategic_context())
             hunger=context.get('hunger_planning',{})
             for key in ('minimum_reconsultation_gap_turns','maximum_reconsultation_gap_turns'):
                 hunger.pop(key,None)
