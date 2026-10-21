@@ -2096,7 +2096,6 @@ class Inventory:
     @utils.debug_log('inventory.check_containers')
     @Strategy.wrap
     def check_containers(self):
-        yielded = False
         # a welded two-hander (a cursed dwarvish mattock the dive dug with) leaves no free hand for
         # #untrap or #loot: 450 'Your hands seem to be too busy' panics in the s10-s13 runs
         main = self.items.main_hand
@@ -2106,19 +2105,32 @@ class Inventory:
             yield False
         bl = self.agent.blstats
         hurt = bl.hitpoints < max(15, bl.max_hitpoints // 2)
+
+        def needs_inspection(item):
+            locked = item.is_container() and item.content.locked
+            if not (item.is_possible_container() or
+                    (locked and self._container_opening_tool(item) is not None)):
+                return False
+            # Preserve the existing low-HP bag-of-tricks refusal.
+            return not (hurt and any(o.name == 'bag of tricks' for o in item.objs))
+
+        if not any(needs_inspection(item) for item in self.items_below_me):
+            yield False
+            return
+        yield True
+        # A movement message can describe a pile that is no longer at the
+        # final player position. LOOK binds the floor to this square before
+        # #untrap/#loot (invent.c:3369-3377; trap.c:4411-4420,4509-4516).
+        # Keep BLIND_NO_LOOK/petrification and position-change guards intact.
+        self.get_items_below_me()
+        self.agent.log('CONTAINER floor inspection refreshed: '
+                       f'{sum(needs_inspection(item) for item in self.items_below_me)} candidate(s)')
         for item in list(self.agent.inventory.items_below_me):
             # checking one container re-reads the pile: a later item of the old list is stale (25 asserts in disc12)
             if item not in self.agent.inventory.items_below_me:
                 continue
             locked = item.is_container() and item.content.locked
-            if item.is_possible_container() or (locked and self._container_opening_tool(item) is not None):
-                # an unidentified bag may be a bag of tricks: 'It develops a huge set of teeth and bites
-                # you!' (d10) killed an XL1 that had just prayed out of a bear trap
-                if hurt and any(o.name == 'bag of tricks' for o in item.objs):
-                    continue
-                if not yielded:
-                    yielded = True
-                    yield True
+            if needs_inspection(item):
                 if item.is_chest() and not (item.is_unambiguous() and item.object.name == 'ice box'):
                     fail_msg = self.agent.untrap_container_below_me()
                     if fail_msg is not None and check_if_triggered_container_trap(fail_msg):
@@ -2132,8 +2144,6 @@ class Inventory:
                 # trap-checked floor box, then read actual contents only on success.
                 if item.content is not None and item.content.locked and self._unlock_known_container(item):
                     self.check_container_content(item)
-        if not yielded:
-            yield False
 
     # jf: buying food. AutoAscend never shopped, but a hunger prayer costs the prayer an HP emergency needs
     # (33 of 37 tour deaths came under 1000 turns after the last prayer; 14 of them fainting) and fails
