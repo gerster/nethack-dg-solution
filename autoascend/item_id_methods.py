@@ -12,6 +12,23 @@ from .item.knowledge_ui import read_public_buc
 from . import jf_config
 
 
+def wand_probe_knowledge(a):
+    """Bind public probe memory to current refs; no identity/charge inference."""
+    tested = a.inventory.item_manager._already_engraved_glyphs
+    rows = []
+    for item in a.inventory.items:
+        if item.category != nh.WAND_CLASS:
+            continue
+        ref = a.inventory.items.get_letter(item)
+        if not ref:
+            continue
+        rows.append({'ref': ref, 'appearance_glyphs': list(map(int, item.glyphs)),
+                     'previously_engrave_tested': len(item.glyphs) == 1 and item.glyphs[0] in tested,
+                     'current_possible_types': sorted({obj.name for obj in item.objs}),
+                     'limits': 'Public appearance-level probe memory only; not charge counts or proof of a remaining charge. A prior test can leave multiple possible types.'})
+    return rows
+
+
 def context(a):
     inv=a.inventory;im=inv.item_manager;lv=a.current_level();y,x=int(a.blstats.y),int(a.blstats.x)
     result = {'level':list(map(int,lv.key())), 'position_yx':[y,x],
@@ -26,7 +43,8 @@ def context(a):
             'known_shop_quotes':[dict(position_yx=[int(y),int(x)],**value)
                 for (level,y,x),value in inv.__dict__.get('_shop_quotes',{}).items() if level==lv.key()],
             'price_ranges':{str(g):list(v)for g,v in im._glyph_to_price_range.items()},
-            'tested_wand_appearances':sorted(map(int,im._already_engraved_glyphs))}
+            'tested_wand_appearances':sorted(map(int,im._already_engraved_glyphs)),
+            'wand_probe_knowledge':wand_probe_knowledge(a)}
     if jf_config.ITEM_ID_QUOTE_PATH_CONTEXT:
         from .item_id_quote_paths import describe
         result['quote_paths'] = describe(a,result['nearby_shop_objects'])
