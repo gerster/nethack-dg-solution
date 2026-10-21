@@ -254,6 +254,9 @@ class ItemIDAdvisor:
         finally:a._haiku_item_transaction=previous
 
 def make_client():
+    if jf_config.ITEM_ID_PROVIDER == 'anthropic':
+        from .anthropic_item_id import AnthropicItemIDClient
+        return AnthropicItemIDClient()
     if jf_config.ITEM_ID_PROVIDER == 'deepseek':
         from .deepseek_item_id import DeepSeekItemIDClient
         client=DeepSeekItemIDClient()

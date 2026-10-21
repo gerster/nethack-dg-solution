@@ -889,7 +889,7 @@ LOCAL_BOUNDARY_MODEL = ""  # provisional exact-context local model, opt-in
 # Identification-only Gemini path: default off, independent of broad advisors.
 GEMINI_ITEM_ID = False
 ITEM_ID_OBSERVE = False  # independent public observation control; match across advisor experiment arms
-ITEM_ID_PROVIDER = 'gemini'  # explicit opt-in alternative: deepseek
+ITEM_ID_PROVIDER = 'gemini'  # legacy default, disabled; approved explicit route: anthropic/claude-haiku-5-5
 ITEM_ID_DEEPSEEK_ROUTE = 'auto'  # same-model failover across verified privacy-compatible providers
 ITEM_ID_MODEL = 'google/gemini-3.8-flash'
 ITEM_ID_MAX_CALLS = 20  # hard maximum accepted by gate: 200 consultations/game
