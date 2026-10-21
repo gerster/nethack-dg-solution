@@ -2947,7 +2947,7 @@ class Agent:
             if (self.blstats.y, self.blstats.x) == (from_y, from_x) and (
                     (was_in_pit and not self.message) or
                     (pit_response and int(self.blstats.time) > before_move_turn)):
-                self.log('MOVE pit climb without displacement: re-plan from current square')
+                self.log(f'MOVE pit climb without displacement: re-plan from current square; prior_known={was_in_pit}')
                 return False
 
             if self.blstats.y != expected_y or self.blstats.x != expected_x:

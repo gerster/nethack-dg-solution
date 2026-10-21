@@ -399,6 +399,8 @@ class Inventory:
 
         below = container in self.items_below_me and container not in self.items.all_items
         try:
+            if below and items_to_take:
+                items_to_take = self._refresh_floor_container_targets(container, items_to_take)
             self._use_container_steps(container, gen)
         except AgentPanic:
             # CONTAINER_LOOP_FIX: a floor container whose take-out menu never matches our record ('no popup, but
@@ -414,6 +416,34 @@ class Inventory:
         for item in chain(self.items.all_items, self.items_below_me):
             if item.is_container() and item.container_id == container.container_id:
                 self.check_container_content(item)
+
+    def _refresh_floor_container_targets(self, container, requested):
+        """Rebind cached floor contents to a fresh public take-out listing.
+
+        objnam.c renders global type discoveries in container menus too; the
+        cached Item.text is not an object identifier. Never choose an ambiguous
+        spare when the observed binding no longer identifies one item.
+        """
+        self.check_container_content(container)
+        current = list(container.content.items)
+        bound = []
+        for old in requested:
+            candidates = [new for new in current
+                if old.category == new.category
+                and set(old.glyphs).intersection(new.glyphs)
+                and set(old.objs).intersection(new.objs)
+                and old.count == new.count and old.shop_status == new.shop_status
+                and old.naming == new.naming and old.comment == new.comment
+                and (old.modifier is None or old.modifier == new.modifier)
+                and (not old.uses or old.uses == new.uses)
+                and (not getattr(old, 'buc_seen', False) or
+                     (getattr(new, 'buc_seen', False) and old.status == new.status))]
+            if len(candidates) != 1:
+                raise AgentPanic('container target changed or ambiguous after public refresh; replan')
+            self.agent.log(f'CONTAINER floor target refreshed {old.text!r} -> {candidates[0].text!r}')
+            bound.append(candidates[0])
+            current.remove(candidates[0])
+        return bound
 
     def _use_container_steps(self, container, gen):
         with self.agent.atom_operation():
