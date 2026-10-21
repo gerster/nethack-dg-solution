@@ -11,6 +11,10 @@ def validate_messages(messages, system):
     items={item['ref']:item for item in p['items']}
     for action in p['legal_actions'].values():
         if action=={'action':'continue'}:continue
+        if (preparation and jf_config.ITEM_ID_GROUND_PICKUP is True and action.get('action')=='pickup_ground'
+                and (p.get('environment',{}).get('ground_acquisition')or{}).get('pickup_safe')is True
+                and set(action)=={'action','ground_ref','count'}and type(action['count'])is int and 1<=action['count']<=10
+                and any(i['ground_ref']==action['ground_ref']and action['count']<=i['max_count']for i in (p.get('environment',{}).get('ground_acquisition')or{}).get('items',[]))):continue
         if preparation and action.get('action')in ('wear','wield','put_on','remove','take_off','read','quaff','eat'):
             allowed={'action','letter'}
             if action['action']=='eat':allowed.add('units')

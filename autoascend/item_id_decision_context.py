@@ -34,6 +34,9 @@ def enrich(packet):
         if ref in items:
             row['inventory_ref'] = ref
             row['target'] = dict(items[ref])
+        if action['action']=='pickup_ground':
+            matches=[i for i in (packet['environment'].get('ground_acquisition')or{}).get('items',[])if i['ground_ref']==action['ground_ref']]
+            if len(matches)==1:row['ground_target']=dict(matches[0])
         if action['action'] in ('quote_shop_item', 'quote_identify_target'):
             matches = [o for o in packet['environment'].get('nearby_shop_objects', [])
                        if o['position_yx'] == [action['y'], action['x']]
