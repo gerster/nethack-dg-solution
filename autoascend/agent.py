@@ -3179,7 +3179,7 @@ class Agent:
 
         return ret
 
-    def bfs(self, y=None, x=None, force_squeeze=False):
+    def bfs(self, y=None, x=None, force_squeeze=False, *, _allow_boulders=False):
         if y is None:
             y = self.blstats.y
         if x is None:
@@ -3204,7 +3204,7 @@ class Agent:
                      *(array.tobytes() for array in (self.glyphs, level.walkable, level.objects,
                        level.forbidden, level.forbidden_until, level.petrify_until, level.intact_doors,
                        self.monster_tracker.peaceful_monster_mask)))
-        if not force_squeeze and self.last_bfs_step == self.step_count and y == self.blstats.y and \
+        if not force_squeeze and not _allow_boulders and self.last_bfs_step == self.step_count and y == self.blstats.y and \
                 x == self.blstats.x and signature == getattr(self, '_last_bfs_signature', None) and \
                 hasattr(self, '_last_bfs_walkable'):
             # A query from another origin replaces the working masks. Restore
@@ -3227,6 +3227,8 @@ class Agent:
         boulders = utils.isin(self.glyphs, G.BOULDER)
         if os.environ.get("JF_SOKO_GUARD") == "1" and level.dungeon_number == Level.SOKOBAN:
             boulders = boulders | self.global_logic.soko_boulders()   # remembered under monsters
+        if _allow_boulders:
+            boulders = np.zeros_like(boulders)
         walkable = level.walkable & ~boulders & \
                    ~self.monster_tracker.peaceful_monster_mask & \
                    ~level.forbidden
@@ -3311,7 +3313,7 @@ class Agent:
                         can_squeeze=can_squeeze,
                         )
 
-        if y == self.blstats.y and x == self.blstats.x and not force_squeeze:
+        if y == self.blstats.y and x == self.blstats.x and not force_squeeze and not _allow_boulders:
             self.last_bfs_dis = dis
             self.last_bfs_step = self.step_count
             self._last_bfs_signature = signature
@@ -4530,6 +4532,27 @@ class Agent:
             worn.status = Item.CURSED
             self.log(f'UNSTICK {worn.text!r} is cursed')
 
+    def _boulder_exit_obstruction(self, component):
+        """Use the existing public route guards, relaxing boulders only."""
+        level = self.current_level()
+        if level.dungeon_number == Level.SOKOBAN:
+            return None
+        exits = set(level.get_stairs(all=True)) - set(component)
+        boulders = utils.isin(self.glyphs, G.BOULDER)
+        if not exits or not boulders.any():
+            return None
+        try:
+            self.bfs(_allow_boulders=True)
+            walkable = self._bfs_walkable.copy()
+        finally:
+            # The hypothetical query must not leave routing masks paired with
+            # the normal cached distance map. Normal bfs restores that cache.
+            self.bfs()
+        # Never plan destructive recovery through shop merchandise.
+        walkable[boulders & (level.shop | level.shop_interior)] = False
+        from .boulder_recovery import exit_obstruction
+        return exit_obstruction(component, exits, walkable, boulders)
+
     @utils.debug_log('unbox_boulders')
     @Strategy.wrap
     def unbox_boulders(self):
@@ -4546,7 +4569,8 @@ class Agent:
         # Bind the wait to the component, not the current square. Keep the
         # existing Sokoban solver/recovery boundary unchanged.
         here = (*level.key(), component)
-        if len(component) > (1 if soko else 2):
+        exit_plan = None if soko else self._boulder_exit_obstruction(component)
+        if (soko and len(component) > 1) or (len(component) > 2 and exit_plan is None):
             self._unbox_since = None
             yield False
         since = getattr(self, '_unbox_since', None)
@@ -4564,7 +4588,10 @@ class Agent:
         self._unbox_now = False
         y0, x0 = self.blstats.y, self.blstats.x
         stance = (y0, x0)
-        if len(component) == 2:
+        if exit_plan is not None:
+            stance = exit_plan['stance']
+            boulders = [exit_plan['boulder']]
+        elif len(component) == 2:
             # Prefer an observed free destination outside the pocket. Native
             # moverock still owns legality (hack.c:105-156); a monster or a
             # changed square can refuse the push. Never infer unseen terrain.
@@ -4597,6 +4624,9 @@ class Agent:
             y0, x0 = stance
         if any(self.glyphs[y, x] not in G.BOULDER for y, x in boulders):
             return
+        if exit_plan is not None:
+            self.log(f'UNBOX restoring known exit {exit_plan["exit"]}: '
+                     f'{exit_plan["obstruction_count"]} public boulder obstruction(s)')
         if soko and jf_config.SOKO_RECOVER:
             # (bug fix 2026-09-29) boxed in on a Sokoban level is just a board position: the whole-board solver plans
             # from here. dev27rec s10283: UNBOX pushed one boulder blind and broke another (Luck -1), the level was
