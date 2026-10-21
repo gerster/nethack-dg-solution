@@ -66,6 +66,11 @@ def enrich(packet):
                 candidates = matches[0]['possible_types']
                 row['quoted_object_possible_types'] = list(candidates)
                 row['identify_in_quoted_object_candidates'] = 'identify' in candidates
+                same = matches[0].get('same_public_appearance_inventory_refs')
+                if same is not None:
+                    row['same_public_appearance_inventory_refs'] = list(same)
+                    if action.get('identify_target') in items:
+                        row['subject_appearance_match_to_shop_object'] = ('Same observed appearance; subject still is not the read resource.' if action['identify_target'] in same else 'Different observed appearance.')
         view[key] = row
     packet['decision_context'] = {'source': 'supplied_player_public_fields_only',
                                   'actions': view}

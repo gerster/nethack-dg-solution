@@ -29,6 +29,31 @@ def wand_probe_knowledge(a):
     return rows
 
 
+def public_appearance_refs(a, glyph):
+    """Compare public shuffled glyphs, never object identity.
+
+    NLE win/rl/winrl.cc:77-87,458,473 uses the same appearance mapping.
+    None is unavailable/stale; [] is no matching observed main-pack item.
+    """
+    if a.character.prop.blind or a.character.prop.hallu:
+        return None
+    observation = getattr(a, '_observation', None)
+    if observation is None or not all(k in observation for k in ('inv_letters', 'inv_glyphs', 'inv_strs')):
+        return None
+    parsed = {a.inventory.items.get_letter(i): i for i in a.inventory.items}
+    result = []
+    for letter, seen, raw in zip(observation['inv_letters'], observation['inv_glyphs'], observation['inv_strs']):
+        if not int(letter):
+            continue
+        ref = chr(int(letter))
+        text = bytes(raw).split(b'\0')[0].decode('latin1')
+        if ref not in parsed or parsed[ref].text != text:
+            return None
+        if int(seen) == int(glyph):
+            result.append(ref)
+    return sorted(result)
+
+
 def context(a):
     inv=a.inventory;im=inv.item_manager;lv=a.current_level();y,x=int(a.blstats.y),int(a.blstats.x)
     result = {'level':list(map(int,lv.key())), 'position_yx':[y,x],
@@ -36,8 +61,10 @@ def context(a):
             'engraving':inv.engraving_below_me,
             'ground_clear':inv.items_below_me==[],
             'nearby_shop_objects':[{'position_yx':[y,x],'glyph':glyph,
+                'same_public_appearance_inventory_refs':public_appearance_refs(a,glyph),
                 'possible_types':sorted(o.name for o in im.possible_objects_from_glyph(glyph))}
                 for _,y,x,glyph,_ in inv.item_id_shop_quote_candidates()],
+            'appearance_match_limits':'Equality of current player-observed shuffled glyph only, main pack only. Not identity, BUC, charges or enchantment. Null is unavailable/stale, empty list is no matching observed carried appearance.',
             'unavailable_shop_quotes':[dict(value) for key,value in inv.__dict__.get('_shop_quote_unavailable',{}).items()
                 if key[0]==lv.key() and value['until']>a.blstats.time],
             'known_shop_quotes':[dict(position_yx=[int(y),int(x)],**value)
