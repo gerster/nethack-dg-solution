@@ -13,8 +13,8 @@ class DeepSeekItemIDClient(DeepSeekClient):
         if self.model != 'deepseek/deepseek-v4.1-flash-1017':
             raise DeepSeekError('config')
         self.reasoning = 'high'
-        self.max_tokens = 8192
-        self.timeout = self.attempt_timeout = 90.
+        self.max_tokens = 32768
+        self.timeout = self.attempt_timeout = 180.
         self.history_bytes = 100000
         self.request_info = {}
 
@@ -24,7 +24,7 @@ class DeepSeekItemIDClient(DeepSeekClient):
         route = jf_config.ITEM_ID_DEEPSEEK_ROUTE
         if route not in ('Relace', 'deepinfra/fp8', 'deepseek', 'inference-net/fp8', 'auto'):
             raise DeepSeekError('config')
-        self.request_info.update(transport='deepseek_item_id_chat', requested_provider=route)
+        self.request_info.update(transport='deepseek_item_id_chat', requested_provider=route, max_completion_tokens=self.max_tokens)
         endpoint, payload = DeepSeekClient._wire(self, messages)
         if route == 'auto':
             # Same model, verified routes, existing privacy/parameter constraints.
