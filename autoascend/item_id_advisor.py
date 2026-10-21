@@ -71,13 +71,17 @@ class ItemIDAdvisor:
         public=facts(self.agent)
         useful={f['ref']for f in public if set(f['missing'])-{'buc'} and not f['known_empty']}
         return [p for p in methods.candidates(self.agent)+acquire.candidates(self.agent,useful) if self._method_key(p)not in self.attempted_methods]
+    def _calls_available(self):
+        cap=jf_config.ITEM_ID_MAX_CALLS
+        return cap is None or (type(cap)is int and cap>=1
+                               and max(self.calls,self.opportunities)<cap)
+
     def prepare(self, shadow=False):
         """Pure opportunity gate. No commands, client construction, BFS or RNG."""
         a=self.agent;e=self.executor
         if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return None
-        cap=jf_config.ITEM_ID_MAX_CALLS;gap=jf_config.ITEM_ID_MIN_GAP
-        if type(cap)is not int or not 1<=cap<=200 or type(gap)is not int or gap<1:return None
-        if max(self.calls,self.opportunities)>=cap:return None
+        gap=jf_config.ITEM_ID_MIN_GAP
+        if not self._calls_available() or type(gap)is not int or gap<1:return None
         if int(a.blstats.time)-self.last_turn<gap and not self.read_replan:return None
         # This route cannot silently run beside a broader model controller.
         if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return None
@@ -145,11 +149,9 @@ class ItemIDAdvisor:
     def consult_native_menu(self, packet, request):
         """Already-open public identify menu; no reading/movement authority."""
         a = self.agent
-        cap = jf_config.ITEM_ID_MAX_CALLS
         if (not jf_config.GEMINI_ITEM_ID or not jf_config.ITEM_ID_NATIVE_MENU
-                or type(cap) is not int or not 1 <= cap <= 200
+                or not self._calls_available()
                 or jf_config.ITEM_ID_RECORDED_PREFIX is not None
-                or max(self.calls,self.opportunities) >= jf_config.ITEM_ID_MAX_CALLS
                 or not self.executor._calm() or a.env.native_request() != request
                 or request['kind'] != 'menu'):
             return None
