@@ -1,0 +1,48 @@
+"""Present fresh supplied public knowledge next to each bounded advisor action.
+
+No ranking, hidden state, new observations or additional action authority.
+Type discovery is global, individual knowledge is per object: invent.c2266-2274.
+"""
+def enrich(packet):
+    native = packet.get('environment', {}).get('native_inventory') or {}
+    current = {i['ref']: i for i in native.get('items', [])}
+    for item in packet['items']:
+        observed = current.get(item['ref'])
+        if not observed:
+            continue
+        missing = set(item['missing'])
+        if observed.get('identity') is not None:
+            item['known_type'] = observed['identity']
+            item['possible_types'] = []
+            missing.discard('type')
+        if observed.get('buc') is not None:
+            item['public_buc'] = observed['buc']
+            missing.discard('buc')
+        if observed.get('enchantment') is not None:
+            missing.discard('enchantment')
+        if observed.get('charges') is not None:
+            item['counts'] = [observed.get('recharges'), observed['charges']]
+            item['known_empty'] = observed['charges'] == 0
+            missing.discard('charges')
+        item['missing'] = sorted(missing)
+        item['text'] = observed.get('display', item['text'])
+    items = {i['ref']: i for i in packet['items']}
+    view = {}
+    for key, action in packet['legal_actions'].items():
+        row = {'choice_key': key, 'action': action['action']}
+        ref = action.get('identify_target', action.get('letter'))
+        if ref in items:
+            row['inventory_ref'] = ref
+            row['target'] = dict(items[ref])
+        if action['action'] in ('quote_shop_item', 'quote_identify_target'):
+            matches = [o for o in packet['environment'].get('nearby_shop_objects', [])
+                       if o['position_yx'] == [action['y'], action['x']]
+                       and o['glyph'] == action['glyph']]
+            if len(matches) == 1:
+                candidates = matches[0]['possible_types']
+                row['quoted_object_possible_types'] = list(candidates)
+                row['identify_in_quoted_object_candidates'] = 'identify' in candidates
+        view[key] = row
+    packet['decision_context'] = {'source': 'supplied_player_public_fields_only',
+                                  'actions': view}
+    return packet

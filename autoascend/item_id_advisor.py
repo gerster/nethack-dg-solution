@@ -129,6 +129,8 @@ class ItemIDAdvisor:
                 'capability_limits':['Only the offered actions can be requested.',
                   'Local altar/engraving/quotes plus offered buy_identify_target and contingent quote_identify_target chains are callable; purchase chains reuse existing adjacent-shop navigation, food reserve, ownership verification and a bound target read.',
                   'Public BUC-menu observations are not paid identification opportunities.']}
+        from .item_id_decision_context import enrich
+        enrich(packet)
         return {'packet':packet,'signature':signature}
     def shadow_continue(self,proposal):
         """Match a consultation's scheduler/cadence without constructing a client."""

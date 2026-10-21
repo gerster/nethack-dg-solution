@@ -67,6 +67,8 @@ def collect_and_choose(agent, request, state):
         packet['environment']['native_inventory'] = native_inventory
         packet['snapshot_id'] = digest({'request':request,'pages':pages,'items':items,
                                         'native_inventory':native_inventory})
+    from .item_id_decision_context import enrich
+    enrich(packet)
     result = advisor.consult_native_menu(packet, request)
     if not result or result['decision']['choice']=='continue':
         state['visited'].clear()
