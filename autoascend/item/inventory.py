@@ -1655,7 +1655,7 @@ class Inventory:
                 continue
             if item.is_unambiguous() or item.shop_status == Item.UNPAID:
                 continue
-            if self.agent.current_level().objects[self.agent.blstats.y, self.agent.blstats.x] not in G.FLOOR:
+            if self.agent.current_level().objects[self.agent.blstats.y, self.agent.blstats.x] not in (G.FLOOR | G.STAIR_UP | G.STAIR_DOWN):
                 continue
             if item.glyphs[0] in self.item_manager._already_engraved_glyphs:
                 continue
@@ -1749,7 +1749,13 @@ class Inventory:
             return self.agent.single_message
 
         self._look()
-        if msg() != 'You see no objects here.':
+        terrain = self.agent.current_level().objects[self.agent.blstats.y, self.agent.blstats.x]
+        clean_stairs = (terrain in (G.STAIR_UP | G.STAIR_DOWN) and msg() in {
+            'There is a staircase up here.', 'There is a staircase down here.',
+            'There is a ladder up here.', 'There is a ladder down here.'})
+        # invent.c:3369-3377,3489-3497: an empty stair square reports its
+        # feature instead of "no objects". Extra pile/engraving text stays refused.
+        if msg() != 'You see no objects here.' and not clean_stairs:
             return None
         # if 'written' in msg() or 'engraved' in msg() or 'see' not in msg() or 'read' in msg():
         #     return None

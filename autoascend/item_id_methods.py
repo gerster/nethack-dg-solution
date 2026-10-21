@@ -49,7 +49,7 @@ def candidates(a):
                 and inv.items.free_slots()>0):
             result.append({'action':'altar_test','letter':ref})
         names={o.name for o in item.objs}
-        if (clear and lv.objects[y,x]in G.FLOOR and not lv.shop[y,x] and not inv.engraving_below_me
+        if (clear and lv.objects[y,x]in (G.FLOOR | G.STAIR_UP | G.STAIR_DOWN) and not lv.shop[y,x] and not inv.engraving_below_me
                 and os.environ.get('JF_ENGRAVE_FIX')=='1' and item.category==nh.WAND_CLASS
                 and not item.is_unambiguous() and len(item.glyphs)==1 and not known_empty(a,item)
                 and buc in ('uncursed','blessed')
