@@ -123,6 +123,13 @@ class ItemIDAdvisor:
                          if jf_config.ITEM_ID_PREPARATION is True
                          and f['class']=='tool'and f['known_type']=='tin opener'
                          and any(t['class']=='food'and t['known_type']=='tin'for t in item_facts)}
+        # apply.c:1484-1499: knowing magic versus oil changes the existing
+        # blessed-lamp rub/blessing plan. The executor already supports ID;
+        # do not discard this tool target before the advisor can evaluate it.
+        lamp_id_refs={f['ref'] for f in item_facts
+                      if f['class']=='tool' and
+                      (f['known_type']=='magic lamp' or
+                       'magic lamp' in f['possible_types'])}
         useful=set()
         for item in a.inventory.items:
             ref=a.inventory.items.get_letter(item);f=by_ref[ref]
@@ -131,7 +138,7 @@ class ItemIDAdvisor:
             category=item.category
             relevant=category in (nh.POTION_CLASS,nh.WAND_CLASS,nh.RING_CLASS,nh.AMULET_CLASS,
                                   nh.ARMOR_CLASS,nh.WEAPON_CLASS,nh.SCROLL_CLASS)
-            relevant |= category==nh.TOOL_CLASS and (f['known_type']=='magic marker'or ref in tin_opener_refs)
+            relevant |= category==nh.TOOL_CLASS and (f['known_type']=='magic marker'or ref in tin_opener_refs or ref in lamp_id_refs)
             missing=set(f['missing'])
             # BUC alone on a wand does not reveal identity/charges or unlock use.
             if category==nh.WAND_CLASS and (f['known_empty']or missing<= {'buc'}):relevant=False
@@ -143,7 +150,8 @@ class ItemIDAdvisor:
                 actions.append(plan)
             elif (plan['action']=='read' and plan.get('identify_target')in useful
                     and (set(by_ref[plan['identify_target']]['missing'])-{'buc'}
-                         or plan['identify_target']in tin_opener_refs)):actions.append(plan)
+                         or plan['identify_target']in tin_opener_refs
+                         or plan['identify_target']in lamp_id_refs)):actions.append(plan)
         actions.extend(self._methods())
         actions.extend(ground.candidates(a))
         actions.extend(charging.candidates(a,e))
