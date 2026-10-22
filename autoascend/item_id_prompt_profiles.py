@@ -12,6 +12,7 @@ _WRITING = Path(__file__).with_name('item_id_writing_profile.txt').read_text()
 _ENCHANT = Path(__file__).with_name('item_id_enchant_profile.txt').read_text()
 _FOOD_DRINK = Path(__file__).with_name('item_id_food_drink_profile.txt').read_text()
 _LEVEL_RECOVERY = Path(__file__).with_name('item_id_level_recovery_profile.txt').read_text()
+_MEAL_CONTRACT = Path(__file__).with_name('item_id_meal_contract_profile.txt').read_text()
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -71,6 +72,14 @@ def select_system(base, packet):
             for a in actions.values()):
         base=base+'\n'+_LEVEL_RECOVERY
         suffix='observed_level_recovery_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
+    # haiku_items.py:_calm and hunger.py:meal_refusal permit partial HP.
+    # This is fixed cached knowledge, not a new action or live safety override.
+    if any(isinstance(a,dict)and a.get('action')=='eat'
+           and set(a)in ({'action','letter'},{'action','letter','units'})
+           for a in actions.values()):
+        base=base+'\n'+_MEAL_CONTRACT
+        suffix='offered_meal_contract_v1'
         profile=suffix if profile=='base'else profile+'+'+suffix
     return base,profile
 
