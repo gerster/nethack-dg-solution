@@ -22,7 +22,11 @@ def validate_messages(messages, system):
                 and action['letter']!=action['target']
                 and items[action['letter']].get('known_type')=='charging'
                 and items[action['letter']].get('public_buc')in ('uncursed','blessed')
-                and items[action['target']].get('class')=='wand'
+                and (items[action['target']].get('class')=='wand' or
+                     (items[action['target']].get('class')=='tool'
+                      and items[action['target']].get('known_type')=='magic marker'
+                      and items[action['target']].get('public_buc')in ('uncursed','blessed')
+                      and items[action['target']].get('counts')==[0,0]))
                 and items[action['target']].get('known_type')is not None
                 and isinstance(items[action['target']].get('counts'),list)
                 and len(items[action['target']]['counts'])==2

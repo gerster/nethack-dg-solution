@@ -43,8 +43,12 @@ def select_system(base, packet):
         base=base+'\n'+_ENCHANT
         profile='enchant_prerequisite_v1'if profile=='base'else profile+'+enchant_prerequisite_v1'
     if jf_config.ITEM_ID_BOUND_CHARGING is True and any(isinstance(a,dict)and set(a)=={'action','letter','target'}and a.get('action')=='charge'for a in actions.values()):
-        base=base+'\n'+_CHARGING
-        profile='bound_charging_v1'if profile=='base'else profile+'+bound_charging_v1'
+        marker = any(a.get('action') == 'charge' and
+                     items.get(a.get('target'), {}).get('known_type') == 'magic marker'
+                     for a in actions.values())
+        suffix = 'bound_marker_charging_v1' if marker else 'bound_charging_v1'
+        base=base+'\n'+(_MARKER_CHARGING if marker else _CHARGING)
+        profile=suffix if profile=='base'else profile+'+'+suffix
     return base,profile
 
 def from_messages(base, messages):
@@ -56,4 +60,8 @@ def from_messages(base, messages):
 
 _CHARGING = """Bound charging (NetHack3.6.7 read.c:467-520,1531-1542):
 An offered charge action selects both the noncursed charging scroll (letter) and exact known empty never-recharged wand (target) in this consultation. The executor answers only that native target prompt; it does not request a second model plan. A first noncursed recharge restores positive charges, with amount depending on wand and scroll BUC, not a universal fixed count. It consumes the scroll and increases the wand recharge count. Recharging does not identify unknown properties or uncurse a cursed wand. Compare restoring a useful missing escape/offense resource against conserving the scroll; empty does not automatically make a wand valuable. Existing nonempty reserves, target BUC, and actual supported use matter. Previously recharged wands and unknown charge counts are outside this bound action. Do not invent a recharge action for other targets or another scroll follow-up.
+"""
+
+_MARKER_CHARGING = """Bound inventory charging (NetHack3.6.7 read.c:467-520,590-625,1531-1542; write.c:229-266):
+Each offered charge action selects its noncursed charging scroll and exact known empty never-recharged target in this consultation. The executor answers only that target prompt; no second legacy model plan is requested. This consumes one scroll and increases the target recharge count. A first noncursed recharge of a known noncursed marker at zero ink restores 50 ink. It does not uncurse the marker, identify anything, create paper, discover recipes or write a scroll. A later separate consultation can offer existing writing actions only if noncursed blank paper and a discovered supported recipe are actually available. Compare enabling useful writing against conserving the charging scroll: no paper, no useful recipe, or no current item need can make recharging a marker premature. An unworn inferior cursed spare alone is not the same as a welded weapon blocking a better owned weapon. Never assume a marker is empty merely because it was just found. Any offered wand target follows the first-recharge rule: positive charges restored, amount depends on wand and scroll BUC, not a universal fixed count. Recharging does not uncurse a target. Do not invent other targets, automatic writing/reading, or guaranteed later item gains.
 """
