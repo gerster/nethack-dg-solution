@@ -1,5 +1,6 @@
 """Explicit item-ID-only DeepSeek transport; no broad strategic controller."""
 import time
+import hashlib
 import urllib.error
 from . import jf_config
 from .item_id_limits import DEEPSEEK_REQUEST_TIMEOUT, DEEPSEEK_MAX_COMPLETION_TOKENS
@@ -21,7 +22,15 @@ class DeepSeekItemIDClient(DeepSeekClient):
 
     def _wire(self, messages):
         # Reuse the exact public packet and identification-only menu validation.
-        GeminiItemIDClient._wire(self, messages)
+        from .item_id_advisor import SYSTEM
+        from .item_id_prompt_profiles import from_messages
+        from .item_id_contract import validate_messages
+        expected,profile=from_messages(SYSTEM,messages)
+        if profile=='base':
+            GeminiItemIDClient._wire(self, messages)
+        else:
+            validate_messages(messages,expected)
+            self.request_info.update(core_sha256=hashlib.sha256(expected.encode()).hexdigest(),prompt_profile=profile)
         route = jf_config.ITEM_ID_DEEPSEEK_ROUTE
         if route not in ('Relace', 'deepinfra/fp8', 'deepseek', 'inference-net/fp8', 'auto'):
             raise DeepSeekError('config')

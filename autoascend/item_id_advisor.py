@@ -206,7 +206,10 @@ class ItemIDAdvisor:
             if self.client is None:
                 factory=self.client_factory or make_client
                 self.client=factory()
-            response=self.client.create(system=SYSTEM,messages=[{'role':'user','content':json.dumps(p,sort_keys=True)}])
+            from .item_id_prompt_profiles import select_system
+            system,profile=select_system(SYSTEM,p)
+            if profile!='base':self.agent.log('ITEM_ID prompt_profile '+json.dumps({'profile':profile,'system_sha256':hashlib.sha256(system.encode()).hexdigest()},sort_keys=True))
+            response=self.client.create(system=system,messages=[{'role':'user','content':json.dumps(p,sort_keys=True)}])
             self.agent.log('ITEM_ID usage '+json.dumps(getattr(response,'metadata',{}),sort_keys=True))
             raw=''.join(block.text for block in response.content if getattr(block,'type','text')=='text')
             a_response={'text':raw}
