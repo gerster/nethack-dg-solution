@@ -357,6 +357,21 @@ class ItemIDAdvisor:
             a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':([outcome]if (ground_pickup or bound_charge) and outcome else [])if local else [o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
             return did
         except Exception as exc:
+            # Preemption can happen after item consumption but before the final
+            # refresh/receipt. Preserve the public evidence without inferring
+            # completion, issuing recovery input, or swallowing the handoff.
+            interrupted = {'snapshot_id': p['snapshot_id'], 'choice': d['choice'],
+                           'plan': plan, 'status': 'interrupted', 'executed': None,
+                           'error_type': type(exc).__name__,
+                           'native_steps': a.step_count-native_before,
+                           'outcomes': [o for o in getattr(e, '_outcomes', [])
+                                        if not any(o is old for old in prior_outcomes)]}
+            try:
+                interrupted['public_after'] = observation_state(a)
+            except Exception as observation_error:
+                interrupted['public_after'] = None
+                interrupted['observation_error_type'] = type(observation_error).__name__
+            a.log('ITEM_ID interrupted_receipt '+json.dumps(interrupted, sort_keys=True))
             if ground_pickup:
                 # A refresh can be preempted before pickup; never infer acquisition from a choice.
                 e._outcomes=(getattr(e,'_outcomes',[])+[dict(action='pickup_ground',
