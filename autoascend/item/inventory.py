@@ -1652,6 +1652,23 @@ class Inventory:
 
         self.agent.step(A.Command.ENGRAVE, additional_action_iterator=iter(gen()))
         seen.append(self.agent.message or '')
+        # engrave.c:660-663 grants the wish before the existing-engraving
+        # question at 946-950. The wish handler can exhaust gen() while that
+        # question remains active; quit it before handing control to planning.
+        native_request = getattr(self.agent.env, 'native_request', None)
+        native_bind = getattr(self.agent.env, 'bind_native_input', None)
+        if (not state['wrote'] and 'wish' in (self.agent.message or '').lower()
+                and getattr(self.agent.env, 'native_interface_enabled', False)
+                and callable(native_request) and callable(native_bind)):
+            request = native_request()
+            if (request['kind'] == 'question'
+                    and request['prompt'] == 'Do you want to add to the current engraving?'):
+                native_bind(request, ord('q'))
+                self.agent.step(ord('q'))
+                if native_request()['kind'] != 'command':
+                    raise AgentPanic('Engraving wish handoff incomplete')
+                self.agent.log('WAND completed post-wish engraving question')
+        seen.append(self.agent.message or '')
         text = ' '.join(seen)
         if 'too worn out to engrave' in text:
             self.agent.inventory.call_item(item, 'EMPT')
