@@ -295,6 +295,12 @@ class ItemIDAdvisor:
             # read.c:1482-1506 consumes the scroll before identifying. Replan
             # only after actual public knowledge gain and verified stock loss.
             old = {f['ref']: f for f in information_before}
+            # invent.c:2267-2273: identification also discovers the global type.
+            # Refresh through the public discoveries UI, not inferred item types,
+            # before the next planner builds its writing menu and recipe context.
+            if did and any(f['ref'] in old and 'type' in old[f['ref']]['missing']
+                           and 'type' not in f['missing'] for f in information_after):
+                a.inventory.item_manager.update_object_glyph_mapping()
             gain = any(f['ref'] in old and
                        (set(old[f['ref']]['missing']) - set(f['missing'])) - {'buc'}
                        for f in information_after)
