@@ -64,11 +64,12 @@ static std::string public_menu_json() {
     }
     return rows + "]";
 }
+// tty/getline.c:53-57 can flush More inside getlin; active menu pages stay menus.
 static void public_request_capture(bool more) {
     if (!std::getenv("NLE_PUBLIC_SHADOW")) return;
     ++public_sequence;
     public_snapshot = "{\"schema\":1,\"sequence\":" + std::to_string(public_sequence)
-      + ",\"kind\":" + public_quote(more && (public_kind == "key" || (public_kind == "menu" && public_menu_page < 0)) ? "more" : (public_command_pending && public_kind == "key" ? "command" : public_kind))
+      + ",\"kind\":" + public_quote(more && (public_kind != "menu" || public_menu_page < 0) ? "more" : (public_command_pending && public_kind == "key" ? "command" : public_kind))
       + ",\"prompt\":" + public_quote(public_prompt)
       + ",\"choices\":" + public_quote(public_choices)
       + ",\"default_key\":" + std::to_string(public_default)
