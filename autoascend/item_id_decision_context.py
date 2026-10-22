@@ -42,6 +42,22 @@ def enrich(packet):
             elif action['action'] in ('quote_identify_target', 'buy_identify_target'):
                 row['identify_resource_role'] = ('A separately verified owned identify scroll, or the quoted shop scroll only after it is established as identify, paid for and acquired. No read letter is promised yet.')
                 row['subject_appearance_match_to_shop_object'] = 'Not established by this action; do not infer a match from identify_target.'
+        if action['action']=='read' and items.get(action.get('letter'),{}).get('known_type')=='enchant weapon':
+            # read.c:1393-1400; wield.c:828-833. Bind the effect to the
+            # actual public main hand, never a carried/alternate weapon.
+            weapon_refs=[r for r,i in current.items() if r in items and 'weapon' in i.get('slots',[])]
+            if not current:
+                weapon_refs=[r for r,i in items.items() if '(weapon in hand)' in i.get('text','')]
+            if len(weapon_refs)==1:
+                weapon=items[weapon_refs[0]]
+                effect={'wielded_target':dict(weapon)}
+                scroll_buc=items[action['letter']].get('public_buc')
+                if scroll_buc in ('uncursed','blessed'):
+                    target_buc=weapon.get('public_buc')
+                    effect['positive_enchantment_clears_known_target_curse']=(
+                        None if target_buc is None else target_buc=='cursed')
+                    effect['limits']='Conditional on unconfused positive enchantment; not a BUC-identification receipt or an automatic weapon switch.'
+                row['weapon_enchantment_effect']=effect
         if action['action']=='write':
             base = 14 if action['recipe']=='identify' else 16
             row['blank_paper']=dict(items[action['paper']])
