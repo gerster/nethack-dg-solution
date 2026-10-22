@@ -2020,10 +2020,17 @@ class GlobalLogic:
         if len(worn) >= 2:
             yield False
         worn_names = {i.object.name for i in worn if i.is_unambiguous()}
+        # Share the advisor executor's public passive-source check; ordinary
+        # re-equipping must not undo verified lower-upkeep preparation.
+        # Construction is local only; this predicate never calls a model.
+        from .haiku_items import HaikuItems
+        passive_gate = HaikuItems(agent)
         cands = []
         for i in rings:
             if i.equipped or not i.is_unambiguous() or i.object.name not in self._GOOD_RINGS or \
                     i.object.name in worn_names or i.status == Item.CURSED or self._ring_access_blocked(i):
+                continue
+            if passive_gate._accessory_redundancy_refusal(i) is not None:
                 continue
             if i.object.name in ('protection', 'increase damage', 'increase accuracy', 'gain strength',
                                  'gain constitution') and not (i.modifier is not None and i.modifier > 0):

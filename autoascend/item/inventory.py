@@ -1200,6 +1200,8 @@ class Inventory:
 
         assert item in self.items.all_items, item or item in self.items_below_me
         letter = self.items.get_letter(item)
+        from .public_quaff_knowledge import capture, observe
+        quaff_evidence = capture(self.agent, item, letter) if quaff else None
         with self.agent.atom_operation():
             if quaff:
                 def text_gen():
@@ -1215,6 +1217,8 @@ class Inventory:
                 while re.search(r'There (is|are) .* here; eat (it|one)\?', self.agent.message):
                     self.agent.type_text('n')
                 self.agent.type_text(letter)
+                if quaff_evidence is not None:
+                    observe(self.agent, quaff_evidence)
                 if not quaff and item.is_unambiguous() and item.object.name == 'tin' \
                         and 'You stop opening the tin.' in self.agent.message:
                     # allmain.c:392-395: nearby attackers stop the occupation.

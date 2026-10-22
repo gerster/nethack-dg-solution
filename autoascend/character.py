@@ -295,7 +295,8 @@ class Character:
         self.teleport_control = False
 
     def _track_passive_intrinsics(self, msg):
-        # Public messages only: eat.c:864-909,2040-2044; sit.c:405-475.
+        # Public messages: eat.c:864-909,2040-2044; sit.c:405-475.
+        # Verified bound public quaff effects also enter this same ledger.
         # Process gains/losses in message order; a historical gain is not current truth.
         events = {
             'You feel a momentary chill.': ('fire resistance', True),
@@ -313,6 +314,9 @@ class Character:
             'You feel cooler.': ('cold resistance', False),
             'You feel a little sick!': ('poison resistance', False),
             'You feel clumsy.': ('stealth', False),
+            # sit.c:449-453: gremlin loss of intrinsic see invisible.
+            'You thought you saw something!': ('see invisible', False),
+            'You tawt you taw a puttie tat!': ('see invisible', False),
             # attrib.c:80-83 (role Fast), zap.c:2406-2416, mhitu.c:131-139,
             # sit.c:457-461. Track observed intrinsic Fast; this is not Very_fast.
             'You feel quick!': ('intrinsic speed (Fast)', True),
@@ -327,6 +331,21 @@ class Character:
         for match in re.finditer('|'.join(re.escape(text) for text in events), msg):
             name, present = events[match.group()]
             state[name] = present
+
+    def _track_passive_history(self):
+        # Keep the public passive stream cursor independent of other message
+        # trackers: a verified quaff can acknowledge its messages inside an
+        # atomic operation before the ordinary character callback runs.
+        history = getattr(self.agent, '_message_history', [])
+        start = getattr(self, '_passive_history_seen', 0)
+        if start > len(history):
+            start = 0
+        if history:
+            for msg in history[start:]:
+                self._track_passive_intrinsics(msg)
+        else:
+            self._track_passive_intrinsics(self.agent.message)
+        self._passive_history_seen = len(history)
 
     def known_passive_intrinsics(self):
         known = {'cold resistance', 'stealth'} if self.role == self.VALKYRIE else set()
@@ -365,7 +384,7 @@ class Character:
     def update(self):
         from . import jf_config
         if not jf_config.LYCAN_FIXES:
-            self._track_passive_intrinsics(self.agent.message)
+            self._track_passive_history()
             if 'You feel feverish.' in self.agent.message:
                 self.is_lycanthrope = True
             if 'You feel purified.' in self.agent.message:
@@ -381,7 +400,7 @@ class Character:
             start = 0
         self._history_seen = len(history)
         msg = ' '.join(history[start:] + [self.agent.message])
-        self._track_passive_intrinsics(' '.join(history[start:]) if history[start:] else self.agent.message)
+        self._track_passive_history()
         self._track_teleport(msg)
         self._track_telepathy(msg)
         # infected while fainted or asleep the message is 'You dream that you feel feverish.' (75 of 591

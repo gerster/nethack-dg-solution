@@ -959,7 +959,7 @@ class HaikuItems:
         intrinsic_names = {O.FIRE_RES: 'fire resistance', O.COLD_RES: 'cold resistance',
                            O.SLEEP_RES: 'sleep resistance', O.DISINT_RES: 'disintegration resistance',
                            O.SHOCK_RES: 'shock resistance', O.POISON_RES: 'poison resistance',
-                           O.STEALTH: 'stealth'}
+                           O.STEALTH: 'stealth', O.SEE_INVIS: 'see invisible'}
         if intrinsic_names.get(power) in self._known_passive_intrinsics():
             return 'redundant passive property already intrinsic; accessory adds hunger'
         for other in self.agent.inventory.items:

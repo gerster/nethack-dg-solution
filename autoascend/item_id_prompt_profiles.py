@@ -13,6 +13,7 @@ _ENCHANT = Path(__file__).with_name('item_id_enchant_profile.txt').read_text()
 _FOOD_DRINK = Path(__file__).with_name('item_id_food_drink_profile.txt').read_text()
 _LEVEL_RECOVERY = Path(__file__).with_name('item_id_level_recovery_profile.txt').read_text()
 _MEAL_CONTRACT = Path(__file__).with_name('item_id_meal_contract_profile.txt').read_text()
+_SEE_INVISIBLE = Path(__file__).with_name('item_id_see_invisible_profile.txt').read_text()
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -80,6 +81,14 @@ def select_system(base, packet):
            for a in actions.values()):
         base=base+'\n'+_MEAL_CONTRACT
         suffix='offered_meal_contract_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
+    # potion.c:754-787 and eat.c:2819-2836: permanent blessed source
+    # can avoid ring upkeep; a worn cursed ring is not automatically removed.
+    if any(isinstance(a,dict)and set(a)=={'action','letter'}and a.get('action')=='quaff'
+           and items.get(a.get('letter'),{}).get('known_type')=='see invisible'
+           for a in actions.values()):
+        base=base+'\n'+_SEE_INVISIBLE
+        suffix='see_invisible_source_cost_v1'
         profile=suffix if profile=='base'else profile+'+'+suffix
     return base,profile
 

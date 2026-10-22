@@ -266,6 +266,10 @@ class ItemIDAdvisor:
             experience = experience_level_history(self.agent)
             if experience:
                 context['public_experience_level_history'] = experience
+            from .item.public_quaff_knowledge import public_evidence
+            quaff_effects = public_evidence(self.agent.character)
+            if quaff_effects:
+                context['verified_public_quaff_effects'] = quaff_effects
             hunger=context.get('hunger_planning',{})
             for key in ('minimum_reconsultation_gap_turns','maximum_reconsultation_gap_turns'):
                 hunger.pop(key,None)
