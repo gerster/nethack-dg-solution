@@ -1077,6 +1077,7 @@ class HaikuItems:
     def _strategic_context(self):
         from . import objects as O
         from .item_id_hero_context import context as hero_context, attribute_history
+        from .item_id_armor_context import known_physical_properties
         a = self.agent
         accessible, stored, unchecked, armor = [], [], [], []
         gear_properties = []
@@ -1102,6 +1103,8 @@ class HaikuItems:
                 property_name = properties.get(getattr(item.object, 'power', None))
                 if property_name is not None:
                     gear_properties.append({'ref': letter, 'type': item.object.name, 'property': property_name})
+                gear_properties.extend({'ref': letter, 'type': item.object.name, 'property': name}
+                                       for name in known_physical_properties(item.object))
             if item.category == nh.FOOD_CLASS:
                 accessible.append({'ref': letter, 'text': item.text, 'count': item.count})
             if item.category == nh.ARMOR_CLASS and item.is_unambiguous():

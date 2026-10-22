@@ -2,6 +2,21 @@
 
 Source do_wear.c2109-2127; hack.h489-491; mhitu.c869-910.
 """
+def known_physical_properties(obj):
+    """Source facts for a publicly known object type, not equipment ranking.
+
+    NetHack3.6.7 objclass.h82-84/trap.c1020-1040 check metallic helmets;
+    pickup.c256-274/wield.c123-134 check gloves for bare-hand corpse contact.
+    Both physical effects are independent of enchantment and armor erosion.
+    """
+    from . import objects as O
+    if (isinstance(obj, O.Armor) and obj.sub == O.ARM_HELM
+            and O.IRON <= obj.metal <= O.MITHRIL):
+        return ['hard-helmet protection against falling-rock traps']
+    if isinstance(obj, O.Armor) and obj.sub == O.ARM_GLOVES:
+        return ['glove contact protection when handling petrifying corpses']
+    return []
+
 def enrich(agent,context):
     worn=[i for i in agent.inventory.items if i.is_armor()and i.equipped]
     def mc(items):
