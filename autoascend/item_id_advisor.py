@@ -116,6 +116,13 @@ class ItemIDAdvisor:
         categories={nh.POTION_CLASS:'potion',nh.WAND_CLASS:'wand',nh.RING_CLASS:'ring',nh.AMULET_CLASS:'amulet',nh.SCROLL_CLASS:'scroll',nh.ARMOR_CLASS:'armor',nh.WEAPON_CLASS:'weapon',nh.TOOL_CLASS:'tool',nh.FOOD_CLASS:'food'}
         for item in a.inventory.items:
             by_ref[a.inventory.items.get_letter(item)]['class']=categories.get(item.category,'other')
+        # eat.c:1481-1502; wield.c:64-66: known noncursed openers speed
+        # tins, while unknown BUC cannot authorize wielding. Identification
+        # may resolve that food-preparation prerequisite; it never opens a tin.
+        tin_opener_refs={f['ref']for f in item_facts
+                         if jf_config.ITEM_ID_PREPARATION is True
+                         and f['class']=='tool'and f['known_type']=='tin opener'
+                         and any(t['class']=='food'and t['known_type']=='tin'for t in item_facts)}
         useful=set()
         for item in a.inventory.items:
             ref=a.inventory.items.get_letter(item);f=by_ref[ref]
@@ -124,7 +131,7 @@ class ItemIDAdvisor:
             category=item.category
             relevant=category in (nh.POTION_CLASS,nh.WAND_CLASS,nh.RING_CLASS,nh.AMULET_CLASS,
                                   nh.ARMOR_CLASS,nh.WEAPON_CLASS,nh.SCROLL_CLASS)
-            relevant |= category==nh.TOOL_CLASS and f['known_type']=='magic marker'
+            relevant |= category==nh.TOOL_CLASS and (f['known_type']=='magic marker'or ref in tin_opener_refs)
             missing=set(f['missing'])
             # BUC alone on a wand does not reveal identity/charges or unlock use.
             if category==nh.WAND_CLASS and (f['known_empty']or missing<= {'buc'}):relevant=False
@@ -135,7 +142,8 @@ class ItemIDAdvisor:
             if jf_config.ITEM_ID_PREPARATION and not plan.get('identify_target'):
                 actions.append(plan)
             elif (plan['action']=='read' and plan.get('identify_target')in useful
-                    and set(by_ref[plan['identify_target']]['missing'])-{'buc'}):actions.append(plan)
+                    and (set(by_ref[plan['identify_target']]['missing'])-{'buc'}
+                         or plan['identify_target']in tin_opener_refs)):actions.append(plan)
         actions.extend(self._methods())
         actions.extend(ground.candidates(a))
         actions.extend(charging.candidates(a,e))

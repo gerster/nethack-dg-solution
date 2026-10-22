@@ -6,7 +6,9 @@ from autoascend.exceptions import AgentPanic
 
 
 def identity(item):
-    return re.sub(r' \((?:weapon in hands?|alternate weapon; not wielded)\)', '', item.text)
+    # objnam.c:1203-1220: stacked objects use "wielded"; aklys and
+    # warning artifacts decorate the same public primary-hand annotation.
+    return re.sub(r' \((?:(?:tethered )?weapon in hands?(?:, [^)]*)?|wielded|alternate weapon; not wielded)\)', '', item.text)
 
 
 class MealEquipment:

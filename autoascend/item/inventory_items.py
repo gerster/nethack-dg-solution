@@ -1,3 +1,4 @@
+import re
 import nle.nethack as nh
 
 from autoascend import objects as O
@@ -119,7 +120,14 @@ class InventoryItems:
                 self.all_items.append(item)
                 self.all_letters.append(letter)
 
-                if item.equipped:
+                # objnam.c:1203-1217 labels W_WEP for any wielded object,
+                # including ordinary tools such as tin openers. Object class
+                # cannot establish or exclude the public main-hand slot.
+                primary = re.search(r' \((?:tethered )?weapon in hands?(?:, [^)]*)?\)$| \(wielded\)$', item_name)
+                if item.equipped and primary:
+                    assert self.main_hand is None, (self.main_hand, item)
+                    self.main_hand = item
+                elif item.equipped:
                     for types, sub, name in [
                         ((O.Weapon, O.WepTool), None, 'main_hand'),
                         (O.Armor, O.ARM_SHIELD, 'off_hand'),  # TODO: twoweapon support

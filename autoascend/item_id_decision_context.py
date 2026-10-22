@@ -90,6 +90,20 @@ def enrich(packet):
         view[key] = row
     packet['decision_context'] = {'source': 'supplied_player_public_fields_only',
                                   'actions': view}
+    tins=[i for i in items.values()if i.get('class')=='food'and i.get('known_type')=='tin']
+    openers=[i for i in items.values()if i.get('class')=='tool'and i.get('known_type')=='tin opener']
+    if tins and openers:
+        # Existing inventory.py:1088-1125 food route is separate from this
+        # advisor's restricted meal menu. Describe its actual public inputs.
+        packet['decision_context']['food_preparation']={
+            'carried_tins':[dict(i)for i in tins],
+            'opener_public_buc':{i['ref']:i.get('public_buc')for i in openers},
+            'already_publicly_noncursed_opener_refs':[i['ref']for i in openers if i.get('public_buc')in ('uncursed','blessed')],
+            'supported_bot_route_if_noncursed':'ordinary tin feeding can temporarily wield a publicly noncursed opener and restore the combat weapon',
+            'ordinary_feeding_content_and_weapon_switch_guards_still_apply':True,
+            'unknown_buc_is_not_permission_to_wield':True,
+            'adds_tin_eat_action':False,
+            'automatic_meal_or_future_consultation_guaranteed':False}
     from .item_id_healing_context import add_healing_effects
     add_healing_effects(packet)
     from .item_id_remove_curse_context import add_remove_curse_effects

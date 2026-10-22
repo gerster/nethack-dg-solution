@@ -1098,8 +1098,7 @@ class Inventory:
 
         # Inventory refresh replaces Item instances. Resolve the saved letters
         # only while their public identity (excluding equipment suffix) matches.
-        def identity(i):
-            return re.sub(r' \((?:weapon in hands?|alternate weapon; not wielded)\)', '', i.text)
+        from autoascend.meal_equipment import identity
 
         saved = [(self.items.get_letter(i), identity(i)) for i in (opener, item, old) if i is not None]
 
