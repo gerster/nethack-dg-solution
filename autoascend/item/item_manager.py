@@ -125,14 +125,24 @@ class ItemManager:
             self.game_discovered_scrolls = self._scroll_recipe_names(self.agent.popup)
             self.discovery_observed_step = self.agent.step_count
             for line in self.agent.popup:
-                if line.startswith('*'):
-                    assert line[1] == ' ' and line[-1] == ')' and line.count('(') == 1 and line.count(')') == 1, line
-                    name = line[1: line.find('(')].strip()
-                    desc = line[line.find('(') + 1: -1].strip()
-
-                    n_objs, n_glyphs = ItemManager.parse_name(name)
-                    d_glyphs = O.desc_to_glyphs(desc, O.get_category(n_objs[0]))
-                    assert d_glyphs
+                # o_init.c:484-486 marks only pre-discovered types with '*'.
+                # Normal learned types carry the same public name/appearance.
+                match = re.fullmatch(r'(.+?) \(([^()]*)\)', line.lstrip('* '))
+                if match:
+                    name = match[1].split(' called ', 1)[0].strip()
+                    desc = match[2].strip()
+                    # Unknown called appearances and artifact/heading text are
+                    # not formal type discoveries (objnam.c:108-181).
+                    try:
+                        n_objs, n_glyphs = ItemManager.parse_name(name)
+                    except (AssertionError, KeyError, ValueError):
+                        continue
+                    if len(n_objs) != 1:
+                        continue
+                    try:
+                        d_glyphs = O.desc_to_glyphs(desc, O.get_category(n_objs[0]))
+                    except AssertionError:
+                        continue  # Not a recognized public object appearance.
                     if len(n_objs) == 1 and len(d_glyphs) == 1:
                         obj, glyph = n_objs[0], d_glyphs[0]
 
