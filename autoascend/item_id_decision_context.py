@@ -92,4 +92,6 @@ def enrich(packet):
                                   'actions': view}
     from .item_id_healing_context import add_healing_effects
     add_healing_effects(packet)
+    from .item_id_remove_curse_context import add_remove_curse_effects
+    add_remove_curse_effects(packet)
     return packet
