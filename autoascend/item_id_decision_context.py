@@ -90,4 +90,6 @@ def enrich(packet):
         view[key] = row
     packet['decision_context'] = {'source': 'supplied_player_public_fields_only',
                                   'actions': view}
+    from .item_id_healing_context import add_healing_effects
+    add_healing_effects(packet)
     return packet
