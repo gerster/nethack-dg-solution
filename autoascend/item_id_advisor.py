@@ -13,6 +13,7 @@ from .item.consultation import facts,observation_state
 from . import item_id_methods as methods
 from . import item_id_acquire as acquire
 from . import item_id_ground as ground
+from . import item_id_charging as charging
 from .item_id_hero_context import decision_signature as hero_decision_signature, attribute_history
 
 SYSTEM=(Path(__file__).with_name('inventory_preparation_context.txt' if jf_config.ITEM_ID_PREPARATION else 'item_id_context.txt').read_text()+'\nStatic source-backed base price catalogue:\n'+Path(__file__).with_name('item_id_spoilers.json').read_text())
@@ -137,6 +138,7 @@ class ItemIDAdvisor:
                     and set(by_ref[plan['identify_target']]['missing'])-{'buc'}):actions.append(plan)
         actions.extend(self._methods())
         actions.extend(ground.candidates(a))
+        actions.extend(charging.candidates(a,e))
         if not actions:return None
         menu={'continue':{'action':'continue'}}
         menu.update({f'id{i}':p for i,p in enumerate(actions)})
@@ -265,9 +267,10 @@ class ItemIDAdvisor:
         if plan['action']=='continue':return 0
         # Recheck each backend's actual capabilities, independently of model output.
         ground_pickup=plan['action']=='pickup_ground'
-        local=ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
+        bound_charge=plan['action']=='charge'
+        local=bound_charge or ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
         if local:
-            if plan not in (ground.candidates(a)if ground_pickup else self._methods()):return 0
+            if plan not in (charging.candidates(a,e)if bound_charge else ground.candidates(a)if ground_pickup else self._methods()):return 0
             self.attempted_methods.add(self._method_key(plan))
         else:
             if plan not in e._candidate_actions():return 0
@@ -284,7 +287,11 @@ class ItemIDAdvisor:
         try:
             e._deepseek_bound_state=observation_state(a)
             if local:
-                if ground_pickup:
+                if bound_charge:
+                    outcome=charging.execute(a,e,plan);did=int(bool(outcome and outcome['verified_inventory_result']))
+                    if outcome:e._outcomes=(getattr(e,'_outcomes',[])+[dict(outcome,t=int(a.blstats.time))])[-4:]
+                    a.log('ITEM_ID charging_outcome '+json.dumps(outcome,sort_keys=True))
+                elif ground_pickup:
                     outcome=ground.execute(a,plan);did=int(bool(outcome and outcome['verified_inventory_result']))
                     # The next planner sees observed acquisition, not just its previous intention.
                     if outcome:
@@ -320,7 +327,7 @@ class ItemIDAdvisor:
                 before=next((f for f in information_before if f['ref']==ref),None)
                 after=next((f for f in information_after if f['ref']==ref),None)
                 scope={'information_scope':'carried' if before and after and before!=after else 'ground'}
-            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':([outcome]if ground_pickup and outcome else [])if local else [o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
+            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':([outcome]if (ground_pickup or bound_charge) and outcome else [])if local else [o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
             return did
         except Exception as exc:
             if ground_pickup:

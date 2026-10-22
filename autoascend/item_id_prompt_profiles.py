@@ -1,7 +1,7 @@
 """Fixed cached item-planning profiles selected by the offered capability only.
 
 Writing mechanics: NetHack3.6.7 wield.c:806-816; write.c:234-268.
-No menu/ranking/authority changes; transport revalidates the selected profile.
+Profiles add only capability-specific cached knowledge; transport revalidates selection.
 """
 import json
 from functools import lru_cache
@@ -17,17 +17,22 @@ def _writing_system(base):
     return base.replace(marker,_WRITING+marker,1)
 
 def select_system(base, packet):
+    if type(jf_config.ITEM_ID_BOUND_CHARGING)is not bool:raise ValueError('Invalid charging flag')
     enabled=jf_config.ITEM_ID_SCOPED_WRITING_KNOWLEDGE
     if type(enabled)is not bool:raise ValueError('Invalid writing profile flag')
-    if not enabled or jf_config.ITEM_ID_PROVIDER!='deepseek' or jf_config.ITEM_ID_PREPARATION is not True:
+    if jf_config.ITEM_ID_PROVIDER!='deepseek' or jf_config.ITEM_ID_PREPARATION is not True:
         return base,'base'
     if not isinstance(packet,dict) or packet.get('scope')!='inventory_preparation_v1':return base,'base'
     actions=packet.get('legal_actions')
     if not isinstance(actions,dict):return base,'base'
-    if any(isinstance(a,dict) and set(a)=={'action','letter','paper','recipe'}
+    if enabled and any(isinstance(a,dict) and set(a)=={'action','letter','paper','recipe'}
            and a.get('action')=='write' and a.get('recipe')=='enchant weapon'for a in actions.values()):
-        return _writing_system(base),'writing_enchant_weapon_v1'
-    return base,'base'
+        base,profile=_writing_system(base),'writing_enchant_weapon_v1'
+    else:profile='base'
+    if jf_config.ITEM_ID_BOUND_CHARGING is True and any(isinstance(a,dict)and set(a)=={'action','letter','target'}and a.get('action')=='charge'for a in actions.values()):
+        base=base+'\n'+_CHARGING
+        profile='bound_charging_v1'if profile=='base'else profile+'+bound_charging_v1'
+    return base,profile
 
 def from_messages(base, messages):
     # Only inspect the public action menu here; the complete original contract
@@ -35,3 +40,7 @@ def from_messages(base, messages):
     try:packet=json.loads(messages[1]['content'])
     except (TypeError,ValueError,IndexError,KeyError):packet=None
     return select_system(base,packet)
+
+_CHARGING = """Bound charging (NetHack3.6.7 read.c:467-520,1531-1542):
+An offered charge action selects both the noncursed charging scroll (letter) and exact known empty never-recharged wand (target) in this consultation. The executor answers only that native target prompt; it does not request a second model plan. A first noncursed recharge restores positive charges, with amount depending on wand and scroll BUC, not a universal fixed count. It consumes the scroll and increases the wand recharge count. Recharging does not identify unknown properties or uncurse a cursed wand. Compare restoring a useful missing escape/offense resource against conserving the scroll; empty does not automatically make a wand valuable. Existing nonempty reserves, target BUC, and actual supported use matter. Previously recharged wands and unknown charge counts are outside this bound action. Do not invent a recharge action for other targets or another scroll follow-up.
+"""

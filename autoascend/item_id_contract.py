@@ -15,6 +15,20 @@ def validate_messages(messages, system):
                 and (p.get('environment',{}).get('ground_acquisition')or{}).get('pickup_safe')is True
                 and set(action)=={'action','ground_ref','count'}and type(action['count'])is int and 1<=action['count']<=10
                 and any(i['ground_ref']==action['ground_ref']and action['count']<=i['max_count']for i in (p.get('environment',{}).get('ground_acquisition')or{}).get('items',[]))):continue
+        if (preparation and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_BOUND_CHARGING is True
+                and jf_config.ITEM_ID_NATIVE_INVENTORY is True and action.get('action')=='charge'
+                and set(action)=={'action','letter','target'}
+                and action['letter']in items and action['target']in items
+                and action['letter']!=action['target']
+                and items[action['letter']].get('known_type')=='charging'
+                and items[action['letter']].get('public_buc')in ('uncursed','blessed')
+                and items[action['target']].get('class')=='wand'
+                and items[action['target']].get('known_type')is not None
+                and isinstance(items[action['target']].get('counts'),list)
+                and len(items[action['target']]['counts'])==2
+                and all(type(n)is int for n in items[action['target']]['counts'])
+                and items[action['target']]['counts'][0]==0
+                and items[action['target']]['counts'][1]<=0):continue
         if (preparation and action.get('action')=='write'
                 and set(action)=={'action','letter','paper','recipe'}
                 and action['letter']in items and action['paper']in items
