@@ -28,8 +28,15 @@ class Audit:
         inventory=from_observation(observation,decode(observation))
         if inventory is not None:
             if inventory['available']:
-                public={int(k):bytes(v).decode().strip('\0') for k,v in zip(observation['inv_letters'],observation['inv_strs']) if k}
-                if {x['letter']:x['display'] for x in inventory['items']}!=public:
+                # NLE win/rl/winrl.cc:382-395 copies at most the array's
+                # row width (nletypes.h:15: 80 bytes), without a trailing NUL
+                # when full. Compare that exact public projection, retaining
+                # full structured descriptions for their existing consumers.
+                width = observation['inv_strs'].shape[1]
+                public={int(k):bytes(v).rstrip(b'\0') for k,v in zip(observation['inv_letters'],observation['inv_strs']) if k}
+                projected={x['letter']:x['display'].encode()[:width] for x in inventory['items']}
+                if projected!=public:
+                    self._save_mismatch(observation, action, terminal, inventory, public, projected)
                     raise ValueError('Native inventory differs from public NLE inventory')
                 self.row_checks+=1
             else:self.unavailable+=1
@@ -62,3 +69,20 @@ class Audit:
             for destination in (path, latest):
                 temporary=destination.with_suffix('.tmp')
                 temporary.write_text(payload);temporary.replace(destination)
+
+    def _save_mismatch(self, observation, action, terminal, inventory, public, projected):
+        """Save the divergent public frame before refusing it; no engine reads."""
+        directory = os.environ.get('JF_LOG_DIR')
+        if not directory:
+            return
+        import numpy as np
+        path = Path(directory)/f'native-inventory-mismatch-{os.getpid()}-{self.game_serial}-{self.frames+1}'
+        np.savez_compressed(path.with_suffix('.npz'), **observation)
+        packet = dict(schema=1, session=self.session, game_serial=self.game_serial,
+                      frame=self.frames+1, action=None if action is None else int(action),
+                      terminal=bool(terminal), inventory=inventory,
+                      public_rows={str(k):v.hex() for k,v in public.items()},
+                      projected_native_rows={str(k):v.hex() for k,v in projected.items()},
+                      observation_path=str(path.with_suffix('.npz')),
+                      scope='Public observation bytes and structured player-public inventory only; diagnostic refusal, not successful parity or terminal receipt.')
+        path.with_suffix('.json').write_text(json.dumps(packet, sort_keys=True)+'\n')
