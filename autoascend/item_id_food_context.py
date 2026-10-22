@@ -36,8 +36,7 @@ def enrich_food(packet, public_normal_race):
             row.pop('full_unit_food_facts', None)
             row['remaining_portion_facts'] = dict(
                 partly_eaten=True, remaining_nutrition_known=False,
-                remaining_weight_known=False,
-                limits='Remaining portion is unknown. Do not describe it as a full or substantial meal, or promise the full-type nutrition or burden relief. A resumed meal may still be useful; execution can reveal whether further food is needed.')
+                remaining_weight_known=False)
             continue
         obj = O.from_name(name, nh.FOOD_CLASS)
         base = int(obj.nutrition)
