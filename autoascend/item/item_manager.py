@@ -372,10 +372,13 @@ class ItemManager:
             assert objs[0] not in self.object_to_glyph
             self.object_to_glyph[objs[0]] = glyph
 
-            # update objects with have the same possible glyph
-            for g in O.possible_glyphs_from_object(objs[0]):
-                self.possible_objects_from_glyph(g)
-        assert len(objs), (O.objects[glyph - nh.GLYPH_OBJ_OFF].desc, self._glyph_to_price_range[glyph])
+            # Resolve other appearances lazily when actually queried. A shuffle
+            # is injective, not onto every description: objects.c:1043-1046
+            # supplies surplus wand descriptions (o_init.c:71-98 shuffles them).
+            # Recursing over unobserved glyphs invents a final-type mapping for
+            # an unused appearance, then empties the remaining candidates.
+        assert len(objs), (O.objects[glyph - nh.GLYPH_OBJ_OFF].desc,
+                           self._glyph_to_price_range.get(glyph))
         return objs
 
     @staticmethod
