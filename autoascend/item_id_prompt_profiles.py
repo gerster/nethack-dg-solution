@@ -11,6 +11,7 @@ from . import jf_config
 _WRITING = Path(__file__).with_name('item_id_writing_profile.txt').read_text()
 _ENCHANT = Path(__file__).with_name('item_id_enchant_profile.txt').read_text()
 _FOOD_DRINK = Path(__file__).with_name('item_id_food_drink_profile.txt').read_text()
+_LEVEL_RECOVERY = Path(__file__).with_name('item_id_level_recovery_profile.txt').read_text()
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -59,6 +60,18 @@ def select_system(base, packet):
         base=base+'\n'+_FOOD_DRINK
         suffix='fruit_juice_nutrition_v1'
         profile=suffix if profile=='base' else profile+'+'+suffix
+    # potion.c:629-635: a restore potion also repairs lost experience.
+    # Route fixed cached knowledge only for an actual offered recovery action.
+    history=packet.get('environment',{}).get('inventory_preparation',{}).get('public_experience_level_history',{})
+    current=history.get('current_observed_level')
+    highest=history.get('highest_observed_level')
+    if type(current)is int and type(highest)is int and current<highest and any(
+            isinstance(a,dict)and set(a)=={'action','letter'}and a.get('action')=='quaff'
+            and items.get(a.get('letter'),{}).get('known_type')=='restore ability'
+            for a in actions.values()):
+        base=base+'\n'+_LEVEL_RECOVERY
+        suffix='observed_level_recovery_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
     return base,profile
 
 def from_messages(base, messages):

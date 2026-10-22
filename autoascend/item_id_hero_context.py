@@ -37,6 +37,7 @@ def observe(agent, observation):
     NLE include/nletypes.h:21-47 supplies displayed attributes. This is an
     observation ledger, not an inference of ABASE/AMAX (potion.c:596-636).
     """
+    observe_experience_level(agent, observation)
     stats = observation['blstats']
     current = {name: int(stats[getattr(nh, 'NLE_BL_' + key)])
                for name, key in _ATTRIBUTE_FIELDS}
@@ -60,3 +61,35 @@ def attribute_history(agent):
     from copy import deepcopy
     return {'observed_changes': deepcopy(getattr(agent, '_item_attribute_changes', [])),
             'limits': 'Last 12 displayed attribute changes, with contemporaneous public messages; not a complete history or causal diagnosis. No hidden base/max attributes or guaranteed recoverable deficit. Equipment, form, temporary hunger penalties, exercise and drain can change displayed stats. A poison message alongside a decrease is evidence to assess, not proof every decrease is restorable. Later recovery can remove an earlier deficit; compare the full retained sequence and current state.'}
+
+
+def observe_experience_level(agent, observation):
+    """Record displayed XL changes only (nletypes.h XP; potion.c:629-635).
+
+    Highest observed XL is public history, never the engine's u.ulevelmax.
+    Keep this separate from attribute history so leveling cannot evict poison
+    evidence. Repeated same-XL observations do not create history entries.
+    """
+    stats = observation['blstats']
+    current = int(stats[nh.NLE_BL_XP])
+    previous = getattr(agent, '_item_previous_experience_level', None)
+    agent._item_previous_experience_level = current
+    agent._item_highest_observed_experience_level = max(
+        current, getattr(agent, '_item_highest_observed_experience_level', current))
+    if previous is None or previous == current:
+        return
+    row = dict(before=previous, after=current, turn=int(stats[nh.NLE_BL_TIME]),
+               message=bytes(observation['message']).split(b'\0', 1)[0].decode('latin1'))
+    agent._item_experience_level_changes = (
+        getattr(agent, '_item_experience_level_changes', []) + [row])[-6:]
+
+
+def experience_level_history(agent):
+    """Expose a still-observed level deficit; no inferred hidden recovery cap."""
+    from copy import deepcopy
+    current = getattr(agent, '_item_previous_experience_level', None)
+    highest = getattr(agent, '_item_highest_observed_experience_level', None)
+    if current is None or highest is None or current >= highest:
+        return {}
+    return dict(current_observed_level=current, highest_observed_level=highest,
+                observed_changes=deepcopy(getattr(agent, '_item_experience_level_changes', [])))

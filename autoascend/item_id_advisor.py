@@ -260,6 +260,12 @@ class ItemIDAdvisor:
         if jf_config.ITEM_ID_PREPARATION:
             from .item_id_armor_context import enrich as armor_context
             context=armor_context(self.agent,self.executor._strategic_context())
+            # potion.c:629-635 restores drained levels. The current XL alone
+            # omits this public preparation need; never read u.ulevelmax.
+            from .item_id_hero_context import experience_level_history
+            experience = experience_level_history(self.agent)
+            if experience:
+                context['public_experience_level_history'] = experience
             hunger=context.get('hunger_planning',{})
             for key in ('minimum_reconsultation_gap_turns','maximum_reconsultation_gap_turns'):
                 hunger.pop(key,None)
