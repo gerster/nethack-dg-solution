@@ -10,6 +10,7 @@ from . import jf_config
 
 _WRITING = Path(__file__).with_name('item_id_writing_profile.txt').read_text()
 _ENCHANT = Path(__file__).with_name('item_id_enchant_profile.txt').read_text()
+_FOOD_DRINK = Path(__file__).with_name('item_id_food_drink_profile.txt').read_text()
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -49,6 +50,15 @@ def select_system(base, packet):
         suffix = 'bound_marker_charging_v1' if marker else 'bound_charging_v1'
         base=base+'\n'+(_MARKER_CHARGING if marker else _CHARGING)
         profile=suffix if profile=='base'else profile+'+'+suffix
+    # potion.c:754-771: fruit-juice nutrition differs from its catalogue price.
+    # Keep fixed mechanics in SYSTEM, only for the actual offered capability.
+    if any(isinstance(a,dict) and set(a)=={'action','letter'}
+           and a.get('action')=='quaff'
+           and items.get(a.get('letter'),{}).get('known_type')=='fruit juice'
+           for a in actions.values()):
+        base=base+'\n'+_FOOD_DRINK
+        suffix='fruit_juice_nutrition_v1'
+        profile=suffix if profile=='base' else profile+'+'+suffix
     return base,profile
 
 def from_messages(base, messages):
