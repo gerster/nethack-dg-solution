@@ -9,6 +9,7 @@ from pathlib import Path
 from . import jf_config
 
 _WRITING = Path(__file__).with_name('item_id_writing_profile.txt').read_text()
+_ENCHANT = Path(__file__).with_name('item_id_enchant_profile.txt').read_text()
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -17,6 +18,7 @@ def _writing_system(base):
     return base.replace(marker,_WRITING+marker,1)
 
 def select_system(base, packet):
+    if type(jf_config.ITEM_ID_SCOPED_ENCHANT_KNOWLEDGE)is not bool:raise ValueError('Invalid enchantment profile flag')
     if type(jf_config.ITEM_ID_BOUND_CHARGING)is not bool:raise ValueError('Invalid charging flag')
     enabled=jf_config.ITEM_ID_SCOPED_WRITING_KNOWLEDGE
     if type(enabled)is not bool:raise ValueError('Invalid writing profile flag')
@@ -29,6 +31,17 @@ def select_system(base, packet):
            and a.get('action')=='write' and a.get('recipe')=='enchant weapon'for a in actions.values()):
         base,profile=_writing_system(base),'writing_enchant_weapon_v1'
     else:profile='base'
+    # NetHack3.6.7 wield.c:806-834; read.c:1362-1403. Capability routing
+    # changes cached knowledge only, never legality, target choice or execution.
+    public_items=packet.get('items')
+    items={i.get('ref'):i for i in public_items
+           if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
+    if jf_config.ITEM_ID_SCOPED_ENCHANT_KNOWLEDGE is True and any(
+            isinstance(a,dict)and set(a)=={'action','letter'}and a.get('action')=='read'
+            and items.get(a.get('letter'),{}).get('known_type')=='enchant weapon'
+            for a in actions.values()):
+        base=base+'\n'+_ENCHANT
+        profile='enchant_prerequisite_v1'if profile=='base'else profile+'+enchant_prerequisite_v1'
     if jf_config.ITEM_ID_BOUND_CHARGING is True and any(isinstance(a,dict)and set(a)=={'action','letter','target'}and a.get('action')=='charge'for a in actions.values()):
         base=base+'\n'+_CHARGING
         profile='bound_charging_v1'if profile=='base'else profile+'+bound_charging_v1'

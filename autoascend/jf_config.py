@@ -896,6 +896,7 @@ ITEM_ID_MODEL = 'google/gemini-3.8-flash'
 ITEM_ID_GROUND_PICKUP = False  # bounded observed current-square inventory acquisition
 ITEM_ID_PREPARATION = False  # extend the bounded menu to existing calm inventory preparation
 ITEM_ID_SCOPED_WRITING_KNOWLEDGE = False  # opt-in fixed cached mechanics profile, offered enchant-weapon writing only
+ITEM_ID_SCOPED_ENCHANT_KNOWLEDGE = False  # opt-in prerequisite planning, offered enchant-weapon reads only
 ITEM_ID_BOUND_CHARGING = False  # opt-in scroll+wand target selected in one inventory consultation
 ITEM_ID_RICH_CONTEXT = False  # static source-backed reference appendix before cache breakpoint
 ITEM_ID_MAX_CALLS = None  # None: uncapped; optional positive int for explicit bounded experiments
