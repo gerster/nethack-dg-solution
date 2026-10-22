@@ -5315,6 +5315,16 @@ class GlobalLogic:
         # than further levelling (Home 1 = 0.366, Dlvl 20+ = 0.38+, vs XL 12 = 0.333).
         return self.tour_strategy().until(self.agent, self.dive.should_dive).before(self.dive.strategy())
 
+    def _run_tour_cycle(self, strategy, finished):
+        # A declined route followed by exhausted local work can return without
+        # reaching Agent.main's recovery counters (medium seed 970610014).
+        # Yield control to existing panic recovery; never relax route hazards.
+        before = self.agent.step_count
+        result = strategy.run()
+        if self.agent.step_count == before and not finished():
+            raise AgentPanic('Tour strategies made no native input progress')
+        return result
+
     @Strategy.wrap
     def tour_strategy(self):
         yield True
@@ -5566,7 +5576,7 @@ class GlobalLogic:
                 cur = self.agent.current_level()
                 return bool(jf_config.GRIND_LEVELS) and lv[0] == Level.DUNGEONS_OF_DOOM and \
                     (cur.dungeon_number == Level.GNOMISH_MINES or self.agent.blstats.depth > lv[1])
-            (
+            self._run_tour_cycle((
                 self.agent.exploration.go_to_level_strategy(*level, go_to_strategy, exploration_strategy(None))
                 .before(exploration_strategy(None))#.before(self.agent.exploration.patrol())
                 .preempt(self.agent, [
@@ -5579,7 +5589,8 @@ class GlobalLogic:
                 ])
                 .until(self.agent, lambda: condition() or restart() or
                        getattr(self.agent, '_rust_exit_epoch', 0) != rust_exit_epoch)
-            ).run()
+            ), finished=lambda: condition() or restart() or
+                getattr(self.agent, '_rust_exit_epoch', 0) != rust_exit_epoch)
 
     @Strategy.wrap
     def brain_strategy(self):
