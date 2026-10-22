@@ -3,7 +3,7 @@
 No ranking, hidden state, new observations or additional action authority.
 Type discovery is global, individual knowledge is per object: invent.c2266-2274.
 """
-def enrich(packet):
+def enrich(packet, public_normal_race=None):
     native = packet.get('environment', {}).get('native_inventory') or {}
     current = {i['ref']: i for i in native.get('items', [])}
     for item in packet['items']:
@@ -110,4 +110,6 @@ def enrich(packet):
     add_remove_curse_effects(packet)
     from .item_id_speed_context import enrich_speed
     enrich_speed(packet)
+    from .item_id_food_context import enrich_food
+    enrich_food(packet, public_normal_race)
     return packet
