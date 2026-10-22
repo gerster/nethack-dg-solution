@@ -34,6 +34,14 @@ def validate_messages(messages, system):
                 and items[action['letter']].get('public_buc')in ('uncursed','cursed')
                 and items[action['water']].get('known_type')=='water'
                 and items[action['water']].get('public_buc')=='blessed'):continue
+        # apply.c:1484-1499; potion.c:2340-2349. Reuse the existing guarded
+        # lamp executor; do not authorize arbitrary tool rubbing or wishes.
+        if (preparation and action.get('action')=='rub'
+                and set(action)=={'action','letter'}
+                and action['letter']in items
+                and items[action['letter']].get('class')=='tool'
+                and items[action['letter']].get('known_type')=='magic lamp'
+                and items[action['letter']].get('public_buc')=='blessed'):continue
         if preparation and action.get('action')in ('wear','wield','put_on','remove','take_off','read','quaff','eat'):
             allowed={'action','letter'}
             if action['action']=='eat':allowed.add('units')

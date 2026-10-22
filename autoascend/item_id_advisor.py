@@ -44,12 +44,14 @@ class IdentificationExecutor(HaikuItems):
 
 class PreparationExecutor(IdentificationExecutor):
     ALLOW_UNKNOWN_INK = True
-    ACTIONS=frozenset(('wear','wield','put_on','remove','take_off','read','quaff','eat','dip','write'))
+    ACTIONS=frozenset(('wear','wield','put_on','remove','take_off','read','quaff','eat','dip','write','rub'))
     def _refuse(self,act,item,freeing_accessories=()):
         if act not in self.ACTIONS:
             return 'outside calm preparation authority'
         if not item.is_unambiguous():
             return 'preparation requires a known item type'
+        if act=='rub' and self._public_buc(item)!='blessed':
+            return 'lamp rubbing requires publicly known blessed BUC'
         if act in ('wear','wield','put_on') and self._public_buc(item) not in ('uncursed','blessed'):
             return 'new equipment requires publicly known noncursed BUC'
         return HaikuItems._refuse(self,act,item,freeing_accessories)
