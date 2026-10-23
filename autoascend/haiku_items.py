@@ -2378,11 +2378,14 @@ class HaikuItems:
                     a.log(f'HAIKU hunger meal postcondition: consumed={consumed} hunger_improved={improved} normal_input={not any(a._observation["misc"])}')
                 if act == 'read' and p.get('identify_target'):
                     identified = self._peek(p['identify_target'])
-                    # objnam.c:1015-1045 omits uncursed on fully known charged objects.
+                    # objnam.c:1015-1045 can omit uncursed on known +/- weapons
+                    # as well as charged tools/wands. Reuse bound public BUC
+                    # observations; a visible enchantment alone is not a receipt.
                     charged_known = (identified is not None and identified.category in (nh.WAND_CLASS, nh.TOOL_CLASS)
                                      and Item.parse_charge_counts(identified.uses) is not None)
+                    buc_known = identified is not None and self._public_buc(identified) is not None
                     target_verified = identified is not None and not self._needs_identification(
-                        identified, public_buc_known=charged_known)
+                        identified, public_buc_known=buc_known or charged_known)
                     ok = bool(ok and target_verified)
                     a.log(f'HAIKU identify target {p["identify_target"]!r} verified={target_verified}')
                 self.__dict__.setdefault('_outcomes', []).append({
