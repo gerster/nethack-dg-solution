@@ -20,6 +20,7 @@ _GREASE = Path(__file__).with_name('item_id_grease_profile.txt').read_text()
 _REFLECTION_UPKEEP = Path(__file__).with_name('item_id_reflection_upkeep_profile.txt').read_text()
 _ENLIGHTENMENT = Path(__file__).with_name('item_id_enlightenment_profile.txt').read_text()
 _FOOD_TRADE = Path(__file__).with_name('item_id_food_trade_profile.txt').read_text()
+_REAGENT = Path(__file__).with_name('item_id_reagent_profile.txt').read_text()
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -50,6 +51,17 @@ def select_system(base, packet):
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
+    # potion.c:1225-1268; mhitu.c:869-910. Fixed mechanics only;
+    # the executor/contract still own reagent legality and exact references.
+    if any(isinstance(a,dict) and set(a)=={'action','letter','water'}
+           and a.get('action')=='dip'
+           and items.get(a.get('water'),{}).get('class')=='potion'
+           and items.get(a.get('water'),{}).get('known_type')=='water'
+           and items.get(a.get('water'),{}).get('public_buc')=='blessed'
+           for a in actions.values()):
+        base=base+'\n'+_REAGENT
+        suffix='holy_water_and_retained_mc_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
     if jf_config.ITEM_ID_GREASE is True and any(isinstance(a,dict) and (a.get('action')=='grease'
             or (a.get('action')=='read' and items.get(a.get('identify_target'),{}).get('known_type')=='can of grease'))for a in actions.values()):
         base=base+'\n'+_GREASE
