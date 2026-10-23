@@ -16,6 +16,7 @@ _MEAL_CONTRACT = Path(__file__).with_name('item_id_meal_contract_profile.txt').r
 _SEE_INVISIBLE = Path(__file__).with_name('item_id_see_invisible_profile.txt').read_text()
 _SHARED_PROBE = Path(__file__).with_name('item_id_shared_probe_profile.txt').read_text()
 _PROBE_CHARGES = _SHARED_PROBE[_SHARED_PROBE.index('Charges remain unknown'):]
+_ENLIGHTENMENT = Path(__file__).with_name('item_id_enlightenment_profile.txt').read_text()
 _FOOD_TRADE = Path(__file__).with_name('item_id_food_trade_profile.txt').read_text()
 
 @lru_cache(maxsize=2)
@@ -47,6 +48,15 @@ def select_system(base, packet):
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
+    # potion.c:713-729: blessed enlightenment also raises Intelligence/Wisdom.
+    if any(isinstance(a,dict) and set(a)=={'action','letter'}
+           and a.get('action')=='quaff'
+           and items.get(a.get('letter'),{}).get('class')=='potion'
+           and items.get(a.get('letter'),{}).get('known_type')=='enlightenment'
+           for a in actions.values()):
+        base=base+'\n'+_ENLIGHTENMENT
+        suffix='enlightenment_attributes_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
     # engrave.c:701-706,731-738: shared responses cannot discriminate these
     # public remaining types, even with the executor's prepared dust text.
     shared_groups = ({'cancellation', 'make invisible'},
