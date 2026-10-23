@@ -4875,7 +4875,9 @@ class Agent:
             return
         _, my, mx, mon, _ = cands[0]
         keys = []
-        dy, dx = my - bl.y, mx - bl.x
+        # Public coordinates can be NumPy scalars; boolean subtraction is
+        # undefined for numpy.bool_. Keep cursor arithmetic in Python ints.
+        dy, dx = int(my) - int(bl.y), int(mx) - int(bl.x)
         while dy or dx:
             sy, sx = (dy > 0) - (dy < 0), (dx > 0) - (dx < 0)
             keys.append({(-1, 0): 'k', (1, 0): 'j', (0, -1): 'h', (0, 1): 'l', (-1, -1): 'y', (-1, 1): 'u',
