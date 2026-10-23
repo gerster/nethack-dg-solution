@@ -14,6 +14,7 @@ _FOOD_DRINK = Path(__file__).with_name('item_id_food_drink_profile.txt').read_te
 _LEVEL_RECOVERY = Path(__file__).with_name('item_id_level_recovery_profile.txt').read_text()
 _MEAL_CONTRACT = Path(__file__).with_name('item_id_meal_contract_profile.txt').read_text()
 _SEE_INVISIBLE = Path(__file__).with_name('item_id_see_invisible_profile.txt').read_text()
+_SHARED_PROBE = Path(__file__).with_name('item_id_shared_probe_profile.txt').read_text()
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -40,6 +41,20 @@ def select_system(base, packet):
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
+    # engrave.c:701-706,731-738: shared responses cannot discriminate these
+    # public remaining types, even with the executor's prepared dust text.
+    shared_groups = ({'cancellation', 'make invisible'},
+                     {'opening', 'locking', 'nothing', 'undead turning', 'probing'})
+    if any(isinstance(a,dict) and set(a)=={'action','letter'}
+           and a.get('action')=='engrave_wand'
+           and items.get(a.get('letter'),{}).get('class')=='wand'
+           and isinstance(names:=items.get(a.get('letter'),{}).get('possible_types'),list)
+           and all(isinstance(name,str)for name in names) and len(set(names))>1
+           and any(set(names)<=group for group in shared_groups)
+           for a in actions.values()):
+        base=base+'\n'+_SHARED_PROBE
+        suffix='shared_engraving_information_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
     if jf_config.ITEM_ID_SCOPED_ENCHANT_KNOWLEDGE is True and any(
             isinstance(a,dict)and set(a)=={'action','letter'}and a.get('action')=='read'
             and items.get(a.get('letter'),{}).get('known_type')=='enchant weapon'
