@@ -10,6 +10,7 @@ _FIELDS = (
     ('wisdom', 'WIS'), ('charisma', 'CHA'), ('experience_level', 'XP'),
     ('experience_points', 'EXP'), ('energy', 'ENE'), ('max_energy', 'ENEMAX'),
     ('armor_class', 'AC'), ('burden_category', 'CAP'), ('alignment', 'ALIGN'),
+    ('hitpoints', 'HP'), ('max_hitpoints', 'HPMAX'),
 )
 
 
@@ -23,7 +24,9 @@ def context(agent):
 
 def decision_signature(agent):
     # XP progress alone does not create a new inventory consultation opportunity;
-    # actual level/attribute/equipment-resource changes can. Full packet stays bound.
+    # actual level/attribute/equipment-resource changes can. HP changes also alter
+    # consumable value (potion.c healing effects); retain both displayed fields
+    # (NLE include/nletypes.h:30-31). Full packet stays bound.
     return {k: v for k, v in context(agent).items() if k != 'experience_points'}
 
 
