@@ -911,12 +911,13 @@ ITEM_ID_SHOP_FOOD_TRADE = False  # experimental bounded inventory sale for adjac
 ITEM_ID_NATIVE_MENU = False  # consult at actual ordinary identify target selection
 ITEM_ID_RECORDED_PREFIX = None  # diagnostic only: sealed public decisions, never an efficacy arm
 
+
+# Persistent model-owned inventory objectives; rollout held pending paid quality gate.
+ITEM_ID_PERSISTENT_PLANS = False
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:
     for _name, _value in json.loads(_raw).items():
         if _name not in _applied and _name in globals() and not _name.startswith('_'):
             globals()[_name] = _value
-
-# Persistent model-owned inventory objectives; rollout held pending paid quality gate.
-ITEM_ID_PERSISTENT_PLANS = False
