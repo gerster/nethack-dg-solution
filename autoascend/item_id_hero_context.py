@@ -22,12 +22,15 @@ def context(agent):
     return {name: int(stats[getattr(nh, 'NLE_BL_' + key)]) for name, key in _FIELDS}
 
 
-def decision_signature(agent):
+def decision_signature(agent, *, health_relevant=False):
     # XP progress alone does not create a new inventory consultation opportunity;
-    # actual level/attribute/equipment-resource changes can. HP changes also alter
-    # consumable value (potion.c healing effects); retain both displayed fields
-    # (NLE include/nletypes.h:30-31). Full packet stays bound.
-    return {k: v for k, v in context(agent).items() if k != 'experience_points'}
+    # actual level/attribute/equipment-resource changes can. Retain displayed
+    # HP/HPMAX (NLE include/nletypes.h:30-31) when an offered action has a
+    # sourced HP-dependent effect. Full packet always supplies current health.
+    excluded = {'experience_points'}
+    if not health_relevant:
+        excluded.update(('hitpoints', 'max_hitpoints'))
+    return {k: v for k, v in context(agent).items() if k not in excluded}
 
 
 _ATTRIBUTE_FIELDS = _FIELDS[:7]

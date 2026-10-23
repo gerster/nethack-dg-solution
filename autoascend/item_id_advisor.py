@@ -17,6 +17,7 @@ from . import item_id_charging as charging
 from . import item_id_grease as grease
 from . import item_id_food_trade as food_trade
 from .item_id_hero_context import decision_signature as hero_decision_signature, attribute_history
+from .item_id_healing_context import healing_effect
 
 SYSTEM=(Path(__file__).with_name('inventory_preparation_context.txt' if jf_config.ITEM_ID_PREPARATION else 'item_id_context.txt').read_text()+'\nStatic source-backed base price catalogue:\n'+Path(__file__).with_name('item_id_spoilers.json').read_text())
 from .item_id_knowledge import extend_context
@@ -170,7 +171,10 @@ class ItemIDAdvisor:
         signature=digest({'items':item_facts,'actions':actions,'needs':needs,
                           **({'hunger':int(a.blstats.hunger_state),
                               'public_skill_levels':dict(getattr(a.character,'public_skill_observations',{})),
-                              'public_hero_status':hero_decision_signature(a),
+                              'public_hero_status':hero_decision_signature(a, health_relevant=any(
+                                  p['action']=='quaff' and healing_effect(
+                                      {'hp':int(a.blstats.hitpoints),'hpmax':int(a.blstats.max_hitpoints)},
+                                      by_ref.get(p.get('letter'),{})) is not None for p in actions)),
                               'public_attribute_history':attribute_history(a)}
                              if jf_config.ITEM_ID_PREPARATION else {})})
         if signature in self.seen:return None
