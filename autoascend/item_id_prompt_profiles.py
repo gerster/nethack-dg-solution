@@ -15,6 +15,7 @@ _LEVEL_RECOVERY = Path(__file__).with_name('item_id_level_recovery_profile.txt')
 _MEAL_CONTRACT = Path(__file__).with_name('item_id_meal_contract_profile.txt').read_text()
 _SEE_INVISIBLE = Path(__file__).with_name('item_id_see_invisible_profile.txt').read_text()
 _SHARED_PROBE = Path(__file__).with_name('item_id_shared_probe_profile.txt').read_text()
+_PROBE_CHARGES = _SHARED_PROBE[_SHARED_PROBE.index('Charges remain unknown'):]
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -54,6 +55,15 @@ def select_system(base, packet):
            for a in actions.values()):
         base=base+'\n'+_SHARED_PROBE
         suffix='shared_engraving_information_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
+    elif any(isinstance(a,dict) and set(a)=={'action','letter'}
+             and a.get('action')=='engrave_wand'
+             and items.get(a.get('letter'),{}).get('class')=='wand'
+             for a in actions.values()):
+        # zap.c:2134-2143: unknown charges stay unknown on informative tests
+        # too. Reuse the same fixed mechanics without adding shared-clue rules.
+        base=base+'\n'+_PROBE_CHARGES
+        suffix='wand_engraving_charge_uncertainty_v1'
         profile=suffix if profile=='base'else profile+'+'+suffix
     if jf_config.ITEM_ID_SCOPED_ENCHANT_KNOWLEDGE is True and any(
             isinstance(a,dict)and set(a)=={'action','letter'}and a.get('action')=='read'
