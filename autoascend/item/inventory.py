@@ -2385,9 +2385,11 @@ class Inventory:
         a.log(f'SHOP food offer inspected remotely at {(y, x)}: {quote!r}; pile remains uninspected')
         return True
 
-    def pay_or_drop_unpaid(self):
+    def pay_or_drop_unpaid(self, max_total=None):
         """Never walk off with unpaid goods: pay (one item on the bill: '... for N zorkmids.  Pay? [yn]',
         answered 'y'), and drop whatever is still unpaid (not enough gold)."""
+        if max_total is not None and (type(max_total) is not int or max_total <= 0):
+            raise ValueError('payment ceiling must be a positive integer')
         if self.agent.blstats.time < getattr(self, '_unpaid_stuck_until', -1):
             return   # nothing we can do about it for now (don't spin: 9541 retries in disc18)
         debt = jf_config.SHOP_RULES and getattr(self.agent, '_shop_debt', False)
@@ -2395,15 +2397,35 @@ class Inventory:
             return
 
         def answers():
+            remaining = max_total
             # (ours) shk.c dopay(): with more than one bill entry (e.g. something used up) it first asks
             # 'Itemized billing? [ynq]' -- unanswered, the pay failed and the bot dropped the item again (425 times
             # in one clean72 game with 121 gold for a 60 zm ration). 'n' pays the whole bill at once.
             for _ in range(8):
                 msg = self.agent.single_message or ''
+                if remaining is not None:
+                    if not self.agent._observation['misc'][0]:
+                        return  # Never answer stale wrapped text at command input.
+                    # A long food description can wrap the price/Pay query.
+                    msg = ' '.join(bytes(row).decode('latin-1').rstrip()
+                                   for row in self.agent._observation['tty_chars'][:4])
+                    if '--More--' in msg:
+                        yield A.MiscAction.MORE
+                        continue
                 if 'Itemized billing?' in msg:
                     yield 'n'
                 elif 'Pay?' in msg or 'pay?' in msg:
-                    yield 'y'
+                    if remaining is None:
+                        yield 'y'
+                    else:
+                        # shk.c:1623: bind the current public bill, not an
+                        # earlier food quote whose hunger price can change.
+                        amount = re.search(r'\bfor (\d+) (?:zorkmids?|gold pieces?)\b', msg)
+                        if amount and int(amount[1]) <= remaining:
+                            remaining -= int(amount[1])
+                            yield 'y'
+                        else:
+                            yield 'n'
                 else:
                     return
         self.agent.step(A.Command.PAY, answers())
@@ -2671,9 +2693,11 @@ class Inventory:
                 (i.category == nh.ARMOR_CLASS and spare_armor(i)))]
         return sorted(out, key=lambda i: -i.unit_weight())
 
-    def _sell_test(self, item, accept=False):
+    def _sell_test(self, item, accept=False, min_offer=None):
         """Drop one unit, decline the shopkeeper's offer (accept=True: take it -- SELL_FOR_FOOD). Returns the
         offer prompts seen."""
+        if min_offer is not None and (type(min_offer) is not int or min_offer <= 0):
+            raise ValueError('sale floor must be a positive integer')
         letter = self.items.get_letter(item)
         prompts = []
 
@@ -2700,7 +2724,9 @@ class Inventory:
                     if 'Sell ' in prompt and 'Sell ' not in top:
                         self.agent.log('SHOP wrapped sale prompt resolved before inventory refresh')
                     prompts.append(prompt)       # sale offer or credit: decline unless explicitly selling
-                    yield 'y' if accept and 'Sell ' in prompt and ' credit ' not in prompt else 'n'
+                    offer = self._SELL_OFFER.search(prompt)
+                    price_ok = min_offer is None or (offer is not None and int(offer[2]) >= min_offer)
+                    yield 'y' if accept and price_ok and 'Sell ' in prompt and ' credit ' not in prompt else 'n'
                 elif obs['misc'][2]:
                     yield A.MiscAction.MORE
                 else:
