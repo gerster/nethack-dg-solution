@@ -21,6 +21,15 @@ _REFLECTION_UPKEEP = Path(__file__).with_name('item_id_reflection_upkeep_profile
 _ENLIGHTENMENT = Path(__file__).with_name('item_id_enlightenment_profile.txt').read_text()
 _FOOD_TRADE = Path(__file__).with_name('item_id_food_trade_profile.txt').read_text()
 _REAGENT = Path(__file__).with_name('item_id_reagent_profile.txt').read_text()
+_HELMET_CONTACT = Path(__file__).with_name('item_id_helmet_contact_profile.txt').read_text()
+
+def _known_helmet(item):
+    if not isinstance(item,dict) or item.get('class')!='armor' or not isinstance(item.get('known_type'),str):return False
+    from . import objects as O
+    import nle.nethack as nh
+    try:obj=O.from_name(item['known_type'],nh.ARMOR_CLASS)
+    except (KeyError,ValueError,AssertionError):return False
+    return isinstance(obj,O.Armor) and obj.sub==O.ARM_HELM
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -51,6 +60,15 @@ def select_system(base, packet):
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
+    # mhitu.c:1142-1177: soft helmets also block AD_DRIN head contact.
+    # Fixed mechanics before the cache breakpoint; no removal ranking or authority.
+    if any(isinstance(a,dict) and set(a)=={'action','letter'}
+           and a.get('action')in ('wear','take_off')
+           and _known_helmet(items.get(a.get('letter')))
+           for a in actions.values()):
+        base=base+'\n'+_HELMET_CONTACT
+        suffix='helmet_brain_contact_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
     # potion.c:1225-1268; mhitu.c:869-910. Fixed mechanics only;
     # the executor/contract still own reagent legality and exact references.
     if any(isinstance(a,dict) and set(a)=={'action','letter','water'}
