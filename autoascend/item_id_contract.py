@@ -11,6 +11,23 @@ def validate_messages(messages, system):
     items={item['ref']:item for item in p['items']}
     for action in p['legal_actions'].values():
         if action=={'action':'continue'}:continue
+        grease_state=p.get('environment',{}).get('grease_preparation')or{}
+        if jf_config.ITEM_ID_GREASE is True and not isinstance(grease_state,dict):raise DeepSeekError('config')
+        if (preparation and jf_config.ITEM_ID_GREASE is True
+                and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True
+                and action.get('action')=='grease' and set(action)=={'action','letter','target'}
+                and action['letter']in items and action['target']in items and action['letter']!=action['target']
+                and items[action['letter']].get('class')=='tool'
+                and items[action['letter']].get('known_type')=='can of grease'
+                and items[action['letter']].get('known_empty')is not True
+                and (items[action['letter']].get('counts')is None or
+                     (isinstance(items[action['letter']]['counts'],list)and len(items[action['letter']]['counts'])==2
+                      and all(type(n)is int for n in items[action['letter']]['counts'])
+                      and items[action['letter']]['counts'][1]>0))
+                and items[action['target']].get('class')in ('armor','weapon')
+                and items[action['target']].get('known_type')is not None
+                and items[action['letter']].get('public_buc')in ('uncursed','blessed')
+                and action in grease_state.get('available_actions',[])):continue
         if (preparation and jf_config.ITEM_ID_SHOP_FOOD_TRADE is True
                 and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True):
             trade=p.get('environment',{}).get('shop_food_trade',{})

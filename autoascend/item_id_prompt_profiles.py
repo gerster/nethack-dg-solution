@@ -16,6 +16,7 @@ _MEAL_CONTRACT = Path(__file__).with_name('item_id_meal_contract_profile.txt').r
 _SEE_INVISIBLE = Path(__file__).with_name('item_id_see_invisible_profile.txt').read_text()
 _SHARED_PROBE = Path(__file__).with_name('item_id_shared_probe_profile.txt').read_text()
 _PROBE_CHARGES = _SHARED_PROBE[_SHARED_PROBE.index('Charges remain unknown'):]
+_GREASE = Path(__file__).with_name('item_id_grease_profile.txt').read_text()
 _REFLECTION_UPKEEP = Path(__file__).with_name('item_id_reflection_upkeep_profile.txt').read_text()
 _ENLIGHTENMENT = Path(__file__).with_name('item_id_enlightenment_profile.txt').read_text()
 _FOOD_TRADE = Path(__file__).with_name('item_id_food_trade_profile.txt').read_text()
@@ -49,6 +50,11 @@ def select_system(base, packet):
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
+    if jf_config.ITEM_ID_GREASE is True and any(isinstance(a,dict) and (a.get('action')=='grease'
+            or (a.get('action')=='read' and items.get(a.get('identify_target'),{}).get('known_type')=='can of grease'))for a in actions.values()):
+        base=base+'\n'+_GREASE
+        suffix='bounded_grease_preparation_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
     # eat.c:2826-2829 / muse.c:2165-2194: amulet upkeep and binary reflection.
     if any(isinstance(a,dict) and set(a)=={'action','letter'}
            and a.get('action')=='remove'

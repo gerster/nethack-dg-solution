@@ -14,6 +14,7 @@ from . import item_id_methods as methods
 from . import item_id_acquire as acquire
 from . import item_id_ground as ground
 from . import item_id_charging as charging
+from . import item_id_grease as grease
 from . import item_id_food_trade as food_trade
 from .item_id_hero_context import decision_signature as hero_decision_signature, attribute_history
 
@@ -94,12 +95,13 @@ class ItemIDAdvisor:
         a=self.agent
         target=next((f for f in facts(a) if f['ref']==plan.get('letter',plan.get('identify_target'))),None)
         extra = {'hunger':int(a.blstats.hunger_state),'gold':int(a.blstats.gold)} if plan['action'] in ('quote_food_for_trade','sell_for_food') else {}
+        if plan['action']=='grease':extra={'application_generation':getattr(a,'_grease_application_generation',0)}
         return digest({'plan':plan,'target':target,'level':list(map(int,a.current_level().key())),
                        'charisma':int(a.blstats.charisma),**extra})
     def _methods(self):
         public=facts(self.agent)
         useful={f['ref']for f in public if set(f['missing'])-{'buc'} and not f['known_empty']}
-        return [p for p in methods.candidates(self.agent)+acquire.candidates(self.agent,useful)+food_trade.candidates(self.agent,self.executor) if self._method_key(p)not in self.attempted_methods]
+        return [p for p in methods.candidates(self.agent)+acquire.candidates(self.agent,useful)+food_trade.candidates(self.agent,self.executor)+grease.candidates(self.agent,self.executor) if self._method_key(p)not in self.attempted_methods]
     def _calls_available(self):
         cap=jf_config.ITEM_ID_MAX_CALLS
         return cap is None or (type(cap)is int and cap>=1
@@ -142,6 +144,7 @@ class ItemIDAdvisor:
             relevant=category in (nh.POTION_CLASS,nh.WAND_CLASS,nh.RING_CLASS,nh.AMULET_CLASS,
                                   nh.ARMOR_CLASS,nh.WEAPON_CLASS,nh.SCROLL_CLASS)
             relevant |= category==nh.TOOL_CLASS and (f['known_type']=='magic marker'or ref in tin_opener_refs or ref in lamp_id_refs)
+            relevant |= grease.identification_useful(a,item)
             missing=set(f['missing'])
             # BUC alone on a wand does not reveal identity/charges or unlock use.
             if category==nh.WAND_CLASS and (f['known_empty']or missing<= {'buc'}):relevant=False
@@ -286,6 +289,7 @@ class ItemIDAdvisor:
             environment=dict(environment,inventory_preparation=context)
             if jf_config.ITEM_ID_GROUND_PICKUP:environment['ground_acquisition']=ground.context(self.agent)
             if jf_config.ITEM_ID_SHOP_FOOD_TRADE:environment['shop_food_trade']=food_trade.context(self.agent,self.executor)
+            if jf_config.ITEM_ID_GREASE:environment['grease_preparation']=grease.context(self.agent,self.executor)
         return environment
     def execute(self,result):
         if not result:return 0
@@ -301,10 +305,11 @@ class ItemIDAdvisor:
         # Recheck each backend's actual capabilities, independently of model output.
         ground_pickup=plan['action']=='pickup_ground'
         bound_charge=plan['action']=='charge'
+        bound_grease=plan['action']=='grease'
         trade=plan['action']in ('quote_food_for_trade','sell_for_food')
-        local=trade or bound_charge or ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
+        local=bound_grease or trade or bound_charge or ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
         if local:
-            if plan not in (charging.candidates(a,e)if bound_charge else ground.candidates(a)if ground_pickup else self._methods()):return 0
+            if plan not in (grease.candidates(a,e)if bound_grease else charging.candidates(a,e)if bound_charge else ground.candidates(a)if ground_pickup else self._methods()):return 0
             self.attempted_methods.add(self._method_key(plan))
         else:
             if plan not in e._candidate_actions():return 0
@@ -321,7 +326,10 @@ class ItemIDAdvisor:
         try:
             e._deepseek_bound_state=observation_state(a)
             if local:
-                if trade:
+                if bound_grease:
+                    outcome=grease.execute(a,e,plan);did=int(bool(outcome and outcome['verified_inventory_result']))
+                    if outcome:e._outcomes=(getattr(e,'_outcomes',[])+[dict(outcome,t=int(a.blstats.time))])[-4:]
+                elif trade:
                     outcome=food_trade.execute(a,e,plan,p['snapshot_id'])
                     did=int(bool(outcome and (outcome.get('information_gained')or outcome.get('verified_inventory_result'))))
                     if outcome:e._outcomes=(getattr(e,'_outcomes',[])+[dict(outcome,t=int(a.blstats.time))])[-4:]
@@ -366,7 +374,7 @@ class ItemIDAdvisor:
                 before=next((f for f in information_before if f['ref']==ref),None)
                 after=next((f for f in information_after if f['ref']==ref),None)
                 scope={'information_scope':'carried' if before and after and before!=after else 'ground'}
-            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':([outcome]if (trade or ground_pickup or bound_charge) and outcome else [])if local else [o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
+            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':([outcome]if (bound_grease or trade or ground_pickup or bound_charge) and outcome else [])if local else [o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
             return did
         except Exception as exc:
             # Preemption can happen after item consumption but before the final
