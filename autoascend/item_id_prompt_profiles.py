@@ -176,6 +176,11 @@ def select_system(base, packet):
         base=base+'\n'+_SEE_INVISIBLE
         suffix='see_invisible_source_cost_v1'
         profile=suffix if profile=='base'else profile+'+'+suffix
+    if jf_config.ITEM_ID_PERSISTENT_PLANS:
+        from .item_id_planning import PROFILE
+        base = base.replace('Return exactly JSON ', 'Return JSON with the following required fields (inventory_plan is the only optional additional field): ',1)
+        base += '\n'+PROFILE
+        profile = 'persistent_inventory_plans_v1'if profile=='base'else profile+'+persistent_inventory_plans_v1'
     return base,profile
 
 def from_messages(base, messages):

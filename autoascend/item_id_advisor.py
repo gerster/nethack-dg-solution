@@ -68,9 +68,12 @@ class PreparationExecutor(IdentificationExecutor):
 class ItemIDAdvisor:
     def __init__(self,agent,client_factory=None):
         self.agent=agent;self.executor=(PreparationExecutor(agent) if jf_config.ITEM_ID_PREPARATION else IdentificationExecutor(agent));self.client_factory=client_factory
+        from .item_id_planning import InventoryPlanningMemory
+        self.planning_memory = InventoryPlanningMemory()
         self.calls=0;self.opportunities=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.attempted_methods=set();self.observed_inventories=set()
         self.read_replan = False
         self.trade_replan = False
+        self.plan_replan = False
     def _identify_stock(self):
         return sum(int(i.count) for i in self.agent.inventory.items
                    if i.is_unambiguous() and i.object.name == 'identify'
@@ -114,7 +117,7 @@ class ItemIDAdvisor:
         if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return None
         gap=jf_config.ITEM_ID_MIN_GAP
         if not self._calls_available() or type(gap)is not int or gap<1:return None
-        if int(a.blstats.time)-self.last_turn<gap and not self.read_replan and not self.trade_replan:return None
+        if int(a.blstats.time)-self.last_turn<gap and not self.read_replan and not self.trade_replan and not self.plan_replan:return None
         # This route cannot silently run beside a broader model controller.
         if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return None
         if a.in_atom_operation or not e._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return None
@@ -204,6 +207,7 @@ class ItemIDAdvisor:
         self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.opportunities+=1
         self.read_replan = False
         self.trade_replan = False
+        self.plan_replan = False
         self.agent.log('ITEM_ID shadow_continue '+json.dumps({'snapshot_id':proposal['packet']['snapshot_id']},sort_keys=True))
     def consult(self,proposal):
         fresh=self.prepare()
@@ -229,6 +233,7 @@ class ItemIDAdvisor:
         p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1;self.opportunities+=1
         self.read_replan = False
         self.trade_replan = False
+        self.plan_replan = False
         self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))
         started=time.monotonic();accepted=False
         timeout=DEEPSEEK_HANDOFF_TIMEOUT if jf_config.ITEM_ID_PROVIDER=='deepseek' else 30.
@@ -246,7 +251,12 @@ class ItemIDAdvisor:
             a_response={'text':raw}
             self.agent.log('ITEM_ID response '+json.dumps(a_response,sort_keys=True))
             decision=json.loads(raw)
-            if set(decision)!={'snapshot_id','choice','reason'}:raise ValueError('Unexpected response fields')
+            fields={'snapshot_id','choice','reason'}
+            planning = bool(jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope')=='inventory_preparation_v1')
+            if set(decision) not in (fields, fields|{'inventory_plan'}) or ('inventory_plan'in decision and not planning):raise ValueError('Unexpected response fields')
+            if 'inventory_plan'in decision:
+                from .item_id_planning import validate_plan
+                validate_plan(decision['inventory_plan'],{i['ref']:i for i in p['items']})
             if decision['snapshot_id']!=p['snapshot_id']or not isinstance(decision['reason'],str):raise ValueError('Unbound response')
             if decision['choice']not in p['legal_actions']:raise ValueError('Unoffered action')
             self.agent.log('ITEM_ID decision '+json.dumps(decision,sort_keys=True));accepted=True
@@ -294,6 +304,18 @@ class ItemIDAdvisor:
             if jf_config.ITEM_ID_GROUND_PICKUP:environment['ground_acquisition']=ground.context(self.agent)
             if jf_config.ITEM_ID_SHOP_FOOD_TRADE:environment['shop_food_trade']=food_trade.context(self.agent,self.executor)
             if jf_config.ITEM_ID_GREASE:environment['grease_preparation']=grease.context(self.agent,self.executor)
+        if jf_config.ITEM_ID_PERSISTENT_PLANS and jf_config.ITEM_ID_PREPARATION:
+            planning = self.planning_memory.context(facts(self.agent))
+            blocked = []
+            primary = {nh.ARMOR_CLASS:'wear', nh.WEAPON_CLASS:'wield', nh.RING_CLASS:'put_on',
+                       nh.AMULET_CLASS:'put_on', nh.SCROLL_CLASS:'read', nh.POTION_CLASS:'quaff', nh.TOOL_CLASS:'rub'}
+            for item in self.agent.inventory.items:
+                act = primary.get(item.category)
+                if act is None:continue
+                reason = self.executor._refuse(act,item)
+                if reason:blocked.append(dict(ref=self.agent.inventory.items.get_letter(item),action=act,blocker=reason))
+            planning['blocked_preparation_actions'] = blocked
+            environment = dict(environment,inventory_planning=planning)
         return environment
     def execute(self,result):
         if not result:return 0
@@ -305,7 +327,10 @@ class ItemIDAdvisor:
         if a.in_atom_operation or digest({'observation':observation_state(a),'environment':environment})!=p['snapshot_id']or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return 0
         if d['snapshot_id']!=p['snapshot_id']or d['choice']not in p['legal_actions']:return 0
         plan=p['legal_actions'][d['choice']]
-        if plan['action']=='continue':return 0
+        if plan['action']=='continue':
+            if jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope')=='inventory_preparation_v1':
+                self.planning_memory.accept(d,p)
+            return 0
         # Recheck each backend's actual capabilities, independently of model output.
         ground_pickup=plan['action']=='pickup_ground'
         bound_charge=plan['action']=='charge'
@@ -319,6 +344,8 @@ class ItemIDAdvisor:
             if plan not in e._candidate_actions():return 0
             executable=e.executable([dict(plan)])
             if len(executable)!=1:return 0
+        if jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope')=='inventory_preparation_v1':
+            self.planning_memory.accept(d,p)
         information_before=facts(a)
         identify_before = self._identify_stock()
         native_before=a.step_count
@@ -353,6 +380,9 @@ class ItemIDAdvisor:
                 if plan['action']=='altar_test':self.observed_inventories.clear()
             else:did=e.execute(executable)
             information_after=facts(a)
+            if jf_config.ITEM_ID_PERSISTENT_PLANS:
+                self.plan_replan = self.planning_memory.outcome(plan,information_before,information_after,did)
+                if self.plan_replan:a.log('ITEM_ID planning_handoff '+json.dumps({'action':plan,'reason':'observed public inventory changed; fresh decision required'},sort_keys=True))
             # read.c:1482-1506 consumes the scroll before identifying. Replan
             # only after actual public knowledge gain and verified stock loss.
             old = {f['ref']: f for f in information_before}
@@ -384,6 +414,8 @@ class ItemIDAdvisor:
             # Preemption can happen after item consumption but before the final
             # refresh/receipt. Preserve the public evidence without inferring
             # completion, issuing recovery input, or swallowing the handoff.
+            if jf_config.ITEM_ID_PERSISTENT_PLANS:
+                self.planning_memory.interrupted(plan,type(exc).__name__)
             interrupted = {'snapshot_id': p['snapshot_id'], 'choice': d['choice'],
                            'plan': plan, 'status': 'interrupted', 'executed': None,
                            'error_type': type(exc).__name__,

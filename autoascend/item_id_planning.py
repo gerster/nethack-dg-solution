@@ -1,0 +1,83 @@
+"""Persistent public inventory objectives, never executable future commands.
+
+Plans are model intentions. Only a newly offered, snapshot-bound action can run.
+Changed letters/text are explicitly ambiguous, not proof of object identity.
+"""
+from copy import deepcopy
+
+
+def validate_plan(value, items):
+    if value is None:
+        return
+    if not isinstance(value, dict) or set(value) != {'objective', 'watch_refs', 'next_steps'}:
+        raise ValueError('Malformed inventory plan')
+    if not isinstance(value['objective'], str) or not 1 <= len(value['objective']) <= 500:
+        raise ValueError('Invalid inventory objective')
+    refs = value['watch_refs']
+    if (not isinstance(refs, list) or not 1 <= len(refs) <= 8
+            or any(not isinstance(ref, str) or ref not in items for ref in refs)
+            or len(set(refs)) != len(refs)):
+        raise ValueError('Unbound inventory plan references')
+    steps = value['next_steps']
+    if (not isinstance(steps, list) or not 1 <= len(steps) <= 6
+            or any(not isinstance(step, str) or not 1 <= len(step) <= 200 for step in steps)):
+        raise ValueError('Invalid inventory plan steps')
+
+
+class InventoryPlanningMemory:
+    def __init__(self):
+        self.plan = None
+        self.observed_at_adoption = {}
+        self.events = []
+
+    def context(self, items):
+        current = {i['ref']: i for i in items}
+        comparisons = []
+        for ref, before in self.observed_at_adoption.items():
+            now = current.get(ref)
+            comparisons.append(dict(ref=ref, observed_at_adoption=deepcopy(before),
+                                     current_at_same_ref=deepcopy(now),
+                                     comparison='missing' if now is None else
+                                     'unchanged' if now == before else 'changed_or_replaced'))
+        return dict(plan=deepcopy(self.plan), watched_public_comparisons=comparisons,
+                    recent_events=deepcopy(self.events),
+                    limits='Plan text is a prior model intention, not evidence or authority. '
+                    'Changed/missing refs may mean replacement, relabeling, consumption or knowledge gain; '
+                    'reassess using current public inventory. No queued action runs automatically. '
+                    'Goal completion is not inferred from a successful step.')
+
+    def accept(self, decision, packet):
+        if 'inventory_plan' not in decision:
+            return
+        plan = decision['inventory_plan']
+        items = {i['ref']: i for i in packet['items']}
+        validate_plan(plan, items)
+        self.plan = deepcopy(plan)
+        self.observed_at_adoption = ({ref: deepcopy(items[ref]) for ref in plan['watch_refs']}
+                                    if plan else {})
+        self.events = (self.events + [dict(kind='model_plan_adopted' if plan else 'model_plan_cleared',
+                                        snapshot_id=packet['snapshot_id'],
+                                        selected=deepcopy(packet['legal_actions'][decision['choice']]),
+                                        reason=decision['reason'])])[-6:]
+
+    def interrupted(self, action, error_type):
+        if self.plan is not None:
+            self.events = (self.events + [dict(kind='execution_interrupted', action=deepcopy(action),
+                                             error_type=error_type, completed=None)])[-6:]
+
+    def outcome(self, plan, before, after, did):
+        if self.plan is None:
+            return False
+        changed = before != after
+        self.events = (self.events + [dict(kind='executor_returned', action=deepcopy(plan),
+                                         executor_reported=did,
+                                         public_inventory_changed=changed,
+                                         before=deepcopy(before), after=deepcopy(after))])[-6:]
+        # A genuinely changed nonfood preparation step earns one fresh planning
+        # boundary. Failure/no-op/continue/meal never bypasses normal cadence.
+        return bool(did and changed and plan['action'] != 'eat')
+
+
+PROFILE = '''Persistent inventory planning interface:
+When useful, return an additional inventory_plan object with exactly objective (string), watch_refs (1-8 current main-pack refs), and next_steps (1-6 short strings). It records a continuing inventory objective and prerequisites, not executable commands. Return inventory_plan:null to clear a completed/abandoned plan; omission preserves it. Prior plans and execution observations appear in environment.inventory_planning. Reassess them: a changed ref is not guaranteed to be the same item, and an executor success does not prove the whole objective complete. Choose ONLY one currently offered action through choice. Blocked preparation actions are context, never permission. You may choose continue while preserving a useful plan awaiting identification, BUC knowledge, resources or an available action. Avoid plans with no supported benefit or feasible prerequisites. After an actual nonfood inventory-changing step, the bot can request a fresh calm consultation; this is not guaranteed and no next step runs automatically.
+'''
