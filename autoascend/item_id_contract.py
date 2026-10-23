@@ -11,6 +11,25 @@ def validate_messages(messages, system):
     items={item['ref']:item for item in p['items']}
     for action in p['legal_actions'].values():
         if action=={'action':'continue'}:continue
+        if (preparation and jf_config.ITEM_ID_SHOP_FOOD_TRADE is True
+                and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True):
+            trade=p.get('environment',{}).get('shop_food_trade',{})
+            if not isinstance(trade,dict):raise DeepSeekError('config')
+            if (action.get('action')=='quote_food_for_trade'
+                    and set(action)=={'action','y','x','glyph'}
+                    and all(type(action[k])is int for k in ('y','x','glyph'))
+                    and action in trade.get('quote_targets',[])):continue
+            if (action.get('action')=='sell_for_food'
+                    and set(action)=={'action','letter','food_y','food_x','food_glyph','max_food_price','min_sale_offer'}
+                    and action['letter']in items and action['letter']in trade.get('sellable_refs',[])
+                    and items[action['letter']].get('known_type')is not None
+                    and all(type(action[k])is int for k in ('food_y','food_x','food_glyph','max_food_price','min_sale_offer'))
+                    and action['max_food_price']>0 and action['min_sale_offer']>0
+                    and type(trade.get('gold_available'))is int
+                    and action['min_sale_offer']==action['max_food_price']-trade['gold_available']
+                    and any(isinstance(o,dict)and o.get('y')==action['food_y']and o.get('x')==action['food_x']
+                            and o.get('glyph')==action['food_glyph']and o.get('unit_price_ceiling')==action['max_food_price']
+                            for o in trade.get('food_offers',[]))):continue
         if (preparation and jf_config.ITEM_ID_GROUND_PICKUP is True and action.get('action')=='pickup_ground'
                 and (p.get('environment',{}).get('ground_acquisition')or{}).get('pickup_safe')is True
                 and set(action)=={'action','ground_ref','count'}and type(action['count'])is int and 1<=action['count']<=10

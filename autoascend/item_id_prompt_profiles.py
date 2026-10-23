@@ -16,6 +16,7 @@ _MEAL_CONTRACT = Path(__file__).with_name('item_id_meal_contract_profile.txt').r
 _SEE_INVISIBLE = Path(__file__).with_name('item_id_see_invisible_profile.txt').read_text()
 _SHARED_PROBE = Path(__file__).with_name('item_id_shared_probe_profile.txt').read_text()
 _PROBE_CHARGES = _SHARED_PROBE[_SHARED_PROBE.index('Charges remain unknown'):]
+_FOOD_TRADE = Path(__file__).with_name('item_id_food_trade_profile.txt').read_text()
 
 @lru_cache(maxsize=2)
 def _writing_system(base):
@@ -37,6 +38,10 @@ def select_system(base, packet):
            and a.get('action')=='write' and a.get('recipe')=='enchant weapon'for a in actions.values()):
         base,profile=_writing_system(base),'writing_enchant_weapon_v1'
     else:profile='base'
+    if jf_config.ITEM_ID_SHOP_FOOD_TRADE is True and any(isinstance(a,dict)
+            and a.get('action')in ('quote_food_for_trade','sell_for_food')for a in actions.values()):
+        base=base+'\n'+_FOOD_TRADE
+        profile='conditional_shop_food_trade_v1'if profile=='base'else profile+'+conditional_shop_food_trade_v1'
     # NetHack3.6.7 wield.c:806-834; read.c:1362-1403. Capability routing
     # changes cached knowledge only, never legality, target choice or execution.
     public_items=packet.get('items')
