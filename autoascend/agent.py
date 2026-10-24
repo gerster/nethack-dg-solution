@@ -3093,6 +3093,10 @@ class Agent:
         return self.is_safe_to_pray(jf_config.WELD_PRAY_GAP)
 
     def can_engrave(self):
+        # engrave.c:574-577: any implement on an altar invokes altar_wrath
+        # instead of writing; no protective engraving is made.
+        if self.current_level().objects[self.blstats.y, self.blstats.x] == SS.S_altar:
+            return False
         if self.character.prop.polymorph:
             return False  # TODO: only for handless monsters (which cannot write)
         if self.hands_welded():
@@ -3161,6 +3165,10 @@ class Agent:
             self.blstats.time < b[1]
 
     def _engrave_impl(self, text):
+        # Item-test callers can invoke engrave without checking can_engrave.
+        if self.current_level().objects[self.blstats.y, self.blstats.x] == SS.S_altar:
+            self.log('ENGRAVE refused altar: no protective writing; avoid altar wrath')
+            return False
         assert '\r' not in text
         ret = False
         self._last_engrave_material_refusal = None
