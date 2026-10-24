@@ -4,6 +4,7 @@ Mechanics: read.c identify effect; objnam.c:1344-1380 knowledge dimensions;
 invent.c:2944-2980 BUC category inspection reads existing knowledge only.
 """
 import hashlib,json,time
+from copy import deepcopy
 from pathlib import Path
 import nle.nethack as nh
 from . import jf_config
@@ -310,6 +311,10 @@ class ItemIDAdvisor:
             if jf_config.ITEM_ID_SHOP_FOOD_TRADE:environment['shop_food_trade']=food_trade.context(self.agent,self.executor)
             if jf_config.ITEM_ID_GREASE:environment['grease_preparation']=grease.context(self.agent,self.executor)
         if jf_config.ITEM_ID_PERSISTENT_PLANS and jf_config.ITEM_ID_PREPARATION:
+            # Same bounded public receipts as the native identify route.
+            # Observations are not proof of semantic success or future commands.
+            environment = dict(environment, recent_bot_item_receipts=deepcopy(
+                list(getattr(self.agent, '_bot_item_receipts', ()))[-4:]))
             planning = self.planning_memory.context(facts(self.agent))
             blocked = []
             primary = {nh.ARMOR_CLASS:'wear', nh.WEAPON_CLASS:'wield', nh.RING_CLASS:'put_on',
