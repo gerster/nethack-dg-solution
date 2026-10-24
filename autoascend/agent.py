@@ -1241,6 +1241,9 @@ class Agent:
                         self.popup = popup
 
             if allow_callbacks and at_command_boundary(self):
+                if jf_config.ITEM_ID_OPPORTUNITY_AUDIT:
+                    from .item_id_opportunity_audit import observe
+                    observe(self)
                 self.call_update_functions()
         finally:
             self._is_updating_state = False
@@ -6576,3 +6579,6 @@ class Agent:
                     self.handle_exception(e)
         except AgentFinished:
             pass
+        finally:
+            from .item_id_opportunity_audit import flush
+            flush(self)

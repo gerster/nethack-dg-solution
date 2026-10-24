@@ -126,23 +126,44 @@ class ItemIDAdvisor:
                                and max(self.calls,self.opportunities)<cap)
 
     def prepare(self, shadow=False):
-        """Pure opportunity gate. No commands, client construction, BFS or RNG."""
+        """Pure opportunity gate, with independent public diagnostic receipts."""
+        trace={}
+        proposal=self._prepare(shadow=shadow,trace=trace)
+        from .item_id_opportunity_audit import record
+        record(self.agent,'prepare',trace)
+        return proposal
+
+    def _prepare(self, shadow=False, *, trace=None, inspect_schedule=False):
+        # inspect_schedule is diagnostic-only: no caller may execute its
+        # counterfactual proposal. Safety, public binding and capability guards
+        # remain in force; only timing/cap/seen suppression is inspected past.
+        trace={} if trace is None else trace
+        trace['schedule_blocks']=[]
+        def stop(reason):
+            trace['outcome']=reason
+            return None
+        def scheduled_block(reason):
+            trace['schedule_blocks'].append(reason)
+            return not inspect_schedule
         a=self.agent;e=self.executor
-        if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return None
-        if time.monotonic() < self._followup_retry_at:return None
+        if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return stop('disabled')
+        if time.monotonic() < self._followup_retry_at and scheduled_block('service_backoff'):return stop('service_backoff')
         gap=jf_config.ITEM_ID_MIN_GAP
-        if not self._calls_available() or type(gap)is not int or gap<1:return None
+        if not self._calls_available() and scheduled_block('call_limit'):return stop('call_limit')
+        if type(gap)is not int or gap<1:return stop('invalid_min_gap')
         in_gap = int(a.blstats.time)-self.last_turn<gap and not self.handoff.pending_decision and not self.read_replan and not self.trade_replan and not self.plan_replan
-        if in_gap and jf_config.ITEM_ID_ASSET_IDENTIFY is not True:return None
+        if in_gap and jf_config.ITEM_ID_ASSET_IDENTIFY is not True and scheduled_block('turn_gap'):return stop('turn_gap')
         # This route cannot silently run beside a broader model controller.
-        if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return None
-        if a.in_atom_operation or not e._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return None
-        # A newly actionable local funding quote is information worth evaluating
-        # before ordinary movement, not a queued sale. Seen signatures still
-        # suppress unchanged observations after accepted consultations. Failed
-        # preparation consultations instead retain a bounded-backoff retry.
-        if in_gap and not any(self._method_key(p)not in self.attempted_methods
-                              for p in asset_identify.candidates(a,e)):return None
+        if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return stop('conflicting_controller')
+        if a.in_atom_operation:return stop('atomic_operation')
+        if not e._calm():return stop('not_calm')
+        if any(a.last_observation['misc']):return stop('pending_input')
+        if int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return stop('hunger_guard')
+        # A newly actionable local funding quote can override the turn gap.
+        if (in_gap and jf_config.ITEM_ID_ASSET_IDENTIFY is True
+                and not any(self._method_key(p)not in self.attempted_methods
+                            for p in asset_identify.candidates(a,e))
+                and scheduled_block('turn_gap')):return stop('turn_gap')
         item_facts=facts(a);by_ref={f['ref']:f for f in item_facts}
         categories={nh.POTION_CLASS:'potion',nh.WAND_CLASS:'wand',nh.RING_CLASS:'ring',nh.AMULET_CLASS:'amulet',nh.SCROLL_CLASS:'scroll',nh.ARMOR_CLASS:'armor',nh.WEAPON_CLASS:'weapon',nh.TOOL_CLASS:'tool',nh.FOOD_CLASS:'food'}
         for item in a.inventory.items:
@@ -176,7 +197,9 @@ class ItemIDAdvisor:
             if category==nh.WAND_CLASS and (f['known_empty']or missing<= {'buc'}):relevant=False
             if relevant and missing:useful.add(ref)
         actions=[]
-        for plan in e._candidate_actions():
+        backend_actions=e._candidate_actions()
+        trace['backend_candidates']=deepcopy(backend_actions)
+        for plan in backend_actions:
             if '.'in plan.get('letter',''):continue # First version: main pack only.
             if jf_config.ITEM_ID_PREPARATION and not plan.get('identify_target'):
                 actions.append(plan)
@@ -187,7 +210,8 @@ class ItemIDAdvisor:
         actions.extend(self._methods())
         actions.extend(ground.candidates(a))
         actions.extend(charging.candidates(a,e))
-        if not actions:return None
+        trace['offered_candidates']=deepcopy(actions)
+        if not actions:return stop('no_supported_actions')
         menu={'continue':{'action':'continue'}}
         menu.update({f'id{i}':p for i,p in enumerate(actions)})
         healing=any(f['class']=='potion'and f['known_type']in ('healing','extra healing','full healing')for f in item_facts)
@@ -204,14 +228,17 @@ class ItemIDAdvisor:
                              if jf_config.ITEM_ID_PREPARATION else {})})
         if any(p['action']=='apply_unicorn_horn'for p in actions):
             signature=digest({'base':signature,'horn_restoration':horn.context(a)})
-        if signature in self.seen:return None
+        trace['opportunity_signature']=signature
+        if signature in self.seen and scheduled_block('seen_signature'):return stop('seen_signature')
         state=observation_state(a)
-        if not state.get('available') or state.get('parsed_inventory_disagreements') or not state.get('normal_input'):return None
+        if not state.get('available'):return stop('public_observation_unavailable')
+        if state.get('parsed_inventory_disagreements'):return stop('inventory_disagreement')
+        if not state.get('normal_input'):return stop('pending_public_input')
         try:
             environment=self._environment()
         except ValueError as error:
             a.log('ITEM_ID refused native inventory: '+str(error))
-            return None
+            return stop('invalid_public_inventory')
         packet={'scope':'inventory_preparation_v1' if jf_config.ITEM_ID_PREPARATION else 'item_identification_only_v1','snapshot_id':digest({'observation':state,'environment':environment}),
                 'environment':environment,
                 'items':item_facts,'needs':needs,
@@ -224,6 +251,8 @@ class ItemIDAdvisor:
         from .item_id_decision_context import enrich
         from .item_id_food_context import normal_race_name
         enrich(packet, public_normal_race=normal_race_name(a.character))
+        trace['outcome']='scheduling_blocked' if trace['schedule_blocks'] else 'ready'
+        trace['snapshot_id']=packet['snapshot_id']
         return {'packet':packet,'signature':signature}
     def shadow_continue(self,proposal):
         """Match a consultation's scheduler/cadence without constructing a client."""
@@ -255,6 +284,10 @@ class ItemIDAdvisor:
             return None
         return result
     def _consult_ready(self,proposal):
+        from .item_id_opportunity_audit import record
+        record(self.agent,'consultation_start',dict(outcome='requested',
+            opportunity_signature=proposal['signature'],snapshot_id=proposal['packet']['snapshot_id'],
+            pending_decision=self.handoff.pending_decision),force=True)
         p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1;self.opportunities+=1
         self.read_replan = False
         self.trade_replan = False

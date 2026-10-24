@@ -890,6 +890,7 @@ LOCAL_BOUNDARY_MODEL = ""  # provisional exact-context local model, opt-in
 # Identification-only Gemini path: default off, independent of broad advisors.
 GEMINI_ITEM_ID = False
 ITEM_ID_OBSERVE = False  # independent public observation control; match across advisor experiment arms
+ITEM_ID_OPPORTUNITY_AUDIT = True  # public, read-only eligibility diagnostics; no consultation/execution authority
 ITEM_ID_PROVIDER = 'gemini'  # legacy default, disabled; explicit approved inventory routes: deepseek or anthropic
 ITEM_ID_DEEPSEEK_ROUTE = 'auto'  # same-model failover across verified privacy-compatible providers
 ITEM_ID_MODEL = 'google/gemini-3.8-flash'
