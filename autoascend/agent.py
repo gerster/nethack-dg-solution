@@ -961,10 +961,21 @@ class Agent:
         # enter an unflagged getpos; ESC closes it without choosing a target.
         # Match its current receipt, not accumulated text: deliberate far-look
         # and travel also use getpos and must retain their cursor commands.
-        if '(For instructions type a ' in self.single_message and re.search(
+        detection_receipt = re.search(
                 r'You feel (?:very greedy|entrapped)|'
                 r'Your .*?(?:tingles|to tingle|continues to tingle).*?you smell|'
-                r'You detect the presence of|You sense your surroundings', self.single_message):
+                r'You detect the presence of|You sense your surroundings', self.single_message)
+        # NLE can split the effect receipt and browse-map help into adjacent
+        # observations. Only that immediate same-turn/level successor may use
+        # the prior receipt; never search accumulated message history.
+        detection_stats = BLStats(*observation['blstats'])
+        detection_boundary = (int(detection_stats.time), int(detection_stats.dungeon_number),
+                              int(detection_stats.level_number))
+        previous_detection = getattr(self, '_pending_detection_map_receipt', None)
+        self._pending_detection_map_receipt = detection_boundary if detection_receipt else None
+        if '(For instructions type a ' in self.single_message and (
+                detection_receipt or previous_detection == detection_boundary):
+            self._pending_detection_map_receipt = None
             self.log('PROTOCOL detection map closed before queued input')
             self.step(A.Command.ESC)
             return
