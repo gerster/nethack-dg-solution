@@ -1453,13 +1453,15 @@ class GlobalLogic:
             # Continue may adopt/clear a persistent objective. execute still
             # rechecks its fresh public snapshot and issues no command.
             advisor.execute(result)
-        # A verified identify read or retained-plan step can enable a next
-        # bounded decision. Finish the handoff before ordinary skills take over;
+        # A verified identify read, food quote or retained-plan step can enable
+        # a next bounded decision. Food quotes do not change inventory, but
+        # ordinary movement can lose their adjacent sale/purchase opportunity. Finish the handoff before ordinary skills take over;
         # the outer ten-turn strategy timer must not suppress the fresh event.
-        while advisor.read_replan or advisor.plan_replan:
+        while advisor.read_replan or advisor.trade_replan or advisor.plan_replan:
             proposal = advisor.prepare(shadow=True)
             if proposal is None:
                 advisor.read_replan = False
+                advisor.trade_replan = False
                 advisor.plan_replan = False
                 break
             if not jf_config.GEMINI_ITEM_ID:
