@@ -274,12 +274,19 @@ class ExplorationLogic:
             upward = jf_config.UPWARD_RETURN and dungeon_number == Level.DUNGEONS_OF_DOOM and \
                 self.agent.current_level().dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) and \
                 self.agent.blstats.depth > level_number
+            exploration_step = self.agent.step_count
             explore_strategy.preempt(self.agent, [
                 (self.explore_stairs(go_to_strategy, up=True) if upward else
                  self.explore_stairs(go_to_strategy, all=True)) \
                         .condition(lambda: self.agent.current_level().key() in levels_to_search),
                 go_to_least_explored_level(),
             ], continue_after_preemption=False).run()
+            # A declined or preempted exploration may return without an action.
+            # Recomputing the same frontier here cannot refresh public state;
+            # return to the scheduler rather than spinning until AgentHang.
+            if self.agent.step_count == exploration_step:
+                self.agent.log('ROUTE deferred exploration: no action performed')
+                return False
 
         path = self.get_path_to_level(dungeon_number, level_number)
         with self.agent.env.debug_log(f'going to level {Level.dungeon_names[dungeon_number]}:{level_number}'):
