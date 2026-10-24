@@ -11,6 +11,7 @@ def enrich(packet, advisor, all_facts, request, pages):
             and jf_config.ITEM_ID_PREPARATION is True):
         return False
     environment = packet['environment']
+    environment['inventory_execution'] = advisor.handoff.context()
     environment['inventory_strategy_context'] = deepcopy(advisor.executor._strategic_context())
     public_inventory = environment.get('public_inventory')
     if not isinstance(public_inventory, list):

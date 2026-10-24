@@ -29,10 +29,9 @@ def _record_planning_progress(agent, state, terminal=False):
             selection['planning_public_text_changed'] = (
                 after is not None and after != selection['before_text'])
     if (terminal and not state.get('planning_replan_requested')
-            and advisor.planning_memory.plan is not None
             and any(s.get('planning_public_text_changed') for s in
                     state.get('planning_selections', state.get('advised_selections', [])))):
-        advisor.plan_replan = True
+        advisor.handoff.request_decision()
         state['planning_replan_requested'] = True
 
 
@@ -43,6 +42,28 @@ def next_key(agent, request):
         if state:
             observed = {chr(int(k)):bytes(v).split(b'\0')[0].decode('latin1')
                         for k,v in zip(agent._observation['inv_letters'],agent._observation['inv_strs']) if k}
+            advisor=agent.global_logic.__dict__.get('_item_id_advisor')
+            if advisor is not None:
+                for decision in state.get('advisor_decisions',[]):
+                    if decision['reported']:continue
+                    action=decision['action'];ref=action.get('letter')
+                    selection=next((s for s in state.get('advised_selections',[])
+                                    if s['snapshot_id']==decision['snapshot_id']),None)
+                    changed=bool(selection and observed.get(ref) is not None
+                                 and observed[ref]!=selection['before_text'])
+                    if action['action']=='continue':status='continued'
+                    elif selection and selection.get('confirmed'):
+                        status='backend_verified' if changed else 'unverified_effect'
+                    elif changed:status='unverified_effect'
+                    else:status='rejected_unconfirmed_selection'
+                    after=dict(inventory=[dict(ref=k,text=v)for k,v in observed.items()],
+                               state=dict(time=int(agent.blstats.time),hp=int(agent.blstats.hitpoints),
+                                          hpmax=int(agent.blstats.max_hitpoints)))
+                    receipt=advisor.handoff.external_completion(decision['snapshot_id'],action,
+                        decision['before'],after,status=status,input_after=request['kind'],
+                        reconsider=status=='backend_verified')
+                    agent.log('ITEM_ID transaction '+json.dumps(receipt,sort_keys=True))
+                    decision['reported']=True
             for selection in state.get('advised_selections', []):
                 after = observed.get(selection['ref'])
                 agent.log('ITEM_ID native_menu_receipt '+json.dumps(

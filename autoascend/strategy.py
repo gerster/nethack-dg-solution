@@ -170,7 +170,7 @@ class Strategy:
 
         return Strategy(f, {'repeat': self.config})
 
-    def every(self, num_of_iterations):
+    def every(self, num_of_iterations, *, unless=None):
         """
         Check the condition only every `num_of_iterations` iterations. Otherwise assume false.
         Used for execution time optimization.
@@ -180,7 +180,7 @@ class Strategy:
         def f():
             nonlocal current_num
             current_num += 1
-            if current_num % num_of_iterations != 0:
+            if current_num % num_of_iterations != 0 and not (unless and unless()):
                 yield False
                 assert 0
             it = self.strategy()

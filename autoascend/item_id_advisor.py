@@ -228,6 +228,7 @@ class ItemIDAdvisor:
         self.read_replan = False
         self.trade_replan = False
         self.plan_replan = False
+        self.handoff.consume_decision()
         self.agent.log('ITEM_ID shadow_continue '+json.dumps({'snapshot_id':proposal['packet']['snapshot_id']},sort_keys=True))
     def consult(self,proposal):
         fresh=self.prepare()
@@ -371,13 +372,25 @@ class ItemIDAdvisor:
             # Existing action-specific verification stays in its backend.
             # Continuing a real nonfood result must not depend on optional
             # prose being present in inventory_plan.
-            verified_progress=bool(did and plan['action']!='eat' and before!=after)
+            observed_progress=bool(after and before.get('available') and after.get('available')
+                and not after.get('parsed_inventory_disagreements')
+                and plan['action']!='eat' and before!=after)
             receipt=self.handoff.finish(after,input_kind(a),did,error=error,
-                reconsider=verified_progress or self.read_replan or self.trade_replan or self.plan_replan,
+                reconsider=observed_progress or self.read_replan or self.trade_replan or self.plan_replan,
                 rejection=self._handoff_rejection)
             a.log('ITEM_ID transaction '+json.dumps(receipt,sort_keys=True))
             if receipt['status']=='protocol_pending' and error is None:
                 raise AgentPanic('Inventory transaction left native input pending')
+
+    def followup_must_wait(self):
+        from .item_id_handoff import input_kind
+        a=self.agent
+        if (a.in_atom_operation or input_kind(a)!='command' or not self.executor._calm()
+                or not self._calls_available() or int(a.blstats.hunger_state)>=
+                (4 if jf_config.ITEM_ID_PREPARATION else 2)):
+            return True
+        state=observation_state(a)
+        return not state.get('available') or bool(state.get('parsed_inventory_disagreements'))
 
     def _reject_handoff(self,reason):
         self._handoff_rejection=reason

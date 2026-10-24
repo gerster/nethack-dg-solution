@@ -54,9 +54,10 @@ class InventoryHandoff:
         receipt.update(status=status, input_after=kind,
                        backend_reported=backend_reported, error_type=error, rejection_reason=rejection,
                        public_after=deepcopy(after), public_state_changed=changed)
-        # No blind action retry. A new decision is allowed only at normal
-        # input after a backend's verified progress; signature guards remain.
-        self.pending_decision = bool(status == 'backend_verified' and reconsider)
+        # Reconsider observed progress, including a partially completed action.
+        # This queues no command/retry and never runs while a prompt owns input.
+        self.pending_decision = bool(kind == 'command' and reconsider and
+            status in ('backend_verified','unverified_effect','interrupted'))
         receipt['fresh_decision_pending'] = self.pending_decision
         self.receipts = (self.receipts + [receipt])[-4:]
         self.active = None
@@ -87,3 +88,30 @@ class InventoryHandoff:
                            'protocol_pending/interrupted/unverified_effect are not failed-to-consume proof. '
                            'Changed refs do not prove object identity. No action is queued or retried; '
                            'each choice needs fresh public binding.')
+
+    def external_completion(self, snapshot_id, action, before, after, *,
+                            status, input_after, reconsider=False):
+        """An already-owned native menu reports at its final command boundary.
+
+        Menu selection is not a new item-use command. Its existing session,
+        row acknowledgement and observation checks remain authoritative.
+        """
+        if input_after != 'command':
+            raise ValueError('Native menu completion requires command input')
+        self.sequence += 1
+        receipt = dict(transaction=self.sequence, snapshot_id=snapshot_id,
+                       action=deepcopy(action), boundary='native_identify_menu',
+                       parent_transaction=self.active['transaction'] if self.active else None,
+                       input_before='menu', input_after='command', status=status,
+                       backend_reported=1 if status=='backend_verified' else 0,
+                       error_type=None, rejection_reason=None,
+                       public_before=deepcopy(before), public_after=deepcopy(after),
+                       public_state_changed=before!=after,
+                       fresh_decision_pending=bool(reconsider))
+        self.receipts = (self.receipts + [receipt])[-4:]
+        self.pending_decision |= bool(reconsider)
+        return receipt
+
+    def request_decision(self):
+        """A witnessed external public-information gain, never a queued action."""
+        self.pending_decision = True

@@ -1433,6 +1433,10 @@ class GlobalLogic:
         self._local_item_last_snapshot = snapshot
         policy.execute(proposal)
 
+    def inventory_followup_pending(self):
+        advisor=self.__dict__.get('_item_id_advisor')
+        return bool(advisor is not None and advisor.handoff.pending_decision)
+
     @utils.debug_log('item_id_advisor')
     @Strategy.wrap
     def item_id_advisor_step(self):
@@ -1465,6 +1469,9 @@ class GlobalLogic:
         while advisor.handoff.pending_decision:
             proposal = advisor.prepare(shadow=True)
             if proposal is None:
+                if advisor.followup_must_wait():
+                    self.agent.log('ITEM_ID followup_deferred unsafe_or_unavailable_boundary')
+                    break
                 advisor.handoff.consume_decision()
                 advisor.read_replan = False
                 advisor.trade_replan = False
@@ -5772,7 +5779,8 @@ class GlobalLogic:
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
                 self.local_items_step().condition(lambda: bool(jf_config.LOCAL_ITEM_MODEL)).every(10),
-                self.item_id_advisor_step().condition(lambda: jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE).every(1 if jf_config.ITEM_ID_ASSET_IDENTIFY is True else 10),
+                self.item_id_advisor_step().condition(lambda: jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE).every(1 if jf_config.ITEM_ID_ASSET_IDENTIFY is True else 10,
+                    unless=self.inventory_followup_pending),
                 self.haiku_items_step().condition(lambda: jf_config.HAIKU_ITEMS).every(10),
                 self.calm_items().every(10),
                 self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),

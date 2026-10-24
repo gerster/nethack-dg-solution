@@ -1,4 +1,5 @@
 """Bounded advice at actual identify menus; no independent game executor."""
+from copy import deepcopy
 from nle import nethack as nh
 from . import jf_config
 from .item.consultation import facts
@@ -76,6 +77,15 @@ def collect_and_choose(agent, request, state):
         agent.log('ITEM_ID refused native strategy context: '+type(error).__name__)
         return None
     result = advisor.consult_native_menu(packet, request)
+    if result:
+        # Retain every accepted menu decision through final command input,
+        # including continue and a selection later canceled before confirmation.
+        decision=result['decision']
+        state.setdefault('advisor_decisions',[]).append(dict(
+            snapshot_id=packet['snapshot_id'],action=packet['legal_actions'][decision['choice']],
+            before=dict(inventory=deepcopy(public_inventory),state=dict(time=int(agent.blstats.time),
+                hp=int(agent.blstats.hitpoints),hpmax=int(agent.blstats.max_hitpoints))),
+            reported=False))
     if not result or result['decision']['choice']=='continue':
         state['visited'].clear()
         return ord('^') if page else None
