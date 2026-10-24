@@ -27,6 +27,9 @@ class MonsterTracker:
         self.monster_mask = np.zeros((C.SIZE_Y, C.SIZE_X), bool)
 
     def take_all_monsters(self):
+        from ..command_protocol import at_command_boundary
+        if not at_command_boundary(self.agent):
+            raise AgentPanic('Monster query refused: another native prompt owns input')
         if utils.any_in(self.agent.glyphs, G.SWALLOW):
             return {}
         with self.agent.atom_operation():

@@ -78,6 +78,8 @@ class ItemIDAdvisor:
         self.agent=agent;self.executor=(PreparationExecutor(agent) if jf_config.ITEM_ID_PREPARATION else IdentificationExecutor(agent));self.client_factory=client_factory
         from .item_id_planning import InventoryPlanningMemory
         self.planning_memory = InventoryPlanningMemory()
+        from .item_id_handoff import InventoryHandoff
+        self.handoff = InventoryHandoff()
         self.calls=0;self.opportunities=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.attempted_methods=set();self.observed_inventories=set()
         self.read_replan = False
         self.trade_replan = False
@@ -127,7 +129,7 @@ class ItemIDAdvisor:
         if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return None
         gap=jf_config.ITEM_ID_MIN_GAP
         if not self._calls_available() or type(gap)is not int or gap<1:return None
-        in_gap = int(a.blstats.time)-self.last_turn<gap and not self.read_replan and not self.trade_replan and not self.plan_replan
+        in_gap = int(a.blstats.time)-self.last_turn<gap and not self.handoff.pending_decision and not self.read_replan and not self.trade_replan and not self.plan_replan
         if in_gap and jf_config.ITEM_ID_ASSET_IDENTIFY is not True:return None
         # This route cannot silently run beside a broader model controller.
         if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return None
@@ -252,6 +254,7 @@ class ItemIDAdvisor:
         self.read_replan = False
         self.trade_replan = False
         self.plan_replan = False
+        self.handoff.consume_decision()
         self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))
         started=time.monotonic();accepted=False
         timeout=DEEPSEEK_HANDOFF_TIMEOUT if jf_config.ITEM_ID_PROVIDER=='deepseek' else 30.
@@ -344,16 +347,55 @@ class ItemIDAdvisor:
             planning['ordinary_equipment_handoff'] = equipment_intent_context(self.agent)
             planning['blocked_preparation_actions'] = blocked
             environment = dict(environment,inventory_planning=planning)
+        environment['inventory_execution'] = self.handoff.context()
         return environment
     def execute(self,result):
+        if not result:return 0
+        from .item_id_handoff import input_kind
+        from .exceptions import AgentPanic
+        a=self.agent;p=result['proposal']['packet'];d=result['decision']
+        plan=p['legal_actions'].get(d.get('choice'))
+        if plan is None:return 0
+        before=observation_state(a)
+        ready=self.handoff.begin(p['snapshot_id'],plan,before,input_kind(a))
+        did=0;error=None;self._handoff_rejection=None
+        try:
+            if ready:did=self._execute_backend(result)
+            return did
+        except Exception as exc:
+            error=type(exc).__name__
+            raise
+        finally:
+            try:after=observation_state(a)
+            except Exception:after=None
+            # Existing action-specific verification stays in its backend.
+            # Continuing a real nonfood result must not depend on optional
+            # prose being present in inventory_plan.
+            verified_progress=bool(did and plan['action']!='eat' and before!=after)
+            receipt=self.handoff.finish(after,input_kind(a),did,error=error,
+                reconsider=verified_progress or self.read_replan or self.trade_replan or self.plan_replan,
+                rejection=self._handoff_rejection)
+            a.log('ITEM_ID transaction '+json.dumps(receipt,sort_keys=True))
+            if receipt['status']=='protocol_pending' and error is None:
+                raise AgentPanic('Inventory transaction left native input pending')
+
+    def _reject_handoff(self,reason):
+        self._handoff_rejection=reason
+        return 0
+
+    def _execute_backend(self,result):
         if not result:return 0
         proposal=result['proposal'];p=proposal['packet'];d=result['decision'];e=self.executor;a=self.agent
         try:
             environment=self._environment()
         except ValueError:
-            return 0
-        if a.in_atom_operation or digest({'observation':observation_state(a),'environment':environment})!=p['snapshot_id']or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return 0
-        if d['snapshot_id']!=p['snapshot_id']or d['choice']not in p['legal_actions']:return 0
+            return self._reject_handoff('invalid_public_inventory')
+        if digest({'observation':observation_state(a),'environment':environment})!=p['snapshot_id']:
+            return self._reject_handoff('stale_snapshot')
+        if a.in_atom_operation or not e._calm()or any(a.last_observation['misc'])or int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):
+            return self._reject_handoff('unsafe_boundary')
+        if d['snapshot_id']!=p['snapshot_id']or d['choice']not in p['legal_actions']:
+            return self._reject_handoff('unbound_decision')
         plan=p['legal_actions'][d['choice']]
         if plan['action']=='continue':
             if jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope')=='inventory_preparation_v1':
@@ -368,12 +410,12 @@ class ItemIDAdvisor:
         trade=plan['action']in ('quote_food_for_trade','sell_for_food')
         local=bound_id_funding or bound_horn or bound_grease or trade or bound_charge or ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
         if local:
-            if plan not in (grease.candidates(a,e)if bound_grease else charging.candidates(a,e)if bound_charge else ground.candidates(a)if ground_pickup else self._methods()):return 0
+            if plan not in (grease.candidates(a,e)if bound_grease else charging.candidates(a,e)if bound_charge else ground.candidates(a)if ground_pickup else self._methods()):return self._reject_handoff('capability_changed')
             self.attempted_methods.add(self._method_key(plan))
         else:
-            if plan not in e._candidate_actions():return 0
+            if plan not in e._candidate_actions():return self._reject_handoff('capability_changed')
             executable=e.executable([dict(plan)])
-            if len(executable)!=1:return 0
+            if len(executable)!=1:return self._reject_handoff('executor_refused')
         if jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope')=='inventory_preparation_v1':
             self.planning_memory.accept(d,p)
         if jf_config.ITEM_ID_PERSISTENT_PLANS:

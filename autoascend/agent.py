@@ -957,25 +957,14 @@ class Agent:
             self._nutrition_update()
 
         self._is_reading_message_or_popup = True
-        # detect.c:58-72/442/563 and do_name.c:716-721: detection maps
-        # enter an unflagged getpos; ESC closes it without choosing a target.
-        # Match its current receipt, not accumulated text: deliberate far-look
-        # and travel also use getpos and must retain their cursor commands.
-        detection_receipt = re.search(
-                r'You feel (?:very greedy|entrapped)|'
-                r'Your .*?(?:tingles|to tingle|continues to tingle).*?you smell|'
-                r'You detect the presence of|You sense your surroundings', self.single_message)
-        # NLE can split the effect receipt and browse-map help into adjacent
-        # observations. Only that immediate same-turn/level successor may use
-        # the prior receipt; never search accumulated message history.
+        # Complete transient effect views before any updater may issue a
+        # command. Native request ownership is authoritative even when misc
+        # flags say normal input (detect.c:58-72/830-843).
+        from .command_protocol import detection_view_finished
         detection_stats = BLStats(*observation['blstats'])
         detection_boundary = (int(detection_stats.time), int(detection_stats.dungeon_number),
                               int(detection_stats.level_number))
-        previous_detection = getattr(self, '_pending_detection_map_receipt', None)
-        self._pending_detection_map_receipt = detection_boundary if detection_receipt else None
-        if '(For instructions type a ' in self.single_message and (
-                detection_receipt or previous_detection == detection_boundary):
-            self._pending_detection_map_receipt = None
+        if detection_view_finished(self, self.single_message, detection_boundary):
             self.log('PROTOCOL detection map closed before queued input')
             self.step(A.Command.ESC)
             return
@@ -1207,6 +1196,10 @@ class Agent:
 
     def update_state(self, allow_update=True, allow_callbacks=True):
         assert not self._no_step_calls
+        from .command_protocol import at_command_boundary
+        if not at_command_boundary(self):
+            return  # Prompt owner must finish before command-issuing updaters.
+
         if self._is_updating_state:
             return
         self._is_updating_state = True
@@ -1220,6 +1213,8 @@ class Agent:
                                    ('monsters', self.monster_tracker.update),
                                    ('terrain', partial(self.check_terrain, force=False)),
                                    ('level', self.update_level), ('global', self.global_logic.update)]:
+                    if not at_command_boundary(self):
+                        break
                     if name == 'global' and (self.inventory.items._refreshing or
                                              not self.inventory.items._inventory_valid):
                         continue
@@ -1245,7 +1240,7 @@ class Agent:
                         self.message = message
                         self.popup = popup
 
-            if allow_callbacks:
+            if allow_callbacks and at_command_boundary(self):
                 self.call_update_functions()
         finally:
             self._is_updating_state = False

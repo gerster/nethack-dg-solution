@@ -1462,9 +1462,10 @@ class GlobalLogic:
         # a next bounded decision. Food quotes do not change inventory, but
         # ordinary movement can lose their adjacent sale/purchase opportunity. Finish the handoff before ordinary skills take over;
         # the outer ten-turn strategy timer must not suppress the fresh event.
-        while advisor.read_replan or advisor.trade_replan or advisor.plan_replan:
+        while advisor.handoff.pending_decision:
             proposal = advisor.prepare(shadow=True)
             if proposal is None:
+                advisor.handoff.consume_decision()
                 advisor.read_replan = False
                 advisor.trade_replan = False
                 advisor.plan_replan = False
