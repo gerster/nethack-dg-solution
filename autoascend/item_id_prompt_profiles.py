@@ -67,6 +67,9 @@ def select_system(base, packet):
     if any(isinstance(a,dict) and a.get('action')=='apply_unicorn_horn'for a in actions.values()):
         base=base+'\n'+Path(__file__).with_name('item_id_horn_profile.txt').read_text()
         profile='horn_attribute_restoration_v1'if profile=='base'else profile+'+horn_attribute_restoration_v1'
+    if any(isinstance(a,dict) and a.get('action')=='fund_identify'for a in actions.values()):
+        base=base+'\n'+Path(__file__).with_name('item_id_asset_identify_profile.txt').read_text()
+        profile='local_identify_funding_v1'if profile=='base'else profile+'+local_identify_funding_v1'
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}

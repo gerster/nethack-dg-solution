@@ -11,6 +11,19 @@ def validate_messages(messages, system):
     items={item['ref']:item for item in p['items']}
     for action in p['legal_actions'].values():
         if action=={'action':'continue'}:continue
+        if (preparation and jf_config.ITEM_ID_ASSET_IDENTIFY is True
+                and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True
+                and action.get('action')=='fund_identify'
+                and set(action)=={'action','letter','y','x','glyph','price','min_sale_offer'}
+                and items.get(action['letter'],{}).get('known_type')is not None
+                and items[action['letter']].get('class')in ('potion','scroll','tool')
+                and all(type(action[k])is int for k in ('y','x','glyph','price','min_sale_offer'))
+                and 0<action['price']<=60 and action['min_sale_offer']>0
+                and type((p.get('environment',{}).get('identify_funding')or{}).get('actual_gold'))is int
+                and action['min_sale_offer']==action['price']+60-(p['environment']['identify_funding']['actual_gold'])
+                and (p.get('environment',{}).get('identify_funding')or{}).get('post_purchase_reserve')==60
+                and action in (p.get('environment',{}).get('identify_funding')or{}).get('available_actions',[])):
+            continue
         if (preparation and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True
                 and action.get('action')=='apply_unicorn_horn' and set(action)=={'action','letter'}
                 and items.get(action['letter'],{}).get('known_type')=='unicorn horn'

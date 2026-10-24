@@ -2542,7 +2542,7 @@ class Inventory:
         _, y, x, glyph, _ = min(candidates)
         self.item_id_quote_shop(y, x, glyph)
 
-    def _identify_purchase_offer(self, *, ignore_retry=None):
+    def _identify_local_stock_offer(self, *, ignore_retry=None):
         """One adjacent publicly known identify scroll, with a useful owned target.
         Reuse read.c:1482-1510 doctrine: even a cursed identify works when calm.
         No blind reads, unknown wares, routing to distant shops, or debt funding.
@@ -2589,9 +2589,15 @@ class Inventory:
                     item.price % item.count):
                 continue
             price = item.price // item.count
-            if 0 < price <= 60 and bl.gold-price >= 60:
+            if 0 < price <= 60:
                 offers.append((price, y, x, receipt['glyph']))
         return min(offers) if offers else None
+
+    def _identify_purchase_offer(self, *, ignore_retry=None):
+        # Stock discovery is not purchase authority; keep the original actual
+        # cash reserve gate for every ordinary/explicit purchase caller.
+        offer = self._identify_local_stock_offer(ignore_retry=ignore_retry)
+        return offer if offer is not None and self.agent.blstats.gold-offer[0] >= 60 else None
 
     @utils.debug_log('inventory.buy_identify')
     @Strategy.wrap

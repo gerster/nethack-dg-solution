@@ -17,6 +17,7 @@ from . import item_id_ground as ground
 from . import item_id_charging as charging
 from . import item_id_grease as grease
 from . import item_id_horn as horn
+from . import item_id_asset_identify as asset_identify
 from . import item_id_food_trade as food_trade
 from .item_id_hero_context import decision_signature as hero_decision_signature, attribute_history
 from .item_id_healing_context import healing_effect
@@ -106,6 +107,7 @@ class ItemIDAdvisor:
         a=self.agent
         target=next((f for f in facts(a) if f['ref']==plan.get('letter',plan.get('identify_target'))),None)
         extra = {'hunger':int(a.blstats.hunger_state),'gold':int(a.blstats.gold)} if plan['action'] in ('quote_food_for_trade','sell_for_food') else {}
+        if plan['action']=='fund_identify':extra={'subject_stock':list(map(int,a.inventory._identify_local_stock_offer()or()))}
         if plan['action']=='apply_unicorn_horn':extra=horn.context(a)
         if plan['action']=='grease':extra={'application_generation':getattr(a,'_grease_application_generation',0)}
         return digest({'plan':plan,'target':target,'level':list(map(int,a.current_level().key())),
@@ -113,7 +115,7 @@ class ItemIDAdvisor:
     def _methods(self):
         public=facts(self.agent)
         useful={f['ref']for f in public if set(f['missing'])-{'buc'} and not f['known_empty']}
-        return [p for p in methods.candidates(self.agent)+horn.candidates(self.agent,self.executor)+acquire.candidates(self.agent,useful)+food_trade.candidates(self.agent,self.executor)+grease.candidates(self.agent,self.executor) if self._method_key(p)not in self.attempted_methods]
+        return [p for p in methods.candidates(self.agent)+horn.candidates(self.agent,self.executor)+asset_identify.candidates(self.agent,self.executor)+acquire.candidates(self.agent,useful)+food_trade.candidates(self.agent,self.executor)+grease.candidates(self.agent,self.executor) if self._method_key(p)not in self.attempted_methods]
     def _calls_available(self):
         cap=jf_config.ITEM_ID_MAX_CALLS
         return cap is None or (type(cap)is int and cap>=1
@@ -125,10 +127,16 @@ class ItemIDAdvisor:
         if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return None
         gap=jf_config.ITEM_ID_MIN_GAP
         if not self._calls_available() or type(gap)is not int or gap<1:return None
-        if int(a.blstats.time)-self.last_turn<gap and not self.read_replan and not self.trade_replan and not self.plan_replan:return None
+        in_gap = int(a.blstats.time)-self.last_turn<gap and not self.read_replan and not self.trade_replan and not self.plan_replan
+        if in_gap and jf_config.ITEM_ID_ASSET_IDENTIFY is not True:return None
         # This route cannot silently run beside a broader model controller.
         if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return None
         if a.in_atom_operation or not e._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return None
+        # A newly actionable local funding quote is information worth evaluating
+        # before ordinary movement, not a queued sale. Seen signatures still
+        # suppress unchanged observations and failed consultations.
+        if in_gap and not any(self._method_key(p)not in self.attempted_methods
+                              for p in asset_identify.candidates(a,e)):return None
         item_facts=facts(a);by_ref={f['ref']:f for f in item_facts}
         categories={nh.POTION_CLASS:'potion',nh.WAND_CLASS:'wand',nh.RING_CLASS:'ring',nh.AMULET_CLASS:'amulet',nh.SCROLL_CLASS:'scroll',nh.ARMOR_CLASS:'armor',nh.WEAPON_CLASS:'weapon',nh.TOOL_CLASS:'tool',nh.FOOD_CLASS:'food'}
         for item in a.inventory.items:
@@ -314,6 +322,8 @@ class ItemIDAdvisor:
             if jf_config.ITEM_ID_GROUND_PICKUP:environment['ground_acquisition']=ground.context(self.agent)
             if jf_config.ITEM_ID_SHOP_FOOD_TRADE:environment['shop_food_trade']=food_trade.context(self.agent,self.executor)
             if jf_config.ITEM_ID_GREASE:environment['grease_preparation']=grease.context(self.agent,self.executor)
+            funding=asset_identify.context(self.agent,self.executor)
+            if funding:environment['identify_funding']=funding
             if horn.candidates(self.agent,self.executor):
                 environment['horn_restoration']=dict(horn.context(self.agent),available_actions=horn.candidates(self.agent,self.executor))
         if jf_config.ITEM_ID_PERSISTENT_PLANS and jf_config.ITEM_ID_PREPARATION:
@@ -354,8 +364,9 @@ class ItemIDAdvisor:
         bound_charge=plan['action']=='charge'
         bound_grease=plan['action']=='grease'
         bound_horn=plan['action']=='apply_unicorn_horn'
+        bound_id_funding=plan['action']=='fund_identify'
         trade=plan['action']in ('quote_food_for_trade','sell_for_food')
-        local=bound_horn or bound_grease or trade or bound_charge or ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
+        local=bound_id_funding or bound_horn or bound_grease or trade or bound_charge or ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
         if local:
             if plan not in (grease.candidates(a,e)if bound_grease else charging.candidates(a,e)if bound_charge else ground.candidates(a)if ground_pickup else self._methods()):return 0
             self.attempted_methods.add(self._method_key(plan))
@@ -380,7 +391,10 @@ class ItemIDAdvisor:
         try:
             e._deepseek_bound_state=observation_state(a)
             if local:
-                if bound_horn:
+                if bound_id_funding:
+                    outcome=asset_identify.execute(a,e,plan,p['snapshot_id']);did=int(bool(outcome and outcome['verified_inventory_result']))
+                    if outcome:e._outcomes=(getattr(e,'_outcomes',[])+[dict(outcome,t=int(a.blstats.time))])[-4:]
+                elif bound_horn:
                     outcome=horn.execute(a,e,plan);did=int(outcome is not None)
                     if outcome:e._outcomes=(getattr(e,'_outcomes',[])+[dict(outcome,t=int(a.blstats.time))])[-4:]
                 elif bound_grease:
@@ -413,6 +427,8 @@ class ItemIDAdvisor:
                 # observed loss. A real public attribute change deserves a
                 # fresh decision even when the optional objective was omitted.
                 # This never queues another horn action or advances on no-op.
+                if bound_id_funding and did:
+                    self.plan_replan = True
                 if bound_horn and did and horn_before != horn.attributes(a):
                     self.plan_replan = True
                 if self.plan_replan:a.log('ITEM_ID planning_handoff '+json.dumps({'action':plan,'reason':'observed public attributes changed; fresh decision required'if bound_horn else 'observed public inventory changed; fresh decision required'},sort_keys=True))
