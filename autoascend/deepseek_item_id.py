@@ -36,6 +36,9 @@ class DeepSeekItemIDClient(DeepSeekClient):
             raise DeepSeekError('config')
         self.request_info.update(transport='deepseek_item_id_chat', requested_provider=route, max_completion_tokens=self.max_tokens)
         endpoint, payload = DeepSeekClient._wire(self, messages)
+        # JSON syntax is a transport constraint; public snapshot/action/plan
+        # validation remains authoritative in ItemIDAdvisor.consult.
+        payload['response_format'] = {'type': 'json_object'}
         if route == 'auto':
             # Same model, verified routes, existing privacy/parameter constraints.
             payload['provider']['only'] = ['inference-net/fp8', 'deepinfra/fp8', 'Relace']
