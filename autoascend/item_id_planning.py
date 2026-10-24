@@ -72,6 +72,10 @@ class InventoryPlanningMemory:
         plan = decision['inventory_plan']
         items = {i['ref']: i for i in packet['items']}
         validate_plan(plan, items)
+        if plan is None and self.plan is None:
+            # An empty objective cannot be cleared again. Preserve the bounded
+            # history for actual identification, execution and plan changes.
+            return
         self.plan = deepcopy(plan)
         self.observed_at_adoption = ({ref: deepcopy(items[ref]) for ref in plan['watch_refs']}
                                     if plan else {})
