@@ -56,7 +56,12 @@ class InventoryHandoff:
                        public_after=deepcopy(after), public_state_changed=changed)
         # Reconsider observed progress, including a partially completed action.
         # This queues no command/retry and never runs while a prompt owns input.
-        self.pending_decision = bool(kind == 'command' and reconsider and
+        # A native child may already have witnessed information and requested
+        # reconsideration. The enclosing action cannot erase that event merely
+        # because its final observation is unavailable or it was interrupted.
+        # Only a new consultation/explicit caller acknowledgement consumes it;
+        # the caller still defers while input or public state is unavailable.
+        self.pending_decision |= bool(kind == 'command' and reconsider and
             status in ('backend_verified','unverified_effect','interrupted'))
         receipt['fresh_decision_pending'] = self.pending_decision
         self.receipts = (self.receipts + [receipt])[-4:]

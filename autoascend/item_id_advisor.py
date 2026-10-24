@@ -84,6 +84,8 @@ class ItemIDAdvisor:
         self.read_replan = False
         self.trade_replan = False
         self.plan_replan = False
+        self._followup_retry_at = 0.
+        self._followup_failures = 0
     def _identify_stock(self):
         return sum(int(i.count) for i in self.agent.inventory.items
                    if i.is_unambiguous() and i.object.name == 'identify'
@@ -127,6 +129,7 @@ class ItemIDAdvisor:
         """Pure opportunity gate. No commands, client construction, BFS or RNG."""
         a=self.agent;e=self.executor
         if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return None
+        if time.monotonic() < self._followup_retry_at:return None
         gap=jf_config.ITEM_ID_MIN_GAP
         if not self._calls_available() or type(gap)is not int or gap<1:return None
         in_gap = int(a.blstats.time)-self.last_turn<gap and not self.handoff.pending_decision and not self.read_replan and not self.trade_replan and not self.plan_replan
@@ -136,7 +139,8 @@ class ItemIDAdvisor:
         if a.in_atom_operation or not e._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return None
         # A newly actionable local funding quote is information worth evaluating
         # before ordinary movement, not a queued sale. Seen signatures still
-        # suppress unchanged observations and failed consultations.
+        # suppress unchanged observations after accepted consultations. Failed
+        # preparation consultations instead retain a bounded-backoff retry.
         if in_gap and not any(self._method_key(p)not in self.attempted_methods
                               for p in asset_identify.candidates(a,e)):return None
         item_facts=facts(a);by_ref={f['ref']:f for f in item_facts}
@@ -282,12 +286,25 @@ class ItemIDAdvisor:
             if decision['snapshot_id']!=p['snapshot_id']or not isinstance(decision['reason'],str):raise ValueError('Unbound response')
             if decision['choice']not in p['legal_actions']:raise ValueError('Unoffered action')
             self.agent.log('ITEM_ID decision '+json.dumps(decision,sort_keys=True));accepted=True
+            self._followup_retry_at=0.;self._followup_failures=0
             return {'proposal':proposal,'decision':decision}
         except Exception as exc:
             self.agent.log('ITEM_ID refusal '+type(exc).__name__)
             metadata=getattr(exc,'metadata',None)
             if isinstance(metadata,dict):
                 self.agent.log('ITEM_ID failure '+json.dumps(metadata,sort_keys=True))
+            if (p.get('decision_boundary') != 'native_identify_menu'
+                    and p.get('scope') in ('inventory_preparation_v1','item_identification_only_v1')):
+                # Requesting advice does not acknowledge the opportunity when
+                # no valid decision returned. Rebuild public state on retry;
+                # never cache/replay the failed response or repeat an action.
+                self.seen.discard(proposal['signature'])
+                self.handoff.request_decision()
+                self._followup_failures=min(self._followup_failures+1,5)
+                delay=min(30.*2**(self._followup_failures-1),300.)
+                self._followup_retry_at=time.monotonic()+delay
+                self.agent.log('ITEM_ID consultation_deferred '+json.dumps(
+                    dict(reason=type(exc).__name__,retry_after_seconds=delay),sort_keys=True))
             return None
         finally:
             finished=time.monotonic()
@@ -386,6 +403,7 @@ class ItemIDAdvisor:
         from .item_id_handoff import input_kind
         a=self.agent
         if (a.in_atom_operation or input_kind(a)!='command' or not self.executor._calm()
+                or time.monotonic() < self._followup_retry_at
                 or not self._calls_available() or int(a.blstats.hunger_state)>=
                 (4 if jf_config.ITEM_ID_PREPARATION else 2)):
             return True
