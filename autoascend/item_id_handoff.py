@@ -19,6 +19,13 @@ class InventoryHandoff:
         self.sequence = 0
         self.active = None
         self.receipts = []
+        self.history = []
+
+    def _retain(self, receipt):
+        # No-op consultations are counted, but must not evict an observed
+        # preparation, rejection, interruption or ambiguous effect.
+        self.history.append(deepcopy(receipt))
+        self.receipts = (self.receipts + [receipt])[-4:]
 
     def begin(self, snapshot_id, action, before, kind):
         if self.active is not None:
@@ -64,7 +71,7 @@ class InventoryHandoff:
         self.pending_decision |= bool(kind == 'command' and reconsider and
             status in ('backend_verified','unverified_effect','interrupted'))
         receipt['fresh_decision_pending'] = self.pending_decision
-        self.receipts = (self.receipts + [receipt])[-4:]
+        self._retain(receipt)
         self.active = None
         return receipt
 
@@ -72,8 +79,7 @@ class InventoryHandoff:
         self.pending_decision = False
 
     def context(self):
-        summaries = []
-        for receipt in self.receipts:
+        def summarize(receipt):
             summary = {k: deepcopy(v) for k,v in receipt.items()
                        if k not in ('public_before','public_after')}
             before = receipt['public_before'] or {}
@@ -85,10 +91,15 @@ class InventoryHandoff:
                 for ref in sorted(set(old)|set(new)) if old.get(ref)!=new.get(ref)]
             summary['state_before'] = deepcopy(before.get('state'))
             summary['state_after'] = deepcopy(after.get('state'))
-            summaries.append(summary)
+            return summary
+        summaries = [summarize(receipt) for receipt in self.receipts]
+        durable = [summarize(receipt) for receipt in self.history
+                   if receipt['status'] != 'continued' or receipt['public_state_changed']]
         # Scheduling flags are deliberately absent: consuming a pending event
         # must not mutate the public snapshot between consult and execute.
         return dict(recent_transactions=summaries,
+                    durable_item_transactions=durable,
+                    continued_consultations=sum(r['status'] == 'continued' for r in self.history),
                     limits='Backend success is separate from completed strategy. '
                            'protocol_pending/interrupted/unverified_effect are not failed-to-consume proof. '
                            'Changed refs do not prove object identity. No action is queued or retried; '
@@ -113,7 +124,7 @@ class InventoryHandoff:
                        public_before=deepcopy(before), public_after=deepcopy(after),
                        public_state_changed=before!=after,
                        fresh_decision_pending=bool(reconsider))
-        self.receipts = (self.receipts + [receipt])[-4:]
+        self._retain(receipt)
         self.pending_decision |= bool(reconsider)
         return receipt
 

@@ -77,7 +77,7 @@ class ItemIDAdvisor:
     def __init__(self,agent,client_factory=None):
         self.agent=agent;self.executor=(PreparationExecutor(agent) if jf_config.ITEM_ID_PREPARATION else IdentificationExecutor(agent));self.client_factory=client_factory
         from .item_id_planning import InventoryPlanningMemory
-        self.planning_memory = InventoryPlanningMemory()
+        self.planning_memory = InventoryPlanningMemory(agent)
         from .item_id_handoff import InventoryHandoff
         self.handoff = InventoryHandoff()
         self.calls=0;self.opportunities=0;self.last_turn=-10**9;self.seen=set();self.client=None;self.attempted_methods=set();self.observed_inventories=set()

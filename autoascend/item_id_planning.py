@@ -45,10 +45,21 @@ def _same_public_facts(left, right):
 
 
 class InventoryPlanningMemory:
-    def __init__(self):
+    def __init__(self, agent=None):
+        self.agent = agent
         self.plan = None
         self.observed_at_adoption = {}
         self.events = []
+        self.ledger = []
+
+    def _remember(self, event):
+        # Keep the compatibility window, but never evict evidence merely
+        # because later consultations produced unrelated events.
+        event = deepcopy(event)
+        event['observed_turn'] = (int(self.agent.blstats.time)
+                                  if self.agent is not None else None)
+        self.ledger.append(deepcopy(dict(event, event_id=len(self.ledger) + 1)))
+        self.events = (self.events + [deepcopy(event)])[-6:]
 
     def context(self, items):
         current = {i['ref']: i for i in items}
@@ -62,7 +73,10 @@ class InventoryPlanningMemory:
                                      else 'changed_or_replaced'))
         return dict(plan=deepcopy(self.plan), watched_public_comparisons=comparisons,
                     recent_events=deepcopy(self.events),
-                    limits='Plan text is a prior model intention, not evidence or authority. '
+                    durable_events=deepcopy(self.ledger),
+                    limits='Durable events retain this game\'s observed planning history; '
+                    'historical refs/facts are not current items. Clearing a plan does not distinguish '
+                    'completion from abandonment. Plan text is a prior model intention, not evidence or authority. '
                     'Changed/missing refs may mean replacement, relabeling, consumption or knowledge gain; '
                     'reassess using current public inventory. No queued action runs automatically. '
                     'Goal completion is not inferred from a successful step.')
@@ -80,39 +94,42 @@ class InventoryPlanningMemory:
         self.plan = deepcopy(plan)
         self.observed_at_adoption = ({ref: deepcopy(items[ref]) for ref in plan['watch_refs']}
                                     if plan else {})
-        self.events = (self.events + [dict(kind='model_plan_adopted' if plan else 'model_plan_cleared',
+        self._remember(dict(kind='model_plan_adopted' if plan else 'model_plan_cleared',
                                         snapshot_id=packet['snapshot_id'],
+                                        adopted_plan=deepcopy(plan),
+                                        watched_facts=deepcopy(self.observed_at_adoption),
                                         selected=deepcopy(packet['legal_actions'][decision['choice']]),
-                                        reason=decision['reason'])])[-6:]
+                                        reason=decision['reason']))
 
     def observed_identification(self, selection, after_text):
-        self.events = (self.events + [dict(kind='native_identify_observed',
+        self._remember(dict(kind='native_identify_observed',
             ref=selection['ref'], snapshot_id=selection.get('snapshot_id'),
             source=selection.get('source', 'native_menu_advisor'),
             before_text=selection['before_text'], after_text=after_text,
             selection_confirmed=bool(selection.get('confirmed')),
             public_text_changed=after_text is not None and
                                 after_text != selection['before_text'],
-            objective_completed=None)])[-6:]
+            objective_completed=None))
 
     def interrupted(self, action, error_type):
         if self.plan is not None:
-            self.events = (self.events + [dict(kind='execution_interrupted', action=deepcopy(action),
-                                             error_type=error_type, completed=None)])[-6:]
+            self._remember(dict(kind='execution_interrupted', action=deepcopy(action),
+                                error_type=error_type, completed=None))
 
     def outcome(self, plan, before, after, did, *, effect_before=None, effect_after=None):
         if self.plan is None:
             return False
         changed = before != after
         effect_changed = effect_before is not None and effect_after is not None and effect_before != effect_after
-        self.events = (self.events + [dict(kind='executor_returned', action=deepcopy(plan),
+        event = dict(kind='executor_returned', action=deepcopy(plan),
                                          executor_reported=did,
                                          public_inventory_changed=changed,
-                                         before=deepcopy(before), after=deepcopy(after))])[-6:]
+                                         before=deepcopy(before), after=deepcopy(after))
         if effect_before is not None:
-            self.events[-1].update(public_attributes_before=deepcopy(effect_before),
+            event.update(public_attributes_before=deepcopy(effect_before),
                                    public_attributes_after=deepcopy(effect_after),
                                    public_attributes_changed=effect_changed)
+        self._remember(event)
         # A genuinely changed nonfood preparation step earns one fresh planning
         # boundary. Failure/no-op/continue/meal never bypasses normal cadence.
         return bool(did and (changed or effect_changed) and plan['action'] != 'eat')
