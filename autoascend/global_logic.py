@@ -2389,6 +2389,7 @@ class GlobalLogic:
         before_public = inventory_snapshot(agent)
         agent.log(f'QUAFF testing {pot.text!r}')
         quaff_returned = False
+        quaff_message = None
         learn_attempted = False
         quaff_before_bound = False
         quaff_ref = agent.inventory.items.get_letter(pot)
@@ -2398,11 +2399,14 @@ class GlobalLogic:
                 quaff_before_bound = item_id.single_potion_public_binding(agent, pot, quaff_ref)
             agent.inventory.quaff(pot)
             quaff_returned = True
+            # Keep the actual effect before learning/refresh can replace it
+            # with an unrelated bag-inspection message.
+            quaff_message = agent.message or ''
             agent.log(f'QUAFF result: {(agent.message or "")[:100]!r}')
             if jf_config.ITEM_ID_MSGS:
                 from . import item_id
                 learn_attempted = True
-                item_id.learn(agent, pot, agent.message or '')
+                item_id.learn(agent, pot, quaff_message)
             agent.inventory.items.update(force=True)
         except Exception as e:
             if jf_config.ITEM_ID_MSGS and not learn_attempted:
@@ -2412,12 +2416,12 @@ class GlobalLogic:
                     before_bound=quaff_before_bound)
             from .item.consultation import record_bot_interruption
             record_bot_interruption(agent, 'potion use-identification',
-                                    before_public, agent.message or '', e)
+                                    before_public, quaff_message if quaff_returned else agent.message or '', e)
             if not quaff_returned and isinstance(e, (AgentPanic, AssertionError)):
                 agent.log(f'QUAFF failed: {e}')
                 return
             raise
-        record_bot_receipt(agent, 'potion use-identification', before_public, agent.message or '')
+        record_bot_receipt(agent, 'potion use-identification', before_public, quaff_message)
 
     def _blind_read_armor_risk(self, scroll):
         # read.c:1157-1183, do_wear.c:2701-2756: an unknown destroy-armor
