@@ -64,6 +64,9 @@ def select_system(base, packet):
         profile='conditional_shop_food_trade_v1'if profile=='base'else profile+'+conditional_shop_food_trade_v1'
     # NetHack3.6.7 wield.c:806-834; read.c:1362-1403. Capability routing
     # changes cached knowledge only, never legality, target choice or execution.
+    if any(isinstance(a,dict) and a.get('action')=='apply_unicorn_horn'for a in actions.values()):
+        base=base+'\n'+Path(__file__).with_name('item_id_horn_profile.txt').read_text()
+        profile='horn_attribute_restoration_v1'if profile=='base'else profile+'+horn_attribute_restoration_v1'
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}

@@ -99,17 +99,22 @@ class InventoryPlanningMemory:
             self.events = (self.events + [dict(kind='execution_interrupted', action=deepcopy(action),
                                              error_type=error_type, completed=None)])[-6:]
 
-    def outcome(self, plan, before, after, did):
+    def outcome(self, plan, before, after, did, *, effect_before=None, effect_after=None):
         if self.plan is None:
             return False
         changed = before != after
+        effect_changed = effect_before is not None and effect_after is not None and effect_before != effect_after
         self.events = (self.events + [dict(kind='executor_returned', action=deepcopy(plan),
                                          executor_reported=did,
                                          public_inventory_changed=changed,
                                          before=deepcopy(before), after=deepcopy(after))])[-6:]
+        if effect_before is not None:
+            self.events[-1].update(public_attributes_before=deepcopy(effect_before),
+                                   public_attributes_after=deepcopy(effect_after),
+                                   public_attributes_changed=effect_changed)
         # A genuinely changed nonfood preparation step earns one fresh planning
         # boundary. Failure/no-op/continue/meal never bypasses normal cadence.
-        return bool(did and changed and plan['action'] != 'eat')
+        return bool(did and (changed or effect_changed) and plan['action'] != 'eat')
 
 
 PROFILE = '''Persistent inventory planning interface:

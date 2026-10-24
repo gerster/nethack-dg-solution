@@ -11,6 +11,12 @@ def validate_messages(messages, system):
     items={item['ref']:item for item in p['items']}
     for action in p['legal_actions'].values():
         if action=={'action':'continue'}:continue
+        if (preparation and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True
+                and action.get('action')=='apply_unicorn_horn' and set(action)=={'action','letter'}
+                and items.get(action['letter'],{}).get('known_type')=='unicorn horn'
+                and items[action['letter']].get('public_buc')in ('uncursed','blessed')
+                and action in (p.get('environment',{}).get('horn_restoration')or{}).get('available_actions',[])):
+            continue
         grease_state=p.get('environment',{}).get('grease_preparation')or{}
         if jf_config.ITEM_ID_GREASE is True and not isinstance(grease_state,dict):raise DeepSeekError('config')
         if (preparation and jf_config.ITEM_ID_GREASE is True
