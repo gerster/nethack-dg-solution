@@ -84,13 +84,18 @@ class ItemPriority(ItemPriorityBase):
             how_many_already = ret.get(item, 0)
             unit_weight = item.unit_weight(with_content=False)
             # weightless items (e.g. wraith corpses) would make this an infinite count
-            max_to_add = item.count if unit_weight <= 0 else int(remaining_weight // unit_weight)
+            # mkobj.c:1436-1452: compare bag allocations against compressed
+            # capacity. Blessed known holding bags quarter, uncursed halve.
+            # Per-addition ceiling remains conservative across rounding groups.
+            compression = (4 if bag.is_unambiguous() and bag.object.name == 'bag of holding'
+                           and bag.status == Item.BLESSED else 2) if ret is ret_bag and use_boh else 1
+            max_to_add = item.count if unit_weight <= 0 else int(remaining_weight * compression // unit_weight)
             if count is not None:
                 max_to_add = min(max_to_add, count)
             ret[item] = min(item.count, how_many_already_total + max_to_add) - (how_many_already_total - how_many_already)
             w = item.unit_weight(with_content=False) * (ret[item] - how_many_already)
-            if ret is ret_bag and use_boh:
-                w = (w + 1) // 2  # BAG_OF_HOLDING: inside the bag it weighs half (assumed uncursed)
+            if compression > 1:
+                w = (w + compression - 1) // compression
             remaining_weight -= w
 
         # Early survival food precedes discretionary loot. Equipped/nondroppable
