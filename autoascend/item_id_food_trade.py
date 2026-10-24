@@ -38,7 +38,10 @@ def _squares(a):
     bl, level = a.blstats, a.current_level()
     for y, x in [(int(bl.y), int(bl.x)), *a.neighbors(bl.y, bl.x, shuffle=False)]:
         glyph = int(a.glyphs[y, x])
+        # display.h:385-392,427-429 includes monster-body glyphs as objects.
+        # This trade only buys BUY_FOOD_NUTRITION stock, never corpses.
         if (level.shop_interior[y, x] and nh.glyph_is_object(glyph)
+                and not nh.glyph_is_body(glyph)
                 and ord(nh.objclass(nh.glyph_to_obj(glyph)).oc_class) == nh.FOOD_CLASS
                 and any(o.name in a.inventory.BUY_FOOD_NUTRITION
                         for o in a.inventory.item_manager.possible_objects_from_glyph(glyph))):
