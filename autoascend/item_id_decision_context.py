@@ -68,6 +68,18 @@ def enrich(packet, public_normal_race=None):
             row['holy_water_reagent']=dict(items[action['water']])
             row['expected_target_buc']='uncursed'if items.get(ref,{}).get('public_buc')=='cursed'else'blessed'
             row['reagent_cost']='one potion of holy water if successful; stack target may be affected'
+            target=items.get(ref,{})
+            if (target.get('known_type')=='water' and target.get('public_buc')in ('uncursed','cursed')
+                    and items[action['water']].get('known_type')=='water'
+                    and items[action['water']].get('public_buc')=='blessed'):
+                quantity=current.get(ref,{}).get('quantity')
+                if type(quantity)is not int or quantity<1:quantity=None
+                row['water_preparation_effect']={
+                    'public_target_quantity':quantity,
+                    'blessed_reagent_units_consumed_if_successful':1,
+                    'net_blessed_water_change_if_successful':(
+                        -1 if target['public_buc']=='cursed'else
+                        None if quantity is None else quantity-1)}
         if action['action']=='take_off':
             matches=[i for i in packet['environment'].get('inventory_preparation',{}).get('public_armor_comparisons',[])if i['ref']==ref and i.get('worn')]
             if len(matches)==1 and 'removal_effect'in matches[0]:row['armor_removal_effect']=dict(matches[0]['removal_effect'])

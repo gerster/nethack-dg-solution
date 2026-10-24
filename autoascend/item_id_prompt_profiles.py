@@ -21,6 +21,7 @@ _REFLECTION_UPKEEP = Path(__file__).with_name('item_id_reflection_upkeep_profile
 _ENLIGHTENMENT = Path(__file__).with_name('item_id_enlightenment_profile.txt').read_text()
 _FOOD_TRADE = Path(__file__).with_name('item_id_food_trade_profile.txt').read_text()
 _REAGENT = Path(__file__).with_name('item_id_reagent_profile.txt').read_text()
+_WATER_STACKS = Path(__file__).with_name('item_id_water_stack_profile.txt').read_text()
 _HELMET_CONTACT = Path(__file__).with_name('item_id_helmet_contact_profile.txt').read_text()
 
 def _known_helmet(item):
@@ -72,6 +73,15 @@ def select_system(base, packet):
             for a in actions.values()):
         base=base+'\n'+Path(__file__).with_name('item_id_food_detection_profile.txt').read_text()
         suffix='food_detection_acquisition_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
+    if any(isinstance(a,dict) and a.get('action')=='dip'
+           and items.get(a.get('letter'),{}).get('known_type')=='water'
+           and items.get(a.get('letter'),{}).get('public_buc')in ('uncursed','cursed')
+           and items.get(a.get('water'),{}).get('known_type')=='water'
+           and items.get(a.get('water'),{}).get('public_buc')=='blessed'
+           for a in actions.values()):
+        base=base+'\n'+_WATER_STACKS
+        suffix='holy_water_stack_preparation_v1'
         profile=suffix if profile=='base'else profile+'+'+suffix
     # mhitu.c:1142-1177: soft helmets also block AD_DRIN head contact.
     # Fixed mechanics before the cache breakpoint; no removal ranking or authority.

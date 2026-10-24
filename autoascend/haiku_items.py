@@ -142,7 +142,9 @@ it blesses an uncursed target. A cursed target needs a second dip to become bles
 harmful stuck equipment, enabling a known magic lamp, blessing a useful scroll, or preserving a useful bag of holding.
 Known gain-ability, extra-healing and full-healing potions with public BUC can also be dipped; compare the concrete
 blessing benefit with saving holy water for equipment or a lamp. This is optional, not a command to spend water
-on every healing potion. Water-stack replication is not yet supported. Keep a reserve when no concrete benefit justifies consumption.
+on every healing potion. Known unblessed water stacks can also be prepared: one holy water blesses an
+uncursed stack, while a cursed stack first becomes uncursed. Compare the actual quantity and reagent cost.
+Keep a reserve when no concrete benefit justifies consumption.
 For a known blessed magic lamp, supported rub action uses its letter and restores the combat weapon.
 Blessed/uncursed/cursed djinni wish chances are 80%/20%/5%. Prepare an uncursed or cursed lamp with
 holy water before rubbing; uncurse and bless are separate stages. Rubbing may take several attempts
@@ -1680,7 +1682,7 @@ class HaikuItems:
             # potion.c:915-934,999-1013,1230-1261: blessing improves these
             # known resources. Do not substitute UNKNOWN->UNCURSED scoring
             # for a public BUC observation when promising the next stage.
-            if item.category == nh.POTION_CLASS and item.object.name in ('gain ability', 'extra healing', 'full healing'):
+            if item.category == nh.POTION_CLASS and item.object.name in ('gain ability', 'extra healing', 'full healing', 'water'):
                 return None if getattr(item, 'buc_seen', False) else 'potion preparation requires public BUC'
             if item.status == Item.CURSED and item.category in (nh.ARMOR_CLASS, nh.WEAPON_CLASS, nh.TOOL_CLASS, nh.RING_CLASS, nh.AMULET_CLASS):
                 return None
