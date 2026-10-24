@@ -294,6 +294,7 @@ class ItemIDAdvisor:
         self.plan_replan = False
         self.handoff.consume_decision()
         self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))
+        request_digest=digest(p)
         started=time.monotonic();accepted=False
         timeout=DEEPSEEK_HANDOFF_TIMEOUT if jf_config.ITEM_ID_PROVIDER=='deepseek' else 30.
         self.agent._advisor_request_deadline=started+timeout
@@ -309,15 +310,11 @@ class ItemIDAdvisor:
             raw=''.join(block.text for block in response.content if getattr(block,'type','text')=='text')
             a_response={'text':raw}
             self.agent.log('ITEM_ID response '+json.dumps(a_response,sort_keys=True))
-            decision=json.loads(raw)
-            fields={'snapshot_id','choice','reason'}
-            planning = bool(jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope')=='inventory_preparation_v1')
-            if set(decision) not in (fields, fields|{'inventory_plan'}) or ('inventory_plan'in decision and not planning):raise ValueError('Unexpected response fields')
-            if 'inventory_plan'in decision:
-                from .item_id_planning import validate_plan
-                validate_plan(decision['inventory_plan'],{i['ref']:i for i in p['items']})
-            if decision['snapshot_id']!=p['snapshot_id']or not isinstance(decision['reason'],str):raise ValueError('Unbound response')
-            if decision['choice']not in p['legal_actions']:raise ValueError('Unoffered action')
+            if digest(p)!=request_digest:
+                raise ValueError('Request packet mutated during consultation')
+            from .item_id_response import parse_response
+            decision=parse_response(raw,p,planning=bool(jf_config.ITEM_ID_PERSISTENT_PLANS
+                and p.get('scope')=='inventory_preparation_v1'))
             self.agent.log('ITEM_ID decision '+json.dumps(decision,sort_keys=True));accepted=True
             self._followup_retry_at=0.;self._followup_failures=0
             return {'proposal':proposal,'decision':decision}

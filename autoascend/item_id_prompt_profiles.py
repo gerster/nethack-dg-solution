@@ -38,7 +38,7 @@ def _writing_system(base):
     if marker not in base:raise ValueError('Writing profile needs preparation core')
     return base.replace(marker,_WRITING+marker,1)
 
-def select_system(base, packet):
+def _select_system(base, packet):
     if type(jf_config.ITEM_ID_SCOPED_ENCHANT_KNOWLEDGE)is not bool:raise ValueError('Invalid enchantment profile flag')
     if type(jf_config.ITEM_ID_BOUND_CHARGING)is not bool:raise ValueError('Invalid charging flag')
     enabled=jf_config.ITEM_ID_SCOPED_WRITING_KNOWLEDGE
@@ -211,6 +211,14 @@ def select_system(base, packet):
         base += '\n'+PROFILE
         profile = 'persistent_inventory_plans_v2'if profile=='base'else profile+'+persistent_inventory_plans_v2'
     return base,profile
+
+def select_system(base, packet):
+    system,profile=_select_system(base,packet)
+    if jf_config.ITEM_ID_PROVIDER=='deepseek':
+        suffix='broker_bound_reply_v2'
+        profile=suffix if profile=='base'else profile+'+'+suffix
+    return system,profile
+
 
 def from_messages(base, messages):
     # Only inspect the public action menu here; the complete original contract

@@ -1,5 +1,6 @@
 """Explicit item-ID-only DeepSeek transport; no broad strategic controller."""
 import time
+import json
 import hashlib
 import urllib.error
 from . import jf_config
@@ -38,6 +39,15 @@ class DeepSeekItemIDClient(DeepSeekClient):
         endpoint, payload = DeepSeekClient._wire(self, messages)
         # JSON syntax is a transport constraint; public snapshot/action/plan
         # validation remains authoritative in ItemIDAdvisor.consult.
+        # Binding belongs to this synchronous Python request, not a hash the
+        # language model must copy. Validate the full internal packet first,
+        # then withhold only the top-level broker snapshot from the wire.
+        packet=json.loads(messages[1]['content'])
+        self.request_info.update(reply_binding='python_request_snapshot_v2',
+                                 request_snapshot_id=packet['snapshot_id'])
+        visible={k:v for k,v in packet.items()if k!='snapshot_id'}
+        payload['messages']=[dict(m)for m in payload['messages']]
+        payload['messages'][1]['content']=json.dumps(visible,sort_keys=True)
         payload['response_format'] = {'type': 'json_object'}
         if route == 'auto':
             # Same model, verified routes, existing privacy/parameter constraints.
