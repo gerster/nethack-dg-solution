@@ -160,7 +160,7 @@ def _select_system(base, packet):
             and items.get(a.get('letter'),{}).get('known_type')=='enchant weapon'
             for a in actions.values()):
         base=base+'\n'+_ENCHANT
-        profile='enchant_prerequisite_v1'if profile=='base'else profile+'+enchant_prerequisite_v1'
+        profile='enchant_prerequisite_v2'if profile=='base'else profile+'+enchant_prerequisite_v2'
     if jf_config.ITEM_ID_BOUND_CHARGING is True and any(isinstance(a,dict)and set(a)=={'action','letter','target'}and a.get('action')=='charge'for a in actions.values()):
         marker = any(a.get('action') == 'charge' and
                      items.get(a.get('target'), {}).get('known_type') == 'magic marker'
