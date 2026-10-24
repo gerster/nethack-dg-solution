@@ -409,6 +409,12 @@ class ItemIDAdvisor:
             if jf_config.ITEM_ID_PERSISTENT_PLANS:
                 self.plan_replan = self.planning_memory.outcome(plan,information_before,information_after,did,
                     **({'effect_before':horn_before,'effect_after':horn.attributes(a)}if bound_horn else {}))
+                # apply.c:1987-2008: one application need not restore the
+                # observed loss. A real public attribute change deserves a
+                # fresh decision even when the optional objective was omitted.
+                # This never queues another horn action or advances on no-op.
+                if bound_horn and did and horn_before != horn.attributes(a):
+                    self.plan_replan = True
                 if self.plan_replan:a.log('ITEM_ID planning_handoff '+json.dumps({'action':plan,'reason':'observed public attributes changed; fresh decision required'if bound_horn else 'observed public inventory changed; fresh decision required'},sort_keys=True))
             # read.c:1482-1506 consumes the scroll before identifying. Replan
             # only after actual public knowledge gain and verified stock loss.
