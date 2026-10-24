@@ -30,8 +30,17 @@ def _same_public_facts(left, right):
     # text/type/BUC/count/knowledge field, and never infer object identity.
     if 'class' in left and 'class' in right and left['class'] != right['class']:
         return False
-    return ({key: value for key, value in left.items() if key != 'class'} ==
-            {key: value for key, value in right.items() if key != 'class'})
+    def canonical(fact):
+        value = {key: field for key, field in fact.items() if key != 'class'}
+        # These fields enumerate dimensions/candidates, not an ordered plan.
+        # decision_context sorts missing while raw facts preserve append order.
+        # Keep charge counts and every other sequence order-sensitive.
+        for key in ('missing', 'possible_types'):
+            field = value.get(key)
+            if isinstance(field, list) and all(isinstance(item, str) for item in field):
+                value[key] = tuple(sorted(field))
+        return value
+    return canonical(left) == canonical(right)
 
 
 class InventoryPlanningMemory:
