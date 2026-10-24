@@ -44,6 +44,12 @@ def select_system(base, packet):
     if type(enabled)is not bool:raise ValueError('Invalid writing profile flag')
     if jf_config.ITEM_ID_PROVIDER!='deepseek' or jf_config.ITEM_ID_PREPARATION is not True:
         return base,'base'
+    if (isinstance(packet,dict) and packet.get('scope')=='item_identification_only_v1'
+            and packet.get('decision_boundary')=='native_identify_menu'
+            and jf_config.ITEM_ID_PERSISTENT_PLANS is True
+            and 'inventory_strategy_context' in packet.get('environment',{})):
+        return (base+'\n'+Path(__file__).with_name('item_id_native_strategy_profile.txt').read_text(),
+                'native_identify_shared_strategy_v1')
     if not isinstance(packet,dict) or packet.get('scope')!='inventory_preparation_v1':return base,'base'
     actions=packet.get('legal_actions')
     if not isinstance(actions,dict):return base,'base'

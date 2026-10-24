@@ -71,6 +71,16 @@ class InventoryPlanningMemory:
                                         selected=deepcopy(packet['legal_actions'][decision['choice']]),
                                         reason=decision['reason'])])[-6:]
 
+    def observed_identification(self, selection, after_text):
+        self.events = (self.events + [dict(kind='native_identify_observed',
+            ref=selection['ref'], snapshot_id=selection.get('snapshot_id'),
+            source=selection.get('source', 'native_menu_advisor'),
+            before_text=selection['before_text'], after_text=after_text,
+            selection_confirmed=bool(selection.get('confirmed')),
+            public_text_changed=after_text is not None and
+                                after_text != selection['before_text'],
+            objective_completed=None)])[-6:]
+
     def interrupted(self, action, error_type):
         if self.plan is not None:
             self.events = (self.events + [dict(kind='execution_interrupted', action=deepcopy(action),

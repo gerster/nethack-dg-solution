@@ -69,6 +69,12 @@ def collect_and_choose(agent, request, state):
                                         'native_inventory':native_inventory})
     from .item_id_decision_context import enrich
     enrich(packet)
+    from .native_identify_context import enrich as planning_context
+    try:
+        planning_context(packet, advisor, all_facts, request, pages)
+    except (ValueError, TypeError) as error:
+        agent.log('ITEM_ID refused native strategy context: '+type(error).__name__)
+        return None
     result = advisor.consult_native_menu(packet, request)
     if not result or result['decision']['choice']=='continue':
         state['visited'].clear()

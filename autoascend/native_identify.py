@@ -9,8 +9,36 @@ from nle import nethack as nh
 TITLE = re.compile(r'What would you like to identify (first|next)\?')
 
 
+def _record_planning_progress(agent, state, terminal=False):
+    from . import jf_config
+    if not state or jf_config.ITEM_ID_PERSISTENT_PLANS is not True:
+        return
+    advisor = agent.global_logic.__dict__.get('_item_id_advisor')
+    if advisor is None:
+        return
+    observed = {chr(int(k)):bytes(v).split(b'\0')[0].decode('latin1')
+                for k,v in zip(agent._observation['inv_letters'],
+                               agent._observation['inv_strs']) if k}
+    for selection in state.get('planning_selections', state.get('advised_selections', [])):
+        if not selection.get('confirmed') or selection.get('planning_observation_recorded'):
+            continue
+        after = observed.get(selection['ref'])
+        if terminal or (after is not None and after != selection['before_text']):
+            advisor.planning_memory.observed_identification(selection, after)
+            selection['planning_observation_recorded'] = True
+            selection['planning_public_text_changed'] = (
+                after is not None and after != selection['before_text'])
+    if (terminal and not state.get('planning_replan_requested')
+            and advisor.planning_memory.plan is not None
+            and any(s.get('planning_public_text_changed') for s in
+                    state.get('planning_selections', state.get('advised_selections', [])))):
+        advisor.plan_replan = True
+        state['planning_replan_requested'] = True
+
+
 def next_key(agent, request):
     state = getattr(agent, '_native_identify', None)
+    _record_planning_progress(agent, state, terminal=request['kind'] == 'command')
     if request['kind'] == 'command':
         if state:
             observed = {chr(int(k)):bytes(v).split(b'\0')[0].decode('latin1')
@@ -48,6 +76,18 @@ def next_key(agent, request):
         for selection in state.get('advised_selections', []):
             if selection['ref'] == chr(selector):
                 selection['confirmed'] = True
+        from . import jf_config
+        if jf_config.ITEM_ID_PERSISTENT_PLANS is True:
+            advised = next((s for s in state.get('advised_selections', [])
+                            if s['ref'] == chr(selector)), None)
+            before = next((bytes(v).split(b'\0')[0].decode('latin1')
+                           for k,v in zip(agent._observation['inv_letters'],
+                                          agent._observation['inv_strs'])
+                           if int(k) == selector), None)
+            state.setdefault('planning_selections', []).append(dict(
+                ref=chr(selector), before_text=before, confirmed=True,
+                snapshot_id=advised['snapshot_id'] if advised else None,
+                source='native_menu_advisor' if advised else 'prepared_or_fallback_native_selection'))
         state['pending'] = None
         state['visited'].clear()
         state['advice_done'] = False
