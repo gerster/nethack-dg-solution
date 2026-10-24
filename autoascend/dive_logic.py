@@ -3451,6 +3451,8 @@ class DiveLogic:
         # the portal level is the plan's business
         if action is None or self.should_sweep_portal():
             return None
+        if action[0] in ('dig', 'zap') and self._wet_dig_forbidden(self.agent.blstats.y, self.agent.blstats.x):
+            return None
         if action[0] == 'dig' and self._tool_dig_blocked_by_hostile():
             return None
         return action
@@ -3459,6 +3461,9 @@ class DiveLogic:
         agent = self.agent
         level = agent.current_level()
         what, arg = action
+        if what in ('dig', 'zap') and self._wet_dig_forbidden(agent.blstats.y, agent.blstats.x):
+            agent.log('DIVE escape dig refused: adjacent liquid or unresolved wet terrain')
+            return
         monsters = agent.get_visible_monsters()
         if what == 'eel':
             agent.log('DIVE held by an eel: Elbereth to make it let go')
@@ -3570,9 +3575,9 @@ class DiveLogic:
         # the stairs, so the map doesn't know it (base-public s6 wasted its first turn on Medusa-3 on "The
         # stairs are too hard to dig in")
         on_stairs = (bl.y, bl.x) in level.stair_destination
-        if self._in_own_pit() or (not on_stairs and self._diggable_spot(bl.y, bl.x, max_wet)) or \
+        if not self._wet_dig_forbidden(bl.y, bl.x) and (self._in_own_pit() or (not on_stairs and self._diggable_spot(bl.y, bl.x, max_wet)) or \
                 (level.objects[bl.y, bl.x] in (SS.S_pit, SS.S_spiked_pit) and
-                 self._wet_neighbours(bl.y, bl.x) <= max_wet):
+                 self._wet_neighbours(bl.y, bl.x) <= max_wet)):
             if max_wet > 0 and wand is not None:
                 return ('zap', wand)
             if DROWN_GUARD and self._wet_neighbours(bl.y, bl.x) > 0:
@@ -3632,6 +3637,8 @@ class DiveLogic:
         y, x = agent.blstats.y, agent.blstats.x
         if (y, x) in level.stair_destination or level.shop[y, x] or level.shop_interior[y, x] or \
                 (level.key(), (y, x)) in self._bad_dig_spots:
+            return None
+        if self._wet_dig_forbidden(y, x):
             return None
         terrain = level.objects[y, x]
         if not (terrain in PLAIN_FLOOR or terrain == -1 or terrain in (SS.S_pit, SS.S_spiked_pit)):
@@ -4794,6 +4801,11 @@ class DiveLogic:
             wet |= unk
         return int(wet.sum())
 
+    def _wet_dig_forbidden(self, py, px):
+        # dig.c:504-538,867-875: a pit is not protection against flooding.
+        # Enforce the existing NO_WET_DIG contract in escape/retry paths too.
+        return jf_config.NO_WET_DIG and self._wet_neighbours(py, px) > 0
+
     def _diggable_spot(self, py, px, max_wet=0):
         agent = self.agent
         level = agent.current_level()
@@ -5046,6 +5058,9 @@ class DiveLogic:
         agent = self.agent
         key = agent.current_level().key()
         spot = (agent.blstats.y, agent.blstats.x)
+        if self._wet_dig_forbidden(*spot):
+            agent.log('DIVE tool dig refused: adjacent liquid or unresolved wet terrain')
+            return
         # (2026-10-10) a pick dig takes several uninterrupted turns and every hit stops it: never start one next to a
         # hostile that ignores Elbereth (disc138 s43008: 'You dig a pit in the floor. The minotaur hits!', dead)
         if self._tool_dig_blocked_by_hostile():
@@ -5073,6 +5088,12 @@ class DiveLogic:
                     agent.inventory.drop(shield)
                 return
         for _ in range(3):
+            # Shield removal and interrupted retries can change position/terrain.
+            if (agent.current_level().key() != key
+                    or (agent.blstats.y, agent.blstats.x) != spot
+                    or self._wet_dig_forbidden(agent.blstats.y, agent.blstats.x)):
+                agent.log('DIVE tool dig invalidated before apply')
+                return
             tries = self._dig_tries.get(key, 0) + 1
             self._dig_tries[key] = tries
             agent.log(f'DIVE digging down with {tool.text!r} (try {tries})')
