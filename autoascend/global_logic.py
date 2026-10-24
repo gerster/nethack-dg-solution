@@ -1075,8 +1075,21 @@ class GlobalLogic:
         # every visit) -- remember what was tested (by its text without count/BUC words)
         tested = self.__dict__.setdefault('_altar_tested', set())
         key = lambda item: item.glyphs[0] if item.glyphs else item.text   # 'a food ration' / '2 food rations': same type
-        unknown = lambda item: ((not getattr(item, 'buc_seen', True)) and key(item) not in tested) \
-            if jf_config.ALTAR_BUC_SEEN else item.status == Item.UNKNOWN
+        def unknown(item):
+            if not jf_config.ALTAR_BUC_SEEN:
+                return item.status == Item.UNKNOWN
+            if jf_config.ITEM_ID_NATIVE_INVENTORY:
+                # do.c:271-295 learns BUC per object, not per appearance.
+                # Current public inventory categories also retain implicit
+                # uncursed knowledge that doname can omit from the text.
+                from .item.consultation import public_buc
+                ref = next((self.agent.inventory.items.get_letter(i)
+                            for i in self.agent.inventory.items if i is item), None)
+                return public_buc(self.agent, ref, item) is None
+            # Preserve the legacy text-only configuration's no-repeat guard.
+            # Its appearance-wide suppression is not public BUC evidence and
+            # must never override the current direct-inventory observation.
+            return not getattr(item, 'buc_seen', True) and key(item) not in tested
         yield any((unknown(item) for item in flatten_items(self.agent.inventory.items)
                    if item.can_be_dropped_from_inventory() and item.category != nh.COIN_CLASS))
 
@@ -1103,8 +1116,14 @@ class GlobalLogic:
                 norm = lambda t: re.sub(r'^(?:a|an|the|\d+) (?:(?:cursed|uncursed|blessed) )?', '',
                                         re.sub(r' \(.*\)$', '', t)).split(' named ')[0]
                 texts = {norm(i.text) for i in items_to_drop}
+                # do.c:271-295 / objnam.c:1015-1024: learning water's
+                # BUC can change its displayed name to holy/unholy water.
+                # Its public appearance glyph and object class stay bound.
+                appearances = {(i.category, tuple(i.glyphs)) for i in items_to_drop
+                               if len(i.glyphs) == 1}
                 below = [i for i in self.agent.inventory.items_below_me
-                         if norm(i.text) in texts or i.category == nh.FOOD_CLASS]
+                         if norm(i.text) in texts or i.category == nh.FOOD_CLASS or
+                         (i.category, tuple(i.glyphs)) in appearances]
                 if below:
                     self.agent.inventory.pickup(below)
                 self.agent.log(f'ALTAR picked back {len(below)} of {len(items_to_drop)}: {(self.agent.message or "")[:80]!r}')
