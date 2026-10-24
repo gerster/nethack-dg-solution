@@ -4,6 +4,7 @@ Plans are model intentions. Only a newly offered, snapshot-bound action can run.
 Changed letters/text are explicitly ambiguous, not proof of object identity.
 """
 from copy import deepcopy
+from pathlib import Path
 
 
 def validate_plan(value, items):
@@ -120,3 +121,6 @@ class InventoryPlanningMemory:
 PROFILE = '''Persistent inventory planning interface:
 When useful, return an additional inventory_plan object with exactly objective (string), watch_refs (1-8 current main-pack refs), and next_steps (1-6 short strings). It records a continuing inventory objective and prerequisites, not executable commands. Return inventory_plan:null to clear a completed/abandoned plan; omission preserves it. Prior plans and execution observations appear in environment.inventory_planning. Reassess them: a changed ref is not guaranteed to be the same item, and an executor success does not prove the whole objective complete. Choose ONLY one currently offered action through choice. Blocked preparation actions are context, never permission. You may choose continue while preserving a useful plan awaiting identification, BUC knowledge, resources or an available action. Avoid plans with no supported benefit or feasible prerequisites. After an actual nonfood inventory-changing step, the bot can request a fresh calm consultation; this is not guaranteed and no next step runs automatically.
 '''
+
+# Fixed source-backed strategy before the cache breakpoint; no dynamic state.
+PROFILE += '\n'+Path(__file__).with_name('item_id_plan_reconciliation_profile.txt').read_text()
