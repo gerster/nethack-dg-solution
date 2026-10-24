@@ -1919,7 +1919,12 @@ class Inventory:
     def wear_best_stuff(self):
         yielded = False
         while 1:
-            best_armorset = self.get_best_armorset()
+            candidates = self.items
+            if jf_config.ITEM_ID_PERSISTENT_PLANS:
+                from ..item_id_equipment_intent import defer_auto_wear
+                candidates = [item for item in self.items
+                              if not defer_auto_wear(self.agent, item)]
+            best_armorset = self.get_best_armorset(candidates)
 
             # TODO: twoweapon
             for slot, name in [(O.ARM_SHIELD, 'off_hand'), (O.ARM_HELM, 'helm'), (O.ARM_GLOVES, 'gloves'),

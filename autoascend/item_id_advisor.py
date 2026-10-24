@@ -314,6 +314,8 @@ class ItemIDAdvisor:
                 if act is None:continue
                 reason = self.executor._refuse(act,item)
                 if reason:blocked.append(dict(ref=self.agent.inventory.items.get_letter(item),action=act,blocker=reason))
+            from .item_id_equipment_intent import context as equipment_intent_context
+            planning['ordinary_equipment_handoff'] = equipment_intent_context(self.agent)
             planning['blocked_preparation_actions'] = blocked
             environment = dict(environment,inventory_planning=planning)
         return environment
@@ -346,6 +348,9 @@ class ItemIDAdvisor:
             if len(executable)!=1:return 0
         if jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope')=='inventory_preparation_v1':
             self.planning_memory.accept(d,p)
+        if jf_config.ITEM_ID_PERSISTENT_PLANS:
+            from .item_id_equipment_intent import before_action
+            before_action(a,plan)
         information_before=facts(a)
         identify_before = self._identify_stock()
         native_before=a.step_count
@@ -436,7 +441,11 @@ class ItemIDAdvisor:
                     verified_inventory_result=None,t=int(a.blstats.time))])[-4:]
             a.log('ITEM_ID execution interrupted '+type(exc).__name__)
             raise
-        finally:a._haiku_item_transaction=previous
+        finally:
+            if jf_config.ITEM_ID_PERSISTENT_PLANS:
+                from .item_id_equipment_intent import observe
+                observe(a,finish=True)
+            a._haiku_item_transaction=previous
 
 def make_client():
     if jf_config.ITEM_ID_PROVIDER == 'anthropic':
