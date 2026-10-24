@@ -47,6 +47,7 @@ class IdentificationExecutor(HaikuItems):
                 if p['action']=='read' and p.get('identify_target')]
 
 class PreparationExecutor(IdentificationExecutor):
+    ALLOW_FOOD_DETECTION = True
     ALLOW_UNKNOWN_INK = True
     ACTIONS=frozenset(('wear','wield','put_on','remove','take_off','read','quaff','eat','dip','write','rub'))
     def _refuse(self,act,item,freeing_accessories=()):
@@ -54,6 +55,10 @@ class PreparationExecutor(IdentificationExecutor):
             return 'outside calm preparation authority'
         if not item.is_unambiguous():
             return 'preparation requires a known item type'
+        if (act=='read' and item.object.name=='food detection'
+                and jf_config.ITEM_ID_FOOD_DETECTION is True
+                and self._public_buc(item) not in ('uncursed','blessed')):
+            return 'food detection requires publicly known noncursed BUC'
         if act=='rub' and self._public_buc(item)!='blessed':
             return 'lamp rubbing requires publicly known blessed BUC'
         if act in ('wear','wield','put_on') and self._public_buc(item) not in ('uncursed','blessed'):

@@ -60,6 +60,13 @@ def select_system(base, packet):
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
+    if jf_config.ITEM_ID_FOOD_DETECTION is True and any(
+            isinstance(a,dict) and a.get('action')=='read'
+            and items.get(a.get('letter'),{}).get('known_type')=='food detection'
+            for a in actions.values()):
+        base=base+'\n'+Path(__file__).with_name('item_id_food_detection_profile.txt').read_text()
+        suffix='food_detection_acquisition_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
     # mhitu.c:1142-1177: soft helmets also block AD_DRIN head contact.
     # Fixed mechanics before the cache breakpoint; no removal ranking or authority.
     if any(isinstance(a,dict) and set(a)=={'action','letter'}

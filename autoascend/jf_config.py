@@ -914,6 +914,7 @@ ITEM_ID_RECORDED_PREFIX = None  # diagnostic only: sealed public decisions, neve
 
 # Persistent model-owned inventory objectives; rollout held pending paid quality gate.
 ITEM_ID_PERSISTENT_PLANS = False
+ITEM_ID_FOOD_DETECTION = False  # opt-in planner-selected known-noncursed detection reads
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

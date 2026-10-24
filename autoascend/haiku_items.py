@@ -1725,7 +1725,13 @@ class HaikuItems:
         # not permanent character improvement. Low-value turns still interrupt current plans.
         if jf_config.HAIKU_HIGH_VALUE_ONLY:
             if act == 'read' and name in ('light', 'gold detection', 'food detection', 'monster detection', 'confuse monster'):
-                return 'high-value mode keeps situational scroll'
+                # detect.c:455-573/display.c:247-270: retained food glyphs
+                # feed existing inspection/collection, with no assumed route.
+                if not (name == 'food detection' and
+                        getattr(self, 'ALLOW_FOOD_DETECTION', False) and
+                        jf_config.ITEM_ID_FOOD_DETECTION is True and
+                        self._public_buc(item) in ('uncursed', 'blessed')):
+                    return 'high-value mode keeps situational scroll'
             if act == 'drop' and self.agent.blstats.carrying_capacity == 0 and \
                     self.agent.inventory.items.free_slots() >= 4:
                 return 'high-value mode keeps unburdened inventory'
