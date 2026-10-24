@@ -209,7 +209,7 @@ def _select_system(base, packet):
         from .item_id_planning import PROFILE
         base = base.replace('Return exactly JSON ', 'Return JSON with the following required fields (inventory_plan is the only optional additional field): ',1)
         base += '\n'+PROFILE
-        profile = 'persistent_inventory_plans_v2'if profile=='base'else profile+'+persistent_inventory_plans_v2'
+        profile = 'persistent_inventory_plans_v3'if profile=='base'else profile+'+persistent_inventory_plans_v3'
     return base,profile
 
 def select_system(base, packet):

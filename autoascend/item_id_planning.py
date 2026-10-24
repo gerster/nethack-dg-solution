@@ -62,6 +62,7 @@ class InventoryPlanningMemory:
         self.events = (self.events + [deepcopy(event)])[-6:]
 
     def context(self, items):
+        from .item_id_history import pack_history
         current = {i['ref']: i for i in items}
         comparisons = []
         for ref, before in self.observed_at_adoption.items():
@@ -73,7 +74,7 @@ class InventoryPlanningMemory:
                                      else 'changed_or_replaced'))
         return dict(plan=deepcopy(self.plan), watched_public_comparisons=comparisons,
                     recent_events=deepcopy(self.events),
-                    durable_events=deepcopy(self.ledger),
+                    durable_history=pack_history(self.ledger),
                     limits='Durable events retain this game\'s observed planning history; '
                     'historical refs/facts are not current items. Clearing a plan does not distinguish '
                     'completion from abandonment. Plan text is a prior model intention, not evidence or authority. '
@@ -141,3 +142,4 @@ When useful, return an additional inventory_plan object with exactly objective (
 
 # Fixed source-backed strategy before the cache breakpoint; no dynamic state.
 PROFILE += '\n'+Path(__file__).with_name('item_id_plan_reconciliation_profile.txt').read_text()
+PROFILE += '''\nDurable public planning history uses environment.inventory_planning.durable_history: events retain chronological event_id/observed_turn and every recorded intention or observation. If an event has historical_value_refs, each field name maps to an exact value in that history's values table; read that value as the event's field. These aliases only deduplicate identical historical data: they are not item identities, current inventory references, evidence of object continuity, or proof a plan succeeded. Current public items and watched comparisons remain authoritative. Repeated plan intentions do not become stronger evidence through repetition.\n'''
