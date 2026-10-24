@@ -2385,16 +2385,23 @@ class GlobalLogic:
         from .item.consultation import inventory_snapshot, record_bot_receipt
         before_public = inventory_snapshot(agent)
         agent.log(f'QUAFF testing {pot.text!r}')
+        quaff_returned = False
         try:
             agent.inventory.quaff(pot)
-        except (AgentPanic, AssertionError) as e:
-            agent.log(f'QUAFF failed: {e}')
-            return
-        agent.log(f'QUAFF result: {(agent.message or "")[:100]!r}')
-        if jf_config.ITEM_ID_MSGS:
-            from . import item_id
-            item_id.learn(agent, pot, agent.message or '')
-        agent.inventory.items.update(force=True)
+            quaff_returned = True
+            agent.log(f'QUAFF result: {(agent.message or "")[:100]!r}')
+            if jf_config.ITEM_ID_MSGS:
+                from . import item_id
+                item_id.learn(agent, pot, agent.message or '')
+            agent.inventory.items.update(force=True)
+        except Exception as e:
+            from .item.consultation import record_bot_interruption
+            record_bot_interruption(agent, 'potion use-identification',
+                                    before_public, agent.message or '', e)
+            if not quaff_returned and isinstance(e, (AgentPanic, AssertionError)):
+                agent.log(f'QUAFF failed: {e}')
+                return
+            raise
         record_bot_receipt(agent, 'potion use-identification', before_public, agent.message or '')
 
     def _blind_read_armor_risk(self, scroll):

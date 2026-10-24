@@ -157,6 +157,31 @@ def record_bot_receipt(agent, operation, before, message):
     agent.log('BOT item receipt: ' + operation + '; public changes=' + str(len(changes)))
 
 
+def record_bot_interruption(agent, operation, before, message, error):
+    """Best-effort public receipt; never mask the executor's original exception.
+
+    Parsed inventory may be stale mid-update. Preserve actual public rows and
+    make semantic completion unknown rather than treating interruption as failure.
+    """
+    try:
+        public = observation_state(agent)
+        event = dict(actor='bot', operation=operation, turn=public.get('state', {}).get('time'),
+                     message=message or None, execution_interrupted=type(error).__name__,
+                     semantic_completion=None, public_after=public,
+                     observed_inventory_before=dict(before),
+                     limits='Interrupted automatic item use. Public rows/effect are observations, '
+                            'not proof of semantic completion or a permanent benefit. '
+                            'Parsed inventory can lag the native public observation.')
+        agent._bot_item_receipts = (list(getattr(agent, '_bot_item_receipts', ())) + [event])[-6:]
+        import json
+        agent.log('BOT item interruption '+json.dumps(event,sort_keys=True))
+    except Exception as recording_error:
+        try:
+            agent.log('BOT item interruption recording failed '+type(recording_error).__name__)
+        except Exception:
+            pass  # Even a broken logger must not replace the executor exception.
+
+
 def observation_state(agent):
     """Actual native PUBLIC observation, separate from parsed/inferred item facts."""
     observation = getattr(agent, '_observation', None)
