@@ -126,6 +126,8 @@ class Agent:
             where = f't{bl.time} d{bl.depth} {bl.dungeon_number}:{bl.level_number} xl{bl.experience_level} ' \
                     f'hp{bl.hitpoints}/{bl.max_hitpoints}' if bl is not None else 't?'
             jf_log.log(f'[s{self.step_count} {where}] {msg}')
+            if msg.startswith('ITEM_ID opportunity'):
+                return  # Diagnostics never displace the bot's journal/log context.
             # (2026-09-30) the last lines for the Gemini consultant's context (gemini_consult.py)
             from . import journal
             journal.note(self, msg, bl.time if bl is not None else -1)

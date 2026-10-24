@@ -100,9 +100,13 @@ def observe(agent):
 def flush(agent):
     if not enabled():return
     try:
-        for phase,entry in agent.__dict__.get('_inventory_opportunity_audit',{}).items():
-            agent.log('ITEM_ID opportunity_end '+json.dumps(dict(
-                schema=1,phase=phase,cumulative_evaluations=entry['total'],
+        phases=[dict(phase=phase,cumulative_evaluations=entry['total'],
                 trailing_evaluations=entry['since_record'],last_public=entry.get('last_public'),
-                last_trace=entry.get('last_trace')),sort_keys=True))
-    except Exception:pass
+                last_trace=entry.get('last_trace'))
+                for phase,entry in agent.__dict__.get('_inventory_opportunity_audit',{}).items()]
+        # One line closes every phase together; process teardown must not leave
+        # only the first of several individually emitted phase summaries.
+        agent.log('ITEM_ID opportunity_end '+json.dumps(dict(schema=2,phases=phases),sort_keys=True))
+    except Exception as exc:
+        try:agent.log('ITEM_ID opportunity_error '+json.dumps(dict(phase='flush',error_type=type(exc).__name__)))
+        except Exception:pass

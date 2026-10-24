@@ -355,6 +355,14 @@ class AutoAscendDriver:
     def close(self) -> None:
         if self._env is not None:
             self._env.close()
+        # Closing the observation queue wakes Agent.main's finally block.
+        # Its daemon must finish terminal receipts before the worker process
+        # exits; clearing the handle alone can leave a partially written audit.
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread() and thread.is_alive():
+            thread.join(timeout=2.0)
+            if thread.is_alive():
+                jf_log.log('DRIVER terminal agent still running after close grace; final audit may be incomplete')
         self._env = None
         self._agent = None
         self._thread = None
