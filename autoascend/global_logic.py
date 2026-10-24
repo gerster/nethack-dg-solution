@@ -1430,15 +1430,18 @@ class GlobalLogic:
             advisor.shadow_continue(proposal)
             return
         result = advisor.consult(proposal)
-        if result is not None and result['decision']['choice'] != 'continue':
+        if result is not None:
+            # Continue may adopt/clear a persistent objective. execute still
+            # rechecks its fresh public snapshot and issues no command.
             advisor.execute(result)
-        # A verified identify read can leave further known scrolls. Finish this
-        # bounded planning handoff before the ordinary auto-reader consumes them;
+        # A verified identify read or retained-plan step can enable a next
+        # bounded decision. Finish the handoff before ordinary skills take over;
         # the outer ten-turn strategy timer must not suppress the fresh event.
-        while advisor.read_replan:
+        while advisor.read_replan or advisor.plan_replan:
             proposal = advisor.prepare(shadow=True)
             if proposal is None:
                 advisor.read_replan = False
+                advisor.plan_replan = False
                 break
             if not jf_config.GEMINI_ITEM_ID:
                 advisor.shadow_continue(proposal)
@@ -1446,7 +1449,7 @@ class GlobalLogic:
             result = advisor.consult(proposal)
             if result is None:
                 break
-            if result is not None and result['decision']['choice'] != 'continue':
+            if result is not None:
                 advisor.execute(result)
 
     @utils.debug_log('haiku_items')

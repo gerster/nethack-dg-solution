@@ -24,6 +24,16 @@ def validate_plan(value, items):
         raise ValueError('Invalid inventory plan steps')
 
 
+def _same_public_facts(left, right):
+    # Packet enrichment adds class; facts(agent) intentionally omits it. This
+    # presentation field is not a changed observation. Retain every actual
+    # text/type/BUC/count/knowledge field, and never infer object identity.
+    if 'class' in left and 'class' in right and left['class'] != right['class']:
+        return False
+    return ({key: value for key, value in left.items() if key != 'class'} ==
+            {key: value for key, value in right.items() if key != 'class'})
+
+
 class InventoryPlanningMemory:
     def __init__(self):
         self.plan = None
@@ -38,7 +48,8 @@ class InventoryPlanningMemory:
             comparisons.append(dict(ref=ref, observed_at_adoption=deepcopy(before),
                                      current_at_same_ref=deepcopy(now),
                                      comparison='missing' if now is None else
-                                     'unchanged' if now == before else 'changed_or_replaced'))
+                                     'unchanged' if _same_public_facts(now, before)
+                                     else 'changed_or_replaced'))
         return dict(plan=deepcopy(self.plan), watched_public_comparisons=comparisons,
                     recent_events=deepcopy(self.events),
                     limits='Plan text is a prior model intention, not evidence or authority. '
