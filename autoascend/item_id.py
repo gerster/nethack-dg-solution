@@ -157,6 +157,38 @@ def learn(agent, item, message):
     return None
 
 
+def single_potion_public_binding(agent, item, ref):
+    """Confirm the parsed singleton against the current raw public inventory."""
+    try:
+        if item.category != nh.POTION_CLASS or item.count != 1 or len(ref) != 1:
+            return False
+        return any(int(key) == ord(ref) and
+                   bytes(text).split(b'\0')[0].decode('latin1') == item.text
+                   for key, text in zip(agent._observation['inv_letters'],
+                                        agent._observation['inv_strs']))
+    except Exception:
+        return False
+
+
+def learn_interrupted_single_consumption(agent, item, ref, before, message, *, before_bound=False):
+    """Retain a public use-message deduction after a bound bottle disappears.
+
+    potion.c:694-711 leaves booze unnamed and can trigger confused preemption.
+    This is knowledge only: no retry, action, or semantic-completion inference.
+    """
+    try:
+        if (not before_bound or item.category != nh.POTION_CLASS or item.count != 1
+                or len(ref) != 1 or before.get(ref) != item.text):
+            return None
+        letters = agent._observation['inv_letters']
+        if ord(ref) in {int(key) for key in letters if key}:
+            return None  # Consumption not confirmed by the current public row.
+        return learn(agent, item, message)
+    except Exception:
+        # Best-effort information recovery must never replace the executor error.
+        return None
+
+
 # ---- BUC likelihoods (mkobj.c mksobj_init, verified 3.6.7 lines 966-1047) --------------------------------------------
 # P(generated cursed | type). Rings are equally likely by type (objects.c prob 0 -> uniform); amulets use objects.c probs.
 BAD_RINGS = frozenset({'teleportation', 'polymorph', 'aggravate monster', 'hunger'})      # cursed 90% + 10%/9

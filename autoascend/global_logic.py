@@ -2389,15 +2389,27 @@ class GlobalLogic:
         before_public = inventory_snapshot(agent)
         agent.log(f'QUAFF testing {pot.text!r}')
         quaff_returned = False
+        learn_attempted = False
+        quaff_before_bound = False
+        quaff_ref = agent.inventory.items.get_letter(pot)
         try:
+            if jf_config.ITEM_ID_MSGS:
+                from . import item_id
+                quaff_before_bound = item_id.single_potion_public_binding(agent, pot, quaff_ref)
             agent.inventory.quaff(pot)
             quaff_returned = True
             agent.log(f'QUAFF result: {(agent.message or "")[:100]!r}')
             if jf_config.ITEM_ID_MSGS:
                 from . import item_id
+                learn_attempted = True
                 item_id.learn(agent, pot, agent.message or '')
             agent.inventory.items.update(force=True)
         except Exception as e:
+            if jf_config.ITEM_ID_MSGS and not learn_attempted:
+                from . import item_id
+                item_id.learn_interrupted_single_consumption(
+                    agent, pot, quaff_ref, before_public, agent.message or '',
+                    before_bound=quaff_before_bound)
             from .item.consultation import record_bot_interruption
             record_bot_interruption(agent, 'potion use-identification',
                                     before_public, agent.message or '', e)
