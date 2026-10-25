@@ -6,6 +6,13 @@ Only public observations and the public native request enter this controller.
 from copy import deepcopy
 
 
+def comparison_available(before, after):
+    return all(isinstance(observation, dict)
+               and observation.get('available', True)
+               and isinstance(observation.get('inventory'), list)
+               for observation in (before, after))
+
+
 def input_kind(agent):
     if getattr(agent.env, 'native_interface_enabled', False):
         request = agent.env.native_request()
@@ -41,7 +48,8 @@ class InventoryHandoff:
         receipt = self.active
         if receipt is None:
             raise RuntimeError('Inventory transaction missing')
-        changed = receipt['public_before'] != after
+        changed = (receipt['public_before'] != after
+                   if comparison_available(receipt['public_before'], after) else None)
         if receipt['input_before'] != 'command':
             status = 'rejected_pending_input'
         elif kind != 'command':
@@ -54,6 +62,8 @@ class InventoryHandoff:
             status = 'continued'
         elif backend_reported:
             status = 'backend_verified'
+        elif changed is None:
+            status = 'observation_unavailable'
         elif changed:
             status = 'unverified_effect'
         else:
@@ -69,7 +79,7 @@ class InventoryHandoff:
         # Only a new consultation/explicit caller acknowledgement consumes it;
         # the caller still defers while input or public state is unavailable.
         self.pending_decision |= bool(kind == 'command' and reconsider and
-            status in ('backend_verified','unverified_effect','interrupted'))
+            status in ('backend_verified','unverified_effect','interrupted','observation_unavailable'))
         receipt['fresh_decision_pending'] = self.pending_decision
         self._retain(receipt)
         self.active = None
@@ -82,19 +92,22 @@ class InventoryHandoff:
         def summarize(receipt):
             summary = {k: deepcopy(v) for k,v in receipt.items()
                        if k not in ('public_before','public_after')}
-            before = receipt['public_before'] or {}
-            after = receipt['public_after'] or {}
-            old = {i['ref']:i['text'] for i in before.get('inventory',[])}
-            new = {i['ref']:i['text'] for i in after.get('inventory',[])}
-            summary['observed_inventory_changes'] = [
+            available = comparison_available(receipt['public_before'], receipt['public_after'])
+            before = receipt['public_before'] if isinstance(receipt['public_before'], dict) else {}
+            after = receipt['public_after'] if isinstance(receipt['public_after'], dict) else {}
+            old = {i['ref']:i['text'] for i in before['inventory']} if available else {}
+            new = {i['ref']:i['text'] for i in after['inventory']} if available else {}
+            summary['inventory_comparison_available'] = available
+            summary['observed_inventory_changes'] = ([
                 dict(ref=ref,before=old.get(ref),after=new.get(ref))
                 for ref in sorted(set(old)|set(new)) if old.get(ref)!=new.get(ref)]
+                if available else None)
             summary['state_before'] = deepcopy(before.get('state'))
             summary['state_after'] = deepcopy(after.get('state'))
             return summary
         summaries = [summarize(receipt) for receipt in self.receipts]
         durable = [summarize(receipt) for receipt in self.history
-                   if receipt['status'] != 'continued' or receipt['public_state_changed']]
+                   if receipt['status'] != 'continued' or receipt['public_state_changed'] is not False]
         # Scheduling flags are deliberately absent: consuming a pending event
         # must not mutate the public snapshot between consult and execute.
         return dict(recent_transactions=summaries,
@@ -122,7 +135,7 @@ class InventoryHandoff:
                        backend_reported=1 if status=='backend_verified' else 0,
                        error_type=None, rejection_reason=None,
                        public_before=deepcopy(before), public_after=deepcopy(after),
-                       public_state_changed=before!=after,
+                       public_state_changed=(before!=after if comparison_available(before, after) else None),
                        fresh_decision_pending=bool(reconsider))
         self._retain(receipt)
         self.pending_decision |= bool(reconsider)
