@@ -126,4 +126,6 @@ def enrich(packet, public_normal_race=None):
     enrich_speed(packet)
     from .item_id_food_context import enrich_food
     enrich_food(packet, public_normal_race)
+    from .item_id_mechanics import enrich as enrich_mechanics
+    enrich_mechanics(packet)
     return packet

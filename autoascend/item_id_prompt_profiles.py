@@ -49,11 +49,14 @@ def _select_system(base, packet):
             and packet.get('decision_boundary')=='native_identify_menu'
             and jf_config.ITEM_ID_PERSISTENT_PLANS is True
             and 'inventory_strategy_context' in packet.get('environment',{})):
-        return (base+'\n'+Path(__file__).with_name('item_id_native_strategy_profile.txt').read_text(),
+        from .item_id_mechanics import cached_rules
+        return (base+'\n'+cached_rules(native_menu=True)+'\n'+Path(__file__).with_name('item_id_native_strategy_profile.txt').read_text(),
                 'native_identify_shared_strategy_v1')
     if not isinstance(packet,dict) or packet.get('scope')!='inventory_preparation_v1':return base,'base'
     actions=packet.get('legal_actions')
     if not isinstance(actions,dict):return base,'base'
+    from .item_id_mechanics import cached_rules
+    base += '\n'+cached_rules()
     if enabled and any(isinstance(a,dict) and set(a)=={'action','letter','paper','recipe'}
            and a.get('action')=='write' and a.get('recipe')=='enchant weapon'for a in actions.values()):
         base,profile=_writing_system(base),'writing_enchant_weapon_v1'

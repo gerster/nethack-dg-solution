@@ -1,0 +1,41 @@
+"""Versioned cached mechanics registry + public action bindings, no action ranking.
+
+A coverage gap is explicit. Never fill an unknown effect with a guessed rule.
+"""
+import json
+from functools import lru_cache
+from pathlib import Path
+
+_REGISTRY = json.loads(Path(__file__).with_name('item_id_mechanics_registry.json').read_text())
+
+
+@lru_cache(maxsize=2)
+def cached_rules(native_menu=False):
+    registry = (_REGISTRY if not native_menu else dict(_REGISTRY, rules={
+        'select_identify_target': _REGISTRY['rules']['select_identify_target']}))
+    return ('Source-backed action mechanics registry (keys in decision_context.actions[].mechanics):\n'
+            + json.dumps(registry, sort_keys=True, separators=(',', ':')))
+
+
+def binding(action, items):
+    family = action['action']
+    keys = [family]
+    gaps = []
+    if family in ('read', 'quaff'):
+        # identify_target is the subject to learn about, never the read resource.
+        name = items.get(action.get('letter'), {}).get('known_type')
+        keys.append(f'{family}:{name}')
+    for key in keys:
+        if key not in _REGISTRY['rules']:
+            gaps.append(key)
+    return {'registry_version': _REGISTRY['version'],
+            'rule_keys': [key for key in keys if key in _REGISTRY['rules']],
+            'uncovered_rule_keys': gaps}
+
+
+def enrich(packet):
+    items = {i['ref']: i for i in packet['items']}
+    rows = packet['decision_context']['actions']
+    for key, action in packet['legal_actions'].items():
+        rows[key]['mechanics'] = binding(action, items)
+    return packet
