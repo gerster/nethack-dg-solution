@@ -289,10 +289,11 @@ class ItemIDAdvisor:
             opportunity_signature=proposal['signature'],snapshot_id=proposal['packet']['snapshot_id'],
             pending_decision=self.handoff.pending_decision),force=True)
         p=proposal['packet'];self.seen.add(proposal['signature']);self.last_turn=int(self.agent.blstats.time);self.calls+=1;self.opportunities+=1
-        self.read_replan = False
-        self.trade_replan = False
-        self.plan_replan = False
-        self.handoff.consume_decision()
+        if p.get('decision_boundary') != 'native_identify_menu':
+            self.read_replan = False
+            self.trade_replan = False
+            self.plan_replan = False
+            self.handoff.consume_decision()
         self.agent.log('ITEM_ID request '+json.dumps(p,sort_keys=True))
         request_digest=digest(p)
         started=time.monotonic();accepted=False
@@ -405,6 +406,7 @@ class ItemIDAdvisor:
         plan=p['legal_actions'].get(d.get('choice'))
         if plan is None:return 0
         before=observation_state(a)
+        input_steps_before=a.step_count
         ready=self.handoff.begin(p['snapshot_id'],plan,before,input_kind(a))
         did=0;error=None;self._handoff_rejection=None
         try:
@@ -422,8 +424,14 @@ class ItemIDAdvisor:
             observed_progress=bool(after and before.get('available') and after.get('available')
                 and not after.get('parsed_inventory_disagreements')
                 and plan['action']!='eat' and before!=after)
+            # Missing observation cannot prove that a submitted action had no
+            # effect. Retain a decision need, never an executable retry.
+            uncertain_progress=bool(plan['action'] not in ('eat','continue')
+                and (did or a.step_count>input_steps_before)
+                and (not after or not after.get('available')
+                     or after.get('parsed_inventory_disagreements')))
             receipt=self.handoff.finish(after,input_kind(a),did,error=error,
-                reconsider=observed_progress or self.read_replan or self.trade_replan or self.plan_replan,
+                reconsider=observed_progress or uncertain_progress or self.read_replan or self.trade_replan or self.plan_replan,
                 rejection=self._handoff_rejection)
             a.log('ITEM_ID transaction '+json.dumps(receipt,sort_keys=True))
             if receipt['status']=='protocol_pending' and error is None:

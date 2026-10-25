@@ -78,8 +78,9 @@ class InventoryHandoff:
         # because its final observation is unavailable or it was interrupted.
         # Only a new consultation/explicit caller acknowledgement consumes it;
         # the caller still defers while input or public state is unavailable.
-        self.pending_decision |= bool(kind == 'command' and reconsider and
-            status in ('backend_verified','unverified_effect','interrupted','observation_unavailable'))
+        self.pending_decision |= bool(reconsider and
+            status in ('backend_verified','unverified_effect','interrupted',
+                       'observation_unavailable','protocol_pending'))
         receipt['fresh_decision_pending'] = self.pending_decision
         self._retain(receipt)
         self.active = None
