@@ -116,6 +116,8 @@ def enrich(packet, public_normal_race=None):
             'unknown_buc_is_not_permission_to_wield':True,
             'adds_tin_eat_action':False,
             'automatic_meal_or_future_consultation_guaranteed':False}
+    from .item_id_energy_context import enrich_energy
+    enrich_energy(packet)
     from .item_id_healing_context import add_healing_effects
     add_healing_effects(packet)
     from .item_id_remove_curse_context import add_remove_curse_effects

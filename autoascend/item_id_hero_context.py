@@ -43,6 +43,8 @@ def observe(agent, observation):
     NLE include/nletypes.h:21-47 supplies displayed attributes. This is an
     observation ledger, not an inference of ABASE/AMAX (potion.c:596-636).
     """
+    from .item_id_tool_context import observe as observe_tools
+    observe_tools(agent, observation)
     observe_experience_level(agent, observation)
     stats = observation['blstats']
     current = {name: int(stats[getattr(nh, 'NLE_BL_' + key)])

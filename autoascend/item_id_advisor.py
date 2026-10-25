@@ -364,6 +364,8 @@ class ItemIDAdvisor:
             quaff_effects = public_evidence(self.agent.character)
             if quaff_effects:
                 context['verified_public_quaff_effects'] = quaff_effects
+            from .item_id_tool_context import context as tool_context
+            context['recent_public_excavation_observations'] = tool_context(self.agent)
             hunger=context.get('hunger_planning',{})
             for key in ('minimum_reconsultation_gap_turns','maximum_reconsultation_gap_turns'):
                 hunger.pop(key,None)
