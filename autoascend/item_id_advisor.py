@@ -248,6 +248,8 @@ class ItemIDAdvisor:
                 'capability_limits':['Only the offered actions can be requested.',
                   'Local altar/engraving/quotes plus offered buy_identify_target and contingent quote_identify_target chains are callable; purchase chains reuse existing adjacent-shop navigation, food reserve, ownership verification and a bound target read.',
                   'Public BUC-menu observations are not paid identification opportunities.']}
+        if jf_config.ITEM_ID_PREPARATION and jf_config.ITEM_ID_PERSISTENT_PLANS:
+            packet['plan_ack_contract'] = 'retain_revise_clear_v1'
         from .item_id_decision_context import enrich
         from .item_id_food_context import normal_race_name
         enrich(packet, public_normal_race=normal_race_name(a.character))

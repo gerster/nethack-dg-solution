@@ -83,6 +83,16 @@ class InventoryPlanningMemory:
                     'Goal completion is not inferred from a successful step.')
 
     def accept(self, decision, packet):
+        if packet.get('plan_ack_contract') == 'retain_revise_clear_v1':
+            # Validate at the memory boundary too: callers cannot bypass the
+            # broker and silently preserve or rebase an objective.
+            import json
+            from .item_id_response import parse_response
+            parse_response(json.dumps(decision), packet, planning=True)
+            if decision['plan_ack'] == 'retain':
+                self._remember(dict(kind='model_plan_retained',
+                    snapshot_id=packet['snapshot_id'], reason=decision['reason']))
+                return  # Keep original adoption facts, including missing refs.
         if 'inventory_plan' not in decision:
             return
         plan = decision['inventory_plan']
@@ -144,3 +154,11 @@ When useful, return an additional inventory_plan object with exactly objective (
 PROFILE += '\n'+Path(__file__).with_name('item_id_plan_reconciliation_profile.txt').read_text()
 PROFILE += '''\nDurable public planning history uses environment.inventory_planning.durable_history: events retain chronological event_id/observed_turn and every recorded intention or observation. If an event has historical_value_refs, each field name maps to an exact value in that history's values table; read that value as the event's field. These aliases only deduplicate identical historical data: they are not item identities, current inventory references, evidence of object continuity, or proof a plan succeeded. Current public items and watched comparisons remain authoritative. Repeated plan intentions do not become stronger evidence through repetition.\n'''
 PROFILE += '''\nExecution observation limits: inventory_comparison_available:false with observed_inventory_changes:null means a public before/after comparison was unavailable. It does not mean empty inventory, no change, or that items were consumed or lost. An interrupted parent may lack a final observation while its native child has a verified result. Use the separate receipts and current public inventory; a missing observation never authorizes retrying an action.\n'''
+
+ACK_PROFILE = '''Explicit plan acknowledgement contract retain_revise_clear_v1:
+Every preparation reply must include plan_ack with exactly retain, revise, or clear.
+retain: an existing objective still has a useful unresolved end condition; omit inventory_plan and preserve its original watched observations. Changed/missing refs remain ambiguous; retain never rebinds them.
+revise: supply a complete inventory_plan object using current refs and the existing objective/watch_refs/next_steps schema. Use for a new objective or a genuinely revised unfinished objective.
+clear: supply inventory_plan:null when no useful objective remains, including when no prior plan exists. In reason distinguish observed completion, abandonment, or no current objective. This is a model claim, not verified completion.
+Never omit plan_ack. Selecting a step does not complete a goal. A partially uncursed water stack may still need blessing; keep valid deferred identification/resource needs. Clear an observed completed end condition rather than retaining obsolete verification. No future plan text runs as commands. Native identify-menu replies do not acknowledge this preparation contract.
+'''

@@ -73,6 +73,11 @@ def _select_system(base, packet):
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
+    if any(isinstance(a, dict) and a.get('action') == 'quaff'
+           and items.get(a.get('letter'), {}).get('known_type') == 'gain energy'
+           for a in actions.values()):
+        base += '\n'+Path(__file__).with_name('item_id_gain_energy_profile.txt').read_text()
+        profile += '+gain_energy_mechanics_v1'
     if jf_config.ITEM_ID_FOOD_DETECTION is True and any(
             isinstance(a,dict) and a.get('action')=='read'
             and items.get(a.get('letter'),{}).get('known_type')=='food detection'
@@ -209,6 +214,15 @@ def _select_system(base, packet):
         from .item_id_planning import PROFILE
         base = base.replace('Return exactly JSON ', 'Return JSON with the following required fields (inventory_plan is the only optional additional field): ',1)
         base += '\n'+PROFILE
+        if packet.get('plan_ack_contract') == 'retain_revise_clear_v1':
+            from .item_id_planning import ACK_PROFILE
+            base = base.replace('Omission preserves the old plan, so omission does not repair an obsolete objective.',
+                                'Explicit acknowledgement is required; retain does not repair an obsolete objective.')
+            base = base.replace('omission preserves it.', 'explicit acknowledgement governs it.')
+            base = base.replace('(inventory_plan is the only optional additional field)',
+                                '(plan_ack is also required; inventory_plan is conditional on plan_ack)')
+            base += '\n'+ACK_PROFILE
+            profile += '+explicit_plan_ack_v1'
         profile = 'persistent_inventory_plans_v4'if profile=='base'else profile+'+persistent_inventory_plans_v4'
     return base,profile
 
