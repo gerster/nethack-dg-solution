@@ -1,5 +1,5 @@
 {
-  "version": "nethack3.6.7_action_mechanics_v2",
+  "version": "nethack3.6.7_action_mechanics_v3",
   "limits": "Descriptive rules only, never legality/ranking. Exact current packet references/effect bindings and native postconditions remain authoritative. Missing typed rule is explicitly reported, not filled with guessed mechanics. For future item-specific plan steps, use only actual current watch_refs with their observed subject; never invent a letter from historical prose. A not-yet-acquired resource is an unmet prerequisite, not a carried item reference.",
   "rules": {
     "continue": {
@@ -276,18 +276,18 @@
       "risks_and_unknowns": "Cursed can lift to upper level or hit ceiling and removes voluntary descent. Terrain, other levitation sources and timing matter; no travel authority or precise timeout without full preconditions."
     },
     "quaff:monster detection": {
-      "source": "NetHack3.6.7 potion.c:816-848",
-      "benefit": "Detect monsters; blessed grants21-60timed turns, or+1after existing timeout>=300.",
+      "source": "NetHack3.6.7 potion.c:816-848; detect.c:783-856",
+      "benefit": "Detect monsters. Blessed grants21-60timed turns, or+1when existing detection timeout>=300; nonblessed provides a one-shot map if living monsters exist.",
       "resource_cost": "See action-family cost.",
       "prerequisites": "See family prerequisites and supplied current public effect bindings.",
-      "risks_and_unknowns": "Nonblessed information differs; no guaranteed targets or permanent detection; not see-invisible/invisibility or combat permission."
+      "risks_and_unknowns": "Cursed detection wakes sleeping and unfreezes immobile living monsters on the level. Unknown BUC retains that adverse branch; do not treat an information potion as harmless merely because it does no direct HP damage. No guaranteed targets, permanent detection, see-invisible/invisibility or combat permission."
     },
     "quaff:object detection": {
-      "source": "NetHack3.6.7 potion.c:849-854; detect.c",
-      "benefit": "Detect objects according to source effect.",
+      "source": "NetHack3.6.7 potion.c:849-854; detect.c:213-223,582-756",
+      "benefit": "Detect objects without acquiring them. Blessed potion additionally marks objects and recursively contained contents appearance-known (dknown), including carried objects; this can supply appearance information but is not full item identification.",
       "resource_cost": "See action-family cost.",
       "prerequisites": "See family prerequisites and supplied current public effect bindings.",
-      "risks_and_unknowns": "No acquisition, exact safe route or food guarantee. Current stock/level information may make consumption redundant."
+      "risks_and_unknowns": "Cursed detection can display an object-disguised mimic as its apparent object, overriding real detected carried objects at that location; a detected object glyph is not proof of safe accessible loot. Unknown BUC retains this deception branch. Appearance-known does not establish type, BUC, charges or enchantment. No acquisition, safe route or food guarantee; existing information may make consumption redundant."
     },
     "read:identify": {
       "source": "NetHack3.6.7 read.c:1482-1513",
