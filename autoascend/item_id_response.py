@@ -13,7 +13,9 @@ def parse_response(raw,packet, *, planning):
     explicit = planning and packet.get('plan_ack_contract') == 'retain_revise_clear_v1'
     required={'choice','reason'} | ({'plan_ack'} if explicit else set())
     optional={'snapshot_id'} | ({'inventory_plan'} if planning else set())
-    if not required<=decision.keys() or decision.keys()-required-optional:
+    if not required<=decision.keys():
+        raise ValueError('Missing required response fields: '+','.join(sorted(required-decision.keys())))
+    if decision.keys()-required-optional:
         raise ValueError('Unexpected response fields')
     if 'snapshot_id'in decision and decision['snapshot_id']!=packet['snapshot_id']:
         raise ValueError('Mismatched legacy snapshot echo')

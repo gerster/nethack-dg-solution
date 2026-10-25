@@ -316,8 +316,15 @@ class ItemIDAdvisor:
             if digest(p)!=request_digest:
                 raise ValueError('Request packet mutated during consultation')
             from .item_id_response import parse_response
-            decision=parse_response(raw,p,planning=bool(jf_config.ITEM_ID_PERSISTENT_PLANS
-                and p.get('scope')=='inventory_preparation_v1'))
+            try:
+                decision=parse_response(raw,p,planning=bool(jf_config.ITEM_ID_PERSISTENT_PLANS
+                    and p.get('scope')=='inventory_preparation_v1'))
+            except ValueError as error:
+                # Broker-owned validation messages only, never transport/key
+                # exceptions. Keep raw response separately and explain refusal.
+                self.agent.log('ITEM_ID reply_validation '+json.dumps({
+                    'error_type': type(error).__name__, 'reason': str(error)}, sort_keys=True))
+                raise
             self.agent.log('ITEM_ID decision '+json.dumps(decision,sort_keys=True));accepted=True
             self._followup_retry_at=0.;self._followup_failures=0
             return {'proposal':proposal,'decision':decision}
