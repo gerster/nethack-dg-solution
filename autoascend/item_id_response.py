@@ -35,5 +35,5 @@ def parse_response(raw,packet, *, planning):
             raise ValueError('Clear requires explicit null plan')
     if 'inventory_plan'in decision:
         from .item_id_planning import validate_plan
-        validate_plan(decision['inventory_plan'],{i['ref']:i for i in packet['items']})
+        validate_plan(decision['inventory_plan'],{i['ref']:i for i in packet['items']},packet=packet)
     return dict(decision,snapshot_id=packet['snapshot_id'])

@@ -250,6 +250,7 @@ class ItemIDAdvisor:
                   'Public BUC-menu observations are not paid identification opportunities.']}
         if jf_config.ITEM_ID_PREPARATION and jf_config.ITEM_ID_PERSISTENT_PLANS:
             packet['plan_ack_contract'] = 'retain_revise_clear_v1'
+            packet['plan_text_contract'] = 'bounded_plan_text_v2'
         from .item_id_decision_context import enrich
         from .item_id_food_context import normal_race_name
         enrich(packet, public_normal_race=normal_race_name(a.character))
@@ -324,6 +325,8 @@ class ItemIDAdvisor:
                 # exceptions. Keep raw response separately and explain refusal.
                 self.agent.log('ITEM_ID reply_validation '+json.dumps({
                     'error_type': type(error).__name__, 'reason': str(error)}, sort_keys=True))
+                if jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope') == 'inventory_preparation_v1':
+                    self.planning_memory.rejected_reply(raw, p, str(error))
                 raise
             self.agent.log('ITEM_ID decision '+json.dumps(decision,sort_keys=True));accepted=True
             self._followup_retry_at=0.;self._followup_failures=0

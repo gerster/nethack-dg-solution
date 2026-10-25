@@ -217,7 +217,7 @@ def _select_system(base, packet):
         if packet.get('plan_ack_contract') == 'retain_revise_clear_v1':
             from .item_id_planning import EXPLICIT_PROFILE
             from .item_id_reply_contract import leading_contract
-            base = leading_contract(base) + '\n' + EXPLICIT_PROFILE
+            base = leading_contract(base, packet) + '\n' + EXPLICIT_PROFILE
             profile += '+explicit_plan_ack_v2'
         else:
             from .item_id_planning import PROFILE

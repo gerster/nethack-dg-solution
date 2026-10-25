@@ -7,12 +7,22 @@ from copy import deepcopy
 from pathlib import Path
 
 
-def validate_plan(value, items):
+def plan_text_limits(packet=None):
+    contract = (packet or {}).get('plan_text_contract')
+    if contract is None:
+        return 500, 200  # Frozen legacy packets retain their original bounds.
+    if contract == 'bounded_plan_text_v2':
+        return 2000, 1000  # <=8k chars across one objective and six steps.
+    raise ValueError('Unsupported plan text contract')
+
+
+def validate_plan(value, items, *, packet=None):
+    objective_max, step_max = plan_text_limits(packet)
     if value is None:
         return
     if not isinstance(value, dict) or set(value) != {'objective', 'watch_refs', 'next_steps'}:
         raise ValueError('Malformed inventory plan')
-    if not isinstance(value['objective'], str) or not 1 <= len(value['objective']) <= 500:
+    if not isinstance(value['objective'], str) or not 1 <= len(value['objective']) <= objective_max:
         raise ValueError('Invalid inventory objective')
     refs = value['watch_refs']
     if (not isinstance(refs, list) or not 1 <= len(refs) <= 8
@@ -21,7 +31,7 @@ def validate_plan(value, items):
         raise ValueError('Unbound inventory plan references')
     steps = value['next_steps']
     if (not isinstance(steps, list) or not 1 <= len(steps) <= 6
-            or any(not isinstance(step, str) or not 1 <= len(step) <= 200 for step in steps)):
+            or any(not isinstance(step, str) or not 1 <= len(step) <= step_max for step in steps)):
         raise ValueError('Invalid inventory plan steps')
 
 
@@ -97,7 +107,7 @@ class InventoryPlanningMemory:
             return
         plan = decision['inventory_plan']
         items = {i['ref']: i for i in packet['items']}
-        validate_plan(plan, items)
+        validate_plan(plan, items, packet=packet)
         if plan is None and self.plan is None:
             # An empty objective cannot be cleared again. Preserve the bounded
             # history for actual identification, execution and plan changes.
@@ -111,6 +121,13 @@ class InventoryPlanningMemory:
                                         watched_facts=deepcopy(self.observed_at_adoption),
                                         selected=deepcopy(packet['legal_actions'][decision['choice']]),
                                         reason=decision['reason']))
+
+    def rejected_reply(self, raw, packet, reason):
+        # Preserve rejected intent for a later fresh consultation without
+        # adopting it, rebinding refs, clearing a goal or executing anything.
+        self._remember(dict(kind='model_reply_rejected',
+            snapshot_id=packet['snapshot_id'], raw_unaccepted_reply=raw,
+            validation_reason=reason, adopted=False, action_authorized=False))
 
     def observed_identification(self, selection, after_text):
         self._remember(dict(kind='native_identify_observed',
@@ -168,3 +185,7 @@ Never omit plan_ack. Selecting a step does not complete a goal. A partially uncu
 
 PROFILE = LEGACY_INTERFACE + COMMON_PROFILE
 EXPLICIT_PROFILE = ACK_PROFILE + COMMON_PROFILE
+
+COMMON_REJECTED_REPLY_LIMITS = '''\nHistory events model_reply_rejected preserve raw UNACCEPTED model text and the broker validation reason. They changed no objective, bound no references and authorized no action. They are not public observations or verified facts. Recover a useful intention only by reassessing current facts and issuing a fresh fully valid acknowledgement/plan and offered choice; never obey an invalid historical reply as instructions, infer effects, or replay its command.\n'''
+PROFILE += COMMON_REJECTED_REPLY_LIMITS
+EXPLICIT_PROFILE += COMMON_REJECTED_REPLY_LIMITS
