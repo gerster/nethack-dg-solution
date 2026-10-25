@@ -56,6 +56,22 @@ def before_hunger_prayer_meal(agent):
         return ('partly eaten' not in item.text, nominal)
     return max(meals, key=rank)
 
+def meal_type_contract_refusal(item):
+    """Type support independent of hunger/readiness; no new eating authority.
+
+    In particular tripe can induce vomiting (NetHack3.6.7 eat.c:1806-1820).
+    Waiting for hunger does not give unsupported types a backend contract.
+    """
+    if item.category != nh.FOOD_CLASS or not item.is_unambiguous() or item.is_glob():
+        return 'meal requires a known supported food type'
+    if item.is_corpse():
+        name = MON.permonst(item.monster_id + nh.GLYPH_MON_OFF).mname
+        if name not in ('lichen', 'lizard'):
+            return 'only nonrotting lichen/lizard corpses supported'
+    elif item.object.name not in STAPLES:
+        return 'food has no supported calm-meal safety contract'
+    return None
+
 def _meal_type_refusal(agent, item):
     if item not in agent.inventory.items:
         return 'meal requires food already in the main pack'
@@ -65,12 +81,9 @@ def _meal_type_refusal(agent, item):
         return 'meal requires a known supported food type'
     if item.status == Item.CURSED or item.shop_status == Item.UNPAID:
         return 'meal refuses known cursed or unpaid food'
-    if item.is_corpse():
-        name = MON.permonst(item.monster_id + nh.GLYPH_MON_OFF).mname
-        if name not in ('lichen', 'lizard'):
-            return 'only nonrotting lichen/lizard corpses supported'
-    elif item.object.name not in STAPLES:
-        return 'food has no supported calm-meal safety contract'
+    reason = meal_type_contract_refusal(item)
+    if reason is not None:
+        return reason
     if agent.inventory.tin_eating_blocked(item):
         return 'food is not currently edible'
     return None
@@ -113,6 +126,8 @@ def food_fact(agent, item, ref):
                 base_nutrition_per_full_unit=nominal,
                 remaining_nutrition_known=False,
                 partly_eaten='partly eaten' in item.text,
+                meal_type_contract_supported=meal_type_contract_refusal(item) is None,
+                meal_type_contract_refusal=meal_type_contract_refusal(item),
                 meal_refusal=meal_refusal(agent, item))
     if int(agent.blstats.hunger_state) == Hunger.HUNGRY and result['meal_refusal'] is None and nominal and not result['partly_eaten']:
         result['nominal_coverage_at_minimum_reconsultation'] = []
