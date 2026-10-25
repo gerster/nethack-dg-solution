@@ -46,11 +46,13 @@ def enrich(packet, advisor, all_facts, request, pages):
         'Reassess current observations. Prior objectives can be stale; '
         'missing references and omitted properties remain unknown. The identify effect '
         'is already active; only an offered current target can be selected.')
-    from .item_id_mechanics import enrich as enrich_mechanics
-    packet['decision_context'] = {'source': 'supplied_player_public_fields_only',
-        'actions': {key: {'choice_key': key, 'action': action['action']}
-                    for key, action in packet['legal_actions'].items()}}
-    enrich_mechanics(packet)
+    from .item_id_knowledge_version import improved
+    if improved():
+        from .item_id_mechanics import enrich as enrich_mechanics
+        packet['decision_context'] = {'source': 'supplied_player_public_fields_only',
+            'actions': {key: {'choice_key': key, 'action': action['action']}
+                        for key, action in packet['legal_actions'].items()}}
+        enrich_mechanics(packet)
     # Bind all added observations, not only the native inventory/menu rows.
     from .item_id_advisor import digest
     packet['snapshot_id'] = digest(dict(request=request, pages=pages,

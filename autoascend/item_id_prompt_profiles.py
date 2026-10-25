@@ -7,6 +7,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 from . import jf_config
+from .item_id_knowledge_version import improved
 
 _WRITING = Path(__file__).with_name('item_id_writing_profile.txt').read_text()
 _ENCHANT = Path(__file__).with_name('item_id_enchant_profile.txt').read_text()
@@ -50,13 +51,14 @@ def _select_system(base, packet):
             and jf_config.ITEM_ID_PERSISTENT_PLANS is True
             and 'inventory_strategy_context' in packet.get('environment',{})):
         from .item_id_mechanics import cached_rules
-        return (base+'\n'+cached_rules(native_menu=True)+'\n'+Path(__file__).with_name('item_id_native_strategy_profile.txt').read_text(),
+        return (base+('\n'+cached_rules(native_menu=True) if improved() else '')+'\n'+Path(__file__).with_name('item_id_native_strategy_profile.txt').read_text(),
                 'native_identify_shared_strategy_v1')
     if not isinstance(packet,dict) or packet.get('scope')!='inventory_preparation_v1':return base,'base'
     actions=packet.get('legal_actions')
     if not isinstance(actions,dict):return base,'base'
     from .item_id_mechanics import cached_rules
-    base += '\n'+cached_rules()
+    if improved():
+        base += '\n'+cached_rules()
     if enabled and any(isinstance(a,dict) and set(a)=={'action','letter','paper','recipe'}
            and a.get('action')=='write' and a.get('recipe')=='enchant weapon'for a in actions.values()):
         base,profile=_writing_system(base),'writing_enchant_weapon_v1'
@@ -68,7 +70,7 @@ def _select_system(base, packet):
     # NetHack3.6.7 wield.c:806-834; read.c:1362-1403. Capability routing
     # changes cached knowledge only, never legality, target choice or execution.
     if any(isinstance(a,dict) and a.get('action')=='apply_unicorn_horn'for a in actions.values()):
-        base=base+'\n'+Path(__file__).with_name('item_id_horn_profile.txt').read_text()
+        base=base+'\n'+Path(__file__).with_name('item_id_horn_profile.txt' if improved() else 'item_id_baseline_850_horn.txt').read_text()
         profile='horn_attribute_restoration_v1'if profile=='base'else profile+'+horn_attribute_restoration_v1'
     if any(isinstance(a,dict) and a.get('action')=='fund_identify'for a in actions.values()):
         base=base+'\n'+Path(__file__).with_name('item_id_asset_identify_profile.txt').read_text()
@@ -76,7 +78,7 @@ def _select_system(base, packet):
     public_items=packet.get('items')
     items={i.get('ref'):i for i in public_items
            if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
-    if any(isinstance(a, dict) and a.get('action') == 'quaff'
+    if improved() and any(isinstance(a, dict) and a.get('action') == 'quaff'
            and items.get(a.get('letter'), {}).get('known_type') == 'gain energy'
            for a in actions.values()):
         base += '\n'+Path(__file__).with_name('item_id_gain_energy_profile.txt').read_text()
@@ -231,7 +233,7 @@ def select_system(base, packet):
     if jf_config.ITEM_ID_PROVIDER=='deepseek':
         suffix='broker_bound_reply_v2'
         profile=suffix if profile=='base'else profile+'+'+suffix
-    return system,profile
+    return system,profile+'+knowledge_'+jf_config.ITEM_ID_KNOWLEDGE_VERSION
 
 
 def from_messages(base, messages):

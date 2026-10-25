@@ -915,6 +915,7 @@ ITEM_ID_RECORDED_PREFIX = None  # diagnostic only: sealed public decisions, neve
 
 
 # Persistent model-owned inventory objectives; rollout held pending paid quality gate.
+ITEM_ID_KNOWLEDGE_VERSION = 'improved_v1'  # same-bot knowledge/context ablation only
 ITEM_ID_PERSISTENT_PLANS = False
 ITEM_ID_FOOD_DETECTION = False  # opt-in planner-selected known-noncursed detection reads
 

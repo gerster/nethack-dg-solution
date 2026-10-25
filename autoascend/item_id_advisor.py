@@ -22,7 +22,9 @@ from . import item_id_food_trade as food_trade
 from .item_id_hero_context import decision_signature as hero_decision_signature, attribute_history
 from .item_id_healing_context import healing_effect
 
-SYSTEM=(Path(__file__).with_name('inventory_preparation_context.txt' if jf_config.ITEM_ID_PREPARATION else 'item_id_context.txt').read_text()+'\nStatic source-backed base price catalogue:\n'+Path(__file__).with_name('item_id_spoilers.json').read_text())
+from .item_id_knowledge_version import improved as improved_knowledge
+_PREPARATION_CORE = 'inventory_preparation_context.txt' if improved_knowledge() else 'item_id_baseline_850_preparation.txt'
+SYSTEM=(Path(__file__).with_name(_PREPARATION_CORE if jf_config.ITEM_ID_PREPARATION else 'item_id_context.txt').read_text()+'\nStatic source-backed base price catalogue:\n'+Path(__file__).with_name('item_id_spoilers.json').read_text())
 from .item_id_knowledge import extend_context
 SYSTEM=extend_context(SYSTEM)
 
@@ -375,7 +377,8 @@ class ItemIDAdvisor:
             if quaff_effects:
                 context['verified_public_quaff_effects'] = quaff_effects
             from .item_id_tool_context import context as tool_context
-            context['recent_public_excavation_observations'] = tool_context(self.agent)
+            if improved_knowledge():
+                context['recent_public_excavation_observations'] = tool_context(self.agent)
             hunger=context.get('hunger_planning',{})
             for key in ('minimum_reconsultation_gap_turns','maximum_reconsultation_gap_turns'):
                 hunger.pop(key,None)

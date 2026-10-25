@@ -117,7 +117,9 @@ def enrich(packet, public_normal_race=None):
             'adds_tin_eat_action':False,
             'automatic_meal_or_future_consultation_guaranteed':False}
     from .item_id_energy_context import enrich_energy
-    enrich_energy(packet)
+    from .item_id_knowledge_version import improved
+    if improved():
+        enrich_energy(packet)
     from .item_id_healing_context import add_healing_effects
     add_healing_effects(packet)
     from .item_id_remove_curse_context import add_remove_curse_effects
@@ -127,5 +129,6 @@ def enrich(packet, public_normal_race=None):
     from .item_id_food_context import enrich_food
     enrich_food(packet, public_normal_race)
     from .item_id_mechanics import enrich as enrich_mechanics
-    enrich_mechanics(packet)
+    if improved():
+        enrich_mechanics(packet)
     return packet
