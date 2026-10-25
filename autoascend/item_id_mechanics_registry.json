@@ -1,6 +1,6 @@
 {
-  "version": "nethack3.6.7_action_mechanics_v1",
-  "limits": "Descriptive rules only, never legality/ranking. Exact current packet references/effect bindings and native postconditions remain authoritative. Missing typed rule is explicitly reported, not filled with guessed mechanics.",
+  "version": "nethack3.6.7_action_mechanics_v2",
+  "limits": "Descriptive rules only, never legality/ranking. Exact current packet references/effect bindings and native postconditions remain authoritative. Missing typed rule is explicitly reported, not filled with guessed mechanics. For future item-specific plan steps, use only actual current watch_refs with their observed subject; never invent a letter from historical prose. A not-yet-acquired resource is an unmet prerequisite, not a carried item reference.",
   "rules": {
     "continue": {
       "source": "autoascend/item_id_advisor.py:_execute_backend",
@@ -101,10 +101,10 @@
       "risks_and_unknowns": "Grease is not enchantment, MC, permanent waterproofing or guaranteed safety; fumbling/slippery hands can cause failure/drop. Unknown charges not assumed positive."
     },
     "apply_unicorn_horn": {
-      "source": "NetHack3.6.7 apply.c:1910-2085",
+      "source": "NetHack3.6.7 apply.c:1910-2085; autoascend/haiku_items.py:_calm; autoascend/item_id_horn.py:candidates",
       "benefit": "Attempt restoration of supported lost attributes; supplied public highs are evidence, not hidden maxima.",
       "resource_cost": "One game turn, reusable horn; no charges/ink consumed.",
-      "prerequisites": "Exact known noncursed offered horn, calm guards and actual supported deficit.",
+      "prerequisites": "Exact known noncursed offered horn, normal form, no active conditions, no sustain ability; calm guard requires at least half maximum HP, NOT full HP. This horn route is withheld at Hungry or worse (onlySatiated/Normal eligible), fewer than3attempts at unchanged attributes, and actual supported public deficit.",
       "risks_and_unknowns": "Random no-op possible; sustain ability blocks restoration. Equipment/hunger/form changes can imitate loss. No guarantee whole deficit fixed; bounded retries remain executor-owned."
     },
     "pickup_ground": {

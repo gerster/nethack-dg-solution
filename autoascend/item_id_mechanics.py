@@ -30,7 +30,10 @@ def binding(action, items):
             gaps.append(key)
     return {'registry_version': _REGISTRY['version'],
             'rule_keys': [key for key in keys if key in _REGISTRY['rules']],
-            'uncovered_rule_keys': gaps}
+            'uncovered_rule_keys': gaps,
+            'bound_item_refs': {role: action[role] for role in
+                ('letter', 'identify_target', 'target', 'paper', 'water', 'replace')
+                if action.get(role) in items}}
 
 
 def enrich(packet):
@@ -38,4 +41,14 @@ def enrich(packet):
     rows = packet['decision_context']['actions']
     for key, action in packet['legal_actions'].items():
         rows[key]['mechanics'] = binding(action, items)
+        if action['action'] == 'apply_unicorn_horn':
+            hp, maximum = packet['safety'].get('hp'), packet['safety'].get('hpmax')
+            if type(hp) is int and type(maximum) is int and maximum > 0:
+                rows[key]['public_eligibility'] = {
+                    'source': 'bot_contract:_calm+item_id_horn.candidates',
+                    'current_hitpoints': hp, 'maximum_hitpoints': maximum,
+                    'minimum_hitpoints_from_calm_guard': (maximum + 1) // 2,
+                    'full_hitpoints_required': False,
+                    'eligible_hunger_states': [0, 1],
+                    'other_guards_still_apply': True}
     return packet
