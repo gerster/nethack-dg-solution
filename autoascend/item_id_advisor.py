@@ -113,6 +113,10 @@ class ItemIDAdvisor:
         a=self.agent
         target=next((f for f in facts(a) if f['ref']==plan.get('letter',plan.get('identify_target'))),None)
         extra = {'hunger':int(a.blstats.hunger_state),'gold':int(a.blstats.gold)} if plan['action'] in ('quote_food_for_trade','sell_for_food') else {}
+        if plan['action']=='quote_shop_item' and jf_config.ITEM_ID_KNOWN_ID_QUOTE_REFRESH is True:
+            inv=a.inventory
+            receipt=inv.__dict__.get('_shop_quotes',{}).get((a.current_level().key(),plan['y'],plan['x']))
+            extra={'quote_receipt':receipt,'quote_context':inv.item_id_shop_quote_context()}
         if plan['action']=='fund_identify':extra={'subject_stock':list(map(int,a.inventory._identify_local_stock_offer()or()))}
         if plan['action']=='apply_unicorn_horn':extra=horn.context(a)
         if plan['action']=='grease':extra={'application_generation':getattr(a,'_grease_application_generation',0)}

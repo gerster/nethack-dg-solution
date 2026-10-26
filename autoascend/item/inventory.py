@@ -2473,6 +2473,9 @@ class Inventory:
             return []
         tried = self.__dict__.setdefault('_shop_quote_attempts', {})
         candidates = []
+        refresh = None
+        if jf_config.ITEM_ID_KNOWN_ID_QUOTE_REFRESH is True:
+            refresh = self._identify_local_stock_offer(for_quote_refresh=True)
         for y, x in a.neighbors(bl.y, bl.x, shuffle=False):
             glyph = int(a.glyphs[y, x])
             if glyph not in G.NORMAL_OBJECTS or not level.shop_interior[y, x]:
@@ -2481,11 +2484,13 @@ class Inventory:
             if category not in (nh.SCROLL_CLASS, nh.POTION_CLASS, nh.RING_CLASS,
                                 nh.WAND_CLASS):
                 continue
-            if len(self.item_manager.possible_objects_from_glyph(glyph)) <= 1:
+            price_refresh = refresh is not None and refresh[1:] == (int(y), int(x), glyph)
+            if len(self.item_manager.possible_objects_from_glyph(glyph)) <= 1 and not price_refresh:
                 continue
             cached = self.__dict__.get('_shop_quotes', {}).get((level.key(), int(y), int(x)))
             if (cached is not None and cached['glyph'] == glyph
-                    and cached.get('context') == self.item_id_shop_quote_context()):
+                    and cached.get('context') == self.item_id_shop_quote_context()
+                    and not price_refresh):
                 continue  # Shared evidence: neither automatic bot nor paid planner re-quotes unchanged knowledge.
             key = (level.key(), int(y), int(x), glyph, int(bl.charisma))
             unavailable=self.__dict__.get('_shop_quote_unavailable', {}).get(key)
@@ -2529,7 +2534,11 @@ class Inventory:
                 self.item_manager.update_possible_objects(item)
         a.log(f'SHOP remote price at {(y, x)}: {quote!r}; types {before} -> {after}')
 
-        return len(after) < len(before)
+        # A fresh purchase price is useful even when identity was already known.
+        # NetHack3.6.7 shk.c:get_cost supplies public context-dependent prices.
+        offer = (self._identify_local_stock_offer()
+                 if jf_config.ITEM_ID_KNOWN_ID_QUOTE_REFRESH is True else None)
+        return len(after) < len(before) or (offer is not None and offer[1:] == (y, x, glyph))
 
     @utils.debug_log('inventory.inspect_shop_prices')
     @Strategy.wrap
@@ -2542,7 +2551,7 @@ class Inventory:
         _, y, x, glyph, _ = min(candidates)
         self.item_id_quote_shop(y, x, glyph)
 
-    def _identify_local_stock_offer(self, *, ignore_retry=None):
+    def _identify_local_stock_offer(self, *, ignore_retry=None, for_quote_refresh=False):
         """One adjacent publicly known identify scroll, with a useful owned target.
         Reuse read.c:1482-1510 doctrine: even a cursed identify works when calm.
         No blind reads, unknown wares, routing to distant shops, or debt funding.
@@ -2574,9 +2583,15 @@ class Inventory:
         if not targets:
             return None
         offers = []
+        context = self.item_id_shop_quote_context()
         for (key, y, x), receipt in self.__dict__.get('_shop_quotes', {}).items():
+            fresh = (0 <= bl.time-receipt['turn'] <= 100 and receipt.get('context') == context)
+            if jf_config.ITEM_ID_KNOWN_ID_QUOTE_REFRESH is True:
+                if for_quote_refresh == fresh:
+                    continue
+
             if (key != level.key() or max(abs(y-bl.y), abs(x-bl.x)) > 1 or
-                    bl.time-receipt['turn'] > 100 or
+                    (not for_quote_refresh and bl.time-receipt['turn'] > 100) or
                     (int(a.glyphs[y, x]) != receipt['glyph'] and not
                      ((y,x)==(bl.y,bl.x) and any(i.glyphs==[receipt['glyph']] for i in (self.items_below_me or [])))) or
                     not level.shop_interior[y, x] or
