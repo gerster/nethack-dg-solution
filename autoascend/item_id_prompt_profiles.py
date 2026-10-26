@@ -219,6 +219,10 @@ def _select_system(base, packet):
     if prerequisite_context_enabled():
         base += '\n'+Path(__file__).with_name('item_id_prerequisite_retry_profile.txt').read_text()
         profile += '+typed_prerequisites_retry_v1'
+    from .item_id_general_prerequisites import enabled as general_prerequisites_enabled
+    if general_prerequisites_enabled():
+        base += '\n'+Path(__file__).with_name('item_id_general_prerequisites_profile.txt').read_text()
+        profile += '+general_preparation_prerequisites_v1'
     if jf_config.ITEM_ID_PERSISTENT_PLANS:
         if packet.get('plan_ack_contract') == 'retain_revise_clear_v1':
             from .item_id_planning import EXPLICIT_PROFILE

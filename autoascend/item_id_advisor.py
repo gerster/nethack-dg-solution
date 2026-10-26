@@ -420,6 +420,8 @@ class ItemIDAdvisor:
         from .item_id_prerequisites import enrich_environment
         enrich_environment(environment, facts(self.agent), observed_turn=int(self.agent.blstats.time),
                            horn=horn.context(self.agent), attempt_history=horn.attempt_history(self.agent))
+        from .item_id_general_prerequisites import enrich_environment as enrich_general_prerequisites
+        enrich_general_prerequisites(environment, facts(self.agent))
         return environment
     def execute(self,result):
         if not result:return 0

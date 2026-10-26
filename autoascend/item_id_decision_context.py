@@ -133,4 +133,6 @@ def enrich(packet, public_normal_race=None):
         enrich_mechanics(packet)
     from .item_id_prerequisites import enrich_actions
     enrich_actions(packet)
+    from .item_id_general_prerequisites import enrich_actions as enrich_general_actions
+    enrich_general_actions(packet)
     return packet
