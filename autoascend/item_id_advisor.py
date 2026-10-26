@@ -404,8 +404,11 @@ class ItemIDAdvisor:
             blocked = []
             primary = {nh.ARMOR_CLASS:'wear', nh.WEAPON_CLASS:'wield', nh.RING_CLASS:'put_on',
                        nh.AMULET_CLASS:'put_on', nh.SCROLL_CLASS:'read', nh.POTION_CLASS:'quaff', nh.TOOL_CLASS:'rub'}
+            from .item_id_prerequisites import enabled as prerequisite_context_enabled
             for item in self.agent.inventory.items:
                 act = primary.get(item.category)
+                if prerequisite_context_enabled() and item.category == nh.TOOL_CLASS:
+                    act = 'rub' if item.is_unambiguous() and item.object.name == 'magic lamp' else None
                 if act is None:continue
                 reason = self.executor._refuse(act,item)
                 if reason:blocked.append(dict(ref=self.agent.inventory.items.get_letter(item),action=act,blocker=reason))
@@ -414,6 +417,9 @@ class ItemIDAdvisor:
             planning['blocked_preparation_actions'] = blocked
             environment = dict(environment,inventory_planning=planning)
         environment['inventory_execution'] = self.handoff.context()
+        from .item_id_prerequisites import enrich_environment
+        enrich_environment(environment, facts(self.agent), observed_turn=int(self.agent.blstats.time),
+                           horn=horn.context(self.agent), attempt_history=horn.attempt_history(self.agent))
         return environment
     def execute(self,result):
         if not result:return 0

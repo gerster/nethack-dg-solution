@@ -215,6 +215,10 @@ def _select_system(base, packet):
         base=base+'\n'+_SEE_INVISIBLE
         suffix='see_invisible_source_cost_v1'
         profile=suffix if profile=='base'else profile+'+'+suffix
+    from .item_id_prerequisites import enabled as prerequisite_context_enabled
+    if prerequisite_context_enabled():
+        base += '\n'+Path(__file__).with_name('item_id_prerequisite_retry_profile.txt').read_text()
+        profile += '+typed_prerequisites_retry_v1'
     if jf_config.ITEM_ID_PERSISTENT_PLANS:
         if packet.get('plan_ack_contract') == 'retain_revise_clear_v1':
             from .item_id_planning import EXPLICIT_PROFILE

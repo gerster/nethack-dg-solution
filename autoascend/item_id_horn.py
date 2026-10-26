@@ -2,6 +2,7 @@
 
 Displayed historical highs are not hidden ABASE/AMAX or proof of restorability.
 """
+from copy import deepcopy
 from nle import nethack as nh
 from nle.nethack import actions as A
 from . import jf_config
@@ -34,6 +35,11 @@ def context(a):
                        'at one unchanged displayed-attribute state; no-op never earns immediate reconsideration.')
 
 
+def attempt_history(a):
+    """Literal public executed outcomes only; never changes the scheduling signature."""
+    return deepcopy(getattr(a, '_item_horn_attempt_history', []))
+
+
 def candidates(a, e):
     if not (jf_config.ITEM_ID_PREPARATION is True and jf_config.ITEM_ID_NATIVE_INVENTORY is True
             and jf_config.ITEM_ID_PROVIDER == 'deepseek' and getattr(a.env, 'native_interface_enabled', False)):
@@ -63,7 +69,7 @@ def execute(a, e, plan):
     if plan not in candidates(a, e):return None
     lookup=lambda ref:next((i for i in a.inventory.items if a.inventory.items.get_letter(i)==ref),None)
     binding=ItemReference.capture(plan['letter'],lookup(plan['letter']))
-    before = attributes(a);key = state_key(a)
+    before = attributes(a);key = state_key(a);turn_before = int(a.blstats.time)
     attempts = a.__dict__.setdefault('_horn_restoration_attempts', {})
     # Bound history size without ever letting unrelated inventory-letter changes
     # bypass the three-attempt limit for this same attribute state.
@@ -85,6 +91,12 @@ def execute(a, e, plan):
     message = a.message
     a.inventory.items.update(force=True)
     after = attributes(a)
+    from .item_id_prerequisites import enabled as prerequisite_context_enabled
+    if prerequisite_context_enabled():
+        row = dict(observed_turn_before=turn_before, observed_turn_after=int(a.blstats.time),
+                   public_attributes_before=deepcopy(before), public_attributes_after=deepcopy(after),
+                   verified_attribute_change=before != after, timing_source='public_status_at_execution')
+        a._item_horn_attempt_history = (getattr(a, '_item_horn_attempt_history', []) + [row])[-12:]
     return dict(action='apply_unicorn_horn', item_ref=plan['letter'], message=message,
                 public_attributes_before=before, public_attributes_after=after,
                 verified_attribute_change=before != after,

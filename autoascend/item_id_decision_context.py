@@ -131,4 +131,6 @@ def enrich(packet, public_normal_race=None):
     from .item_id_mechanics import enrich as enrich_mechanics
     if improved():
         enrich_mechanics(packet)
+    from .item_id_prerequisites import enrich_actions
+    enrich_actions(packet)
     return packet
