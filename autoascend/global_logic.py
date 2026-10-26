@@ -2053,6 +2053,9 @@ class GlobalLogic:
         if agent.character.prop.polymorph or agent.get_visible_monsters():
             yield False
         rings = [i for i in agent.inventory.items if i.category == nh.RING_CLASS]
+        if jf_config.ITEM_ID_PERSISTENT_PLANS:
+            from .item_id_equipment_intent import defer_auto_ring
+            rings = [i for i in rings if not defer_auto_ring(agent, i)]
         worn = [i for i in rings if i.equipped]
         if len(worn) >= 2:
             yield False

@@ -223,6 +223,10 @@ def _select_system(base, packet):
     if general_prerequisites_enabled():
         base += '\n'+Path(__file__).with_name('item_id_general_prerequisites_profile.txt').read_text()
         profile += '+general_preparation_prerequisites_v1'
+    from .item_id_equipment_intent import ring_intents_enabled
+    if ring_intents_enabled():
+        base += '\n'+Path(__file__).with_name('item_id_ring_intent_profile.txt').read_text()
+        profile += '+routine_ring_removal_v1'
     if jf_config.ITEM_ID_PERSISTENT_PLANS:
         if packet.get('plan_ack_contract') == 'retain_revise_clear_v1':
             from .item_id_planning import EXPLICIT_PROFILE
