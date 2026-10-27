@@ -99,10 +99,10 @@ def assess(agent, item, incumbent=None):
         return refuse('reserved magical boots')
     items = agent.inventory.items
     main = items.main_hand
-    if slot == O.ARM_SHIELD and main and main.objs[0].bi:
+    if slot == O.ARM_SHIELD and main and getattr(main.objs[0], 'bi', False):
         return refuse('two-handed weapon blocks shield')
     if main and main.status == Item.CURSED:
-        if slot == O.ARM_GLOVES or (slot in (O.ARM_SUIT, O.ARM_SHIRT) and main.objs[0].bi):
+        if slot == O.ARM_GLOVES or (slot in (O.ARM_SUIT, O.ARM_SHIRT) and getattr(main.objs[0], 'bi', False)):
             return refuse('welded weapon blocks armor access')
     if slot in (O.ARM_SUIT, O.ARM_SHIRT) and items.cloak and items.cloak.status == Item.CURSED:
         return refuse('a cursed cloak is worn over it')
