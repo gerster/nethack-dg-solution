@@ -63,7 +63,7 @@ class InventoryHandoff:
         return kind == 'command'
 
     def finish(self, after, kind, backend_reported, *, error=None,
-               reconsider=False, rejection=None):
+               reconsider=False, rejection=None, public_item_facts_changed=False):
         receipt = self.active
         if receipt is None:
             raise RuntimeError('Inventory transaction missing')
@@ -89,6 +89,7 @@ class InventoryHandoff:
             status = 'not_executed'
         receipt.update(status=status, input_after=kind,
                        backend_reported=backend_reported, error_type=error, rejection_reason=rejection,
+                       public_item_facts_changed=bool(public_item_facts_changed),
                        public_after=deepcopy(after), public_state_changed=changed)
         # Reconsider observed progress, including a partially completed action.
         # This queues no command/retry and never runs while a prompt owns input.

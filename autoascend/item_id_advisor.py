@@ -437,7 +437,7 @@ class ItemIDAdvisor:
         before=observation_state(a)
         input_steps_before=a.step_count
         ready=self.handoff.begin(p['snapshot_id'],plan,before,input_kind(a))
-        did=0;error=None;self._handoff_rejection=None
+        did=0;error=None;self._handoff_rejection=None;self._public_item_facts_changed=False
         try:
             if ready:did=self._execute_backend(result)
             return did
@@ -459,8 +459,9 @@ class ItemIDAdvisor:
                 and (not after or not after.get('available')
                      or after.get('parsed_inventory_disagreements')))
             receipt=self.handoff.finish(after,input_kind(a),did,error=error,
-                reconsider=observed_progress or uncertain_progress or self.read_replan or self.trade_replan or self.plan_replan,
-                rejection=self._handoff_rejection)
+                reconsider=observed_progress or uncertain_progress or self._public_item_facts_changed or self.read_replan or self.trade_replan or self.plan_replan,
+                rejection=self._handoff_rejection,
+                public_item_facts_changed=self._public_item_facts_changed)
             a.log('ITEM_ID transaction '+json.dumps(receipt,sort_keys=True))
             if receipt['status']=='protocol_pending' and error is None:
                 raise AgentPanic('Inventory transaction left native input pending')
@@ -559,6 +560,12 @@ class ItemIDAdvisor:
                 if plan['action']=='altar_test':self.observed_inventories.clear()
             else:did=e.execute(executable)
             information_after=facts(a)
+            # A source-backed price clue can resolve a carried item's type
+            # without changing native inventory text (informal identification).
+            # Reconsider the actual public effect even if no optional model
+            # objective was supplied. Clock/history bookkeeping is not in facts.
+            self._public_item_facts_changed = bool(did and plan['action'] not in ('eat','continue')
+                                                   and information_before != information_after)
             if jf_config.ITEM_ID_PERSISTENT_PLANS:
                 self.plan_replan = self.planning_memory.outcome(plan,information_before,information_after,did,
                     **({'effect_before':horn_before,'effect_after':horn.attributes(a)}if bound_horn else {}))
