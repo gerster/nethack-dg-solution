@@ -91,6 +91,12 @@ class Property:
 
     @property
     def polymorph(self):
+        from .character_form import public_polymorph
+        observed = public_polymorph(getattr(self.agent, 'last_observation', None))
+        if observed is not None:
+            return observed
+        # Legacy observations without public status retain the glyph fallback.
+        # A terrain/object glyph must not override explicit displayed HD.
         if not nh.glyph_is_monster(self.agent.glyphs[self.agent.blstats.y, self.agent.blstats.x]):
             return False
         return self.agent.character.self_glyph != self.agent.glyphs[self.agent.blstats.y, self.agent.blstats.x]

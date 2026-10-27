@@ -49,9 +49,10 @@ def observe(agent, observation):
     stats = observation['blstats']
     current = {name: int(stats[getattr(nh, 'NLE_BL_' + key)])
                for name, key in _ATTRIBUTE_FIELDS}
-    # NLE's displayed HD is nonzero in monster form. Never import that
-    # form's attributes as normal-form historical highs (nletypes.h:39).
-    if int(stats[nh.NLE_BL_HD]) == 0:
+    # Level-zero forms also display HD:0. Use the public label as well as the
+    # numeric field; never import their attributes as normal-form highs.
+    from .character_form import public_polymorph
+    if public_polymorph(observation) is not True:
         highs = agent.__dict__.setdefault('_item_normal_attribute_highs', {})
         for key, value in current.items():highs[key] = max(value, highs.get(key, value))
     previous = getattr(agent, '_item_attribute_previous', None)
