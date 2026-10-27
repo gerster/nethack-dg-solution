@@ -72,6 +72,13 @@ def _select_system(base, packet):
     if any(isinstance(a,dict) and a.get('action')=='apply_unicorn_horn'for a in actions.values()):
         base=base+'\n'+Path(__file__).with_name('item_id_horn_profile.txt' if improved() else 'item_id_baseline_850_horn.txt').read_text()
         profile='horn_attribute_restoration_v1'if profile=='base'else profile+'+horn_attribute_restoration_v1'
+        if type(jf_config.ITEM_ID_HORN_WOUND_KNOWLEDGE) is not bool:
+            raise ValueError('Invalid horn wound knowledge flag')
+        if improved() and jf_config.ITEM_ID_HORN_WOUND_KNOWLEDGE:
+            # do.c:1966-1995 ATEMP penalty; apply.c:1987-2008 ABASE repair.
+            # Same public observations/actions: this flag changes cached rules only.
+            base += Path(__file__).with_name('item_id_horn_wound_profile.txt').read_text()
+            profile += '+temporary_wound_dex_v1'
     if any(isinstance(a,dict) and a.get('action')=='fund_identify'for a in actions.values()):
         base=base+'\n'+Path(__file__).with_name('item_id_asset_identify_profile.txt').read_text()
         profile='local_identify_funding_v1'if profile=='base'else profile+'+local_identify_funding_v1'
