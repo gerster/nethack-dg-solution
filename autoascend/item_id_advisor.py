@@ -429,7 +429,7 @@ class ItemIDAdvisor:
         return environment
     def execute(self,result):
         if not result:return 0
-        from .item_id_handoff import input_kind
+        from .item_id_handoff import input_kind, observed_effect_changed
         from .exceptions import AgentPanic
         a=self.agent;p=result['proposal']['packet'];d=result['decision']
         plan=p['legal_actions'].get(d.get('choice'))
@@ -450,9 +450,8 @@ class ItemIDAdvisor:
             # Existing action-specific verification stays in its backend.
             # Continuing a real nonfood result must not depend on optional
             # prose being present in inventory_plan.
-            observed_progress=bool(after and before.get('available') and after.get('available')
-                and not after.get('parsed_inventory_disagreements')
-                and plan['action']!='eat' and before!=after)
+            observed_progress=bool(plan['action']!='eat'
+                and observed_effect_changed(before,after))
             # Missing observation cannot prove that a submitted action had no
             # effect. Retain a decision need, never an executable retry.
             uncertain_progress=bool(plan['action'] not in ('eat','continue')

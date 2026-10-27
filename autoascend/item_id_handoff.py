@@ -6,6 +6,25 @@ Only public observations and the public native request enter this controller.
 from copy import deepcopy
 
 
+def observed_effect_changed(before, after):
+    """Scheduling evidence only; elapsed time alone is not an item effect.
+
+    Keep the original observations intact for transaction receipts and stale
+    action binding. Action-specific effects absent from this public projection
+    (for example horn attribute restoration) are reported by their backend.
+    """
+    if (not comparison_available(before, after)
+            or not before.get('available') or not after.get('available')
+            or after.get('parsed_inventory_disagreements')):
+        return False
+    def without_clock(observation):
+        result = dict(observation)
+        result['state'] = {key: value for key, value in observation.get('state', {}).items()
+                           if key != 'time'}
+        return result
+    return without_clock(before) != without_clock(after)
+
+
 def comparison_available(before, after):
     return all(isinstance(observation, dict)
                and observation.get('available', True)
