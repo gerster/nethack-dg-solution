@@ -61,7 +61,13 @@ class Item:
         return len(self.objs) == 1
 
     def can_be_dropped_from_inventory(self):
+        # NetHack3.6.7 do.c:567-571 refuses worn accessories as well as
+        # armor. An accessory merely wielded as a weapon is not worn.
+        worn_accessory = (self.equipped and
+                          self.category in (nh.AMULET_CLASS, nh.RING_CLASS) and
+                          not re.search(r'\((?:weapon in |tethered weapon in |wielded)', self.text or ''))
         return not (
+                worn_accessory or
                 (isinstance(self.objs[0], (O.Weapon, O.WepTool)) and self.status == Item.CURSED and self.equipped) or
                 (isinstance(self.objs[0], O.Armor) and self.equipped) or
                 (self.is_unambiguous() and self.object == O.from_name('loadstone') and self.status == Item.CURSED) or
