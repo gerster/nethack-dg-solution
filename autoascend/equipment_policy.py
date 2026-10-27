@@ -67,11 +67,17 @@ def assess(agent, item, incumbent=None):
     physical_gain = hard_helmet(item) and not hard_helmet(incumbent)
     noncursed = _noncursed(agent, item)
     uncertain = not noncursed or item.modifier is None
+    from . import item_id
+    type_risk = item_id.armor_risk(item.objs, False)
+    wear_identification = bool(jf_config.ARMOR_WEAR_ID and not item.is_unambiguous()
+                               and noncursed and type_risk <= .05
+                               and incumbent is None and new_ac <= 0)
     result = dict(schema='shared_public_armor_transition_v1',
                   ac_delta=new_ac-old_ac, ac_estimate_assumes_plus_zero=item.modifier is None,
                   incumbent_ac=old_ac, candidate_ac=new_ac,
                   armor_mc_before=mc_before, armor_mc_after_min=mc_after_min,
                   new_known_property=new_property, new_hard_helmet_protection=physical_gain,
+                  safe_empty_slot_wear_identification=wear_identification,
                   candidate_public_noncursed=noncursed, candidate_uncertain=uncertain,
                   covering_changed=slot in (O.ARM_CLOAK, O.ARM_SUIT, O.ARM_SHIRT),
                   refusal=None,
@@ -87,8 +93,7 @@ def assess(agent, item, incumbent=None):
         return refuse('armor must be owned before wearing')
     if item.status == Item.CURSED:
         return refuse('cursed')
-    from . import item_id
-    if item_id.armor_risk(item.objs, False) > .05:
+    if type_risk > .05:
         return refuse('armor type has an unsafe harmful-property risk')
     if incumbent and incumbent.status == Item.CURSED:
         return refuse('slot holds cursed armor')
@@ -115,7 +120,7 @@ def assess(agent, item, incumbent=None):
     elif not noncursed:
         if not (os.environ.get('JF_ARMOR_RISK') == '1' and not item.object.mgc):
             return refuse('unknown armor BUC has no supported risk allowance')
-    benefit = mc_after_min > mc_before or new_property or physical_gain
+    benefit = mc_after_min > mc_before or new_property or physical_gain or wear_identification
     if incumbent and incumbent.modifier is None and uncertain and not benefit:
         return refuse('uncertain armour swap needs known current enchantment')
     if uncertain and old_ac-new_ac < 2 and not benefit:
@@ -145,7 +150,8 @@ def select_armorset(inventory, candidates):
         transition = assess(agent, item, current.get(slot))
         if transition['refusal']:
             continue
-        score = (-_ac(item), min(o.can for o in item.objs), int(transition['new_known_property']))
+        score = (-_ac(item), min(o.can for o in item.objs), int(
+            transition['new_known_property'] or transition['safe_empty_slot_wear_identification']))
         if score > scores[slot]:
             best[slot], scores[slot] = item, score
     return best, [_ac(i) if i else 0 for i in best]
