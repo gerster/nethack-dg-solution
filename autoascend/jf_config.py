@@ -919,6 +919,7 @@ ITEM_ID_PREREQUISITE_RETRY_CONTEXT = False  # source-backed public context ablat
 ITEM_ID_GENERAL_PREREQUISITES = False  # conjunctive public preparation facts; same actions/scheduler
 ITEM_ID_HORN_WOUND_KNOWLEDGE = False  # cached temporary-DEX/base-restoration distinction only
 ITEM_ID_CONDITIONAL_BRANCH_CONTEXT = False  # public contingent-action implications and exact cached contract
+ITEM_ID_EQUIPMENT_TRANSITION_CONTEXT = False  # public net armor swap effects, no ranking/execution change
 ITEM_ID_KNOWN_ID_QUOTE_REFRESH = False  # refresh stale adjacent identify-stock prices with existing safety gates
 ITEM_ID_RING_REMOVAL_INTENT = False  # defer routine ring re-equipping after an observed advisor removal
 ITEM_ID_KNOWLEDGE_VERSION = 'improved_v1'  # same-bot knowledge/context ablation only

@@ -230,6 +230,11 @@ def _select_system(base, packet):
     if general_prerequisites_enabled():
         base += '\n'+Path(__file__).with_name('item_id_general_prerequisites_profile.txt').read_text()
         profile += '+general_preparation_prerequisites_v1'
+    from .item_id_equipment_transitions import enabled as equipment_transitions_enabled
+    if equipment_transitions_enabled() and any(isinstance(a, dict) and a.get('action') == 'wear'
+                                             for a in actions.values()):
+        base += '\n'+Path(__file__).with_name('item_id_equipment_transition_profile.txt').read_text()
+        profile += '+public_armor_transition_v1'
     from .item_id_equipment_intent import ring_intents_enabled
     if ring_intents_enabled():
         base += '\n'+Path(__file__).with_name('item_id_ring_intent_profile.txt').read_text()
