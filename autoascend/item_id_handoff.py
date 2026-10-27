@@ -83,7 +83,7 @@ class InventoryHandoff:
             status = 'backend_verified'
         elif changed is None:
             status = 'observation_unavailable'
-        elif changed:
+        elif changed or public_item_facts_changed:
             status = 'unverified_effect'
         else:
             status = 'not_executed'

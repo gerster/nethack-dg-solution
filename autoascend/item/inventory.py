@@ -2632,10 +2632,24 @@ class Inventory:
             return
         self.get_items_below_me()
         # Re-observe actual goods and price on arrival. Never trust a cached pile.
-        goods = [i for i in self.items_below_me if i.shop_status == Item.FOR_SALE and
+        stock = [i for i in self.items_below_me if i.shop_status == Item.FOR_SALE and
                  i.category == nh.SCROLL_CLASS and i.is_unambiguous() and
-                 i.object.name == 'identify' and i.glyphs == [glyph] and
-                 i.price == price*i.count]
+                 i.object.name == 'identify' and i.glyphs == [glyph]]
+        # shk.c:2078-2126: formal discovery can remove the unknown-type
+        # surcharge without a charisma/equipment change. Arrival is new public
+        # evidence, not permission to spend at a different bound price.
+        if (len(stock) == 1 and stock[0].count > 0 and stock[0].price is not None
+                and stock[0].price > 0 and stock[0].price % stock[0].count == 0
+                and stock[0].price != price * stock[0].count):
+            item = stock[0]
+            key = (level.key(), y, x)
+            self.__dict__.setdefault('_shop_quotes', {})[key] = dict(
+                glyph=glyph, text=item.text, turn=int(a.blstats.time),
+                context=self.item_id_shop_quote_context())
+            self.__dict__.get('_identify_purchase_retry', {}).pop(key, None)
+            a.log(f'SHOP identify purchase repriced: {price} -> {item.price // item.count}; fresh decision required')
+            return
+        goods = [i for i in stock if i.price == price*i.count]
         if not goods or self._identify_purchase_offer(ignore_retry=(level.key(),y,x)) != offer:
             return
         from .consultation import inventory_snapshot, record_bot_receipt

@@ -521,6 +521,11 @@ class ItemIDAdvisor:
             before_action(a,plan)
         horn_before=horn.attributes(a) if bound_horn else None
         information_before=facts(a)
+        # A refused purchase may still discover a changed public stock price.
+        # Retain that information without treating the acquisition as completed.
+        quote_key = ((a.current_level().key(), plan['y'], plan['x'])
+                     if plan['action'] == 'buy_identify_target' else None)
+        quote_before = deepcopy(a.inventory.__dict__.get('_shop_quotes', {}).get(quote_key))
         identify_before = self._identify_stock()
         native_before=a.step_count
         # The executor retains a rolling history for later context. A receipt
@@ -566,6 +571,12 @@ class ItemIDAdvisor:
             # objective was supplied. Clock/history bookkeeping is not in facts.
             self._public_item_facts_changed = bool(did and plan['action'] not in ('eat','continue')
                                                    and information_before != information_after)
+            if quote_key is not None:
+                quote_after = a.inventory.__dict__.get('_shop_quotes', {}).get(quote_key)
+                def evidence(receipt):
+                    return ({k: v for k, v in receipt.items() if k != 'turn'}
+                            if receipt is not None else None)
+                self._public_item_facts_changed |= evidence(quote_before) != evidence(quote_after)
             if jf_config.ITEM_ID_PERSISTENT_PLANS:
                 self.plan_replan = self.planning_memory.outcome(plan,information_before,information_after,did,
                     **({'effect_before':horn_before,'effect_after':horn.attributes(a)}if bound_horn else {}))
