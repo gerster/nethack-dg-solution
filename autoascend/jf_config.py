@@ -921,6 +921,7 @@ ITEM_ID_HORN_WOUND_KNOWLEDGE = False  # cached temporary-DEX/base-restoration di
 ITEM_ID_CONDITIONAL_BRANCH_CONTEXT = False  # public contingent-action implications and exact cached contract
 ITEM_ID_EQUIPMENT_TRANSITION_CONTEXT = False  # public net armor swap effects, no ranking/execution change
 ITEM_ID_HEALING_RESERVE_CONTEXT = False  # public restoration versus reserve comparison, advisor owns allocation
+ITEM_ID_WEAPON_STATE_CONTEXT = False  # explicit public active slot versus carried/designated weapon
 ITEM_ID_KNOWN_ID_QUOTE_REFRESH = False  # refresh stale adjacent identify-stock prices with existing safety gates
 ITEM_ID_RING_REMOVAL_INTENT = False  # defer routine ring re-equipping after an observed advisor removal
 ITEM_ID_KNOWLEDGE_VERSION = 'improved_v1'  # same-bot knowledge/context ablation only

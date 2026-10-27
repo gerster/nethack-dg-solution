@@ -244,6 +244,11 @@ def _select_system(base, packet):
         base += '\n'+Path(__file__).with_name('item_id_equipment_transition_profile.txt').read_text()
         profile += '+public_armor_transition_v1'
     from .item_id_equipment_intent import ring_intents_enabled
+    from .item_id_weapon_state import enabled as weapon_state_enabled
+    if weapon_state_enabled() and any(isinstance(a, dict) and a.get('action') == 'wield'
+                                      for a in actions.values()):
+        base += '\n'+Path(__file__).with_name('item_id_weapon_state_profile.txt').read_text()
+        profile += '+public_active_weapon_v1'
     if ring_intents_enabled():
         base += '\n'+Path(__file__).with_name('item_id_ring_intent_profile.txt').read_text()
         profile += '+routine_ring_removal_v1'

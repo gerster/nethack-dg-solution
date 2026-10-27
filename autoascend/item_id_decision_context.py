@@ -139,4 +139,6 @@ def enrich(packet, public_normal_race=None):
     enrich_conditional_actions(packet)
     from .item_id_equipment_transitions import enrich as enrich_equipment_transitions
     enrich_equipment_transitions(packet)
+    from .item_id_weapon_state import enrich as enrich_weapon_state
+    enrich_weapon_state(packet)
     return packet
