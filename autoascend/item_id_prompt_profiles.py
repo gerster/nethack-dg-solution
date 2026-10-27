@@ -12,6 +12,7 @@ from .item_id_knowledge_version import improved
 _WRITING = Path(__file__).with_name('item_id_writing_profile.txt').read_text()
 _ENCHANT = Path(__file__).with_name('item_id_enchant_profile.txt').read_text()
 _FOOD_DRINK = Path(__file__).with_name('item_id_food_drink_profile.txt').read_text()
+_HEALING_RESERVE = Path(__file__).with_name('item_id_healing_reserve_profile.txt').read_text()
 _LEVEL_RECOVERY = Path(__file__).with_name('item_id_level_recovery_profile.txt').read_text()
 _MEAL_CONTRACT = Path(__file__).with_name('item_id_meal_contract_profile.txt').read_text()
 _SEE_INVISIBLE = Path(__file__).with_name('item_id_see_invisible_profile.txt').read_text()
@@ -194,6 +195,13 @@ def _select_system(base, packet):
         base=base+'\n'+_FOOD_DRINK
         suffix='fruit_juice_nutrition_v1'
         profile=suffix if profile=='base' else profile+'+'+suffix
+    if jf_config.ITEM_ID_HEALING_RESERVE_CONTEXT and any(
+            isinstance(a, dict) and a.get('action') == 'quaff'
+            and items.get(a.get('letter'), {}).get('known_type') in
+            ('healing', 'extra healing', 'full healing') for a in actions.values()):
+        base += '\n' + _HEALING_RESERVE
+        suffix = 'healing_reserve_comparison_v1'
+        profile = suffix if profile == 'base' else profile + '+' + suffix
     # potion.c:629-635: a restore potion also repairs lost experience.
     # Route fixed cached knowledge only for an actual offered recovery action.
     history=packet.get('environment',{}).get('inventory_preparation',{}).get('public_experience_level_history',{})
