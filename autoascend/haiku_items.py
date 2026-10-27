@@ -990,6 +990,9 @@ class HaikuItems:
         return True
 
     def _uncertain_armor_swap_refusal(self, item, worn):
+        from . import equipment_policy
+        if equipment_policy.enabled():
+            return equipment_policy.assess(self.agent, item, worn)['refusal']
         if worn is None or not item.is_unambiguous() or not worn.is_unambiguous():
             return None
         # Armor with no new property must not trade AC for hypothetical burden relief.

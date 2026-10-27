@@ -64,6 +64,12 @@ def _select_system(base, packet):
            and a.get('action')=='write' and a.get('recipe')=='enchant weapon'for a in actions.values()):
         base,profile=_writing_system(base),'writing_enchant_weapon_v1'
     else:profile='base'
+    if jf_config.SHARED_ARMOR_POLICY is True:
+        base = base.replace('wear/wield/put_on known noncursed main-pack equipment',
+                            'wear armor through the shared public transition policy; '
+                            'wield/put_on known noncursed main-pack equipment')
+        base += '\n'+Path(__file__).with_name('item_id_shared_armor_profile.txt').read_text()
+        profile += '+shared_public_armor_policy_v1'
     if jf_config.ITEM_ID_SHOP_FOOD_TRADE is True and any(isinstance(a,dict)
             and a.get('action')in ('quote_food_for_trade','sell_for_food','buy_food')for a in actions.values()):
         base=base+'\n'+_FOOD_TRADE

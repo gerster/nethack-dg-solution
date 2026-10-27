@@ -127,7 +127,13 @@ def validate_messages(messages, system):
             if action['action']=='eat':allowed.add('units')
             if action['action']=='put_on':allowed.add('replace')
             if (set(action)<=allowed and {'action','letter'}<=set(action)
-                    and action['letter']in items and items[action['letter']]['known_type']is not None
+                    and action['letter']in items and (items[action['letter']]['known_type']is not None
+                        or (jf_config.SHARED_ARMOR_POLICY is True and action['action']=='wear'
+                            and items[action['letter']].get('class')=='armor'
+                            and any(row.get('shared_armor_transition',{}).get('schema')=='shared_public_armor_transition_v1'
+                                    and row['shared_armor_transition'].get('refusal') is None
+                                    for key,row in p.get('decision_context',{}).get('actions',{}).items()
+                                    if p['legal_actions'].get(key)==action)))
                     and ('replace'not in action or action['replace']in items)
                     and ('units'not in action or type(action['units'])is int and action['units']in (1,2))):
                 continue

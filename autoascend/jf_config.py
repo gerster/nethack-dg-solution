@@ -828,6 +828,7 @@ POWER_CORPSES = True   # detour for wraith / floating eye (until telepathic) / g
 KILL_NAME_FIX = True   # record kills of capitalised species (Woodland-elf, Uruk-hai...) so their corpses get eaten
 GAZE_OUTLOOK = True   # pyrolisk gaze in the fight outlook; melee the pyrolisk first
 ARMOR_WEAR_ID = True   # wear unidentified armor known not cursed when P(bad type) <= 5% (item_id.armor_risk); pet-test it
+SHARED_ARMOR_POLICY = False  # development gate: one public transition policy for ordinary/advisor armor
 KEEP_LIZARD = True   # always carry one lizard corpse (stoning cure); never eat the last one unless Fainting
 SLEEPY_AMULET = True   # remove an unknown worn amulet after an unexplained 'You fall asleep'
 GENOCIDE_TARGETS = True   # genocide 'c' (blessed) / soldier ant / minotaur instead of ravens

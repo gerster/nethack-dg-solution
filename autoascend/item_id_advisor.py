@@ -58,7 +58,9 @@ class PreparationExecutor(IdentificationExecutor):
     def _refuse(self,act,item,freeing_accessories=()):
         if act not in self.ACTIONS:
             return 'outside calm preparation authority'
-        if not item.is_unambiguous():
+        from . import equipment_policy
+        shared_armor = equipment_policy.enabled() and act == 'wear' and item.is_armor()
+        if not item.is_unambiguous() and not shared_armor:
             return 'preparation requires a known item type'
         if (act=='read' and item.object.name=='food detection'
                 and jf_config.ITEM_ID_FOOD_DETECTION is True
@@ -66,7 +68,7 @@ class PreparationExecutor(IdentificationExecutor):
             return 'food detection requires publicly known noncursed BUC'
         if act=='rub' and self._public_buc(item)!='blessed':
             return 'lamp rubbing requires publicly known blessed BUC'
-        if act in ('wear','wield','put_on') and self._public_buc(item) not in ('uncursed','blessed'):
+        if act in ('wear','wield','put_on') and not shared_armor and self._public_buc(item) not in ('uncursed','blessed'):
             return 'new equipment requires publicly known noncursed BUC'
         return HaikuItems._refuse(self,act,item,freeing_accessories)
     def _candidate_actions(self):
@@ -260,6 +262,8 @@ class ItemIDAdvisor:
         from .item_id_decision_context import enrich
         from .item_id_food_context import normal_race_name
         enrich(packet, public_normal_race=normal_race_name(a.character))
+        from .equipment_policy import enrich_packet
+        enrich_packet(a, packet)
         trace['outcome']='scheduling_blocked' if trace['schedule_blocks'] else 'ready'
         trace['snapshot_id']=packet['snapshot_id']
         return {'packet':packet,'signature':signature}

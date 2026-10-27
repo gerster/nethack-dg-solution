@@ -1342,6 +1342,13 @@ class Inventory:
             items = self.items
         items = flatten_items(items)
 
+        from .. import equipment_policy
+        if equipment_policy.enabled() and not allow_unknown_status:
+            # Collection's explicit unknown-status forecast is not permission
+            # to equip. Actual ordinary/advisor wear uses the shared boundary.
+            best, scores = equipment_policy.select_armorset(self, items)
+            return (best, scores) if return_ac else best
+
         best_items = [None] * O.ARM_NUM
         best_ac = [None] * O.ARM_NUM
         for item in items:
