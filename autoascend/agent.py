@@ -719,11 +719,10 @@ class Agent:
         t, hp, xl = int(bl.time), int(bl.hitpoints), int(bl.experience_level)
         rings = [i for i in self.inventory.items if i.category == nh.RING_CLASS and i.equipped]
         unknown = [i for i in rings if not i.is_unambiguous()]
-        # a polymorph while wearing one unknown ring: that ring is polymorph (disc101: 2 polymorph rings turned the bot
-        # into animals, whose HP regenerates differently -- they were misread as regeneration)
-        if 'You turn into' in (self.single_message or '') and len(unknown) == 1:
-            from . import item_id
-            item_id.learn_names(self, unknown[0], ('polymorph',), 'polymorphed while wearing it')
+        # A transformation is not a ring identification: NetHack3.6.7
+        # allmain.c:254-268 independently schedules lycanthropy changes;
+        # were.c:176-190 calls polymon without any ring. Keep identity unknown
+        # while excluding transformed HP from regeneration inference.
         if self.character.prop.polymorph or 'You turn into' in (self.single_message or ''):
             self._rw_prev = None
             return
