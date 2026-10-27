@@ -11,13 +11,16 @@ _REGISTRY = json.loads(Path(__file__).with_name('item_id_mechanics_registry.json
 
 def cached_rules(native_menu=False):
     from .item_id_conditional_context import enabled
-    return _cached_rules(native_menu, enabled())
+    from . import jf_config
+    return _cached_rules(native_menu, enabled(), jf_config.ITEM_ID_SHOP_FOOD_BUY is True)
 
 
-@lru_cache(maxsize=4)
-def _cached_rules(native_menu, conditional_branches):
+@lru_cache(maxsize=8)
+def _cached_rules(native_menu, conditional_branches, food_buy=False):
     registry = (_REGISTRY if not native_menu else dict(_REGISTRY, rules={
         'select_identify_target': _REGISTRY['rules']['select_identify_target']}))
+    if not food_buy and not native_menu:
+        registry = dict(registry, rules={k:v for k,v in registry['rules'].items()if k!='buy_food'})
     if conditional_branches and not native_menu:
         from .item_id_conditional_context import QUOTE_IDENTIFY_RULE
         registry = dict(registry, rules=dict(registry['rules'], quote_identify_target=QUOTE_IDENTIFY_RULE))

@@ -65,9 +65,13 @@ def _select_system(base, packet):
         base,profile=_writing_system(base),'writing_enchant_weapon_v1'
     else:profile='base'
     if jf_config.ITEM_ID_SHOP_FOOD_TRADE is True and any(isinstance(a,dict)
-            and a.get('action')in ('quote_food_for_trade','sell_for_food')for a in actions.values()):
+            and a.get('action')in ('quote_food_for_trade','sell_for_food','buy_food')for a in actions.values()):
         base=base+'\n'+_FOOD_TRADE
         profile='conditional_shop_food_trade_v1'if profile=='base'else profile+'+conditional_shop_food_trade_v1'
+    if jf_config.ITEM_ID_SHOP_FOOD_BUY is True and any(
+            isinstance(a,dict) and a.get('action')=='buy_food' for a in actions.values()):
+        base += '\n'+Path(__file__).with_name('item_id_food_buy_profile.txt').read_text()
+        profile += '+adjacent_one_unit_food_purchase_v1'
     # NetHack3.6.7 wield.c:806-834; read.c:1362-1403. Capability routing
     # changes cached knowledge only, never legality, target choice or execution.
     if any(isinstance(a,dict) and a.get('action')=='apply_unicorn_horn'for a in actions.values()):

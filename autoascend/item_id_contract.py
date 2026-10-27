@@ -55,6 +55,13 @@ def validate_messages(messages, system):
                     and set(action)=={'action','y','x','glyph'}
                     and all(type(action[k])is int for k in ('y','x','glyph'))
                     and action in trade.get('quote_targets',[])):continue
+            if (jf_config.ITEM_ID_SHOP_FOOD_BUY is True and action.get('action')=='buy_food'
+                    and set(action)=={'action','food_y','food_x','food_glyph','max_food_price'}
+                    and all(type(action[k])is int for k in ('food_y','food_x','food_glyph','max_food_price'))
+                    and action['max_food_price']>0
+                    and type(trade.get('gold_available'))is int
+                    and action['max_food_price']<=trade['gold_available']
+                    and action in trade.get('buy_targets',[])):continue
             if (action.get('action')=='sell_for_food'
                     and set(action)=={'action','letter','food_y','food_x','food_glyph','max_food_price','min_sale_offer'}
                     and action['letter']in items and action['letter']in trade.get('sellable_refs',[])

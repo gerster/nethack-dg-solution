@@ -909,6 +909,7 @@ ITEM_ID_QUOTE_PATH_CONTEXT = False  # public owned-appearance and conditional fo
 ITEM_ID_NATIVE_INVENTORY = False  # fresh structured public fields in advisor context
 ITEM_ID_GREASE = False  # experimental bound known-noncursed can and accessible worn target
 ITEM_ID_ASSET_IDENTIFY = False  # experimental one-asset funding of known adjacent identify stock
+ITEM_ID_SHOP_FOOD_BUY = False  # experimental fresh adjacent one-unit purchase handoff
 ITEM_ID_SHOP_FOOD_TRADE = False  # experimental bounded inventory sale for adjacent quoted food
 ITEM_ID_NATIVE_MENU = False  # consult at actual ordinary identify target selection
 ITEM_ID_RECORDED_PREFIX = None  # diagnostic only: sealed public decisions, never an efficacy arm

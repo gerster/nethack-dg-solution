@@ -112,7 +112,7 @@ class ItemIDAdvisor:
     def _method_key(self,plan):
         a=self.agent
         target=next((f for f in facts(a) if f['ref']==plan.get('letter',plan.get('identify_target'))),None)
-        extra = {'hunger':int(a.blstats.hunger_state),'gold':int(a.blstats.gold)} if plan['action'] in ('quote_food_for_trade','sell_for_food') else {}
+        extra = {'hunger':int(a.blstats.hunger_state),'gold':int(a.blstats.gold)} if plan['action'] in ('quote_food_for_trade','sell_for_food','buy_food') else {}
         if plan['action']=='quote_shop_item' and jf_config.ITEM_ID_KNOWN_ID_QUOTE_REFRESH is True:
             inv=a.inventory
             receipt=inv.__dict__.get('_shop_quotes',{}).get((a.current_level().key(),plan['y'],plan['x']))
@@ -505,7 +505,7 @@ class ItemIDAdvisor:
         bound_grease=plan['action']=='grease'
         bound_horn=plan['action']=='apply_unicorn_horn'
         bound_id_funding=plan['action']=='fund_identify'
-        trade=plan['action']in ('quote_food_for_trade','sell_for_food')
+        trade=plan['action']in ('quote_food_for_trade','sell_for_food','buy_food')
         local=bound_id_funding or bound_horn or bound_grease or trade or bound_charge or ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
         if local:
             if plan not in (grease.candidates(a,e)if bound_grease else charging.candidates(a,e)if bound_charge else ground.candidates(a)if ground_pickup else self._methods()):return self._reject_handoff('capability_changed')

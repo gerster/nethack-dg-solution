@@ -372,6 +372,13 @@
       "resource_cost": "One charging scroll and game time; target recharge counter increases.",
       "prerequisites": "Normal preparation uses only the separate bound charge action. An unbound charging-scroll read requires unsupported legacy follow-up and must not be inferred callable.",
       "risks_and_unknowns": "Not confused charging of hero energy. Recharge amount is target/BUC-dependent; wand explosion and repeat-marker restrictions differ. No unknown counter assumed zero or automatic future use."
+    },
+    "buy_food": {
+      "source": "NetHack3.6.7 shk.c:3390-3408; autoascend/item_id_food_trade.py",
+      "benefit": "Acquire one owned unit of observed adjacent shop food using existing cash.",
+      "resource_cost": "At most offered unit-price ceiling in gold and movement/pickup/payment time; no sale or eating.",
+      "prerequisites": "Exact fresh offered square/glyph, unit quote, current cash, normal calm safe shop boundary.",
+      "risks_and_unknowns": "Arrival quote may change; refuse over-bound price, debt or unsafe state. Purchase does not prove consumption or nutrition."
     }
   }
 }

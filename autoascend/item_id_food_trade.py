@@ -85,18 +85,21 @@ def candidates(a, executor):
     if not _gate(a, executor):
         return []
     assets = list(_assets(a, executor))
-    if not assets:
-        return []
     result = []
     for y, x, glyph in _squares(a):
         food = _offer(a, y, x, glyph)
         if food is None:
+            if not assets:
+                continue
             result.append(dict(action='quote_food_for_trade', y=y, x=x, glyph=glyph))
             continue
         ceiling = math.ceil(food.price / max(1, food.count))
         shortfall = ceiling-int(a.blstats.gold)
         if shortfall <= 0:
-            continue  # Existing ordinary food purchasing already has the cash.
+            if jf_config.ITEM_ID_SHOP_FOOD_BUY is True:
+                result.append(dict(action='buy_food', food_y=y, food_x=x,
+                                   food_glyph=glyph, max_food_price=ceiling))
+            continue
         for ref, _ in assets:
             result.append(dict(action='sell_for_food', letter=ref, food_y=y, food_x=x,
                                food_glyph=glyph, max_food_price=ceiling, min_sale_offer=shortfall))
@@ -113,11 +116,17 @@ def context(a, executor):
                                known_type=food.object.name, count=food.count,
                                unit_price_ceiling=math.ceil(food.price/max(1, food.count)),
                                nominal_full_unit_nutrition=a.inventory.BUY_FOOD_NUTRITION[food.object.name]))
-    return dict(food_offers=offers, quote_targets=[p for p in plans if p['action']=='quote_food_for_trade'],
+    if jf_config.ITEM_ID_SHOP_FOOD_BUY is True:
+        for offer in offers:
+            offer['single_unit_affordable'] = offer['unit_price_ceiling'] <= int(a.blstats.gold)
+    result = dict(food_offers=offers, quote_targets=[p for p in plans if p['action']=='quote_food_for_trade'],
                 gold_available=int(a.blstats.gold),
                 sellable_refs=[ref for ref, _ in _assets(a, executor)] if _gate(a, executor) else [],
                 conditional_trade_available=any(p['action']=='sell_for_food'for p in plans),
                 limits='Actual adjacent quotes only. Sale income unknown until native offer. Sale may succeed while purchase later refuses; nominal food nutrition is not guaranteed intake. Consider lost item utility and keeping reserves. Never assume unknown charges or BUC.')
+    if jf_config.ITEM_ID_SHOP_FOOD_BUY is True:
+        result['buy_targets'] = [p for p in plans if p['action']=='buy_food']
+    return result
 
 
 def _owned_recovery_match(binding, item):
@@ -143,6 +152,10 @@ def execute(a, executor, plan, snapshot_id):
         ok = inv._inspect_shop_food_offer((y, x, glyph, key))
         receipt('food_quote', information_gained=bool(ok))
         return dict(action=plan['action'], information_gained=bool(ok), verified_inventory_result=None)
+    food = _offer(a, plan['food_y'], plan['food_x'], plan['food_glyph'])
+    if plan['action'] == 'buy_food':
+        return _purchase(a, executor, plan, food.object.name, level, receipt,
+                         dict(action='buy_food', stage='purchase_refused', verified_inventory_result=False))
     target = next(i for i in inv.items if inv.items.get_letter(i) == plan['letter'])
     binding = ItemReference.capture(plan['letter'], target)
     count = sum(i.count for i in inv.items if binding.same_stack_kind(i))
@@ -167,13 +180,22 @@ def execute(a, executor, plan, snapshot_id):
     receipt('sale_result', gold_gain=gain, units_removed=count-remaining)
     result = dict(action=plan['action'], stage='sale_complete_purchase_refused',
                   gold_gain=gain, units_sold=count-remaining, verified_inventory_result=False)
+    if (gain < plan['min_sale_offer'] or remaining != count-1 or not _gate(a, executor)
+            or a.current_level() is not level):
+        result['refusal_reason'] = 'sale_postcondition_or_safety_changed'
+        receipt(result['stage'], **{k:v for k,v in result.items()if k!='stage'})
+        return result
+    return _purchase(a, executor, plan, food_name, level, receipt, result)
+
+
+def _purchase(a, executor, plan, food_name, level, receipt, result):
+    # NetHack3.6.7 shk.c:3390-3408: hunger can change the arrival price.
+    # Reuse the proven sale-chain's bounded pickup/payment/ownership checks.
+    inv = a.inventory
     def refuse(reason):
         result['refusal_reason'] = reason
         receipt(result['stage'], **{k:v for k,v in result.items() if k != 'stage'})
         return result
-    if (gain < plan['min_sale_offer'] or remaining != count-1 or not _gate(a, executor)
-            or a.current_level() is not level):
-        return refuse('sale_postcondition_or_safety_changed')
     # One already-observed adjacent square; do not dispatch unbounded travel.
     y, x = plan['food_y'], plan['food_x']
     if (int(a.blstats.y), int(a.blstats.x)) != (y, x):
