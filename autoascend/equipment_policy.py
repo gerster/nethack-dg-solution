@@ -54,6 +54,7 @@ def assess(agent, item, incumbent=None):
     if not callable(getter) and character.role == Character.VALKYRIE:
         intrinsic |= {'cold resistance', 'stealth'}
     powers = {o.power for i in others for o in i.objs if i.is_unambiguous()}
+    other_powers = set(powers)
     if incumbent and incumbent.is_unambiguous():
         powers.add(incumbent.object.power)
     # Only public, identified powers count as new. A magical different name
@@ -61,6 +62,9 @@ def assess(agent, item, incumbent=None):
     power = item.object.power if item.is_unambiguous() else 0
     duplicate_intrinsic = power == O.STEALTH and 'stealth' in intrinsic
     new_property = bool(power and power not in powers and not duplicate_intrinsic)
+    old_power = incumbent.object.power if incumbent and incumbent.is_unambiguous() else 0
+    lost_property = bool(old_power and old_power != power and old_power not in other_powers
+                         and not (old_power == O.STEALTH and 'stealth' in intrinsic))
     def hard_helmet(i):
         # trap.c:1035 uses is_metallic(uarmh), not magical type or enchantment.
         return bool(i and all(o.sub == O.ARM_HELM and O.IRON <= o.metal <= O.MITHRIL for o in i.objs))
@@ -77,6 +81,8 @@ def assess(agent, item, incumbent=None):
                   incumbent_ac=old_ac, candidate_ac=new_ac,
                   armor_mc_before=mc_before, armor_mc_after_min=mc_after_min,
                   new_known_property=new_property, new_hard_helmet_protection=physical_gain,
+                  known_property_lost=lost_property,
+                  requires_strategy_choice=lost_property or mc_after_min < mc_before,
                   safe_empty_slot_wear_identification=wear_identification,
                   candidate_public_noncursed=noncursed, candidate_uncertain=uncertain,
                   covering_changed=slot in (O.ARM_CLOAK, O.ARM_SUIT, O.ARM_SHIRT),
@@ -150,6 +156,8 @@ def select_armorset(inventory, candidates):
         transition = assess(agent, item, current.get(slot))
         if transition['refusal']:
             continue
+        if transition['requires_strategy_choice']:
+            continue  # A fresh advisor choice, not a tuple tie-break, owns this trade.
         score = (-_ac(item), min(o.can for o in item.objs), int(
             transition['new_known_property'] or transition['safe_empty_slot_wear_identification']))
         if score > scores[slot]:
