@@ -135,4 +135,6 @@ def enrich(packet, public_normal_race=None):
     enrich_actions(packet)
     from .item_id_general_prerequisites import enrich_actions as enrich_general_actions
     enrich_general_actions(packet)
+    from .item_id_conditional_context import enrich as enrich_conditional_actions
+    enrich_conditional_actions(packet)
     return packet

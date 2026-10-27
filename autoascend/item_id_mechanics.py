@@ -9,10 +9,18 @@ from pathlib import Path
 _REGISTRY = json.loads(Path(__file__).with_name('item_id_mechanics_registry.json').read_text())
 
 
-@lru_cache(maxsize=2)
 def cached_rules(native_menu=False):
+    from .item_id_conditional_context import enabled
+    return _cached_rules(native_menu, enabled())
+
+
+@lru_cache(maxsize=4)
+def _cached_rules(native_menu, conditional_branches):
     registry = (_REGISTRY if not native_menu else dict(_REGISTRY, rules={
         'select_identify_target': _REGISTRY['rules']['select_identify_target']}))
+    if conditional_branches and not native_menu:
+        from .item_id_conditional_context import QUOTE_IDENTIFY_RULE
+        registry = dict(registry, rules=dict(registry['rules'], quote_identify_target=QUOTE_IDENTIFY_RULE))
     return ('Source-backed action mechanics registry (keys in decision_context.actions[].mechanics):\n'
             + json.dumps(registry, sort_keys=True, separators=(',', ':')))
 
