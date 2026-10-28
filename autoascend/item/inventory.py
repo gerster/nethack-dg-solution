@@ -1037,12 +1037,12 @@ class Inventory:
                          and re.search(r'\b(?:uncursed|blessed)\b', i.text)), None)
         return None
 
-    def tin_eating_blocked(self, item):
+    def tin_eating_blocked(self, item, *, report=True):
         """Preserve ambiguous tins; retry slow opening after clearing attackers."""
         if not item.is_unambiguous() or item.object.name != 'tin':
             return False
         if self.agent._tin_smell_unreliable() and 'tin of spinach' not in item.text:
-            if not getattr(self.agent, '_tin_hallu_notice', False):
+            if report and not getattr(self.agent, '_tin_hallu_notice', False):
                 self.agent.log('TIN preserving closed tin while hallucinating')
                 self.agent._tin_hallu_notice = True
             return True  # Preserve the closed tin until smells are reliable.
@@ -1058,7 +1058,7 @@ class Inventory:
                 and failure[2][:2] == where[:2] and item.status != Item.BLESSED
                 and self._safe_tin_opener(item) is None
                 and self._tin_mobile_hostile_nearby())
-        if blocked and failure[2] != where:
+        if report and blocked and failure[2] != where:
             token = (failure[:2], where[:2])
             if getattr(self.agent, '_tin_retry_notice', None) != token:
                 self.agent._tin_retry_notice = token
@@ -1438,12 +1438,12 @@ class Inventory:
         if self.tool_equipment.pending:
             from ..situation import assess_and_record
             situation = assess_and_record(self.agent, 'before_packing')
-            if situation['selected_objective'] == 'restore_combat_equipment':
+            if situation['selected_objective'] in ('eat_carried_food', 'restore_combat_equipment'):
                 yielded = True
                 yield True
                 situation = assess_and_record(self.agent, 'revalidate_before_packing')
-                if situation['selected_objective'] == 'restore_combat_equipment':
-                    self.tool_equipment.strategy().run()
+                if situation['selected_objective'] in ('eat_carried_food', 'restore_combat_equipment'):
+                    self.agent.global_logic.assessed_inventory_work().run()
         # Reservations remain protected if survival/input/unfinished digging
         # prevents restoration. Packing never silently discards that work.
 

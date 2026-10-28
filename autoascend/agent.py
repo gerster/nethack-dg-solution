@@ -2275,7 +2275,7 @@ class Agent:
             self.inventory.carried_nutrition() >= jf_config.FOOD_FIRST_MIN and \
             not self.is_safe_to_pray(jf_config.FOOD_FIRST_GAP)
 
-    def _eat_before_praying(self):
+    def _eat_before_praying(self, *, report=True):
         if self._food_first():
             return True
         # (2026-10-10) a hunger prayer 750-1250 turns after the last fails 2-7% of the time (rnz(350) timeout tail;
@@ -2287,7 +2287,7 @@ class Agent:
             if jf_config.SHARED_FOOD_PRAYER_ELIGIBILITY:
                 # Candidate: lichen (eat.c:52-53), Weak-only wolfsbane
                 # (eat.c:2191-2194). Keep separate from parser repairs.
-                if any(item.status != Item.CURSED and not self.inventory.tin_eating_blocked(item)
+                if any(item.status != Item.CURSED and not self.inventory.tin_eating_blocked(item, report=report)
                        for item in self.edible_carried_food()):
                     return True
             elif any(item.category == nh.FOOD_CLASS and item.objs and not item.is_glob() and
@@ -6113,54 +6113,52 @@ class Agent:
 
         yield False
 
+    def carried_meal_proposal(self):
+        """Pure existing meal policy: public candidate or None, no commands/logs.
+
+        Keep the same grind/reserve/prayer and fallback-food rules. Reporting
+        belongs to execution; an assessment may call this repeatedly.
+        """
+        if not self.inventory.items._inventory_valid:
+            return None
+        if self.blstats.time < getattr(self, '_eat_blocked_until', -1):
+            return None
+        if self.blstats.hunger_state < Hunger.HUNGRY:
+            return None
+        grind = jf_config.GRIND_HOARD and self.global_logic.milestone == self.global_logic.milestone.__class__.BE_ON_FIRST_LEVEL
+        diving = self.global_logic.dive.diving or (os.environ.get("JF_EAT_WHEN_HUNGRY") == "1" and not grind)
+        if jf_config.FOOD_RESERVE_NORMAL and not self.global_logic.dive.diving:
+            diving = False
+        if not diving and not self.prayer_failed and self.blstats.hunger_state < Hunger.FAINTING and \
+                (self.blstats.hunger_state == Hunger.HUNGRY or self.is_safe_to_pray(self.SAFE_HUNGER_PRAYER_GAP)) and \
+                not (self.blstats.hunger_state >= Hunger.WEAK and self._eat_before_praying(report=False)):
+            return None
+        return next((item for item in self.edible_carried_food()
+                     if not self.inventory.tin_eating_blocked(item, report=False)), None)
+
     @utils.debug_log('eat_from_inventory')
     @Strategy.wrap
     def eat_from_inventory(self):
-        # (2026-10-09) 'You can't do that while carrying so much stuff' looped as 'turn inactivity' until the game hung
-        # (edsm1 s10354, a small were form): no eating attempts until we've unloaded or 30 turns passed
-        if self.blstats.time < getattr(self, '_eat_blocked_until', -1):
-            yield False
-        if self.blstats.hunger_state < Hunger.HUNGRY:
-            yield False
-        # hypothesis: prayer is the main food source, but a hunger prayer made on the bare ~900-1100 turn
-        # starvation cycle comes too soon in ~4-7% of cases -- the hunger is not fixed and the god gets angry,
-        # so the character usually starves or dies while fainting (a common cause of early deaths); keeping
-        # the stored food as a reserve that is eaten only when a prayer would be risky (and praying already
-        # when Weak if it is safe) should make those failures rarer and raise progression for every character
-        # the dive eats what it carries as soon as it is Hungry: its prayers are for HP emergencies
-        # (a dive fainted at Dlvl 6 and died fighting); the tour keeps DT6A's hoard-and-pray policy
-        # (ours) JF_EAT_WHEN_HUNGRY: the long Sokoban route fainted mid-fight carrying food rations (up to 9) under the
-        # tour's hoard-and-pray policy: eat what we carry as soon as Hungry, like the dive
-        # (2026-10-09) GRIND_HOARD: not in the Dlvl 1-3 grind -- it lives on hunger prayers, and eating the rations at the
-        # first 'Hungry' left every one of 1170 disc36 Fainting checks with nothing carried ('carried nutrition 0')
-        grind = jf_config.GRIND_HOARD and self.global_logic.milestone == self.global_logic.milestone.__class__.BE_ON_FIRST_LEVEL
-        diving = self.global_logic.dive.diving or (os.environ.get("JF_EAT_WHEN_HUNGRY") == "1" and not grind)
-        # pray.c:365-371 replenishes hunger; :1220 gives a random rnz(350) cooldown.
-        # Test retaining food as a bridge over unsafe cooldowns beyond the grind.
-        # Existing weak/faint and food-before-risky-prayer rules still apply.
-        reserve = jf_config.FOOD_RESERVE_NORMAL and not self.global_logic.dive.diving
-        if reserve:
-            diving = False
-            if self.blstats.hunger_state == Hunger.HUNGRY and self.edible_carried_food() and \
-                    not getattr(self, '_food_reserve_logged', False):
+        item = self.carried_meal_proposal()
+        if (self.blstats.time >= getattr(self, '_eat_blocked_until', -1)
+                and self.blstats.hunger_state >= Hunger.HUNGRY):
+            if (jf_config.FOOD_RESERVE_NORMAL and not self.global_logic.dive.diving
+                    and self.blstats.hunger_state == Hunger.HUNGRY and self.edible_carried_food()
+                    and not getattr(self, '_food_reserve_logged', False)):
                 self._food_reserve_logged = True
                 self.log('FOOD reserve normal: deferring early meal; food available for unsafe prayer gaps')
-        if os.environ.get("JF_EAT_DEBUG") == "1" and self.blstats.hunger_state >= Hunger.WEAK:
-            self.log(f'EATDBG hunger={self.blstats.hunger_state} diving={diving} '
-                     f'food={[str(i) for i in self.edible_carried_food()]}')
-        if not diving and not self.prayer_failed and self.blstats.hunger_state < Hunger.FAINTING and \
-                (self.blstats.hunger_state == Hunger.HUNGRY or self.is_safe_to_pray(self.SAFE_HUNGER_PRAYER_GAP)) \
-                and not (self.blstats.hunger_state >= Hunger.WEAK and self._eat_before_praying()):
+            if os.environ.get("JF_EAT_DEBUG") == "1" and self.blstats.hunger_state >= Hunger.WEAK:
+                self.log(f'EATDBG hunger={self.blstats.hunger_state} food={[str(i) for i in self.edible_carried_food()]}')
+        if item is None:
             yield False
-        for item in self.edible_carried_food():
-            if self.inventory.tin_eating_blocked(item):
-                continue
-            yield True
-            if item.objs[0].name == 'sprig of wolfsbane':
-                self.log(f'HUNGER emergency wolfsbane: hunger={self.blstats.hunger_state}')
-            self.inventory.eat(item)
+        yield True
+        # Inventory, hunger and prayer facts may change at the scheduler yield.
+        item = self.carried_meal_proposal()
+        if item is None:
             return
-        yield False
+        if item.objs[0].name == 'sprig of wolfsbane':
+            self.log(f'HUNGER emergency wolfsbane: hunger={self.blstats.hunger_state}')
+        self.inventory.eat(item)
 
     @utils.debug_log('were_unload')
     @Strategy.wrap
