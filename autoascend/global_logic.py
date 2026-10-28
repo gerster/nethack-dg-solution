@@ -5682,6 +5682,17 @@ class GlobalLogic:
             return
         yield False
 
+    @Strategy.wrap
+    def assessed_inventory_work(self):
+        from .situation import assess_and_record
+        situation = assess_and_record(self.agent, 'global_inventory_work')
+        if situation['selected_objective'] != 'restore_combat_equipment':
+            yield False
+        yield True
+        situation = assess_and_record(self.agent, 'revalidate_inventory_work')
+        if situation['selected_objective'] == 'restore_combat_equipment':
+            self.agent.inventory.tool_equipment.strategy().run()
+
     def global_strategy(self):
         base = (
             self.current_strategy().repeat()
@@ -5816,6 +5827,7 @@ class GlobalLogic:
                 # 2. disc36: 5 of 6 AC-10 deaths carried unworn armour (an incubus' 'Take off your ...' on Sokoban's top
                 # level, mhitu.c mayberem); wear_best_stuff only ran inside exploration's gather_items, never in the
                 # solver or a fight.
+                self.assessed_inventory_work(),
                 self.excal_seek().every(50),
                 self.agent.buy_protection(),
                 self.agent.inventory.wear_best_stuff().condition(

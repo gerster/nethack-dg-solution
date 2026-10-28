@@ -1289,6 +1289,12 @@ class Agent:
                     capture(self)
                 except Exception as error:
                     self.log(f'DANGER capture failed: {type(error).__name__}: {error}')
+            # Assess the shared public situation before any strategy condition
+            # competes for the next action. Inventory work consumes this
+            # assessment now; legacy combat/exploration remains unmigrated.
+            if self.blstats is not None and hasattr(self, 'global_logic'):
+                from .situation import assess_and_record
+                assess_and_record(self, 'before_strategy_arbitration')
             for func in funcs:
                 func()
 

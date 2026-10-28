@@ -16,6 +16,7 @@ preempt it at any step, so all decisions are re-derived from game state.
 """
 
 import functools
+from .tool_equipment import temporary_equipment
 import os
 import re
 
@@ -5054,6 +5055,7 @@ class DiveLogic:
             not a.monster_tracker.peaceful_monster_mask[m[1], m[2]]
             for m in a.get_visible_monsters())
 
+    @temporary_equipment
     def dig_with_tool(self, tool):
         agent = self.agent
         key = agent.current_level().key()
@@ -5562,6 +5564,7 @@ class DiveLogic:
         self._task('valley: search for a secret door')
         agent.search(5)
 
+    @temporary_equipment
     def dig_toward(self, tool, y, x):
         """Apply the digging tool sideways into (y, x): a (secret or locked) door breaks in a few turns."""
         agent = self.agent

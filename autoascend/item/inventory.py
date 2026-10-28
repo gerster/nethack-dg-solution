@@ -58,6 +58,8 @@ class Inventory:
         self.agent = agent
         from autoascend.meal_equipment import MealEquipment
         self.meal_equipment = MealEquipment(agent)
+        from autoascend.tool_equipment import ToolEquipment
+        self.tool_equipment = ToolEquipment(agent)
         from .floor_recovery import FloorRecovery
         self.floor_recovery = FloorRecovery(agent)
         self.last_drop_recovery = None
@@ -124,6 +126,8 @@ class Inventory:
     def _droppable(self, item):
         """arrange_items may drop it. With SCARE_KEEP a carried scroll that may be scare monster stays: a heavy
         armour swap dropped all light loot and picked it up again (base-jf26 s14: 'The scroll turns to dust')."""
+        if self.tool_equipment.protects(item):
+            return False
         if not item.can_be_dropped_from_inventory():
             return False
         if os.environ.get("JF_ARRANGE_FIX") == "1" and item.equipped and \
@@ -1431,6 +1435,17 @@ class Inventory:
     @Strategy.wrap
     def arrange_items(self):
         yielded = False
+        if self.tool_equipment.pending:
+            from ..situation import assess_and_record
+            situation = assess_and_record(self.agent, 'before_packing')
+            if situation['selected_objective'] == 'restore_combat_equipment':
+                yielded = True
+                yield True
+                situation = assess_and_record(self.agent, 'revalidate_before_packing')
+                if situation['selected_objective'] == 'restore_combat_equipment':
+                    self.tool_equipment.strategy().run()
+        # Reservations remain protected if survival/input/unfinished digging
+        # prevents restoration. Packing never silently discards that work.
 
         if self.agent.character.prop.polymorph:
             # TODO: only handless

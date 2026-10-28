@@ -1080,6 +1080,7 @@ class HaikuItems:
                    for key, binding in plan.get('_item_references', {}).items())
 
     def _strategic_context(self):
+        from .situation import assess_inventory_situation
         from . import objects as O
         from .item_id_hero_context import context as hero_context, attribute_history
         from .item_id_armor_context import known_physical_properties
@@ -1149,6 +1150,8 @@ class HaikuItems:
             hunger['hunger_planning'] = knowledge(a)
         return {**hunger, 'current_bot_objective': goal,
                 'pending_owned_floor_recovery': a.inventory.floor_recovery.public_pending(),
+                'pending_tool_equipment_restoration': a.inventory.tool_equipment.public_pending(),
+                'inventory_situation_assessment': assess_inventory_situation(a),
                 'floor_recovery_limits': 'Public obligations from deliberately dropped inventory. Python resumes when safe; expected counts and descriptions do not prove physical identity or present accessibility.',
                 'public_hero_status': hero_context(a),
                 'public_attribute_history': attribute_history(a),
