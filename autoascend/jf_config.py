@@ -65,6 +65,7 @@ MINES_SEARCH_TURNS = 3500
 # buy food in shops (never while carrying a digging tool) until carrying BUY_FOOD_UNTIL nutrition
 BUY_FOOD = True
 FOOD_SHOP_PASSIVE_EYE = False  # opt-in non-melee purchase; active/uncertain threats still block
+FOOD_SHOP_PREPARE_MEAL = False  # opt-in owned meal before a selected hunger-inflated food purchase
 BUY_FOOD_UNTIL = 2400
 # give up an item for sale after 3 walks toward it failed (a shopkeeper in the path), for 2000 turns
 # ON (train 3.1): grind-food 43a08fa, replay-verified loop fix (base4-jf14 s6 paced 1500 turns at a shop)

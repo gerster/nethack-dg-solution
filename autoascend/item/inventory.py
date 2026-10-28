@@ -2238,6 +2238,36 @@ class Inventory:
             return True
         return False
 
+    def _food_shop_preparation_meal(self):
+        """One owned, known-safe meal before an already selected purchase.
+
+        shk.c:3398-3407 scales food prices with observable hunger. Never assume
+        the result/discount: eat through the normal executor, refresh public
+        stock, and let the next shopping pass re-evaluate the actual offer.
+        """
+        a = self.agent
+        b = a.blstats
+        if (jf_config.FOOD_SHOP_PREPARE_MEAL is not True
+                or not Hunger.HUNGRY <= b.hunger_state < Hunger.FAINTING
+                or a.in_atom_operation or any(a.last_observation['misc'])
+                or a.character.prop.polymorph or a.character.prop.blind or a.character.prop.hallu
+                or not a.current_level().shop_interior[b.y, b.x]
+                or any(i.shop_status == Item.UNPAID for i in self.items)
+                or self._food_shop_busy()):
+            return None
+        # No corpses, tins, unidentified foods, bag retrieval or risky BUC tests.
+        meals = ('food ration', 'cram ration', 'lembas wafer', 'K-ration', 'C-ration')
+        for item in self.items:
+            if (item.category != nh.FOOD_CLASS or not item.is_unambiguous()
+                    or item.object.name not in meals or item.status not in (Item.UNCURSED, Item.BLESSED)
+                    or item.shop_status != Item.NOT_SHOP or 'rotten' in item.text):
+                continue
+            token = (a.current_level().key(), self.items.get_letter(item), item.text,
+                     int(b.hunger_state))
+            if token not in self.__dict__.get('_food_shop_meal_attempts', set()):
+                return item, token
+        return None
+
     def _look_at_shop_food(self, y, x):
         agent = self.agent
         level = agent.current_level()
@@ -2382,14 +2412,25 @@ class Inventory:
                 or not level.shop_interior[bl.y, bl.x]):
             return None
         attempts = self.__dict__.get('_shop_food_offer_attempts', {})
-        for y, x in a.neighbors(bl.y, bl.x, shuffle=False):
+        planning = jf_config.FOOD_SHOP_PREPARE_MEAL is True
+        if planning:
+            # Same-shop public far-look quotes also work beyond adjacency
+            # (pager.c:224-252). Inspect the local visible stock before spending
+            # the budget on a worse offer; repeat after a hunger-price change.
+            candidates = sorted((int(dis[y, x]), int(y), int(x))
+                                for y, x in zip(*level.shop_interior.nonzero())
+                                if dis[y, x] >= 0 and max(abs(y-bl.y), abs(x-bl.x)) <= 6)
+            positions = [(y, x) for _, y, x in candidates]
+        else:
+            positions = a.neighbors(bl.y, bl.x, shuffle=False)
+        for y, x in positions:
             glyph = int(a.glyphs[y, x])
             if (glyph not in G.NORMAL_OBJECTS or dis[y, x] < 0
                     or not level.shop_interior[y, x]
                     or int(level.shop_type[y, x]) not in self._FOOD_SHOPS
                     or ord(nh.objclass(nh.glyph_to_obj(glyph)).oc_class) != nh.FOOD_CLASS):
                 continue
-            if any(i.glyphs and glyph in i.glyphs and i.price
+            if not planning and any(i.glyphs and glyph in i.glyphs and i.price
                    for i in (level.items[y, x] or [])):
                 continue
             key = (level.key(), int(y), int(x), glyph,
@@ -2403,7 +2444,8 @@ class Inventory:
         """Bind a public top-item quote; never walk or fill the pile cache."""
         a, level = self.agent, self.agent.current_level()
         y, x, glyph, key = target
-        if (level.key() != key[0] or max(abs(y - a.blstats.y), abs(x - a.blstats.x)) > 1
+        radius = 6 if jf_config.FOOD_SHOP_PREPARE_MEAL is True else 1
+        if (level.key() != key[0] or max(abs(y - a.blstats.y), abs(x - a.blstats.x)) > radius
                 or a.character.prop.blind or a.character.prop.hallu
                 or not level.shop_interior[a.blstats.y, a.blstats.x]
                 or not level.shop_interior[y, x] or int(a.glyphs[y, x]) != glyph):
@@ -3002,6 +3044,12 @@ class Inventory:
             # angry shopkeeper (base4-jf14 s10, dead)
             yield False
         dis = agent.bfs()
+        if jf_config.FOOD_SHOP_PREPARE_MEAL is True and jf_config.SHOP_FOOD_LOOK:
+            discovery = self._unvisited_shop_food_target(dis)
+            if discovery is not None:
+                yield True
+                self._inspect_shop_food_offer(discovery)
+                return
         target = self._food_for_sale(dis)
         if target is None:
             refresh = self._food_quote_refresh_target(dis)
@@ -3044,6 +3092,26 @@ class Inventory:
         key = (level.dungeon_number, level.level_number, y, x)
         if jf_config.BUY_FOOD_GIVEUP and self._buy_food_blocked.get(key, (0, -1))[1] > bl.time:
             yield False
+        preparation = self._food_shop_preparation_meal()
+        if preparation is not None:
+            meal, token = preparation
+            yield True
+            # Rebind after the strategy boundary; a ref alone is not identity.
+            if (agent.current_level() is not level
+                    or self._food_shop_preparation_meal() != preparation
+                    or self._food_for_sale(agent.bfs()) is None):
+                return
+            self.__dict__.setdefault('_food_shop_meal_attempts', set()).add(token)
+            hunger_before = int(agent.blstats.hunger_state)
+            agent.log(f'SHOP food preparation meal={meal.text!r} target={(int(y), int(x))}')
+            self.eat(meal)
+            if (agent.current_level() is level and not any(agent.last_observation['misc'])
+                    and not agent.character.prop.blind and not agent.character.prop.hallu):
+                self.items_below_me = self.letters_below_me = self.engraving_below_me = None
+                self.get_items_below_me()
+            agent.log(f'SHOP food preparation result hunger={hunger_before}->'
+                      f'{int(agent.blstats.hunger_state)}; purchase requires fresh evaluation')
+            return  # Do not execute the pre-meal price/route/ownership decision.
         yield True
         if jf_config.FOOD_SHOP_PASSIVE_EYE is True:
             eyes = [(int(m[1]), int(m[2])) for m in agent.get_visible_monsters()
