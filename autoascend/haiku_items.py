@@ -1148,6 +1148,8 @@ class HaikuItems:
             from .item.hunger import knowledge
             hunger['hunger_planning'] = knowledge(a)
         return {**hunger, 'current_bot_objective': goal,
+                'pending_owned_floor_recovery': a.inventory.floor_recovery.public_pending(),
+                'floor_recovery_limits': 'Public obligations from deliberately dropped inventory. Python resumes when safe; expected counts and descriptions do not prove physical identity or present accessibility.',
                 'public_hero_status': hero_context(a),
                 'public_attribute_history': attribute_history(a),
                 'hero_status_limits': 'Current player-visible NLE blstats only, not base/max attributes, hidden stat caps, exact nutrition or prayer timeout. Strength fields retain the documented NLE 3..25 and 3..125 scales; do not treat the latter as ordinary strength or a percentile alone. Current attributes can include equipment/form effects.',

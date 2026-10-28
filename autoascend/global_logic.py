@@ -1113,30 +1113,11 @@ class GlobalLogic:
             before_public = inventory_snapshot(self.agent)
             self.agent.log(f'ALTAR BUC-testing {len(items_to_drop)} items: {[i.text for i in items_to_drop][:6]}')
             tested.update(key(i) for i in items_to_drop)
-            self.agent.inventory.drop(items_to_drop)
-            # (2026-10-09) take them straight back: disc75 (altar testing on) had 35 hunger deaths vs 28 without -- dropped
-            # food (a food ration, lichens) may have stayed on the altar when other strategies took over
+            self.agent.inventory.drop(items_to_drop, recovery_kind='altar' if jf_config.ALTAR_PICKUP_BACK else None)
             if jf_config.ALTAR_PICKUP_BACK:
-                try:
-                    self.agent.inventory.items.update(force=True)
-                    norm = lambda t: re.sub(r'^(?:a|an|the|\d+) (?:(?:cursed|uncursed|blessed) )?', '',
-                                            re.sub(r' \(.*\)$', '', t)).split(' named ')[0]
-                    texts = {norm(i.text) for i in items_to_drop}
-                    # do.c:271-295 / objnam.c:1015-1024: learning water's
-                    # BUC can change its displayed name to holy/unholy water.
-                    # Its public appearance glyph and object class stay bound.
-                    appearances = {(i.category, tuple(i.glyphs)) for i in items_to_drop
-                                   if len(i.glyphs) == 1}
-                    below = [i for i in self.agent.inventory.items_below_me
-                             if norm(i.text) in texts or i.category == nh.FOOD_CLASS or
-                             (i.category, tuple(i.glyphs)) in appearances]
-                    if below:
-                        self.agent.inventory.pickup(below)
-                    self.agent.log(f'ALTAR picked back {len(below)} of {len(items_to_drop)}: {(self.agent.message or "")[:80]!r}')
-                except (AgentPanic, AgentChangeStrategy, AgentFinished):
-                    raise
-                except Exception as e:  # noqa: BLE001
-                    self.agent.log(f'ALTAR pickup back failed: {type(e).__name__}: {str(e)[:80]}')
+                job = self.agent.inventory.last_drop_recovery
+                if job is not None and self.agent.inventory.floor_recovery.pending(job):
+                    self.agent.inventory.floor_recovery.recover_here(job)
 
             self.agent.inventory.items.update(force=True)
             record_bot_receipt(self.agent, 'altar BUC testing', before_public, self.agent.message or '')
@@ -5826,6 +5807,7 @@ class GlobalLogic:
             # that never came near while Weak -> Fainting with 3 food rations in the pack (eating ranks below the
             # fight), killed fainted. Weak or worse and nothing mobile and hostile adjacent: eat what we carry first
             .preempt(self.agent, [
+                self.agent.inventory.floor_recovery.strategy(),
                 self.agent.inventory.collect_calm_underfoot_food(),
                 self.agent.eat_from_inventory().condition(
                     lambda: jf_config.EAT_OVER_FIGHT and self.agent.blstats.hunger_state >= Hunger.WEAK and

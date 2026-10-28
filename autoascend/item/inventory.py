@@ -58,6 +58,9 @@ class Inventory:
         self.agent = agent
         from autoascend.meal_equipment import MealEquipment
         self.meal_equipment = MealEquipment(agent)
+        from .floor_recovery import FloorRecovery
+        self.floor_recovery = FloorRecovery(agent)
+        self.last_drop_recovery = None
         self.item_manager = ItemManager(self.agent)
         self.items = InventoryItems(self.agent)
 
@@ -906,7 +909,8 @@ class Inventory:
 
         return True
 
-    def drop(self, items, counts=None, smart=True):
+    def drop(self, items, counts=None, smart=True, recovery_kind=None):
+        self.last_drop_recovery = None
         if smart:
             items = self.move_to_inventory(items)
 
@@ -950,8 +954,14 @@ class Inventory:
                 assert i < 100, ('infinite loop', texts_to_type, self.agent.message)
             yield A.MiscAction.MORE
 
+        job = self.floor_recovery.prepare(recovery_kind, items, counts) if recovery_kind else None
+        self.last_drop_recovery = job
         with self.agent.atom_operation():
-            self.agent.step(A.Command.DROPTYPE, key_gen())
+            try:
+                self.agent.step(A.Command.DROPTYPE, key_gen())
+            finally:
+                if job is not None:
+                    self.floor_recovery.observe_drop(job)
         self._note_dropped(items, counts)
         self.get_items_below_me()
 
