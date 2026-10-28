@@ -2308,9 +2308,15 @@ class Inventory:
     def _food_for_sale(self, dis):
         level = self.agent.current_level()
         gold = self.agent.blstats.gold
+        def deferred(y, x):
+            # Apply route backoff before ranking. Otherwise the best-priced
+            # blocked offer suppresses every reachable alternative in buy_food.
+            key = (level.dungeon_number, level.level_number, int(y), int(x))
+            return (jf_config.BUY_FOOD_GIVEUP
+                    and self._buy_food_blocked.get(key, (0, -1))[1] > self.agent.blstats.time)
         best = None
         for y, x in zip(*(level.shop_interior & (level.item_count > 0)).nonzero()):
-            if dis[y, x] == -1:
+            if dis[y, x] == -1 or deferred(y, x):
                 continue
             for item in level.items[y, x]:
                 if item.shop_status != Item.FOR_SALE or not item.is_unambiguous():
@@ -2330,6 +2336,7 @@ class Inventory:
         bl = self.agent.blstats
         for (key, y, x), offer in self.__dict__.get('_shop_food_offers', {}).items():
             if (key != level.key() or dis[y, x] < 0 or not level.shop_interior[y, x]
+                    or deferred(y, x)
                     or int(self.agent.glyphs[y, x]) != offer['glyph']
                     or offer['context'] != (int(bl.hunger_state), int(bl.charisma))
                     or not 0 <= int(bl.time) - offer['t'] < 100):
