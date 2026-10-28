@@ -5686,11 +5686,21 @@ class GlobalLogic:
     def assessed_inventory_work(self):
         from .situation import assess_and_record
         situation = assess_and_record(self.agent, 'global_inventory_work')
-        if situation['selected_objective'] not in ('eat_carried_food', 'restore_combat_equipment'):
+        supported = ('recover_owned_floor_items', 'collect_underfoot_food',
+                     'eat_carried_food', 'restore_combat_equipment')
+        if situation['selected_objective'] not in supported:
             yield False
+        selected = (situation['selected_objective'], situation['selected_binding'])
         yield True
         situation = assess_and_record(self.agent, 'revalidate_inventory_work')
-        if situation['selected_objective'] == 'eat_carried_food':
+        if selected != (situation['selected_objective'], situation['selected_binding']):
+            return  # Return to arbitration rather than execute a stale or different plan.
+        if situation['selected_objective'] == 'recover_owned_floor_items':
+            self.agent.inventory.floor_recovery.strategy(
+                job_id=situation['selected_binding']['job_id']).run()
+        elif situation['selected_objective'] == 'collect_underfoot_food':
+            self.agent.inventory.collect_calm_underfoot_food().run()
+        elif situation['selected_objective'] == 'eat_carried_food':
             self.agent.eat_from_inventory().run()
         elif situation['selected_objective'] == 'restore_combat_equipment':
             self.agent.inventory.tool_equipment.strategy().run()
@@ -5820,8 +5830,6 @@ class GlobalLogic:
             # that never came near while Weak -> Fainting with 3 food rations in the pack (eating ranks below the
             # fight), killed fainted. Weak or worse and nothing mobile and hostile adjacent: eat what we carry first
             .preempt(self.agent, [
-                self.agent.inventory.floor_recovery.strategy(),
-                self.agent.inventory.collect_calm_underfoot_food(),
                 # (2026-10-09) REWEAR: armour in the pack goes back on outranking the fight while no mobile hostile is within
                 # 2. disc36: 5 of 6 AC-10 deaths carried unworn armour (an incubus' 'Take off your ...' on Sokoban's top
                 # level, mhitu.c mayberem); wear_best_stuff only ran inside exploration's gather_items, never in the

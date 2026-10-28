@@ -9,6 +9,20 @@ from .glyph import Hunger
 from . import jf_config
 
 
+def _food_binding(proposal):
+    if proposal is None:
+        return None
+    # Bind the collector's full public token without leaking Python/NumPy
+    # representations or repeating the entire inventory in advisor context.
+    import hashlib
+    import json
+    item, (where, text, count, hunger, inventory) = proposal
+    public_token = [list(map(int, where)), text, int(count), int(hunger),
+                    [[name, int(n)] for name, n in inventory]]
+    return dict(item_text=item.text, position=public_token[0], count=int(count),
+                public_token_sha256=hashlib.sha256(json.dumps(public_token).encode()).hexdigest())
+
+
 def assess_inventory_situation(agent):
     a, inv = agent, agent.inventory
     b = a.blstats
@@ -31,7 +45,16 @@ def assess_inventory_situation(agent):
     # interrupt routine ownership just as it did in the legacy survival layer.
     meal = (a.carried_meal_proposal() if input_ready and valid and jf_config.EAT_OVER_FIGHT
             and b.hunger_state >= Hunger.WEAK and not a._mobile_hostile_adjacent() else None)
-    if meal is not None:
+    floor = inv.floor_recovery.proposal()
+    food = inv._calm_underfoot_food()
+    # Preserve the former intervention-layer order while making the actual
+    # decision visible to every consumer. Each domain retains its own guards:
+    # e.g. floor recovery may safely reconcile under a passive floating eye.
+    if floor is not None:
+        objective, reason = 'recover_owned_floor_items', 'Resume the admitted owned-item recovery before discretionary inventory work.'
+    elif food is not None:
+        objective, reason = 'collect_underfoot_food', 'Existing calm-food policy admits one underfoot unit before other inventory work.'
+    elif meal is not None:
         objective, reason = 'eat_carried_food', 'Existing urgent-meal policy admits a carried meal before equipment preparation.'
     elif not command_ready:
         objective, reason = 'finish_current_input', 'Preserve the current command/operation before choosing new work.'
@@ -56,6 +79,14 @@ def assess_inventory_situation(agent):
                  for i in inv.items] if valid else None
     main = inv.items.main_hand if valid else None
     shield = inv.items.off_hand if valid else None
+    floor_binding = (dict(job_id=int(floor['id']),
+                          public_job=next(j for j in inv.floor_recovery.public_pending()
+                                          if j['id'] == floor['id'])) if floor is not None else None)
+    bindings = dict(recover_owned_floor_items=floor_binding,
+                    collect_underfoot_food=_food_binding(food),
+                    eat_carried_food=dict(ref=inv.items.get_letter(meal), text=meal.text,
+                                         count=int(meal.count)) if meal is not None else None,
+                    restore_combat_equipment=tool.public_pending())
     return dict(schema='public_inventory_situation_v1',
                 observation_step=int(a.step_count), turn=int(b.time),
                 hero=dict(hp=int(b.hitpoints), hpmax=int(b.max_hitpoints), hunger=int(b.hunger_state),
@@ -65,16 +96,36 @@ def assess_inventory_situation(agent):
                 visible_monsters=visible, owned_inventory=inventory,
                 equipment=dict(main_hand=main.text if main else None, shield=shield.text if shield else None),
                 unfinished_work=dict(tool=tool.public_pending(), floor=inv.floor_recovery.public_pending()),
-                considered=[dict(objective='eat_carried_food', executable=meal is not None,
+                considered=[dict(objective='recover_owned_floor_items', executable=floor is not None,
+                                 binding=floor_binding,
+                                 prerequisite='Same public level, current inventory, safe reachable owned pile; executor verifies route/capacity.',
+                                 completion='Observed owned counts restored; diagnostic physical identity is graded separately.',
+                                 deferral='Retain obligation across emergency, threat, capacity or failed route.'),
+                            dict(objective='collect_underfoot_food', executable=food is not None,
+                                 binding=bindings['collect_underfoot_food'],
+                                 prerequisite='Unchanged existing calm-food admission and feature flag.',
+                                 completion='One-unit public pickup; no claim of eating or extra lifetime food.',
+                                 deferral='Refuse stale floor binding, transaction ownership, threat or changed carried food.'),
+                            dict(objective='eat_carried_food', executable=meal is not None,
                                  item_text=meal.text if meal is not None else None,
+                                 binding=bindings['eat_carried_food'],
+                                 completion='Existing meal executor observes consumption or interruption; reassess hunger afterward.',
+                                 deferral='Refuse changed item binding or lost admission; preserve existing prayer/reserve rules.',
                                  admission='Existing EAT_OVER_FIGHT, Weak+, no adjacent mobile hostile, unchanged carried-meal policy.'),
                             dict(objective='restore_combat_equipment', executable=resume, blocked_by=blocked,
+                                 binding=bindings['restore_combat_equipment'],
+                                 completion='Reserved public gear observed equipped, or explicit supersession reconciled.',
+                                 deferral='Retain reservations during unfinished digging or unsafe/input-owned state; refuse missing bindings.',
                                  pending=bool(tool.pending)),
-                            dict(objective='continue_digging', executable=bool(command_ready and continuing_dig and not threatened)),
+                            dict(objective='continue_digging', executable=bool(command_ready and continuing_dig and not threatened),
+                                 completion='Existing dig executor observes completion or changed site; reassess equipment obligation.',
+                                 deferral='Do not restore the tool setup midway through an unfinished pit; emergencies may interrupt.'),
                             dict(objective='continue_current_milestone', executable=not blocked and not tool.pending)],
-                selected_objective=objective, reason=reason,
-                limits='Inventory-work arbitration only. Hunger is public ordinal, not exact nutrition. '
-                       'Legacy survival/exploration selection is not migrated; omitted opportunities remain unknown.')
+                selected_objective=objective, selected_binding=bindings.get(objective), reason=reason,
+                limits='Recovery, calm-food, urgent-meal and temporary-equipment intervention arbitration only. '
+                       'Candidate order preserves legacy policy; expected gameplay benefit is unproven. '
+                       'Hunger is public ordinal, not exact nutrition. Legacy survival/exploration selection '
+                       'is not migrated; omitted opportunities remain unknown.')
 
 
 def assess_and_record(agent, trigger):

@@ -222,9 +222,14 @@ class FloorRecovery:
                 try:job['last_attempt'] = self._signature()
                 except Exception:job['last_attempt'] = None
 
+    def proposal(self, job_id=None):
+        """Read-only admission, shared by assessment and bound execution."""
+        return next((j for j in self.jobs if (job_id is None or j['id'] == job_id)
+                     and self.eligible(j)), None)
+
     @Strategy.wrap
-    def strategy(self):
-        job = next((j for j in self.jobs if self.eligible(j)), None)
+    def strategy(self, job_id=None):
+        job = self.proposal(job_id)
         if job is None:
             yield False
         yield True
