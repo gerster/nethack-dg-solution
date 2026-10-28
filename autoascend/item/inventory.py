@@ -2242,6 +2242,7 @@ class Inventory:
         """Public, stationary collection; no eating or navigation authority."""
         a, b = self.agent, self.agent.blstats
         if (jf_config.CALM_FOOD_PICKUP is not True or a.in_atom_operation
+                or getattr(a, '_haiku_item_transaction', False)
                 or any(a.last_observation['misc']) or not self.items._inventory_valid
                 or self.items_below_me is None or self.letters_below_me is None
                 or a.character.prop.polymorph or a.character.prop.blind or a.character.prop.hallu

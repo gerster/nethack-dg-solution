@@ -1108,37 +1108,38 @@ class GlobalLogic:
         # TODO: move chunking to inventory.drop
         items_to_drop = items_to_drop[:self.agent.inventory.items.free_slots()]
 
-        from .item.consultation import inventory_snapshot, record_bot_receipt
-        before_public = inventory_snapshot(self.agent)
-        self.agent.log(f'ALTAR BUC-testing {len(items_to_drop)} items: {[i.text for i in items_to_drop][:6]}')
-        tested.update(key(i) for i in items_to_drop)
-        self.agent.inventory.drop(items_to_drop)
-        # (2026-10-09) take them straight back: disc75 (altar testing on) had 35 hunger deaths vs 28 without -- dropped
-        # food (a food ration, lichens) may have stayed on the altar when other strategies took over
-        if jf_config.ALTAR_PICKUP_BACK:
-            try:
-                self.agent.inventory.items.update(force=True)
-                norm = lambda t: re.sub(r'^(?:a|an|the|\d+) (?:(?:cursed|uncursed|blessed) )?', '',
-                                        re.sub(r' \(.*\)$', '', t)).split(' named ')[0]
-                texts = {norm(i.text) for i in items_to_drop}
-                # do.c:271-295 / objnam.c:1015-1024: learning water's
-                # BUC can change its displayed name to holy/unholy water.
-                # Its public appearance glyph and object class stay bound.
-                appearances = {(i.category, tuple(i.glyphs)) for i in items_to_drop
-                               if len(i.glyphs) == 1}
-                below = [i for i in self.agent.inventory.items_below_me
-                         if norm(i.text) in texts or i.category == nh.FOOD_CLASS or
-                         (i.category, tuple(i.glyphs)) in appearances]
-                if below:
-                    self.agent.inventory.pickup(below)
-                self.agent.log(f'ALTAR picked back {len(below)} of {len(items_to_drop)}: {(self.agent.message or "")[:80]!r}')
-            except (AgentPanic, AgentChangeStrategy, AgentFinished):
-                raise
-            except Exception as e:  # noqa: BLE001
-                self.agent.log(f'ALTAR pickup back failed: {type(e).__name__}: {str(e)[:80]}')
+        with self.agent.inventory_transaction():
+            from .item.consultation import inventory_snapshot, record_bot_receipt
+            before_public = inventory_snapshot(self.agent)
+            self.agent.log(f'ALTAR BUC-testing {len(items_to_drop)} items: {[i.text for i in items_to_drop][:6]}')
+            tested.update(key(i) for i in items_to_drop)
+            self.agent.inventory.drop(items_to_drop)
+            # (2026-10-09) take them straight back: disc75 (altar testing on) had 35 hunger deaths vs 28 without -- dropped
+            # food (a food ration, lichens) may have stayed on the altar when other strategies took over
+            if jf_config.ALTAR_PICKUP_BACK:
+                try:
+                    self.agent.inventory.items.update(force=True)
+                    norm = lambda t: re.sub(r'^(?:a|an|the|\d+) (?:(?:cursed|uncursed|blessed) )?', '',
+                                            re.sub(r' \(.*\)$', '', t)).split(' named ')[0]
+                    texts = {norm(i.text) for i in items_to_drop}
+                    # do.c:271-295 / objnam.c:1015-1024: learning water's
+                    # BUC can change its displayed name to holy/unholy water.
+                    # Its public appearance glyph and object class stay bound.
+                    appearances = {(i.category, tuple(i.glyphs)) for i in items_to_drop
+                                   if len(i.glyphs) == 1}
+                    below = [i for i in self.agent.inventory.items_below_me
+                             if norm(i.text) in texts or i.category == nh.FOOD_CLASS or
+                             (i.category, tuple(i.glyphs)) in appearances]
+                    if below:
+                        self.agent.inventory.pickup(below)
+                    self.agent.log(f'ALTAR picked back {len(below)} of {len(items_to_drop)}: {(self.agent.message or "")[:80]!r}')
+                except (AgentPanic, AgentChangeStrategy, AgentFinished):
+                    raise
+                except Exception as e:  # noqa: BLE001
+                    self.agent.log(f'ALTAR pickup back failed: {type(e).__name__}: {str(e)[:80]}')
 
-        self.agent.inventory.items.update(force=True)
-        record_bot_receipt(self.agent, 'altar BUC testing', before_public, self.agent.message or '')
+            self.agent.inventory.items.update(force=True)
+            record_bot_receipt(self.agent, 'altar BUC testing', before_public, self.agent.message or '')
 
     def _test_on_elbereth(self, what):
         """(2026-10-09, early_deaths.md B') TEST_ON_ELBERETH: use-tests that can leave us helpless (paralysis / sleeping

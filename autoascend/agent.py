@@ -158,6 +158,20 @@ class Agent:
             self._no_step_calls = False
 
     @contextlib.contextmanager
+    def inventory_transaction(self):
+        """Keep routine inventory automation out of an owned item sequence.
+
+        Share the advisor's existing ownership flag. Engine callbacks and
+        emergency actions remain enabled; nested ownership restores on unwind.
+        """
+        previous = getattr(self, '_haiku_item_transaction', False)
+        self._haiku_item_transaction = True
+        try:
+            yield
+        finally:
+            self._haiku_item_transaction = previous
+
+    @contextlib.contextmanager
     def atom_operation(self, allow_update=False):
         assert not self._no_step_calls
         if self.turns_in_atom_operation is not None:
