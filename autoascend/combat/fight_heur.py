@@ -266,25 +266,38 @@ def get_next_states(agent, wand, y, x, dy, dx):
             return []
         if dy == 0 or dx == 0:
             return [(y - dy, x - dx, -dy, -dx, 1.0, 1)]
-        # TODO: diagonal
+        # zap.c:4265-4290: a side corridor permits a diagonal deflection
+        # only when the square beyond it is beam-passable. Merely seeing
+        # one open side invented a path around a closed corner, hiding the
+        # actual reverse bounce into the hero. Retain reverse probability
+        # even when one or both side deflections are possible.
+        from ..glyph import SS
+        from ..level import Level
         side1 = (y, x - dx)
         side2 = (y - dy, x)
-        side1_wall = not inside(agent, *side1) or not agent.current_level().walkable[side1]
-        side2_wall = not inside(agent, *side2) or not agent.current_level().walkable[side2]
-        dy1, dx1 = side2[0] - side1[0], side2[1] - side1[1]
-        dy2, dx2 = side1[0] - side2[0], side1[1] - side2[1]
-        if side1_wall and side2_wall:
+        level = agent.current_level()
+        room = ({SS.S_room, SS.S_darkroom, SS.S_grave, SS.S_throne,
+                 SS.S_ice, SS.S_vodbridge, SS.S_hodbridge, SS.S_air, SS.S_cloud} |
+                G.STAIR_UP | G.STAIR_DOWN |
+                G.ALTAR | G.FOUNTAIN | G.SINK)
+        def open_side(side, beyond):
+            return (inside(agent, *side) and level.walkable[side] and
+                    (level.objects[side] in room or
+                     inside(agent, *beyond) and level.walkable[beyond]))
+        directions = []
+        if open_side(side1, (y + dy, x - dx)):
+            directions.append((dy, -dx))
+        if open_side(side2, (y - dy, x + dx)):
+            directions.append((-dy, dx))
+        if not directions:
             return [(y - dy, x - dx, -dy, -dx, 1.0, 1)]
-        elif not side1_wall and not side2_wall:
-            return [(y - dy, x - dx, -dy, -dx, 1 / 20, 1),
-                    (y + dy1, x + dx1, dy1, dx1, 19 / 40, 1),
-                    (y + dy2, x + dx2, dy2, dx2, 19 / 40, 1)]
-        elif side1_wall:
-            return [(y + dy1, x + dx1, dy1, dx1, 1.0, 1)]
-        elif side2_wall:
-            return [(y + dy2, x + dx2, dy2, dx2, 1.0, 1)]
-        else:
-            assert 0
+        terrain = level.objects[y, x] if inside(agent, y, x) else -1
+        bchance = (10 if terrain < 0 or terrain in G.STONE else
+                   20 if level.dungeon_number == Level.GNOMISH_MINES and terrain in G.WALL else 75)
+        reverse = 1 / bchance
+        return ([(y - dy, x - dx, -dy, -dx, reverse, 1)] +
+                [(y + ddy, x + ddx, ddy, ddx, (1 - reverse) / len(directions), 1)
+                 for ddy, ddx in directions])
     return [(y + dy, x + dx, dy, dx, 1.0, 0)]
 
 
@@ -293,32 +306,33 @@ def _simulate_wand_path(agent, wand, monsters, y, x, dy, dx, range_left, hit_tar
         return
 
     for y, x, dy, dx, next_prob, range_penalty in get_next_states(agent, wand, y, x, dy, dx):
-        range_left -= range_penalty
+        branch_range = range_left - range_penalty
         monster = [m for m in monsters if m[1] == y and m[2] == x]
         if monster:
             assert len(monster) == 1
             monster = monster[0]
             # Immediate bhit bolts lose three additional range on a monster;
             # rays use the existing two-point estimate (zap.c:3406).
-            range_left -= 2 if wand.is_ray_wand() else 3
+            branch_range -= 2 if wand.is_ray_wand() else 3
         elif inside(agent, y, x) and agent.glyphs[y, x] in G.PETS:
             monster = 'pet'
             # For each monster hit, range decreases by 2.
-            range_left -= 2
+            branch_range -= 2
         elif inside(agent, y, x) and agent.glyphs[y, x] in G.MONS and (y, x) != (agent.blstats.y, agent.blstats.x):
             # a monster that isn't a known hostile: a peaceful (a lightning bolt at a wraith hit a watch
             # captain and the Watch killed the XL10)
             monster = 'peaceful'
-            range_left -= 2
+            branch_range -= 2
         elif agent.blstats.y == y and agent.blstats.x == x:
             monster = 'self'
-            range_left -= 2
+            branch_range -= 2
         else:
             monster = None
 
         hit_targets[(y, x, monster)] += probability * next_prob
 
-        _simulate_wand_path(agent, wand, monsters, y, x, dy, dx, range_left - 1, hit_targets, 1.0)
+        _simulate_wand_path(agent, wand, monsters, y, x, dy, dx, branch_range - 1,
+                            hit_targets, probability * next_prob)
 
 
 def simulate_wand_path(agent, wand, monsters, dy, dx):
