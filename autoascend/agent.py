@@ -2402,7 +2402,8 @@ class Agent:
                       A.CompassDirection.E: (0, 1), A.CompassDirection.W: (0, -1),
                       A.CompassDirection.NE: (-1, 1), A.CompassDirection.NW: (-1, -1),
                       A.CompassDirection.SE: (1, 1), A.CompassDirection.SW: (1, -1)}
-        if action not in directions or getattr(self, 'blstats', None) is None:
+        if (getattr(self, '_farlook_cursor_active', False)
+                or action not in directions or getattr(self, 'blstats', None) is None):
             return None
         obs = getattr(self, '_observation', None)
         if obs is None or (any(obs['misc']) and not getattr(self, '_eye_attack_command', False)):
@@ -3829,6 +3830,10 @@ class Agent:
         text = ''
         with self.atom_operation():
             self.step(A.Command.GLANCE)
+            top = bytes(self.last_observation['tty_chars'][0]).decode('latin1')
+            if 'Pick an object' not in top:
+                self.step(A.Command.ESC)
+                return ''
             ok = False
             try:
                 for _ in range(120):
@@ -3837,7 +3842,15 @@ class Agent:
                         ok = True
                         break
                     dy, dx = int(np.sign(y - py)), int(np.sign(x - px))
-                    self.direction(self.calc_direction(py, px, py + dy, px + dx))
+                    # Cursor directions are not hero movement. Keep the eye-melee
+                    # veto for actual commands, not NetHack's look interface.
+                    self._farlook_cursor_active = True
+                    try:
+                        self.direction(self.calc_direction(py, px, py + dy, px + dx))
+                    finally:
+                        self._farlook_cursor_active = False
+                    if self.cursor_pos == (py, px):
+                        break  # Refused cursor move: never repeat keys at command input.
                 if ok:
                     self.direction('.')
                     text = ' '.join(filter(None, [self.single_message or '', self.message or '']))[:200]
