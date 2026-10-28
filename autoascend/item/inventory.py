@@ -3030,6 +3030,12 @@ class Inventory:
         if jf_config.BUY_FOOD_GIVEUP and self._buy_food_blocked.get(key, (0, -1))[1] > bl.time:
             yield False
         yield True
+        if jf_config.BUY_FOOD_GIVEUP:
+            deferred = [(int(k[2]), int(k[3])) for k, (_, until) in self._buy_food_blocked.items()
+                        if k[:2] == level.key() and until > bl.time]
+            if deferred:
+                agent.log(f'SHOP food alternative target={(int(y), int(x))} '
+                          f'route_backoffs={sorted(deferred)}')
         if (bl.y, bl.x) != (y, x):
             # walk there and buy in one go (between every(3) turns check_items walked us off the square again)
             try:
