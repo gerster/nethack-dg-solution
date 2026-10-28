@@ -70,6 +70,11 @@ def _select_system(base, packet):
                             'wield/put_on known noncursed main-pack equipment')
         base += '\n'+Path(__file__).with_name('item_id_shared_armor_profile.txt').read_text()
         profile += '+shared_public_armor_policy_v1'
+        if jf_config.NONCURSED_MODEST_ARMOR is True:
+            base = base.replace('A nominal one-AC improvement alone is insufficient for an uncertain replacement with no new protection.',
+                                'A nominal one-AC improvement alone is insufficient for an unknown-BUC replacement with no new protection.')
+            base += '\n'+Path(__file__).with_name('item_id_noncursed_modest_armor_profile.txt').read_text()
+            profile += '+noncursed_modest_armor_v1'
     if jf_config.ITEM_ID_SHOP_FOOD_TRADE is True and any(isinstance(a,dict)
             and a.get('action')in ('quote_food_for_trade','sell_for_food','buy_food')for a in actions.values()):
         base=base+'\n'+_FOOD_TRADE

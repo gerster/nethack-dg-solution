@@ -129,8 +129,13 @@ def assess(agent, item, incumbent=None):
     benefit = mc_after_min > mc_before or new_property or physical_gain or wear_identification
     if incumbent and incumbent.modifier is None and uncertain and not benefit:
         return refuse('uncertain armour swap needs known current enchantment')
-    if uncertain and old_ac-new_ac < 2 and not benefit:
-        return refuse('uncertain armour swap lacks 2 AC or a new MC/property benefit')
+    # do_wear.c:1547-1585: curse prevents removal, not unknown enchantment.
+    # A noncursed plain candidate may still roll worse AC; observe/reassess.
+    modest_noncursed = (jf_config.NONCURSED_MODEST_ARMOR is True and noncursed
+                        and item.is_unambiguous() and not item.object.mgc)
+    minimum_gain = 1 if modest_noncursed else 2
+    if uncertain and old_ac-new_ac < minimum_gain and not benefit:
+        return refuse(f'uncertain armour swap lacks {minimum_gain} AC or a new MC/property benefit')
     if not uncertain and new_ac >= old_ac and not benefit:
         return refuse('armor has no marginal AC/MC/property benefit over current or empty slot')
     if agent.blstats.carrying_capacity == 0 and new_ac > old_ac and not benefit:
