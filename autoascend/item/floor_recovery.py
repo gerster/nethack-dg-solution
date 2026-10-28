@@ -27,13 +27,21 @@ class FloorRecovery:
     def _rows(self):
         a = self.agent
         rows = []
-        for ref, raw, glyph in zip(a.last_observation['inv_letters'],
-                                  a.last_observation['inv_strs'],
-                                  a.last_observation['inv_glyphs']):
+        for ref, raw, glyph, category in zip(a.last_observation['inv_letters'],
+                                            a.last_observation['inv_strs'],
+                                            a.last_observation['inv_glyphs'],
+                                            a.last_observation['inv_oclasses']):
             if not int(ref) or int(ref) == ord('$'):
                 continue
             text = bytes(raw).split(b'\0')[0].decode('latin1')
-            item = a.inventory.item_manager.get_item_from_text(text, glyph=int(glyph), position=None)
+            # Port InventoryItems.update's public parser boundary: corpse and
+            # statue display glyphs encode species, not normal object types
+            # (NetHack3.6.7 display.h:318-335). Keep the raw display glyph for
+            # recovery matching, but parse text with its observed category.
+            parser_glyph = (None if nh.glyph_is_body(glyph) or nh.glyph_is_statue(glyph)
+                            else int(glyph))
+            item = a.inventory.item_manager.get_item_from_text(
+                text, category=int(category), glyph=parser_glyph, position=None)
             rows.append((int(glyph), item))
         return rows
 
