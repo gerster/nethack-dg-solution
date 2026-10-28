@@ -2214,6 +2214,30 @@ class Inventory:
         # monst.c:1297-1300 gives a lichen 200, although its object type is corpse.
         return self.agent.carried_food_nutrition()
 
+    def _food_shop_busy(self):
+        """Public threats to a non-melee food purchase or tool-stash sequence.
+
+        Port the existing meal-equipment floating-eye boundary. NetHack3.6.7
+        monst.c:308-313 gives the eye only AT_NONE passive paralysis; looking,
+        walking around it, paying and picking up food do not melee it. Keep
+        every other hostile conservative, including unknown/hallucinated foes.
+        """
+        a = self.agent
+        monsters = a.get_visible_monsters()
+        if not jf_config.BUY_FOOD_PEACEFUL_OK:
+            return bool(monsters)
+        b = a.blstats
+        for m in monsters:
+            if (max(abs(m[1] - b.y), abs(m[2] - b.x)) > 6
+                    or a.monster_tracker.peaceful_monster_mask[m[1], m[2]]):
+                continue
+            if (jf_config.FOOD_SHOP_PASSIVE_EYE is True
+                    and not a.character.prop.hallu and not a.character.prop.blind
+                    and m[3].mname == 'floating eye'):
+                continue
+            return True
+        return False
+
     def _look_at_shop_food(self, y, x):
         agent = self.agent
         level = agent.current_level()
@@ -2968,16 +2992,7 @@ class Inventory:
             yield True
             self.pay_or_drop_unpaid()
             return
-        if jf_config.BUY_FOOD_PEACEFUL_OK:
-            # (2026-09-30) only hostiles nearby stop a purchase: Minetown always shows peacefuls (watchmen, gnomes, the
-            # shopkeeper himself), so 'any monster visible' meant the bot never bought food there (dev84: 0 purchases,
-            # prayer every ~1600 turns was its food supply, faint deaths)
-            bl_ = agent.blstats
-            busy = any(max(abs(m[1] - bl_.y), abs(m[2] - bl_.x)) <= 6 and
-                       not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
-                       for m in agent.get_visible_monsters())
-        else:
-            busy = bool(agent.get_visible_monsters())
+        busy = self._food_shop_busy()
         if self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or agent._carries_digging_tool() or busy:
             _trace('enough food' if self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL else
                    'carrying a digging tool' if agent._carries_digging_tool() else 'hostile near')
@@ -3030,6 +3045,13 @@ class Inventory:
         if jf_config.BUY_FOOD_GIVEUP and self._buy_food_blocked.get(key, (0, -1))[1] > bl.time:
             yield False
         yield True
+        if jf_config.FOOD_SHOP_PASSIVE_EYE is True:
+            eyes = [(int(m[1]), int(m[2])) for m in agent.get_visible_monsters()
+                    if m[3].mname == 'floating eye'
+                    and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6
+                    and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+            if eyes:
+                agent.log(f'SHOP food passive-eye target={(int(y), int(x))} eyes={sorted(eyes)}')
         if jf_config.BUY_FOOD_GIVEUP:
             deferred = [(int(k[2]), int(k[3])) for k, (_, until) in self._buy_food_blocked.items()
                         if k[:2] == level.key() and until > bl.time]
@@ -3073,9 +3095,7 @@ class Inventory:
         if bl.gold < 30 or bl.hunger_state >= Hunger.WEAK or not level.refused_doors or \
                 level.dig_tool_refused is None or bl.time - level.dig_tool_refused > 5000 or \
                 self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or \
-                (any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6 and
-                     not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]] for m in agent.get_visible_monsters())
-                 if jf_config.BUY_FOOD_PEACEFUL_OK else agent.get_visible_monsters()) or \
+                self._food_shop_busy() or \
                 getattr(level, 'dig_stash_done', False) or \
                 level.key() in self.__dict__.get('_stash_failed_levels', ()):
             return None
