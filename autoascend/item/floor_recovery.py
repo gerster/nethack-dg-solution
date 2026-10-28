@@ -109,7 +109,7 @@ class FloorRecovery:
 
     def public_pending(self):
         return [dict(id=j['id'], operation=j['kind'], phase=j['phase'],
-                     level=list(j['level']), position=list(j['position']),
+                     level=[int(v) for v in j['level']], position=[int(v) for v in j['position']],
                      items=[dict(text=j['profiles'][i]['text'], units=n)
                             for i, n in j['remaining'].items() if n],
                      reason=j.get('reason')) for j in self.jobs if self.pending(j)]
