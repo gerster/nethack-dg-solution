@@ -2404,15 +2404,57 @@ class Inventory:
                 best = (score, int(y), int(x), item.object.name, unit)
         return best
 
+    def _food_shop_survey_target(self, dis, purchase):
+        """Inspect a visible better meal before spending a limited food budget.
+
+        pager.c:224-252 withholds prices for unexamined distant stock. Reuse
+        the existing bounded shop inspection executor, not a guessed price.
+        """
+        a, level = self.agent, self.agent.current_level()
+        if (jf_config.FOOD_SHOP_PREPARE_MEAL is not True or purchase is None
+                or self.carried_nutrition() >= 1500 or a.blstats.gold < 20
+                or a.character.prop.blind or a.character.prop.hallu
+                or not level.shop[a.blstats.y, a.blstats.x]):
+            return None
+        current_nutrition = self.BUY_FOOD_NUTRITION.get(purchase[3], 0)
+        looked = level.__dict__.get('shop_food_looked', set())
+        if len(looked) >= 30:
+            return None
+        meals = ('food ration', 'cram ration', 'lembas wafer', 'K-ration', 'C-ration')
+        candidates = []
+        for y, x in zip(*level.shop_interior.nonzero()):
+            glyph = int(a.glyphs[y, x])
+            if (glyph not in G.NORMAL_OBJECTS or dis[y, x] < 0
+                    or max(abs(y-a.blstats.y), abs(x-a.blstats.x)) > 6
+                    or int(level.shop_type[y, x]) not in self._FOOD_SHOPS
+                    or (y, x) in looked
+                    or level.__dict__.get('shop_food_retry_after', {}).get((y, x), -1) > a.blstats.time):
+                continue
+            name = nh.OBJ_NAME(nh.objclass(nh.glyph_to_obj(glyph)))
+            if name not in meals or self.BUY_FOOD_NUTRITION[name] <= current_nutrition:
+                continue
+            offer = self.__dict__.get('_shop_food_offers', {}).get((level.key(), int(y), int(x)))
+            if (offer is not None and offer['glyph'] == glyph
+                    and offer['context'] == (int(a.blstats.hunger_state), int(a.blstats.charisma))
+                    and 0 <= int(a.blstats.time)-offer['t'] < 100):
+                continue  # A current actual quote already participates in ranking.
+            if any(i.price and i.glyphs and glyph in i.glyphs for i in (level.items[y, x] or [])):
+                continue
+            candidates.append((int(dis[y, x]), int(y), int(x)))
+        return min(candidates)[1:] if candidates else None
+
     def _unvisited_shop_food_target(self, dis):
-        """Select an adjacent visible food appearance without probing the UI."""
+        """Select public food to quote before spending the shopping budget."""
         a = self.agent
         bl, level = a.blstats, a.current_level()
+        planning = jf_config.FOOD_SHOP_PREPARE_MEAL is True
+        # Public price lookup is safe from the known entrance/checkout strip;
+        # requiring interior membership spends the budget before looking.
+        origin = level.shop if planning else level.shop_interior
         if (a.character.prop.blind or a.character.prop.hallu
-                or not level.shop_interior[bl.y, bl.x]):
+                or not origin[bl.y, bl.x]):
             return None
         attempts = self.__dict__.get('_shop_food_offer_attempts', {})
-        planning = jf_config.FOOD_SHOP_PREPARE_MEAL is True
         if planning:
             # Same-shop public far-look quotes also work beyond adjacency
             # (pager.c:224-252). Inspect the local visible stock before spending
@@ -2444,10 +2486,12 @@ class Inventory:
         """Bind a public top-item quote; never walk or fill the pile cache."""
         a, level = self.agent, self.agent.current_level()
         y, x, glyph, key = target
-        radius = 6 if jf_config.FOOD_SHOP_PREPARE_MEAL is True else 1
+        planning = jf_config.FOOD_SHOP_PREPARE_MEAL is True
+        radius = 6 if planning else 1
+        origin = level.shop if planning else level.shop_interior
         if (level.key() != key[0] or max(abs(y - a.blstats.y), abs(x - a.blstats.x)) > radius
                 or a.character.prop.blind or a.character.prop.hallu
-                or not level.shop_interior[a.blstats.y, a.blstats.x]
+                or not origin[a.blstats.y, a.blstats.x]
                 or not level.shop_interior[y, x] or int(a.glyphs[y, x]) != glyph):
             return False
         self.__dict__.setdefault('_shop_food_offer_attempts', {})[key] = int(a.blstats.time)
@@ -3051,6 +3095,19 @@ class Inventory:
                 self._inspect_shop_food_offer(discovery)
                 return
         target = self._food_for_sale(dis)
+        if jf_config.FOOD_SHOP_PREPARE_MEAL is True and jf_config.SHOP_FOOD_LOOK:
+            survey = self._food_shop_survey_target(dis, target)
+            if survey is not None:
+                yield True
+                # Rebind route, public identity and current value after yielding.
+                if agent.current_level() is not level or self._food_shop_busy():
+                    return
+                fresh = agent.bfs()
+                if self._food_shop_survey_target(fresh, self._food_for_sale(fresh)) != survey:
+                    return
+                agent.log(f'SHOP food survey before purchase target={survey}')
+                self._look_at_shop_food(*survey)
+                return
         if target is None:
             refresh = self._food_quote_refresh_target(dis)
             if refresh is not None:
