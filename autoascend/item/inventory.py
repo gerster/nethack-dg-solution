@@ -2238,6 +2238,60 @@ class Inventory:
             return True
         return False
 
+    def _calm_underfoot_food(self):
+        """Public, stationary collection; no eating or navigation authority."""
+        a, b = self.agent, self.agent.blstats
+        if (jf_config.CALM_FOOD_PICKUP is not True or a.in_atom_operation
+                or any(a.last_observation['misc']) or not self.items._inventory_valid
+                or self.items_below_me is None or self.letters_below_me is None
+                or a.character.prop.polymorph or a.character.prop.blind or a.character.prop.hallu
+                or b.hunger_state >= Hunger.FAINTING or b.carrying_capacity != 0
+                or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV
+                or self.items.free_slots() <= 0 or self.carried_nutrition() > 0
+                or a.current_level().shop[b.y, b.x]
+                or self.unreachable_items_until.get(self._here(), -1) > b.time):
+            return None
+        from ..command_protocol import at_command_boundary
+        if not at_command_boundary(a):
+            return None  # Includes unflagged look/travel cursors.
+        # Only positively known passive eyes may remain nearby. Slow mimics,
+        # lichens and unknown species are not made safe by low movement speed.
+        if any(max(abs(m[1]-b.y), abs(m[2]-b.x)) <= 6
+               and not a.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+               and m[3].mname != 'floating eye' for m in a.get_visible_monsters()):
+            return None
+        from .hunger import STAPLES
+        meals = STAPLES | {'tripe ration'}
+        candidates = [i for i in self.items_below_me
+                      if i.category == nh.FOOD_CLASS and i.is_unambiguous()
+                      and i.object.name in meals and i.status != Item.CURSED
+                      and i.shop_status == Item.NOT_SHOP and 'rotten' not in i.text
+                      and not self.dropped_here(i)
+                      and self.items.total_weight + i.unit_weight() <= a.character.carrying_capacity]
+        if not candidates:
+            return None
+        item = max(candidates, key=lambda i: i.nutrition_per_weight())
+        token = (self._here(), item.text, item.count, int(b.hunger_state),
+                 tuple((i.text, i.count) for i in self.items))
+        if token in self.__dict__.get('_calm_food_attempts', set()):
+            return None
+        return item, token
+
+    @Strategy.wrap
+    def collect_calm_underfoot_food(self):
+        proposal = self._calm_underfoot_food()
+        if proposal is None:
+            yield False
+        yield True
+        if self._calm_underfoot_food() != proposal:
+            return
+        item, token = proposal
+        self.__dict__.setdefault('_calm_food_attempts', set()).add(token)
+        self.agent.log(f'FOOD collect underfoot before discretionary activity: {item.text!r}')
+        # pickup.c:505-506,575-583: bind a single unit, never transiently lift
+        # a large stack. The ordinary collector still owns general pack policy.
+        self.pickup([item], [1])
+
     def _food_shop_preparation_meal(self):
         """One owned, known-safe meal before an already selected purchase.
 

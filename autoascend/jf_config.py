@@ -516,6 +516,7 @@ BUY_FOOD_PEACEFUL_OK = True   # (2026-09-30) peaceful monsters in view (Minetown
 SHOP_FOOD_LOOK = True   # (2026-09-30) walk onto unpriced food in food-selling shops to learn prices (then buy_food buys)
 SELL_FOR_FOOD = True   # (2026-09-30) in a general store/deli with < 60 gold and < 800 food: sell a spare weapon/armor for food money
 FAINT_GUARD_FIGHT_XL = 0   # (2026-09-30, A/B) Weak (not fainting) at XL >= this and 70%+ HP: fight monsters of difficulty <= XL-3 instead of hiding
+CALM_FOOD_PICKUP = False  # Collect one owned underfoot meal before discretionary movement when the pack has no food.
 EAT_OVER_FIGHT = True   # (2026-09-30) Weak+ with no mobile hostile adjacent: eating from the pack outranks the fight strategy
 ELBERETH_RETRY_CAP = True   # (2026-09-30) 2 failed Elbereth tries on one square under attack within 10 turns: no more there for 20 turns
 SOKO_NAV_RECOVER = True   # (2026-09-30) the Sokoban route takes no stairs below 60% HP or within 100 turns of a retreat
