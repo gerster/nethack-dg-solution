@@ -2172,6 +2172,30 @@ class Inventory:
         box.content.reset()
         return True
 
+    def _rebind_unlocked_floor_container(self, box, origin):
+        """Reobserve the same single public floor box after APPLY invalidates it.
+
+        lock.c:380-445; pickup.c:2534-2538: unlocking and looting are
+        separate commands. A positional container_id is not physical identity.
+        """
+        if self._here() != origin:
+            return None
+        self.get_items_below_me()
+        if self._here() != origin:
+            return None
+        candidates = [i for i in self.items_below_me or []
+                      if i.is_container() or i.is_possible_container()]
+        if len(candidates) != 1:
+            return None
+        fresh = candidates[0]
+        # The successful unlock may change the displayed lock adjective.
+        public_text = lambda i: re.sub(r'^(?:a|an) ', '', re.sub(r'\b(?:un)?locked ', '', i.text))
+        if (fresh.container_id != box.container_id or public_text(fresh) != public_text(box)
+                or set(fresh.glyphs) != set(box.glyphs)
+                or {o.name for o in fresh.objs} != {o.name for o in box.objs}):
+            return None
+        return fresh
+
     @utils.debug_log('inventory.check_containers')
     @Strategy.wrap
     def check_containers(self):
@@ -2216,13 +2240,22 @@ class Inventory:
                         raise AgentPanic('triggered trap while looting')
                     if item not in self.agent.inventory.items_below_me:
                         continue
-                if locked and not self._unlock_known_container(item):
-                    continue
+                if locked:
+                    origin = self._here()
+                    if not self._unlock_known_container(item):
+                        continue
+                    item = self._rebind_unlocked_floor_container(item, origin)
+                    if item is None:
+                        continue
                 self.check_container_content(item)
                 # The first inspection can discover the lock. Reuse the same
                 # trap-checked floor box, then read actual contents only on success.
-                if item.content is not None and item.content.locked and self._unlock_known_container(item):
-                    self.check_container_content(item)
+                if item.content is not None and item.content.locked:
+                    origin = self._here()
+                    if self._unlock_known_container(item):
+                        item = self._rebind_unlocked_floor_container(item, origin)
+                        if item is not None:
+                            self.check_container_content(item)
 
     # jf: buying food. AutoAscend never shopped, but a hunger prayer costs the prayer an HP emergency needs
     # (33 of 37 tour deaths came under 1000 turns after the last prayer; 14 of them fainting) and fails
