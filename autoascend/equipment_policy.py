@@ -143,6 +143,15 @@ def assess(agent, item, incumbent=None):
     return result
 
 
+def blocked_by_cursed_armor(agent, item):
+    """Public transition refusal, not a judgment that a future spare is useless."""
+    return assess(agent, item)['refusal'] in (
+        'slot holds cursed armor',
+        'a cursed cloak is worn over it',
+        'a cursed suit is worn over it',
+    )
+
+
 def select_armorset(inventory, candidates):
     """Conservative deterministic choice from the same permitted transitions.
 

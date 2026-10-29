@@ -150,6 +150,7 @@ class ItemPriority(ItemPriorityBase):
                         continue
                     add_item(item)
 
+        blocked_armor = []
         for allow_unknown_status in [False, True]:
             item = self.agent.inventory.get_best_melee_weapon(items=forced_items + items,
                                                               allow_unknown_status=allow_unknown_status)
@@ -168,6 +169,15 @@ class ItemPriority(ItemPriorityBase):
             for item in self.agent.inventory.get_best_armorset(items=forced_items + items,
                                                                allow_unknown_status=allow_unknown_status):
                 if item is not None and not (no_shield and getattr(item.objs[0], 'sub', None) == O.ARM_SHIELD):
+                    if jf_config.PACK_DEFER_BLOCKED_ARMOR and not item.equipped:
+                        from .equipment_policy import blocked_by_cursed_armor
+                        if blocked_by_cursed_armor(self.agent, item):
+                            # do_wear.c:2371-2384,2467-2495: known cursed
+                            # incumbents/layers prevent this transition. Later
+                            # ordinary allocations may still retain the spare.
+                            if item not in blocked_armor:
+                                blocked_armor.append(item)
+                            continue
                     add_item(item)
 
         # the dive digs down with a pick-axe: keep one (the tour drops them for lighter loot)
@@ -297,6 +307,9 @@ class ItemPriority(ItemPriorityBase):
                 self.agent.log('PACK deferred surplus goal gear until after food: ' +
                                '; '.join(i.text for i in deferred_gear))
                 self.agent._duplicate_goal_logged = True
+
+        for item in blocked_armor:
+            add_item(item)  # future spare, after strategic resources and food
 
         if self._take_sacrificial_corpses:
             for item in filter(self.agent.global_logic.can_sacrify, items):
