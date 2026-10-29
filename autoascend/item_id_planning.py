@@ -82,7 +82,7 @@ class InventoryPlanningMemory:
                                      comparison='missing' if now is None else
                                      'unchanged' if _same_public_facts(now, before)
                                      else 'changed_or_replaced'))
-        return dict(plan=deepcopy(self.plan), watched_public_comparisons=comparisons,
+        result = dict(plan=deepcopy(self.plan), watched_public_comparisons=comparisons,
                     recent_events=deepcopy(self.events),
                     durable_history=pack_history(self.ledger),
                     limits='Durable events retain this game\'s observed planning history; '
@@ -91,6 +91,10 @@ class InventoryPlanningMemory:
                     'Changed/missing refs may mean replacement, relabeling, consumption or knowledge gain; '
                     'reassess using current public inventory. No queued action runs automatically. '
                     'Goal completion is not inferred from a successful step.')
+        from .item_id_plan_contract import enabled, progress_context
+        if enabled() and self.agent is not None:
+            result['execution_progress'] = progress_context(self.agent)
+        return result
 
     def accept(self, decision, packet):
         if packet.get('plan_ack_contract') == 'retain_revise_clear_v1':

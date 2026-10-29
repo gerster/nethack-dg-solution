@@ -282,6 +282,10 @@ def _select_system(base, packet):
 
 def select_system(base, packet):
     system,profile=_select_system(base,packet)
+    if packet.get('inventory_plan_contract', {}).get('schema') == 'shared_public_inventory_plans_v1':
+        from .item_id_plan_contract import PROFILE
+        system += '\n' + PROFILE
+        profile += '+shared_inventory_plans_v1'
     if jf_config.ITEM_ID_PROVIDER=='deepseek':
         suffix='broker_bound_reply_v2'
         profile=suffix if profile=='base'else profile+'+'+suffix

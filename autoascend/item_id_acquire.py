@@ -44,6 +44,8 @@ def execute(a, plan, executor):
     def receipt(stage, **kw):
         a.log('ITEM_ID chain ' + json.dumps(dict(stage=stage, plan=plan,
                                                step=int(a.step_count), **kw), sort_keys=True))
+        from .item_id_plan_contract import record_progress
+        record_progress(a, plan, stage, **kw)
     receipt('acquire_start', target_before=before, gold_before=gold)
     purchase = a.inventory.buy_identify()
     if not purchase.check_condition():
@@ -91,6 +93,8 @@ def quote_identify(a, plan, executor):
     def receipt(stage, **kw):
         a.log('ITEM_ID chain ' + json.dumps(dict(stage=stage, plan=plan,
                                                step=int(a.step_count), **kw), sort_keys=True))
+        from .item_id_plan_contract import record_progress
+        record_progress(a, plan, stage, **kw)
     quote = {k: plan[k] for k in ('y', 'x', 'glyph')}
     quote['action'] = 'quote_shop_item'
     receipt('quote_start')

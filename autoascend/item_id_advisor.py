@@ -264,6 +264,8 @@ class ItemIDAdvisor:
         enrich(packet, public_normal_race=normal_race_name(a.character))
         from .equipment_policy import enrich_packet
         enrich_packet(a, packet)
+        from .item_id_plan_contract import enrich as enrich_plan_contract
+        enrich_plan_contract(packet)
         trace['outcome']='scheduling_blocked' if trace['schedule_blocks'] else 'ready'
         trace['snapshot_id']=packet['snapshot_id']
         return {'packet':packet,'signature':signature}
@@ -525,10 +527,15 @@ class ItemIDAdvisor:
             before_action(a,plan)
         horn_before=horn.attributes(a) if bound_horn else None
         information_before=facts(a)
+        from .item_id_plan_contract import record_progress
+        record_progress(a, plan, 'selected', request_snapshot=p['snapshot_id'])
         # A refused purchase may still discover a changed public stock price.
         # Retain that information without treating the acquisition as completed.
+        from .item_id_plan_contract import enabled as shared_plan_contract
         quote_key = ((a.current_level().key(), plan['y'], plan['x'])
-                     if plan['action'] == 'buy_identify_target' else None)
+                     if plan['action'] == 'buy_identify_target' or
+                     (shared_plan_contract() and plan['action'] in
+                      ('quote_identify_target', 'quote_shop_item')) else None)
         quote_before = deepcopy(a.inventory.__dict__.get('_shop_quotes', {}).get(quote_key))
         identify_before = self._identify_stock()
         native_before=a.step_count
@@ -577,10 +584,8 @@ class ItemIDAdvisor:
                                                    and information_before != information_after)
             if quote_key is not None:
                 quote_after = a.inventory.__dict__.get('_shop_quotes', {}).get(quote_key)
-                def evidence(receipt):
-                    return ({k: v for k, v in receipt.items() if k != 'turn'}
-                            if receipt is not None else None)
-                self._public_item_facts_changed |= evidence(quote_before) != evidence(quote_after)
+                from .item_id_plan_contract import quote_evidence
+                self._public_item_facts_changed |= quote_evidence(quote_before) != quote_evidence(quote_after)
             if jf_config.ITEM_ID_PERSISTENT_PLANS:
                 self.plan_replan = self.planning_memory.outcome(plan,information_before,information_after,did,
                     **({'effect_before':horn_before,'effect_after':horn.attributes(a)}if bound_horn else {}))
@@ -618,6 +623,9 @@ class ItemIDAdvisor:
                 before=next((f for f in information_before if f['ref']==ref),None)
                 after=next((f for f in information_after if f['ref']==ref),None)
                 scope={'information_scope':'carried' if before and after and before!=after else 'ground'}
+            record_progress(a, plan, 'step_returned', executor_reported=did,
+                            public_inventory_changed=information_before != information_after,
+                            information_scope=scope.get('information_scope'))
             a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':([outcome]if (bound_grease or trade or ground_pickup or bound_charge) and outcome else [])if local else [o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
             return did
         except Exception as exc:
@@ -645,6 +653,7 @@ class ItemIDAdvisor:
                     count_requested=plan['count'],count_observed=None,
                     verified_inventory_result=None,t=int(a.blstats.time))])[-4:]
             a.log('ITEM_ID execution interrupted '+type(exc).__name__)
+            record_progress(a, plan, 'interrupted', error_type=type(exc).__name__)
             raise
         finally:
             if jf_config.ITEM_ID_PERSISTENT_PLANS:

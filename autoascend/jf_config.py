@@ -934,6 +934,8 @@ ITEM_ID_KNOWLEDGE_VERSION = 'improved_v1'  # same-bot knowledge/context ablation
 ITEM_ID_PERSISTENT_PLANS = False
 ITEM_ID_FOOD_DETECTION = False  # opt-in planner-selected known-noncursed detection reads
 
+ITEM_ID_SHARED_PLAN_CONTRACT = False  # opt-in shared plan alternatives and public execution progress
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

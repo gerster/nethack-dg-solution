@@ -87,6 +87,10 @@ def assess_inventory_situation(agent):
                     eat_carried_food=dict(ref=inv.items.get_letter(meal), text=meal.text,
                                          count=int(meal.count)) if meal is not None else None,
                     restore_combat_equipment=tool.public_pending())
+    unfinished = dict(tool=tool.public_pending(), floor=inv.floor_recovery.public_pending())
+    from .item_id_plan_contract import enabled, progress_context
+    if enabled():
+        unfinished['advisor_execution'] = progress_context(a)['last_observation']
     return dict(schema='public_inventory_situation_v1',
                 observation_step=int(a.step_count), turn=int(b.time),
                 hero=dict(hp=int(b.hitpoints), hpmax=int(b.max_hitpoints), hunger=int(b.hunger_state),
@@ -95,7 +99,7 @@ def assess_inventory_situation(agent):
                 command_ready=command_ready, inventory_current=valid,
                 visible_monsters=visible, owned_inventory=inventory,
                 equipment=dict(main_hand=main.text if main else None, shield=shield.text if shield else None),
-                unfinished_work=dict(tool=tool.public_pending(), floor=inv.floor_recovery.public_pending()),
+                unfinished_work=unfinished,
                 considered=[dict(objective='recover_owned_floor_items', executable=floor is not None,
                                  binding=floor_binding,
                                  prerequisite='Same public level, current inventory, safe reachable owned pile; executor verifies route/capacity.',
