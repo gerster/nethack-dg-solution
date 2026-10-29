@@ -71,5 +71,16 @@ def enrich(packet):
             'replacement_enchantment': replacement.get('enchantment'),
             'armor_only_mc_range_before': before_mc,
             'armor_only_mc_range_after_success': after_mc,
+            # mhitu.c:963-978,1053-1096 gates selected contact effects;
+            # mcastu.c:317-328 uses Antimagic, not armor MC, for spells.
+            # This is scope, not a total defense estimate or armor ranking.
+            'magic_cancellation_scope': {
+                'selected_contact_special_effects': True,
+                'general_physical_damage_reduction': False,
+                'general_spell_damage_reduction': False,
+                'equivalent_to_magic_resistance': False,
+                'equivalent_to_reflection': False,
+                'total_effective_mc_supplied': False,
+            },
             'carrying_capacity_change': None,
         }
