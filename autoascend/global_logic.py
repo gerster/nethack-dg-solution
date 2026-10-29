@@ -847,6 +847,16 @@ class GlobalLogic:
                 elif ups and getattr(self, '_go_up_unreach', None) != (lv.key(), agent.blstats.time // 500):
                     self._go_up_unreach = (lv.key(), agent.blstats.time // 500)
                     agent.log(f'SOKO_GO_UP up stairs {ups} unreachable by BFS from {(agent.blstats.y, agent.blstats.x)}')
+            if (jf_config.SOKO_PRIZE_HANDOFF and lv.key() == (Level.SOKOBAN, 1)
+                    and os.environ.get('JF_SOKO_BOTHACK') == '1'
+                    and self.__dict__.get('_bh_tags', {}).get(lv.key()) in ('soko-4a', 'soko-4b')):
+                # The solved-puzzle admission used to return False here, making
+                # the existing BotHack prize walk below unreachable. Keep door,
+                # sleeper, underfoot pickup and outer survival/combat precedence.
+                # Acquisition, not filling holes, sets the goal: invent.c:853-856.
+                yield True
+                self._soko_bothack_step()
+                return
             yield False
         yield True
 

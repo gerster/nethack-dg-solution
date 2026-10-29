@@ -880,6 +880,7 @@ SOKO_TOP_AMMO_USE = True
 # Recorded corner-spare resource prerequisite; OFF pending native handoff and
 # transfer qualification. No model puzzle/tactics delegation.
 SOKO_CORNER_AMMO = False
+SOKO_PRIZE_HANDOFF = False  # Qualify solved-top scheduler handoff before default enablement.
 SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.
 ELBERETH_LAWFUL_MINIONS = True
 
