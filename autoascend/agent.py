@@ -4403,6 +4403,14 @@ class Agent:
                 continue
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
+            if jf_config.SLOW_MONSTER_PREPARATION and best_action[0] in ('move', 'go_to', 'wait'):
+                from .combat.slow_preparation import SlowPreparation
+                owner=getattr(self,'_slow_preparation',None)
+                if owner is None:owner=self._slow_preparation=SlowPreparation(self)
+                proposal=owner.choose(monsters)
+                if proposal is not None and owner.execute(proposal,monsters):
+                    wait_counter=0
+                    continue  # Existing combat reassesses; outer emergencies keep priority.
 
             with self.env.debug_tiles(move_priority_heatmap, color='turbo', is_heatmap=True):
                 actions_str = '|'.join([combat.utils.action_str(self, a) for a in sorted(actions, key=lambda x: x[0])])

@@ -123,6 +123,13 @@ def assess_inventory_situation(agent):
     from .item_id_plan_contract import enabled, progress_context
     if enabled():
         unfinished['advisor_execution'] = progress_context(a)['last_observation']
+    recent = {}
+    control = getattr(a, '_slow_preparation', None)
+    if jf_config.SLOW_MONSTER_PREPARATION and control is not None and control.last is not None:
+        from copy import deepcopy
+        # Public effect/uncertainty receipt for bot and inventory-advisor
+        # consumers. This records use, never hidden charges or a utility score.
+        recent['last_combat_item_preparation'] = deepcopy(control.last)
     return dict(schema='public_inventory_situation_v1',
                 observation_step=int(a.step_count), turn=int(b.time),
                 hero=dict(hp=int(b.hitpoints), hpmax=int(b.max_hitpoints), hunger=int(b.hunger_state),
@@ -157,7 +164,7 @@ def assess_inventory_situation(agent):
                                  completion='Existing dig executor observes completion or changed site; reassess equipment obligation.',
                                  deferral='Do not restore the tool setup midway through an unfinished pit; emergencies may interrupt.'),
                             dict(objective='continue_current_milestone', executable=not blocked and not tool.pending and not resource_owned)] + ring_considered + resource_considered,
-                selected_objective=objective, selected_binding=bindings.get(objective), reason=reason,
+                selected_objective=objective, selected_binding=bindings.get(objective), reason=reason, **recent,
                 limits=('Recovery, calm-food, urgent-meal, temporary-equipment and opt-in known-ring intervention arbitration only. '
                         if ring_enabled else 'Recovery, calm-food, urgent-meal and temporary-equipment intervention arbitration only. ') +
                        'Candidate order preserves legacy policy; expected gameplay benefit is unproven. '
