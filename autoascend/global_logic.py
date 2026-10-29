@@ -1430,7 +1430,26 @@ class GlobalLogic:
 
     def inventory_followup_pending(self):
         advisor=self.__dict__.get('_item_id_advisor')
-        return bool(advisor is not None and advisor.handoff.pending_decision)
+        if advisor is None:
+            return False
+        if advisor.handoff.pending_decision:
+            return True
+        # A current-square acquisition can disappear on the very next move.
+        # Bypass only the outer polling timer, never prepare()'s own safety,
+        # turn-gap, backoff, seen-signature or exact execution bindings.
+        if jf_config.ITEM_ID_LOCAL_ACQUISITION_HANDOFF is True:
+            from .item_id_armor_acquire import candidates
+            plans = [plan for plan in candidates(self.agent, advisor.executor)
+                     if advisor._method_key(plan) not in advisor.attempted_methods]
+            if plans:
+                import json
+                key = json.dumps(plans, sort_keys=True)
+                if key != getattr(self, '_local_acquisition_poll_key', None):
+                    self._local_acquisition_poll_key = key
+                    self.agent.log('ITEM_ID local_acquisition_poll ' + json.dumps(
+                        dict(actions=plans, reason='local capability bypasses outer timer only'), sort_keys=True))
+                return True
+        return False
 
     @utils.debug_log('item_id_advisor')
     @Strategy.wrap
