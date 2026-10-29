@@ -160,6 +160,7 @@ class RecordedPrefixClient:
                 last=last if isinstance(last,dict)else {}
                 matched=(preparation.get('schema')=='blocked_task_preparation_v1'
                          and preparation.get('active')is None
+                         and preparation.get('executing_step',False)is False
                          and all(last.get(k)==v for k,v in self.opportunity['required_preparation'].items())
                          and type(last.get('acquired_count'))is int and 1<=last['acquired_count']<=12)
             if (not matched

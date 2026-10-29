@@ -75,13 +75,14 @@ def headroom(a):
     return max(0,cap-int(a.inventory.items.total_weight))
 
 
-def safe(a,own_luck_lock=None):
+def safe(a,own_luck_lock=None,allow_rollback_burden=False):
     b=a.blstats;inv=a.inventory
     if (a.current_level().key()!=(Level.SOKOBAN,1)or not at_command_boundary(a)
         or a.in_atom_operation or getattr(a,'_haiku_item_transaction',False)or any(a.last_observation['misc'])
         or not getattr(inv.items,'_inventory_valid',False)
         or b.hitpoints*4<b.max_hitpoints*3 or b.hunger_state>=Hunger.HUNGRY
-        or b.carrying_capacity or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
+        or (b.carrying_capacity and not(allow_rollback_burden and b.carrying_capacity==1))
+        or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
         or a.character.prop.polymorph or a.hostile_near(3)
         or (b.time<getattr(a,'_luck_penalty_until',-1)and getattr(a,'_luck_penalty_until',-1)!=own_luck_lock)
         or inv.carried_nutrition()<600):return False
@@ -96,16 +97,16 @@ def owns_discretionary_inventory(a):
     j=owner.job if owner is not None else None
     return bool(jf_config.SOKO_CORNER_AMMO and j and tuple(j['level'])==a.current_level().key()
                 and a.blstats.time-j['started']<=100 and j['ticks']<=80
-                and safe(a,own_luck_lock=j.get('own_luck_lock')))
+                and safe(a,own_luck_lock=j.get('own_luck_lock'),allow_rollback_burden=j['phase']=='rollback'))
 
 
 class ResourcePreparation:
     """One bounded preparation owner, resumed before the solver selects a stage."""
     def __init__(self,logic):
-        self.logic=logic;self.job=None;self.last=None;self.assessment=None;self.attempted=set();self.retired={}
+        self.logic=logic;self.job=None;self.last=None;self.assessment=None;self.attempted=set();self.retired={};self.active=False
 
     def public(self):
-        return copy.deepcopy(dict(schema='blocked_task_preparation_v1',active=self.job,last=self.last,assessment=self.assessment))
+        return copy.deepcopy(dict(schema='blocked_task_preparation_v1',active=self.job,last=self.last,assessment=self.assessment,executing_step=self.active))
 
     def stage_count_offset(self,key,physical=None):
         # Only BotHack's script index, never the physical board or recovery mask.
@@ -166,14 +167,48 @@ class ResourcePreparation:
         self.last=dict(**self.job,outcome=outcome);self.job=None
         self.logic.agent.log('RESOURCE_PREPARATION '+json.dumps(self.public(),sort_keys=True))
 
+    def _record_pickup(self,j):
+        """Pure postcondition commit, also run while urgent preemption unwinds."""
+        inv=self.logic.agent.inventory
+        if not inv.items._inventory_valid:
+            j['phase']='reconcile_pickup';return
+        rocks={inv.items.get_letter(i):i for i in inv.items if i.is_unambiguous()and i.object.name=='rock'}
+        old=j['pickup_before_rocks'];added=sum(i.count for i in rocks.values())-sum(old.values())
+        changed=[ref for ref,i in rocks.items()if i.count>old.get(ref,0)]
+        if added<0 or added>j['pickup_requested_count']or (added>0 and len(changed)!=1):
+            j['phase']='reconcile_pickup';return
+        j['pickup_observed_count']=int(added)
+        if added==j['pickup_requested_count']and not self.logic.agent.blstats.carrying_capacity:
+            j['acquired_count']=int(added);j['phase']='return'
+        else:
+            j['rollback_count']=int(added);j['rollback_ref']=changed[0]if changed else None;j['phase']='rollback'
+
+    def _rollback(self,j):
+        a=self.logic.agent;inv=a.inventory
+        if not safe(a,own_luck_lock=j.get('own_luck_lock'),allow_rollback_burden=True):return False
+        # An emergency may have already used/dropped some rocks. Never remove
+        # more than this pickup added or reduce the older public pack total.
+        rocks={inv.items.get_letter(i):i for i in inv.items if i.is_unambiguous()and i.object.name=='rock'}
+        excess=max(0,sum(i.count for i in rocks.values())-sum(j['pickup_before_rocks'].values()))
+        rock=rocks.get(j['rollback_ref'])
+        if excess and rock is None:
+            self._finish('unverified_rollback_binding');return False
+        count=min(j['rollback_count'],excess,rock.count)if rock is not None else 0
+        if count:
+            with a.inventory_transaction():inv.drop(rock,count,smart=False)
+        self._finish('pickup_refused_or_rolled_back');return True
+
     def advance(self):
         """Return True when this owner acted/yielded; False releases the solver."""
+        if self.active:return True
+        self.active=True
         try:return self._advance()
         except (AgentPanic,AssertionError) as error:
             if self.job is not None:
                 self.job['executor_error']=str(error)
                 self._finish('executor_interrupted')
             return True
+        finally:self.active=False
 
     def _advance(self):
         j=self.job
@@ -183,6 +218,11 @@ class ResourcePreparation:
         if (not jf_config.SOKO_CORNER_AMMO or tuple(j['level'])!=key or j['ticks']>80
             or a.blstats.time-j['started']>100):self._finish('aborted_changed_or_expired');return False
         if not at_command_boundary(a)or a.in_atom_operation:return True
+        if j['phase']=='reconcile_pickup':
+            with a.inventory_transaction():a.inventory.items.update()
+            self._record_pickup(j)
+            if j['phase']=='reconcile_pickup':self._finish('unverified_pickup');return False
+        if j['phase']=='rollback':return self._rollback(j)
         # A completed fracture incurs our own Luck lock; do not reject that lock.
         calm=safe(a,own_luck_lock=j.get('own_luck_lock'))
         if not calm:self._finish('interrupted_unsafe');return False
@@ -202,40 +242,41 @@ class ResourcePreparation:
         if here!=goal:
             path=path_to(walk,here,goal,walls|boxes)
             if path is None:self._finish('aborted_route_unavailable');return False
-            a.move(*path[1]);return True
+            # atom_operation invokes update callbacks before its caller resumes.
+            # Port tool_equipment.active/inventory_transaction: routine work
+            # cannot preempt this same owner before its postcondition commits.
+            # Emergency preemption is still allowed and unwinds the context.
+            with a.inventory_transaction():a.move(*path[1])
+            return True
         if j['phase']=='approach':
             wand=next((i for i in a.inventory.items if a.inventory.items.get_letter(i)==j['wand_ref']and i.text==j['wand_text']),None)
             if wand is None or a.inventory.is_known_empty(wand)or wand.status==Item.CURSED:self._finish('aborted_wand_changed');return False
             fractured=False
-            try:a.zap(wand,a.calc_direction(*here,*corner))
-            finally:
-                fractured='falls apart' in a.message or 'crumbling sound' in a.message
-                if fractured:
-                    # Preserve physical/script accounting even if UI parsing
-                    # raises after the engine already fractured the boulder.
-                    self.retired.setdefault(key,set()).add(corner)
-                    lv=a.current_level()
-                    if getattr(a,'_boulder_msg_t',None)!=a.blstats.time:
-                        a._boulder_msg_t=a.blstats.time;lv.soko_broken=getattr(lv,'soko_broken',0)+1
-                    a._luck_penalty_until=int((a.blstats.time//600+1)*600+2)
-                    j['own_luck_lock']=a._luck_penalty_until
+            with a.inventory_transaction():
+                try:a.zap(wand,a.calc_direction(*here,*corner))
+                finally:
+                    fractured='falls apart' in a.message or 'crumbling sound' in a.message
+                    if fractured:
+                        # Commit even if an emergency unwinds after the effect.
+                        self.retired.setdefault(key,set()).add(corner)
+                        lv=a.current_level()
+                        if getattr(a,'_boulder_msg_t',None)!=a.blstats.time:
+                            a._boulder_msg_t=a.blstats.time;lv.soko_broken=getattr(lv,'soko_broken',0)+1
+                        a._luck_penalty_until=int((a.blstats.time//600+1)*600+2)
+                        j['own_luck_lock']=a._luck_penalty_until
+                        j['phase']='collect'
             if not fractured:self._finish('no_public_fracture');return True
-            j['phase']='collect';return True
+            return True
         if j['phase']=='collect':
-            a.inventory.get_items_below_me()
-            rock=next((i for i in a.inventory.items_below_me or []if i.is_unambiguous()and i.object.name=='rock'and i.shop_status==Item.NOT_SHOP),None)
-            requested=min(j['count'],int(rock.count),headroom(a)//10)if rock is not None else 0
-            if requested<1:self._finish('aborted_pickup_changed');return False
-            before=sum(i.count for i in a.inventory.items if i.is_unambiguous()and i.object.name=='rock')
-            a.inventory.pickup(rock,requested);a.inventory.items.update(force=True)
-            after=sum(i.count for i in a.inventory.items if i.is_unambiguous()and i.object.name=='rock')
-            if after-before!=requested or a.blstats.carrying_capacity:
-                # Only undo rocks added by this pickup, never the older pack.
-                added=after-before
-                if added>0:
-                    fresh=next(i for i in a.inventory.items if i.is_unambiguous()and i.object.name=='rock')
-                    a.inventory.drop(fresh,added,smart=False)
-                self._finish('pickup_refused_or_rolled_back');return True
-            j['acquired_count']=int(after-before)
-            j['phase']='return';return True
+            with a.inventory_transaction():
+                a.inventory.get_items_below_me()
+                rock=next((i for i in a.inventory.items_below_me or []if i.is_unambiguous()and i.object.name=='rock'and i.shop_status==Item.NOT_SHOP),None)
+                requested=min(j['count'],int(rock.count),headroom(a)//10)if rock is not None else 0
+                if requested<1:self._finish('aborted_pickup_changed');return False
+                j['pickup_before_rocks']={a.inventory.items.get_letter(i):int(i.count)for i in a.inventory.items if i.is_unambiguous()and i.object.name=='rock'}
+                j['pickup_requested_count']=int(requested)
+                try:a.inventory.pickup(rock,requested)
+                finally:self._record_pickup(j)
+            if j['phase']=='rollback':return self._rollback(j)
+            return True
         self._finish('ammunition_ready_returned_to_solver');return False
