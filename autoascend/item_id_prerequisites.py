@@ -104,17 +104,21 @@ def enrich_actions(packet):
     context = packet['environment'].get('inventory_planning', {}).get('preparation_prerequisites', {})
     horns = {h['ref']:h for h in context.get('horns', [])}
     for key, action in packet['legal_actions'].items():
-        ref = action.get('letter');item = items.get(ref, {})
-        if action['action'] != 'altar_test' or item.get('known_type') != 'unicorn horn':continue
+        identify = action.get('action') == 'read' and bool(action.get('identify_target'))
+        ref = action.get('identify_target') if identify else action.get('letter')
+        item = items.get(ref, {})
+        if (not identify and action['action'] != 'altar_test') or item.get('known_type') != 'unicorn horn':continue
         horn = horns.get(ref, {})
         packet.setdefault('decision_context', {}).setdefault('actions', {}).setdefault(key, {}).update(
-            conditional_preparation=dict(information_action='altar_test', item_ref=ref,
+            conditional_preparation=dict(information_action='read_identify' if identify else 'altar_test', item_ref=ref,
                 observes='public_buc', later_use='apply_unicorn_horn',
                 public_loss_evidence=deepcopy(horn.get('supported_public_loss_evidence', {})),
                 remaining_conditions='Observed noncursed result plus all live horn guards; then a separate fresh offered action.',
                 limits='This is information value to assess, not a recommendation or promise of a noncursed result. '
                        'Do not test every tool or use a horn merely because it can be tested. '
-                       'No type identification, uncursing, navigation or future-command authority.'))
+                       + ('The horn type is already known; identification does not reveal hidden attribute maxima. '
+                          'No uncursing, navigation or future-command authority.' if identify else
+                          'No type identification, uncursing, navigation or future-command authority.')))
 
 
 def enrich_packet(packet, *, observed_turn):

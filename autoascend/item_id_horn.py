@@ -40,25 +40,53 @@ def attempt_history(a):
     return deepcopy(getattr(a, '_item_horn_attempt_history', []))
 
 
-def candidates(a, e):
+def _restoration_ready(a, e):
+    """Shared admission before resolving the horn's individual BUC.
+
+    apply.c:1987-2008: observed highs support a possible restoration, never
+    hidden ABASE/AMAX knowledge. Information may resolve BUC, not these guards.
+    """
     if not (jf_config.ITEM_ID_PREPARATION is True and jf_config.ITEM_ID_NATIVE_INVENTORY is True
             and jf_config.ITEM_ID_PROVIDER == 'deepseek' and getattr(a.env, 'native_interface_enabled', False)):
-        return []
+        return False
     if (a.in_atom_operation or not e._calm() or any(a.last_observation['misc'])
             or a.character.prop.polymorph or int(a.blstats.hunger_state) >= 2
             or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION]) != 0):
-        return []
+        return False
     request = a.env.native_request()
-    if not request or request['kind'] != 'command':return []
+    if not request or request['kind'] != 'command':return False
     state = context(a)
-    if not state['current_below_observed'] or state['attempts_at_current_attributes'] >= 3:return []
+    if not state['current_below_observed'] or state['attempts_at_current_attributes'] >= 3:return False
     if any(i.equipped and i.is_unambiguous() and i.object.name == 'sustain ability' for i in a.inventory.items):
-        return []  # apply.c:1994-1999: horn cannot override Fixed_abil.
-    result = []
+        return False  # apply.c:1994-1999: horn cannot override Fixed_abil.
+    return True
+
+
+def _owned_horns(a):
     for item in a.inventory.items:
         ref = a.inventory.items.get_letter(item)
-        if (ref and len(ref) == 1 and item.shop_status == Item.NOT_SHOP and item.is_unambiguous()
-                and item.object.name == 'unicorn horn' and public_buc(a, ref, item) in ('uncursed', 'blessed')):
+        if (ref and len(ref) == 1 and item.shop_status == Item.NOT_SHOP
+                and item.is_unambiguous() and item.object.name == 'unicorn horn'):
+            yield ref, item
+
+
+def identification_targets(a, e):
+    """Public BUC is the remaining blocker for an existing supported use.
+
+    read.c:1482-1511/invent.c:2292-2312: actual identification learns BUC.
+    No application is authorized until a fresh noncursed result and admission.
+    """
+    if not _restoration_ready(a, e):
+        return set()
+    return {ref for ref, item in _owned_horns(a) if public_buc(a, ref, item) is None}
+
+
+def candidates(a, e):
+    if not _restoration_ready(a, e):
+        return []
+    result = []
+    for ref, item in _owned_horns(a):
+        if public_buc(a, ref, item) in ('uncursed', 'blessed'):
             result.append(dict(action='apply_unicorn_horn', letter=ref))
     return result
 

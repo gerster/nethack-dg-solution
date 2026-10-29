@@ -128,7 +128,8 @@ class ItemIDAdvisor:
     def _methods(self):
         public=facts(self.agent)
         useful={f['ref']for f in public if set(f['missing'])-{'buc'} and not f['known_empty']}
-        return [p for p in methods.candidates(self.agent)+horn.candidates(self.agent,self.executor)+asset_identify.candidates(self.agent,self.executor)+acquire.candidates(self.agent,useful)+armor_acquire.candidates(self.agent,self.executor)+food_trade.candidates(self.agent,self.executor)+grease.candidates(self.agent,self.executor) if self._method_key(p)not in self.attempted_methods]
+        useful.update(horn.identification_targets(self.agent, self.executor))
+        return [p for p in methods.candidates(self.agent)+horn.candidates(self.agent,self.executor)+asset_identify.candidates(self.agent,self.executor)+acquire.candidates(self.agent,useful,self.executor)+armor_acquire.candidates(self.agent,self.executor)+food_trade.candidates(self.agent,self.executor)+grease.candidates(self.agent,self.executor) if self._method_key(p)not in self.attempted_methods]
     def _calls_available(self):
         cap=jf_config.ITEM_ID_MAX_CALLS
         return cap is None or (type(cap)is int and cap>=1
@@ -191,6 +192,7 @@ class ItemIDAdvisor:
                       if f['class']=='tool' and
                       (f['known_type']=='magic lamp' or
                        'magic lamp' in f['possible_types'])}
+        buc_prerequisite_refs = horn.identification_targets(a, e)
         useful=set()
         for item in a.inventory.items:
             ref=a.inventory.items.get_letter(item);f=by_ref[ref]
@@ -201,6 +203,7 @@ class ItemIDAdvisor:
                                   nh.ARMOR_CLASS,nh.WEAPON_CLASS,nh.SCROLL_CLASS)
             relevant |= category==nh.TOOL_CLASS and (f['known_type']=='magic marker'or ref in tin_opener_refs or ref in lamp_id_refs)
             relevant |= grease.identification_useful(a,item)
+            relevant |= ref in buc_prerequisite_refs
             missing=set(f['missing'])
             # BUC alone on a wand does not reveal identity/charges or unlock use.
             if category==nh.WAND_CLASS and (f['known_empty']or missing<= {'buc'}):relevant=False
@@ -215,7 +218,8 @@ class ItemIDAdvisor:
             elif (plan['action']=='read' and plan.get('identify_target')in useful
                     and (set(by_ref[plan['identify_target']]['missing'])-{'buc'}
                          or plan['identify_target']in tin_opener_refs
-                         or plan['identify_target']in lamp_id_refs)):actions.append(plan)
+                         or plan['identify_target']in lamp_id_refs
+                         or plan['identify_target']in buc_prerequisite_refs)):actions.append(plan)
         actions.extend(self._methods())
         actions.extend(ground.candidates(a))
         actions.extend(charging.candidates(a,e))

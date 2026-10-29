@@ -11,7 +11,9 @@ from .item import Item
 from .item.consultation import facts, observation_state
 
 
-def candidates(a, useful):
+def candidates(a, useful, executor=None):
+    from .item_id_horn import identification_targets
+    buc_prerequisites = identification_targets(a, executor) if executor is not None else set()
     offer = a.inventory._identify_purchase_offer()
     public = {f['ref']: f for f in facts(a)}
     result = []
@@ -19,9 +21,11 @@ def candidates(a, useful):
         ref = a.inventory.items.get_letter(item)
         f = public.get(ref)
         if (ref not in useful or not f or '.' in ref or item.shop_status != Item.NOT_SHOP
-                or item.category not in (nh.RING_CLASS, nh.AMULET_CLASS, nh.WAND_CLASS,
-                                         nh.POTION_CLASS, nh.SCROLL_CLASS)
-                or not (set(f['missing']) - {'buc'}) or f['known_empty']):
+                or (item.category not in (nh.RING_CLASS, nh.AMULET_CLASS, nh.WAND_CLASS,
+                                          nh.POTION_CLASS, nh.SCROLL_CLASS)
+                    and ref not in buc_prerequisites)
+                or (not (set(f['missing']) - {'buc'}) and ref not in buc_prerequisites)
+                or f['known_empty']):
             continue
         if offer is not None:
             price, y, x, glyph = offer
@@ -36,10 +40,12 @@ def candidates(a, useful):
 
 
 def execute(a, plan, executor):
+    from .item_id_horn import identification_targets
     ref = plan['identify_target']
     before = next((f for f in facts(a) if f['ref'] == ref), None)
-    if before is None or plan not in candidates(a, {ref}) or not executor._calm():
+    if before is None or plan not in candidates(a, {ref}, executor) or not executor._calm():
         return False
+    buc_prerequisite = ref in identification_targets(a, executor)
     gold = int(a.blstats.gold)
     def receipt(stage, **kw):
         a.log('ITEM_ID chain ' + json.dumps(dict(stage=stage, plan=plan,
@@ -61,7 +67,8 @@ def execute(a, plan, executor):
     receipt('acquire_result', owned_scrolls=[a.inventory.items.get_letter(i) for i in owned],
             gold_after=int(a.blstats.gold), paid=paid)
     current = next((f for f in facts(a) if f['ref'] == ref), None)
-    if not paid or current != before or not executor._calm():
+    if (not paid or current != before or not executor._calm()
+            or (buc_prerequisite and ref not in identification_targets(a, executor))):
         receipt('identify_refused', reason='ownership, target binding or calm changed')
         return False
     read = dict(action='read', letter=a.inventory.items.get_letter(owned[0]), identify_target=ref)
@@ -86,9 +93,11 @@ def _binding(a, ref):
 def quote_identify(a, plan, executor):
     """Quote first; spend only through a freshly legal known-identify action."""
     from . import item_id_methods as methods
+    from .item_id_horn import identification_targets
     ref = plan['identify_target']
-    if plan not in candidates(a, {ref}) or not executor._calm():
+    if plan not in candidates(a, {ref}, executor) or not executor._calm():
         return False
+    buc_prerequisite = ref in identification_targets(a, executor)
     binding = _binding(a, ref)
     def receipt(stage, **kw):
         a.log('ITEM_ID chain ' + json.dumps(dict(stage=stage, plan=plan,
@@ -102,7 +111,8 @@ def quote_identify(a, plan, executor):
     receipt('quote_result', information_gained=bool(quoted))
     types = a.inventory.item_manager.possible_objects_from_glyph(plan['glyph'])
     identified_scroll = len(types) == 1 and types[0].name == 'identify'
-    if not quoted or not identified_scroll or _binding(a, ref) != binding or not executor._calm():
+    if (not quoted or not identified_scroll or _binding(a, ref) != binding or not executor._calm()
+            or (buc_prerequisite and ref not in identification_targets(a, executor))):
         receipt('followup_refused', reason='no new identify quote, target binding or calm changed')
         return bool(quoted)
     reads = [p for p in executor._candidate_actions()
@@ -116,7 +126,7 @@ def quote_identify(a, plan, executor):
         else:
             receipt('followup_refused', reason='owned identify read preflight refused')
         return bool(quoted)
-    buys = [p for p in candidates(a, {ref}) if p['action'] == 'buy_identify_target'
+    buys = [p for p in candidates(a, {ref}, executor) if p['action'] == 'buy_identify_target'
             and all(p[k] == plan[k] for k in ('y', 'x', 'glyph'))]
     if len(buys) == 1:
         did = execute(a, buys[0], executor)
