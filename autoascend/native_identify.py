@@ -35,6 +35,34 @@ def _record_planning_progress(agent, state, terminal=False):
         state['planning_replan_requested'] = True
 
 
+
+def _fallback_rows(agent, request, state):
+    """Collect the whole public menu before applying the existing fallback rank.
+
+    wintty.c:2092-2100: next-page at the last page is noncommitting.
+    No inventory action or additional game turn is authorized by traversal.
+    """
+    page = request['menu_page']
+    pages = state.setdefault('fallback_pages', {})
+    if not pages and page:
+        return None, ord('^')
+    if not state.get('fallback_complete'):
+        if page not in pages:
+            if len(pages) >= 8 or page != len(pages):
+                agent.log('NATIVE identify fallback page limit or discontinuity; cancel')
+                return None, 27
+            pages[page] = request['menu_rows']
+            return None, ord('>')
+        if page != max(pages):
+            raise ValueError('Native identify fallback repeated a nonfinal page')
+        state['fallback_complete'] = True
+    rows = [row for p in sorted(pages) for row in pages[p]]
+    selectors = [r['selector'] for r in rows if r['selector']]
+    if len(selectors) != len(set(selectors)):
+        raise ValueError('Native identify fallback has duplicate selectors')
+    return rows, None
+
+
 def next_key(agent, request):
     state = getattr(agent, '_native_identify', None)
     _record_planning_progress(agent, state, terminal=request['kind'] == 'command')
@@ -113,6 +141,8 @@ def next_key(agent, request):
         state['visited'].clear()
         state['advice_done'] = False
         state.pop('advice_pages', None)
+        state.pop('fallback_pages', None)
+        state.pop('fallback_complete', None)
         state['picks'] += 1
         if target:
             agent._haiku_identify_target = None
@@ -125,17 +155,23 @@ def next_key(agent, request):
     if advice_key is not None:
         return advice_key
     page = request['menu_page']
-    if page in state['visited']:
-        agent.log('NATIVE identify target absent; cancel')
-        return 27
-    state['visited'].add(page)
+    preference = getattr(agent, '_haiku_identify_target', None)
+    if preference:
+        if page in state['visited']:
+            agent.log('NATIVE identify target absent; cancel')
+            return 27
+        state['visited'].add(page)
+        eligible_rows = rows
+    else:
+        eligible_rows, navigation = _fallback_rows(agent, request, state)
+        if navigation is not None:
+            return navigation
     rank = {nh.RING_CLASS: 0, nh.WAND_CLASS: 1, nh.AMULET_CLASS: 2,
             nh.POTION_CLASS: 3, nh.SCROLL_CLASS: 4}
-    preference = getattr(agent, '_haiku_identify_target', None)
     candidates = []
     for item in agent.inventory.items:
         letter = agent.inventory.items.get_letter(item)
-        matches = [r for r in rows if r['selector'] == ord(letter)]
+        matches = [r for r in eligible_rows if r['selector'] == ord(letter)]
         if len(matches) != 1:
             continue
         if preference:
@@ -146,11 +182,23 @@ def next_key(agent, request):
                 agent.log('NATIVE identify public target changed; cancel')
                 return 27
         candidates.append(((rank.get(item.category, 5), -len(item.objs or ())), ord(letter)))
+    if not candidates and not preference:
+        agent.log('NATIVE identify fallback has no eligible public target; cancel')
+        return 27
     if not candidates:
         # wintty.c:2092-2100: > advances but never commits at the last page.
         # A repeated page therefore detects the end without screen parsing.
         return ord('>')
     selector = min(candidates)[1]
+    if not preference:
+        target_page = next(p for p, rs in state['fallback_pages'].items()
+                           if any(r['selector'] == selector for r in rs))
+        if page != target_page:
+            return ord('^') if page > target_page else ord('>')
+        observed = next(r for r in eligible_rows if r['selector'] == selector)
+        current = next((r for r in rows if r['selector'] == selector), None)
+        if current is None or current['text'] != observed['text']:
+            raise ValueError('Native identify fallback target changed during traversal')
     row = next(r for r in rows if r['selector'] == selector)
     if row['selected']:
         raise ValueError('Native identify unexpectedly preselected row')
