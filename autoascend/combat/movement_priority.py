@@ -6,6 +6,12 @@ from .monster_utils import WEAK_MONSTERS, ONLY_RANGED_SLOW_MONSTERS, consider_me
     imminent_death_on_melee, EXPLODING_MONSTERS, WEIRD_MONSTERS
 
 
+def _ranged_available(agent):
+    # Local import avoids the existing heatmap/action-selector module cycle.
+    from .fight_heur import permitted_ranged_set
+    return permitted_ranged_set(agent)[1] is not None
+
+
 def _draw_around(priority, y, x, value, radius=1, operation='add'):
     # TODO: optimize
     for y1 in range(y - radius, y + radius + 1):
@@ -55,13 +61,13 @@ def draw_monster_priority_positive(agent, monster, priority, walkable):
             # freely engage in melee
             _draw_around(priority, y, x, 2, radius=1, operation='max')
             _draw_around(priority, y, x, 1, radius=2, operation='max')
-        if len(agent.inventory.get_ranged_combinations()):
+        if _ranged_available(agent):
             _draw_ranged(priority, y, x, 1, walkable, radius=7, operation='max')
     elif mon.mname in ONLY_RANGED_SLOW_MONSTERS:  # and agent.inventory.get_ranged_combinations():
         if consider_melee_only_ranged_if_hp_full(agent, monster):
             _draw_around(priority, y, x, 2, radius=1, operation='max')
             _draw_around(priority, y, x, 1, radius=2, operation='max')
-        if len(agent.inventory.get_ranged_combinations()):
+        if _ranged_available(agent):
             _draw_ranged(priority, y, x, 1, walkable, radius=7, operation='max')
     elif 'unicorn' in mon.mname:
         if agent.blstats.hitpoints >= 15 or agent.blstats.hitpoints == agent.blstats.max_hitpoints:
@@ -75,9 +81,9 @@ def draw_monster_priority_positive(agent, monster, priority, walkable):
                 _draw_around(priority, y, x, 3, radius=2, operation='max')
             else:
                 _draw_around(priority, y, x, 3, radius=3, operation='max')
-        if utils.wielding_ranged_weapon(agent):
+        if utils.wielding_ranged_weapon(agent) and _ranged_available(agent):
             _draw_ranged(priority, y, x, 4, walkable, radius=7, operation='max')
-        elif len(agent.inventory.get_ranged_combinations()):
+        elif _ranged_available(agent):
             _draw_ranged(priority, y, x, 1, walkable, radius=7, operation='max')
 
 
@@ -114,7 +120,7 @@ def draw_monster_priority_negative(agent, monster, priority, walkable):
                 _draw_around(priority, y, x, -10, radius=2)
                 _draw_around(priority, y, x, -5, radius=1)
 
-        if not len(agent.inventory.get_ranged_combinations()):
+        if not _ranged_available(agent):
             # prefer avoiding being in line of fire
             _draw_ranged(priority, y, x, -1, walkable, radius=7)
 
@@ -133,13 +139,13 @@ def draw_monster_priority_negative(agent, monster, priority, walkable):
         _draw_ranged(priority, y, x, 4, walkable, radius=7)
     elif 'mold' in mon.mname and mon.mname not in ONLY_RANGED_SLOW_MONSTERS:
         # prioritize staying in ranged weapons line of fire
-        if len(agent.inventory.get_ranged_combinations()):
+        if _ranged_available(agent):
             _draw_ranged(priority, y, x, 2, walkable, radius=7)
     elif mon.mname in WEIRD_MONSTERS:
         # stay away
         _draw_around(priority, y, x, -10, radius=1)
         # prioritize staying in ranged weapons line of fire
-        if len(agent.inventory.get_ranged_combinations()):
+        if _ranged_available(agent):
             _draw_ranged(priority, y, x, 6, walkable, radius=7)
     elif mon.mname == 'gelatinous cube':
         # its touch paralyses (and it engulfs): keep out of reach -- it is slow (6), walking away always
@@ -155,8 +161,8 @@ def draw_monster_priority_negative(agent, monster, priority, walkable):
         if mon.mname not in WEAK_MONSTERS:
             # engage, but ensure striking first if possible
             _draw_around(priority, y, x, -9, radius=1)
-            if not len(agent.inventory.get_ranged_combinations()):
+            if not _ranged_available(agent):
                 _draw_ranged(priority, y, x, -1, walkable, radius=7)
 
-    if mon.mname == 'purple worm' and len(agent.inventory.get_ranged_combinations()):
+    if mon.mname == 'purple worm' and _ranged_available(agent):
         _draw_around(priority, y, x, -10, radius=1)

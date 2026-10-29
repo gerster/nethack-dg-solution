@@ -171,11 +171,29 @@ def missiles_risk_the_watch(agent):
     return utils.any_in(agent.glyphs, WATCH_GLYPHS)
 
 
-def ranged_priority(agent, dy, dx, monsters):
+def permitted_ranged_set(agent):
+    """Current equipment/policy permission, not a clear shot or future command.
+
+    Movement and combat admission must not pursue a shot that this same
+    selector refuses. In particular, reserving missiles does not make them
+    spendable just because get_ranged_combinations lists them.
+    """
     if missiles_risk_the_watch(agent):
-        return None
+        return None, None
     if agent.character.prop.hallu:
-        return None   # (bug fix 2026-09-29) hallucinating, a missile's real target is unknown (disc5 s10106 hit a peaceful)
+        return None, None
+    launcher, ammo = agent.inventory.get_best_ranged_set()
+    if ammo is None:
+        return None, None
+    if jf_config.SOKO_AMMO_RESERVE and launcher is None and _soko_reserve_holds(agent):
+        return None, None
+    return launcher, ammo
+
+
+def ranged_priority(agent, dy, dx, monsters):
+    launcher, ammo = permitted_ranged_set(agent)
+    if ammo is None:
+        return None
     ret = 11
 
     closest_mon_dis = float('inf')
@@ -187,12 +205,6 @@ def ranged_priority(agent, dy, dx, monsters):
 
     if closest_mon_dis == 1:
         ret -= 11
-
-    launcher, ammo = agent.inventory.get_best_ranged_set()
-    if ammo is None:
-        return None
-    if jf_config.SOKO_AMMO_RESERVE and launcher is None and _soko_reserve_holds(agent):
-        return None
 
     if launcher is not None and not launcher.equipped:
         ret -= 5
