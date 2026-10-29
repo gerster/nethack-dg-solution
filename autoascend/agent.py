@@ -3006,7 +3006,7 @@ class Agent:
                 self.log(f'STAIRS {dir} from {level.key()} by {"/".join(names)}')
             except Exception:  # noqa: BLE001
                 pass
-            with self.atom_operation():
+            with self.global_logic.dive.stair_transition(level, (expected_y, expected_x), dir), self.atom_operation():
                 self.direction(dir)
                 assert self.current_level().key() != level.key(), self.message
                 self._bind_arrival_stair(level, (expected_y, expected_x), dir)

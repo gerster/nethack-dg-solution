@@ -16,6 +16,7 @@ preempt it at any step, so all decisions are re-derived from game state.
 """
 
 import functools
+import contextlib
 from .tool_equipment import temporary_equipment
 import os
 import re
@@ -1187,6 +1188,35 @@ class DiveLogic:
             return True
         return dest[0][0] in MAIN_LINE
 
+    def planned_stair_available(self, level, y, x):
+        """One public avoidance ledger for discretionary staircase owners."""
+        return self._avoid_stairs_until.get((level.key(), (y, x)), -1) <= self.agent.blstats.time
+
+    @contextlib.contextmanager
+    def stair_transition(self, origin, position, direction):
+        """Capture confirmed descents regardless of which strategy owns them.
+
+        do.c:1488-1511,1561-1564: destination level and hero landing are
+        observed separately from reciprocal stair identity/collision binding.
+        Failed commands restore the previous pending observation.
+        """
+        if (not jf_config.SHARED_STAIR_RETREAT_STATE or direction != '>'
+                or origin.objects[position] not in G.STAIR_DOWN):
+            yield
+            return
+        agent = self.agent
+        previous = self._arrival_pending
+        self._arrival_pending = (origin.key(), position, agent.blstats.time)
+        try:
+            yield
+        finally:
+            if agent.current_level().key() != origin.key():
+                self._arrived = (agent.current_level().key(), agent.blstats.time, (origin.key(), position))
+                self._arrival_square = (agent.current_level().key(), (agent.blstats.y, agent.blstats.x))
+                self._arrival_pending = None
+            else:
+                self._arrival_pending = previous
+
     def down_targets(self):
         """Reachable ways down on this level: [(distance, y, x, kind)], nearest first."""
         agent = self.agent
@@ -1197,7 +1227,7 @@ class DiveLogic:
         targets = []
         for y, x in zip(*utils.isin(level.objects, G.STAIR_DOWN).nonzero()):
             if dis[y, x] != -1 and self._stairs_ok(level, y, x) and \
-                    self._avoid_stairs_until.get((level.key(), (y, x)), -1) <= agent.blstats.time:
+                    self.planned_stair_available(level, y, x):
                 targets.append((dis[y, x], y, x, 'stairs'))
         # trap doors and holes are not walkable for bfs: reach a neighbour, then step in
         strong = agent.blstats.experience_level >= self.required_xl(agent.blstats.depth + TRAPDOOR_LOOKAHEAD)
@@ -1910,7 +1940,8 @@ class DiveLogic:
             self._surface_shop_exit_logged = agent.blstats.time
             agent.log('HALLU shop escape: exclude surface exit; retain normal survival control')
         stairs = [(dis[y, x], y, x) for y, x in zip(*utils.isin(level.objects, G.STAIR_UP, G.STAIR_DOWN).nonzero())
-                  if dis[y, x] != -1 and not (
+                  if dis[y, x] != -1 and (not jf_config.SHARED_STAIR_RETREAT_STATE or
+                      self.planned_stair_available(level, y, x)) and not (
                       level.key() == (Level.DUNGEONS_OF_DOOM, 1) and
                       level.objects[y, x] in G.STAIR_UP)]
         # do.c:1124-1136: the surface upstairs exits the dungeon, rather
@@ -1920,6 +1951,11 @@ class DiveLogic:
             yield False
         yield True
         _, y, x = min(stairs)
+        if jf_config.SHARED_STAIR_RETREAT_STATE and (
+                agent.current_level().key() != level.key()
+                or level.objects[y, x] not in G.STAIR_UP | G.STAIR_DOWN
+                or not self.planned_stair_available(level, y, x)):
+            return  # A survival preemption may have changed the planned edge.
         if (agent.blstats.y, agent.blstats.x) != (y, x):
             agent.go_to(y, x)
             return
