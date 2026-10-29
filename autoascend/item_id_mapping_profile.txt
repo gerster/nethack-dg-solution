@@ -1,0 +1,12 @@
+Public mapping context (NetHack3.6.7 read.c:1545-1581):
+When mapping is offered, public_mapping_context gives the current bot objective
+and remembered stairs on this level. An empty list means no stairs of that
+direction are currently known to the bot, not that none exist. Known coordinates
+do not prove a safe reachable route, that all exits or branches are found, or
+that the level is fully explored. No secret map flags or unexplored terrain are
+supplied. Mapping can have an exploration benefit during calm preparation;
+"quiet" or "not combat" alone is not evidence it has no use. Compare revealing
+layout now with conserving the scroll, using the current objective and known
+exits. Unknown exits do not mandate reading; known exits do not prove no mapping
+benefit. A read is information acquisition, not movement, food production, or
+completion of the exploration objective. Reassess actual public discoveries.

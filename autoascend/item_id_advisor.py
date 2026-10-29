@@ -237,6 +237,10 @@ class ItemIDAdvisor:
                              if jf_config.ITEM_ID_PREPARATION else {})})
         if any(p['action']=='apply_unicorn_horn'for p in actions):
             signature=digest({'base':signature,'horn_restoration':horn.context(a)})
+        from . import item_id_mapping_context as mapping
+        mapping_facts = mapping.context(a) if mapping.offered(actions, item_facts) else None
+        if mapping_facts is not None:
+            signature=digest({'base':signature,'public_mapping_context':mapping_facts})
         trace['opportunity_signature']=signature
         if signature in self.seen and scheduled_block('seen_signature'):return stop('seen_signature')
         state=observation_state(a)
@@ -263,6 +267,7 @@ class ItemIDAdvisor:
         from .item_id_decision_context import enrich
         from .item_id_food_context import normal_race_name
         enrich(packet, public_normal_race=normal_race_name(a.character))
+        mapping.enrich(packet, mapping_facts)
         from .equipment_policy import enrich_packet
         enrich_packet(a, packet)
         if jf_config.ITEM_ID_ACCESSORY_CAPABILITY_CONTEXT:

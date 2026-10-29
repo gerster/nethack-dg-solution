@@ -64,6 +64,9 @@ def _select_system(base, packet):
            and a.get('action')=='write' and a.get('recipe')=='enchant weapon'for a in actions.values()):
         base,profile=_writing_system(base),'writing_enchant_weapon_v1'
     else:profile='base'
+    if any('public_mapping_context' in row for row in packet.get('decision_context', {}).get('actions', {}).values()):
+        base += '\n'+Path(__file__).with_name('item_id_mapping_profile.txt').read_text()
+        profile += '+public_mapping_context_v1'
     if jf_config.SHARED_ARMOR_POLICY is True:
         base = base.replace('wear/wield/put_on known noncursed main-pack equipment',
                             'wear armor through the shared public transition policy; '
