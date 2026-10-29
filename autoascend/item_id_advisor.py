@@ -296,13 +296,14 @@ class ItemIDAdvisor:
         a = self.agent
         if (not jf_config.GEMINI_ITEM_ID or not jf_config.ITEM_ID_NATIVE_MENU
                 or not self._calls_available()
-                or (jf_config.ITEM_ID_RECORDED_PREFIX is not None
-                    and not getattr(self.client, 'live_after_prefix_ready', False))
                 or not self.executor._calm(native_identify_request=request) or a.env.native_request() != request
                 or request['kind'] != 'menu'):
             return None
         if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:
             return None
+        # Native target choices belong to the same recorded decision stream.
+        # The prefix client still matches the full packet and refuses paid
+        # release until its exact declared opportunity; do not skip entries.
         result = self._consult_ready({'packet':packet,'signature':digest(packet)})
         if a.env.native_request() != request:
             return None
