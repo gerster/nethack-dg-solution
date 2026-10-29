@@ -299,6 +299,10 @@ def select_system(base, packet):
         from .item_id_plan_contract import PROFILE
         system += '\n' + PROFILE
         profile += '+shared_inventory_plans_v1'
+    if jf_config.ITEM_ID_MEAL_PROGRESS:
+        from .meal_progress import PROFILE
+        system += '\n' + PROFILE
+        profile += '+public_meal_progress_v1'
     if jf_config.ITEM_ID_PROVIDER=='deepseek':
         suffix='broker_bound_reply_v2'
         profile=suffix if profile=='base'else profile+'+'+suffix

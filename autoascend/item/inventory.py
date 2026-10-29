@@ -58,6 +58,8 @@ class Inventory:
         self.agent = agent
         from autoascend.meal_equipment import MealEquipment
         self.meal_equipment = MealEquipment(agent)
+        from autoascend.meal_progress import MealProgress
+        self.meal_progress = MealProgress(agent)
         from autoascend.tool_equipment import ToolEquipment
         self.tool_equipment = ToolEquipment(agent)
         from .floor_recovery import FloorRecovery
@@ -1080,10 +1082,14 @@ class Inventory:
 
     def eat(self, item, quaff=False, smart=True):
         recovery = self.meal_equipment
+        if not quaff:
+            self.meal_progress.begin(item)
         owner = recovery.begin() if not quaff else False
         try:
             return self._eat_with_equipment(item, quaff=quaff, smart=smart)
         finally:
+            if not quaff:
+                self.meal_progress.finish()
             if owner:
                 recovery.finish()
                 if recovery.pending:

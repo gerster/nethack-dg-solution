@@ -124,6 +124,10 @@ def assess_inventory_situation(agent):
     if enabled():
         unfinished['advisor_execution'] = progress_context(a)['last_observation']
     recent = {}
+    if jf_config.ITEM_ID_MEAL_PROGRESS:
+        meal_progress = inv.meal_progress.public()
+        if meal_progress is not None:
+            recent['last_meal_progress'] = meal_progress
     control = getattr(a, '_slow_preparation', None)
     if jf_config.SLOW_MONSTER_PREPARATION and control is not None and control.last is not None:
         from copy import deepcopy

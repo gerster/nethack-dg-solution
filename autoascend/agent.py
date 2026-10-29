@@ -959,6 +959,8 @@ class Agent:
                         self.log(f'SOKO hole at {(hy, hx)} plugged: forgotten')
             except Exception:  # noqa: BLE001
                 pass
+        if jf_config.ITEM_ID_MEAL_PROGRESS:
+            self.inventory.meal_progress.observe()
         self._observe_prayer_misfortune()
         if jf_config.SACRIFICE_TIMEOUT_SIGNAL and self.message and \
                 any(m in self.message for m in self._TIMEOUT_ZERO_MSGS) and getattr(self, 'blstats', None) is not None:
