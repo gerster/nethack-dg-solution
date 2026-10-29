@@ -22,6 +22,28 @@ def public_fixture_fields(packet):
     if isinstance(native,dict):native.pop('session',None)
     return result
 
+def bound_public_fields(packet):
+    """Complete public request equality across independently created sessions."""
+    def canonical(value):
+        if isinstance(value,dict):
+            # History receipts also retain opaque broker snapshot digests.
+            # Do not strip target refs, item hashes, native sequence/revision,
+            # game times, plan contents or any other public gameplay evidence.
+            return {k:canonical(v)for k,v in value.items()
+                    if k not in ('snapshot_id','request_snapshot')}
+        if isinstance(value,list):return [canonical(v)for v in value]
+        return copy.deepcopy(value)
+    result=canonical(packet)
+    native=result.get('environment',{}).get('native_inventory')
+    if isinstance(native,dict):native.pop('session',None)
+    return result
+
+
+def bound_public_digest(packet):
+    return hashlib.sha256(json.dumps(bound_public_fields(packet),sort_keys=True,
+                                    separators=(',',':')).encode()).hexdigest()
+
+
 class RecordedPrefixClient:
     def __init__(self, client, spec):
         if not isinstance(spec,dict)or set(spec)!={'path','sha256'}:
@@ -34,8 +56,21 @@ class RecordedPrefixClient:
             raise ValueError('Recorded prefix hash mismatch')
         data=json.loads(raw)
         if data.get('scope')not in ('diagnostic_public_item_id_prefix_v1','diagnostic_public_choice_fixture_v1',
-                                   'diagnostic_public_choice_then_live_v1') or not 1<=len(data['entries'])<=200:
+                                   'diagnostic_public_choice_then_live_v1','diagnostic_public_decisions_then_opportunity_v1') or not 1<=len(data['entries'])<=200:
             raise ValueError('Invalid recorded prefix scope/length')
+        self.bound_opportunity=data['scope']=='diagnostic_public_decisions_then_opportunity_v1'
+        self.opportunity_released=False
+        self.opportunity=data.get('opportunity')
+        if self.bound_opportunity:
+            if (not isinstance(self.opportunity,dict) or set(self.opportunity)!={'required_action'}
+                    or not isinstance(self.opportunity['required_action'],dict)):
+                raise ValueError('Invalid recorded opportunity binding')
+            for entry in data['entries']:
+                if (set(entry)!={'expected_public_sha256','decision'}
+                        or not isinstance(entry['expected_public_sha256'],str)
+                        or len(entry['expected_public_sha256'])!=64
+                        or not isinstance(entry['decision'],dict) or 'snapshot_id'in entry['decision']):
+                    raise ValueError('Invalid recorded bound decision')
         self.live_after_fixture=data['scope']=='diagnostic_public_choice_then_live_v1'
         self.fixture=data['scope'] in ('diagnostic_public_choice_fixture_v1','diagnostic_public_choice_then_live_v1')
         if self.fixture and any(set(e)!={'expected_public','fixture_choice'}or not isinstance(e['fixture_choice'],str)for e in data['entries']):
@@ -44,10 +79,13 @@ class RecordedPrefixClient:
         self.sha256=spec['sha256'];self.source=data['source'];self.seed=data['seed']
     @property
     def live_after_prefix_ready(self):
+        if self.bound_opportunity:return self.opportunity_released and not self.failed
         return self.live_after_fixture and not self.failed and self.index==len(self.entries)
     def create(self,*,system,messages):
         if self.failed:
             raise DeepSeekError('recorded_prefix_mismatch')
+        if self.bound_opportunity:
+            return self._create_bound_opportunity(system=system,messages=messages)
         if self.index==len(self.entries):
             if self.fixture and not self.live_after_fixture:
                 raise DeepSeekError('scripted_fixture_exhausted')
@@ -79,3 +117,44 @@ class RecordedPrefixClient:
             'model':self.client.model,'prefix_sha256':self.sha256,'prefix_index':index,
             'source':self.source,'source_seed':self.seed,'actual_api_call':False,
             'raw_usage':{'cost':0,'cache_read_tokens':0}})
+
+    def _create_bound_opportunity(self, *, system, messages):
+        # Complete public equality first; only broker session/snapshot are opaque.
+        # Never fall through to paid advice on a mismatching recorded prefix.
+        self.client._wire([{'role':'system','content':system},*messages])
+        packet=json.loads(messages[0]['content'])
+        if self.index<len(self.entries):
+            entry=self.entries[self.index]
+            if bound_public_digest(packet)!=entry['expected_public_sha256']:
+                self.failed=True
+                raise DeepSeekError('recorded_prefix_mismatch',
+                                    {'prefix_sha256':self.sha256,'prefix_index':self.index})
+            from .item_id_response import parse_response
+            try:
+                decision=parse_response(json.dumps(entry['decision']),packet,
+                                        planning=packet.get('scope')=='inventory_preparation_v1')
+            except (ValueError,KeyError,TypeError):
+                self.failed=True
+                raise DeepSeekError('recorded_prefix_invalid_decision') from None
+            index=self.index;self.index+=1
+            return S(content=[S(type='text',text=json.dumps(decision))],metadata={
+                'status':'recorded_bound_public_decision','provider':'recorded_public_decision',
+                'model':self.client.model,'prefix_sha256':self.sha256,'prefix_index':index,
+                'source':self.source,'source_seed':self.seed,'actual_api_call':False,
+                'raw_usage':{'cost':0,'cache_read_tokens':0}})
+        if not self.opportunity_released:
+            target=self.opportunity['required_action']
+            if (target not in packet.get('legal_actions',{}).values()
+                    or packet.get('safety',{}).get('calm')is not True
+                    or packet.get('safety',{}).get('normal_input')is not True):
+                self.failed=True
+                raise DeepSeekError('recorded_opportunity_mismatch',
+                                    {'prefix_sha256':self.sha256,'prefix_index':self.index})
+            self.opportunity_released=True
+        response=self.client.create(system=system,messages=messages)
+        metadata=dict(getattr(response,'metadata',{}))
+        metadata.setdefault('actual_api_call',True)
+        metadata.update(diagnostic_bound_prefix_sha256=self.sha256,
+                        recorded_entries_completed=self.index,
+                        opportunity_handoff_released=True)
+        return S(content=response.content,metadata=metadata)
