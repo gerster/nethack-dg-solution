@@ -1218,6 +1218,9 @@ class HaikuItems:
     def _calm(self, *, native_identify_request=None):
         """Read-only safety state, independent of consultation timing and call caps."""
         a, bl = self.agent, self.agent.blstats
+        from .soko_resource_preparation import owns_discretionary_inventory
+        if native_identify_request is None and owns_discretionary_inventory(a):
+            return False
         items = a.inventory.items
         if getattr(items, '_refreshing', False) or not getattr(items, '_inventory_valid', True):
             return False

@@ -3950,6 +3950,12 @@ class GlobalLogic:
         from .bothack_soko_data import DATA
         agent = self.agent
         lv = agent.current_level()
+        preparation = getattr(self, '_resource_preparation', None)
+        if jf_config.SOKO_CORNER_AMMO and preparation is None:
+            from .soko_resource_preparation import ResourcePreparation
+            preparation = self._resource_preparation = ResourcePreparation(self)
+        if preparation is not None and preparation.advance():
+            return False
         # Keep the preceding native push receipt before a zero-turn UI view
         # replaces agent.message. Later push execution uses its own new receipt.
         prior_push_message = agent.message or ''
@@ -4053,7 +4059,12 @@ class GlobalLogic:
             real_b.add(q)
             suspects.discard(q)
         boulder = lambda x, y: (x, y) in real_b
-        n = len(real_b)
+        # A certified immovable spare can supply ammunition. Its removal must
+        # not advance BotHack's scripted stage; it is absent from real_b and
+        # every physical/recovery board, only retained in the table index.
+        retired_offset = (preparation.stage_count_offset(key, {(y - 1, x) for x, y in real_b})
+                          if preparation is not None else 0)
+        n = len(real_b) + retired_offset
         cur_b = frozenset(real_b)
         prev_b = self.__dict__.setdefault('_bh_prev_b', {}).get(key)
         if os.environ.get("JF_BH_DEBUG") == "1" and prev_b is not None and cur_b != prev_b and \
@@ -4089,7 +4100,7 @@ class GlobalLogic:
                 landed.add(q)
                 real_b.add(q)
             suspects = set()
-            n = len(real_b) + (100 if tag == 'soko-4a' and boulder(30, 15) else 0)
+            n = len(real_b) + retired_offset + (100 if tag == 'soko-4a' and boulder(30, 15) else 0)
             sol = DATA['solutions'][tag].get(str(n), DATA['solutions'][tag].get(n))
             agent.log(f'SOKO BOTHACK {tag}: count off the table, suspects taken as boulders -> n={n}')
         if sol is not None and os.environ.get("JF_SOKO_REP_ESCAPE") == "1" and \
@@ -4431,6 +4442,13 @@ class GlobalLogic:
                     if r is not None:
                         return r
                 self._bh_trace('wait', ax, ay, bx, by, ux, uy)
+                if preparation is not None and thrown.get(tk, 0) < 99:
+                    proposal = preparation.propose((ay - 1, ax), (by - 1, bx),
+                                                   t - since, tcap - thrown.get(tk, 0))
+                    if proposal is not None:
+                        preparation.start(proposal)
+                        preparation.advance()
+                        return False
                 if os.environ.get("JF_SOKO_DIGBREAK") == "1" and t - since > 60 and \
                         (thrown.get(tk, 0) >= tcap or not (agent.inventory.get_best_ranged_set()[1] or
                                                             agent._feye_junk())):
@@ -5739,7 +5757,8 @@ class GlobalLogic:
         from .situation import assess_and_record
         situation = assess_and_record(self.agent, 'global_inventory_work')
         supported = ('recover_owned_floor_items', 'collect_underfoot_food',
-                     'eat_carried_food', 'restore_combat_equipment', 'prepare_known_ring')
+                     'eat_carried_food', 'restore_combat_equipment', 'prepare_known_ring',
+                     'resume_blocked_task_preparation')
         if situation['selected_objective'] not in supported:
             yield False
         selected = (situation['selected_objective'], situation['selected_binding'])
@@ -5758,6 +5777,8 @@ class GlobalLogic:
             self.agent.inventory.tool_equipment.strategy().run()
         elif situation['selected_objective'] == 'prepare_known_ring':
             self.wear_good_rings().run()
+        elif situation['selected_objective'] == 'resume_blocked_task_preparation':
+            self._resource_preparation.advance()
 
     def global_strategy(self):
         base = (

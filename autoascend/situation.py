@@ -55,6 +55,8 @@ def assess_inventory_situation(agent):
             and (jf_config.WEAR_GOOD_RINGS or os.environ.get('JF_RINGS') == '1') else None)
     floor = inv.floor_recovery.proposal()
     food = inv._calm_underfoot_food()
+    from .soko_resource_preparation import owns_discretionary_inventory
+    resource_owned = owns_discretionary_inventory(a)
     # Preserve the former intervention-layer order while making the actual
     # decision visible to every consumer. Each domain retains its own guards:
     # e.g. floor recovery may safely reconcile under a passive floating eye.
@@ -78,6 +80,8 @@ def assess_inventory_situation(agent):
         objective, reason = 'restore_combat_equipment', 'Temporary tool use ended; restore the reserved setup before disposing of inventory.'
     elif tool.pending:
         objective, reason = 'reconcile_equipment_plan', tool.reason or 'Restoration is pending but has no currently executable step.'
+    elif resource_owned:
+        objective, reason = 'resume_blocked_task_preparation', 'Finish the bound resource prerequisite and return to the original solver before discretionary item changes.'
     elif ring is not None:
         objective, reason = 'prepare_known_ring', 'Existing known-ring policy admits a bound preparation before routine milestone work.'
     else:
@@ -107,6 +111,15 @@ def assess_inventory_situation(agent):
                             completion='Existing ring executor verifies actual equipped appearance; no intrinsic or survival gain inferred.',
                             deferral='Reassess exact ref/text/count/position and higher-priority work after yielding; no unknown-ring trials.')] if ring_enabled else [])
     unfinished = dict(tool=tool.public_pending(), floor=inv.floor_recovery.public_pending())
+    preparation = getattr(a.global_logic, '_resource_preparation', None)
+    if preparation is not None:
+        unfinished['blocked_task_preparation'] = preparation.public()
+        bindings['resume_blocked_task_preparation'] = preparation.public()['active']
+    resource_considered = ([dict(objective='resume_blocked_task_preparation', executable=resource_owned,
+                                binding=bindings.get('resume_blocked_task_preparation'),
+                                completion='Verified resource pickup and return to the bound task; solver retains clearance and push authority.',
+                                deferral='Safety, food and equipment recovery may interrupt; refresh public bindings before continuing.')]
+                           if jf_config.SOKO_CORNER_AMMO else [])
     from .item_id_plan_contract import enabled, progress_context
     if enabled():
         unfinished['advisor_execution'] = progress_context(a)['last_observation']
@@ -143,7 +156,7 @@ def assess_inventory_situation(agent):
                             dict(objective='continue_digging', executable=bool(command_ready and continuing_dig and not threatened),
                                  completion='Existing dig executor observes completion or changed site; reassess equipment obligation.',
                                  deferral='Do not restore the tool setup midway through an unfinished pit; emergencies may interrupt.'),
-                            dict(objective='continue_current_milestone', executable=not blocked and not tool.pending)] + ring_considered,
+                            dict(objective='continue_current_milestone', executable=not blocked and not tool.pending and not resource_owned)] + ring_considered + resource_considered,
                 selected_objective=objective, selected_binding=bindings.get(objective), reason=reason,
                 limits=('Recovery, calm-food, urgent-meal, temporary-equipment and opt-in known-ring intervention arbitration only. '
                         if ring_enabled else 'Recovery, calm-food, urgent-meal and temporary-equipment intervention arbitration only. ') +

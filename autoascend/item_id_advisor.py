@@ -157,6 +157,8 @@ class ItemIDAdvisor:
             return not inspect_schedule
         a=self.agent;e=self.executor
         if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return stop('disabled')
+        from .soko_resource_preparation import owns_discretionary_inventory
+        if owns_discretionary_inventory(a):return stop('blocked_task_preparation_owned')
         if time.monotonic() < self._followup_retry_at and scheduled_block('service_backoff'):return stop('service_backoff')
         gap=jf_config.ITEM_ID_MIN_GAP
         if not self._calls_available() and scheduled_block('call_limit'):return stop('call_limit')
