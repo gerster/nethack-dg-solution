@@ -103,10 +103,10 @@ def owns_discretionary_inventory(a):
 class ResourcePreparation:
     """One bounded preparation owner, resumed before the solver selects a stage."""
     def __init__(self,logic):
-        self.logic=logic;self.job=None;self.last=None;self.assessment=None;self.attempted=set();self.retired={};self.active=False
+        self.logic=logic;self.job=None;self.last=None;self.assessment=None;self.attempted=set();self.retired={};self.active=False;self.supplies={}
 
     def public(self):
-        return copy.deepcopy(dict(schema='blocked_task_preparation_v1',active=self.job,last=self.last,assessment=self.assessment,executing_step=self.active))
+        return copy.deepcopy(dict(schema='blocked_task_preparation_v1',active=self.job,last=self.last,assessment=self.assessment,executing_step=self.active,observed_supplies=list(self.supplies.values())))
 
     def stage_count_offset(self,key,physical=None):
         # Only BotHack's script index, never the physical board or recovery mask.
@@ -121,21 +121,45 @@ class ResourcePreparation:
         if self.job:return decline('preparation_already_owned')
         if waited<60:return decline('persistent_blocker_evidence')
         if remaining_throws<12:return decline('bounded_clearance_attempt_budget')
-        if not safe(a):return decline('calm_fed_public_state_and_prayer_reserve')
         key=a.current_level().key();binding=(key,tuple(stance),tuple(front))
+        # Permit an existing preparation's lock only for observed, cost-free
+        # supplies. Revalidate inventory and all survival guards before reads.
+        if not safe(a) and not any(tuple(q['level'])==key and q['count']>0
+                                   and safe(a,own_luck_lock=q.get('own_luck_lock'))
+                                   for q in self.supplies.values()):
+            return decline('calm_fed_public_state_and_prayer_reserve')
         if binding in self.attempted:return decline('already_attempted_for_this_blocker')
         if headroom(a)<120 or a.inventory.items.free_slots()<1:return decline('public_pack_headroom')
         if a._feye_junk()is not None or a.inventory.get_best_ranged_set()[1]is not None:return decline('use_existing_ammunition_first')
+        walls,walk,boxes,holes=_maps(a);here=(int(a.blstats.y),int(a.blstats.x))
+        reusable=[]
+        for supply in self.supplies.values():
+            if tuple(supply['level'])!=key or supply['count']<1:continue
+            if not safe(a,own_luck_lock=supply.get('own_luck_lock')):continue
+            route=path_to(walk,here,tuple(supply['position']),walls|boxes)
+            if route is not None and len(route)<=21:reusable.append((len(route),supply))
+        supply=min(reusable,key=lambda row:(row[0],row[1]['position']))[1]if reusable else None
+        if supply is None and not safe(a):return decline('calm_fed_public_state_and_prayer_reserve')
         wand=next((i for i in a.inventory.items if i.is_wand()and i.is_unambiguous()and i.object.name=='striking'
                    and i.status!=Item.CURSED and i.shop_status==Item.NOT_SHOP and not a.inventory.is_known_empty(i)),None)
-        if wand is None:return decline('owned_known_striking_not_known_empty')
-        walls,walk,boxes,holes=_maps(a);here=(int(a.blstats.y),int(a.blstats.x))
+        if supply is None and wand is None:return decline('owned_known_striking_not_known_empty')
         dy,dx=front[0]-stance[0],front[1]-stance[1]
         if abs(dy)+abs(dx)!=1:return decline('bound_cardinal_push')
         target=(front[0]+dy,front[1]+dx)
         if (here!=tuple(stance)or not(0<=front[0]<boxes.shape[0]and 0<=front[1]<boxes.shape[1])or not boxes[tuple(front)]
             or not(0<=target[0]<boxes.shape[0]and 0<=target[1]<boxes.shape[1])
             or a.monster_tracker.peaceful_monster_mask[target]):return decline('unchanged_nonpeaceful_blocked_task')
+        if supply is not None:
+            self.assessment=dict(objective='replenish_blocker_ammunition',available=True,missing_public_prerequisite=None)
+            return dict(schema='blocked_task_preparation_v1',objective='replenish_blocker_ammunition',
+                        level=list(map(int,key)),return_stance=list(map(int,stance)),essential_front=list(map(int,front)),
+                        blocked_target=list(target),blocked_target_glyph=int(a.glyphs[target]),
+                        corner=list(supply['position']),stance=list(supply['position']),certificate='previous_public_counted_rock_pile',
+                        count=min(12,supply['count']),phase='collect',started=int(a.blstats.time),ticks=0,
+                        observed_step=int(a.step_count),waited=int(waited),remaining_throws=int(remaining_throws),
+                        own_luck_lock=supply.get('own_luck_lock'),source='observed_supply',
+                        completion='Fresh counted pickup, safe return and original solver handback.',
+                        costs='Walking and pickup only; no new fracture or Luck cost.')
         c=corner_candidates(walls,walk,boxes,holes,here,tuple(front))
         if not c:return decline('reachable_immutable_wall_corner_spare')
         confirmed=self.logic.__dict__.get('_bh_prev_b',{}).get(key)
@@ -178,6 +202,13 @@ class ResourcePreparation:
         if added<0 or added>j['pickup_requested_count']or (added>0 and len(changed)!=1):
             j['phase']='reconcile_pickup';return
         j['pickup_observed_count']=int(added)
+        if 'pickup_source_count' in j:
+            # Observed count minus verified own pickup is a remembered offer,
+            # never a guarantee: revisit must freshly parse the floor pile.
+            key=(tuple(j['level']),tuple(j['corner']))
+            self.supplies[key]=dict(level=list(j['level']),position=list(j['corner']),
+                                    count=max(0,j['pickup_source_count']-int(added)),
+                                    observed_step=j['pickup_source_step'],own_luck_lock=j.get('own_luck_lock'))
         if added==j['pickup_requested_count']and not self.logic.agent.blstats.carrying_capacity:
             j['acquired_count']=int(added);j['phase']='return'
         else:
@@ -225,7 +256,12 @@ class ResourcePreparation:
         if j['phase']=='rollback':return self._rollback(j)
         # A completed fracture incurs our own Luck lock; do not reject that lock.
         calm=safe(a,own_luck_lock=j.get('own_luck_lock'))
-        if not calm:self._finish('interrupted_unsafe');return False
+        if not calm:
+            # Retain the bound obligation while the existing outer survival and
+            # combat strategies own the next action; expiry still bounds it.
+            j['suspended_reason']='unsafe_public_state'
+            return True
+        j.pop('suspended_reason',None)
         walls,walk,boxes,holes=_maps(a);here=(int(a.blstats.y),int(a.blstats.x));corner=tuple(j['corner'])
         if (not boxes[tuple(j['essential_front'])]
             or a.monster_tracker.peaceful_monster_mask[tuple(j['blocked_target'])]):self._finish('aborted_blocked_task_changed');return False
@@ -272,7 +308,11 @@ class ResourcePreparation:
                 a.inventory.get_items_below_me()
                 rock=next((i for i in a.inventory.items_below_me or []if i.is_unambiguous()and i.object.name=='rock'and i.shop_status==Item.NOT_SHOP),None)
                 requested=min(j['count'],int(rock.count),headroom(a)//10)if rock is not None else 0
-                if requested<1:self._finish('aborted_pickup_changed');return False
+                if requested<1:
+                    self.supplies.pop((key,corner),None)
+                    self._finish('aborted_pickup_changed');return False
+                j['pickup_source_count']=int(rock.count)
+                j['pickup_source_step']=int(a.step_count)
                 j['pickup_before_rocks']={a.inventory.items.get_letter(i):int(i.count)for i in a.inventory.items if i.is_unambiguous()and i.object.name=='rock'}
                 j['pickup_requested_count']=int(requested)
                 try:a.inventory.pickup(rock,requested)
