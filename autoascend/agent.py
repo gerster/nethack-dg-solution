@@ -3615,8 +3615,8 @@ class Agent:
             trouble |= nh.BL_MASK_BLIND
         if not trouble or self.blstats.time - getattr(self, '_unihorn_turn', -9) < 1:
             yield False
-        horn = next((i for i in self.inventory.items if i.objs and i.is_unambiguous() and
-                     i.object.name == 'unicorn horn' and i.status != Item.CURSED), None)
+        from .item_id_horn import known_noncursed_owned_horns
+        horn = next((item for _, item in known_noncursed_owned_horns(self)), None)
         if horn is None:
             yield False
         yield True

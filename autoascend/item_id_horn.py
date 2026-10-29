@@ -70,6 +70,17 @@ def _owned_horns(a):
             yield ref, item
 
 
+def known_noncursed_owned_horns(a):
+    """Shared cure-tool admission; parsed default status is not public BUC.
+
+    apply.c:1919-1957 makes cursed use harmful; BotHack player.clj:285
+    likewise requires noncursed knowledge. No hidden engine flags are read.
+    """
+    for ref, item in _owned_horns(a):
+        if public_buc(a, ref, item) in ('uncursed', 'blessed'):
+            yield ref, item
+
+
 def identification_targets(a, e):
     """Public BUC is the remaining blocker for an existing supported use.
 
@@ -85,9 +96,8 @@ def candidates(a, e):
     if not _restoration_ready(a, e):
         return []
     result = []
-    for ref, item in _owned_horns(a):
-        if public_buc(a, ref, item) in ('uncursed', 'blessed'):
-            result.append(dict(action='apply_unicorn_horn', letter=ref))
+    for ref, item in known_noncursed_owned_horns(a):
+        result.append(dict(action='apply_unicorn_horn', letter=ref))
     return result
 
 
