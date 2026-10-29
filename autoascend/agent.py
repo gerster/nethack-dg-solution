@@ -4090,10 +4090,18 @@ class Agent:
         bl = self.blstats
         near = lambda m: max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 3
         hurt = self._hurt_recently(3)
+        # Recent HP loss need not come from a monster (for example prayer
+        # punishment). Passive contact defenses do not become active attacks:
+        # monst.c:308-311; uhitm.c:2875-2909. Preserve their existing suppression,
+        # not its expiry, while still reconsidering every active threat.
+        # Hallucinated species cannot establish this safety distinction.
+        def passive_identity(glyph):
+            return (not self.character.prop.hallu
+                    and MON.permonst(glyph).mname in self._FIGHT_PASSIVE)
         if hurt and not any(near(m) for m in monsters):
             # hurt by something unseen or from afar: it may be one we let go
-            self._fight_ignored.clear()
-            return monsters
+            self._fight_ignored = {k: ent for k, ent in self._fight_ignored.items()
+                                   if passive_identity(k[1])}
         key = self.current_level().key()
         kept = []
         for m in monsters:
@@ -4101,7 +4109,7 @@ class Agent:
             ent = self._fight_ignored.get((key, glyph))
             if ent is not None and ent[2] >= bl.time and (ent[3] or max(abs(y - ent[0]), abs(x - ent[1])) <= 2) and \
                     (mon.mname in self._FIGHT_PASSIVE or not utils.adjacent((bl.y, bl.x), (y, x))) and \
-                    not (hurt and near(m)):
+                    not (hurt and near(m) and not passive_identity(glyph)):
                 ent[0], ent[1] = int(y), int(x)   # a slow drifter (a floating eye) stays let go
                 continue
             kept.append(m)
