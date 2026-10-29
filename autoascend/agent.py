@@ -4913,6 +4913,18 @@ class Agent:
                 return
         yield False
 
+    def finish_unplanned_scroll_read(self):
+        """Settle follow-ups without inventing an unbound recharge target.
+
+        NetHack3.6.7 read.c:1514-1546 consumes charging before getobj.
+        ESC completes the spent scroll; ENHANCE is not a completion key.
+        Planned charging continues to use its separate bound executor.
+        """
+        self.answer_cloud_prompt()
+        if 'What do you want to charge?' in (self.single_message or ''):
+            self.log('READ unplanned charging: cancelling unbound target prompt')
+            self.step(A.Command.ESC)
+
     def answer_cloud_prompt(self):
         """(2026-10-10) read.c stinking cloud: 'Where do you want to center the cloud?' (getpos). Unanswered, the cursor
         stays on us and the gas hits us (hunt14 s10987, at 2 HP on a working Elbereth). Put it on a hostile 2-5 squares
@@ -6098,7 +6110,7 @@ class Agent:
                         with self.atom_operation():
                             self.step(A.Command.READ)
                             self.type_text(self.inventory.items.get_letter(item))
-                            self.answer_cloud_prompt()
+                            self.finish_unplanned_scroll_read()
                         return
 
         # if self.inventory.engraving_below_me.lower() != 'elbereth' and self.can_engrave() and \
