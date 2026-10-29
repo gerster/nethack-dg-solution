@@ -259,6 +259,10 @@ def _select_system(base, packet):
         base += '\n'+Path(__file__).with_name('item_id_equipment_transition_profile.txt').read_text()
         profile += '+public_armor_transition_v1'
     from .item_id_equipment_intent import ring_intents_enabled
+    if jf_config.ITEM_ID_ACCESSORY_CAPABILITY_CONTEXT is True and any(
+            'capability_transition' in row for row in packet.get('decision_context', {}).get('actions', {}).values()):
+        base += '\n'+Path(__file__).with_name('item_id_accessory_capability_profile.txt').read_text()
+        profile += '+public_accessory_capability_v1'
     from .item_id_weapon_state import enabled as weapon_state_enabled
     if weapon_state_enabled() and any(isinstance(a, dict) and a.get('action') == 'wield'
                                       for a in actions.values()):

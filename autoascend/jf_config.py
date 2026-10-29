@@ -936,6 +936,7 @@ ITEM_ID_FOOD_DETECTION = False  # opt-in planner-selected known-noncursed detect
 
 SITUATION_KNOWN_RING_PREPARATION = False  # opt-in shared selection of existing known-ring preparation
 PACK_DEFER_BLOCKED_ARMOR = False  # opt-in defer early allocation of curse-blocked spare armor
+ITEM_ID_ACCESSORY_CAPABILITY_CONTEXT = False  # public intrinsic/extrinsic capability comparison
 
 ITEM_ID_SHARED_PLAN_CONTRACT = False  # opt-in shared plan alternatives and public execution progress
 

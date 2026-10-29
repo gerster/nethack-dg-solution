@@ -950,6 +950,12 @@ class HaikuItems:
         if not item.is_unambiguous():
             return None
         power = getattr(item.object, 'power', 0)
+        if jf_config.ITEM_ID_ACCESSORY_CAPABILITY_CONTEXT and power == O.TELEPAT:
+            from .equipment_capabilities import telepathy_transition
+            transition = telepathy_transition(self.agent, item, freeing_accessories)
+            if not item.equipped and transition['all_candidate_capabilities_already_confirmed']:
+                return 'redundant sensing capabilities already supplied by known worn equipment'
+            return None
         # youprop.h:25-66: resistances are ORs, not additive tiers. Exclude FAST,
         # TELEPAT and PROTECTION: speed tiers, extrinsic ESP and AC can add value.
         passive = {getattr(O, name) for name in (

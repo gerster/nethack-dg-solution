@@ -264,6 +264,9 @@ class ItemIDAdvisor:
         enrich(packet, public_normal_race=normal_race_name(a.character))
         from .equipment_policy import enrich_packet
         enrich_packet(a, packet)
+        if jf_config.ITEM_ID_ACCESSORY_CAPABILITY_CONTEXT:
+            from .equipment_capabilities import enrich_packet as enrich_capabilities
+            enrich_capabilities(a, packet)
         from .item_id_plan_contract import enrich as enrich_plan_contract
         enrich_plan_contract(packet)
         trace['outcome']='scheduling_blocked' if trace['schedule_blocks'] else 'ready'
