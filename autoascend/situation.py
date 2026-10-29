@@ -4,6 +4,8 @@ This is an initial migration boundary, not a replacement for every legacy
 combat/exploration policy. Observing is pure: no commands, model calls or
 hidden engine state. Existing executors retain legality and postconditions.
 """
+import os
+
 from .command_protocol import at_command_boundary
 from .glyph import Hunger
 from . import jf_config
@@ -45,6 +47,12 @@ def assess_inventory_situation(agent):
     # interrupt routine ownership just as it did in the legacy survival layer.
     meal = (a.carried_meal_proposal() if input_ready and valid and jf_config.EAT_OVER_FIGHT
             and b.hunger_state >= Hunger.WEAK and not a._mobile_hostile_adjacent() else None)
+    ring_enabled = jf_config.SITUATION_KNOWN_RING_PREPARATION
+    if type(ring_enabled) is not bool:
+        raise ValueError('Invalid known-ring situation flag')
+    ring = (a.global_logic.known_ring_proposal() if ring_enabled and not blocked
+            and not continuing_dig and not tool.pending
+            and (jf_config.WEAR_GOOD_RINGS or os.environ.get('JF_RINGS') == '1') else None)
     floor = inv.floor_recovery.proposal()
     food = inv._calm_underfoot_food()
     # Preserve the former intervention-layer order while making the actual
@@ -70,6 +78,8 @@ def assess_inventory_situation(agent):
         objective, reason = 'restore_combat_equipment', 'Temporary tool use ended; restore the reserved setup before disposing of inventory.'
     elif tool.pending:
         objective, reason = 'reconcile_equipment_plan', tool.reason or 'Restoration is pending but has no currently executable step.'
+    elif ring is not None:
+        objective, reason = 'prepare_known_ring', 'Existing known-ring policy admits a bound preparation before routine milestone work.'
     else:
         objective, reason = 'continue_current_milestone', 'No temporary equipment obligation requires intervention.'
     visible = [dict(name=m[3].mname, y=int(m[1]), x=int(m[2]),
@@ -87,6 +97,15 @@ def assess_inventory_situation(agent):
                     eat_carried_food=dict(ref=inv.items.get_letter(meal), text=meal.text,
                                          count=int(meal.count)) if meal is not None else None,
                     restore_combat_equipment=tool.public_pending())
+    if ring_enabled:
+        bindings['prepare_known_ring'] = (dict(ref=inv.items.get_letter(ring), text=ring.text,
+                                             count=int(ring.count), position=[int(b.y), int(b.x)])
+                                          if ring is not None else None)
+    ring_considered = ([dict(objective='prepare_known_ring', executable=ring is not None,
+                            binding=bindings.get('prepare_known_ring'),
+                            prerequisite='Existing known-ring rank, passive redundancy, equipment access and advisor intent guards; current public input and no pending tool work.',
+                            completion='Existing ring executor verifies actual equipped appearance; no intrinsic or survival gain inferred.',
+                            deferral='Reassess exact ref/text/count/position and higher-priority work after yielding; no unknown-ring trials.')] if ring_enabled else [])
     unfinished = dict(tool=tool.public_pending(), floor=inv.floor_recovery.public_pending())
     from .item_id_plan_contract import enabled, progress_context
     if enabled():
@@ -124,9 +143,10 @@ def assess_inventory_situation(agent):
                             dict(objective='continue_digging', executable=bool(command_ready and continuing_dig and not threatened),
                                  completion='Existing dig executor observes completion or changed site; reassess equipment obligation.',
                                  deferral='Do not restore the tool setup midway through an unfinished pit; emergencies may interrupt.'),
-                            dict(objective='continue_current_milestone', executable=not blocked and not tool.pending)],
+                            dict(objective='continue_current_milestone', executable=not blocked and not tool.pending)] + ring_considered,
                 selected_objective=objective, selected_binding=bindings.get(objective), reason=reason,
-                limits='Recovery, calm-food, urgent-meal and temporary-equipment intervention arbitration only. '
+                limits=('Recovery, calm-food, urgent-meal, temporary-equipment and opt-in known-ring intervention arbitration only. '
+                        if ring_enabled else 'Recovery, calm-food, urgent-meal and temporary-equipment intervention arbitration only. ') +
                        'Candidate order preserves legacy policy; expected gameplay benefit is unproven. '
                        'Hunger is public ordinal, not exact nutrition. Legacy survival/exploration selection '
                        'is not migrated; omitted opportunities remain unknown.')

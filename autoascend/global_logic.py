@@ -2025,6 +2025,41 @@ class GlobalLogic:
         self.agent.log('RING access failure remembered; retry after equipment change' if persistent else
                        'RING access failure remembered; retry after equipment change or 300 turns')
 
+    def _known_ring_candidates(self, rings, worn_names):
+        agent = self.agent
+        # Share the advisor executor's public passive-source check; ordinary
+        # re-equipping must not undo verified lower-upkeep preparation.
+        # Construction is local only; this predicate never calls a model.
+        from .haiku_items import HaikuItems
+        passive_gate = HaikuItems(agent)
+        cands = []
+        for i in rings:
+            if i.equipped or not i.is_unambiguous() or i.object.name not in self._GOOD_RINGS or \
+                    i.object.name in worn_names or i.status == Item.CURSED or self._ring_access_blocked(i):
+                continue
+            if passive_gate._accessory_redundancy_refusal(i) is not None:
+                continue
+            if i.object.name in ('protection', 'increase damage', 'increase accuracy', 'gain strength',
+                                 'gain constitution') and not (i.modifier is not None and i.modifier > 0):
+                continue
+            cands.append((self._GOOD_RINGS.index(i.object.name), i))
+        return cands
+
+    def known_ring_proposal(self):
+        """Existing known-ring ranking without trials, commands or new policy."""
+        agent = self.agent
+        if not agent.inventory.items._inventory_valid or agent.character.prop.polymorph or agent.get_visible_monsters():
+            return None
+        rings = [i for i in agent.inventory.items if i.category == nh.RING_CLASS]
+        if jf_config.ITEM_ID_PERSISTENT_PLANS:
+            from .item_id_equipment_intent import defer_auto_ring
+            rings = [i for i in rings if not defer_auto_ring(agent, i)]
+        worn = [i for i in rings if i.equipped]
+        if len(worn) >= 2:
+            return None
+        cands = self._known_ring_candidates(rings, {i.object.name for i in worn if i.is_unambiguous()})
+        return min(cands, key=lambda c: c[0])[1] if cands else None
+
     @utils.debug_log('wear_good_rings')
     @Strategy.wrap
     def wear_good_rings(self):
@@ -2042,22 +2077,7 @@ class GlobalLogic:
         if len(worn) >= 2:
             yield False
         worn_names = {i.object.name for i in worn if i.is_unambiguous()}
-        # Share the advisor executor's public passive-source check; ordinary
-        # re-equipping must not undo verified lower-upkeep preparation.
-        # Construction is local only; this predicate never calls a model.
-        from .haiku_items import HaikuItems
-        passive_gate = HaikuItems(agent)
-        cands = []
-        for i in rings:
-            if i.equipped or not i.is_unambiguous() or i.object.name not in self._GOOD_RINGS or \
-                    i.object.name in worn_names or i.status == Item.CURSED or self._ring_access_blocked(i):
-                continue
-            if passive_gate._accessory_redundancy_refusal(i) is not None:
-                continue
-            if i.object.name in ('protection', 'increase damage', 'increase accuracy', 'gain strength',
-                                 'gain constitution') and not (i.modifier is not None and i.modifier > 0):
-                continue
-            cands.append((self._GOOD_RINGS.index(i.object.name), i))
+        cands = self._known_ring_candidates(rings, worn_names)
         # B17 UNKNOWN_RING_WEAR: a trial ring whose identity turned out bad (or that levitates) comes off again
         trial = getattr(self, '_ring_trial', None)
         if jf_config.UNKNOWN_RING_WEAR and trial is not None:
@@ -5687,7 +5707,7 @@ class GlobalLogic:
         from .situation import assess_and_record
         situation = assess_and_record(self.agent, 'global_inventory_work')
         supported = ('recover_owned_floor_items', 'collect_underfoot_food',
-                     'eat_carried_food', 'restore_combat_equipment')
+                     'eat_carried_food', 'restore_combat_equipment', 'prepare_known_ring')
         if situation['selected_objective'] not in supported:
             yield False
         selected = (situation['selected_objective'], situation['selected_binding'])
@@ -5704,6 +5724,8 @@ class GlobalLogic:
             self.agent.eat_from_inventory().run()
         elif situation['selected_objective'] == 'restore_combat_equipment':
             self.agent.inventory.tool_equipment.strategy().run()
+        elif situation['selected_objective'] == 'prepare_known_ring':
+            self.wear_good_rings().run()
 
     def global_strategy(self):
         base = (

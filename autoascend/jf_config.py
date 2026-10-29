@@ -934,6 +934,8 @@ ITEM_ID_KNOWLEDGE_VERSION = 'improved_v1'  # same-bot knowledge/context ablation
 ITEM_ID_PERSISTENT_PLANS = False
 ITEM_ID_FOOD_DETECTION = False  # opt-in planner-selected known-noncursed detection reads
 
+SITUATION_KNOWN_RING_PREPARATION = False  # opt-in shared selection of existing known-ring preparation
+
 ITEM_ID_SHARED_PLAN_CONTRACT = False  # opt-in shared plan alternatives and public execution progress
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
