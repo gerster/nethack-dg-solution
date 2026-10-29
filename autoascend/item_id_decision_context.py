@@ -83,6 +83,12 @@ def enrich(packet, public_normal_race=None):
         if action['action']=='take_off':
             matches=[i for i in packet['environment'].get('inventory_preparation',{}).get('public_armor_comparisons',[])if i['ref']==ref and i.get('worn')]
             if len(matches)==1 and 'removal_effect'in matches[0]:row['armor_removal_effect']=dict(matches[0]['removal_effect'])
+        if action['action']=='buy_armor':
+            matches=[i for i in packet['environment'].get('armor_acquisition',{}).get('offers',[])
+                     if i['ground_ref']==action['ground_ref']]
+            if len(matches)==1:
+                row['purchase_target']=dict(matches[0])
+                row['equipment_completion']='Not completed by buying; verify ownership, then reassess wearing.'
         if action['action']=='pickup_ground':
             matches=[i for i in (packet['environment'].get('ground_acquisition')or{}).get('items',[])if i['ground_ref']==action['ground_ref']]
             if len(matches)==1:row['ground_target']=dict(matches[0])

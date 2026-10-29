@@ -73,6 +73,21 @@ def validate_messages(messages, system):
                     and any(isinstance(o,dict)and o.get('y')==action['food_y']and o.get('x')==action['food_x']
                             and o.get('glyph')==action['food_glyph']and o.get('unit_price_ceiling')==action['max_food_price']
                             for o in trade.get('food_offers',[]))):continue
+        if (preparation and jf_config.ITEM_ID_SHOP_ARMOR_BUY is True
+                and jf_config.SHARED_ARMOR_POLICY is True
+                and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True
+                and action.get('action')=='buy_armor'
+                and set(action)=={'action','ground_ref','max_price'}
+                and type(action['ground_ref'])is str and type(action['max_price'])is int
+                and action['max_price']>0):
+            acquisition=p.get('environment',{}).get('armor_acquisition')or{}
+            if (type(acquisition.get('gold_available'))is int
+                    and action['max_price']<=acquisition['gold_available']
+                    and sum(i.get('ground_ref')==action['ground_ref']
+                            and i.get('price')==action['max_price'] and i.get('count')==1
+                            and i.get('conditional_owned_transition',{}).get('refusal','missing')is None
+                            for i in acquisition.get('offers',[]))==1):
+                continue
         if (preparation and jf_config.ITEM_ID_GROUND_PICKUP is True and action.get('action')=='pickup_ground'
                 and (p.get('environment',{}).get('ground_acquisition')or{}).get('pickup_safe')is True
                 and set(action)=={'action','ground_ref','count'}and type(action['count'])is int and 1<=action['count']<=10

@@ -82,7 +82,7 @@ def enrich(packet):
             goal, flow = 'learn_item_properties_for_a_later_use_decision', 'identify_chain'
         elif kind in ('wear', 'wield', 'put_on', 'take_off', 'remove'):
             goal, flow = 'improve_equipment_readiness', 'equipment'
-        elif kind in ('pickup_ground', 'buy_food', 'sell_for_food', 'quote_food_for_trade'):
+        elif kind in ('pickup_ground', 'buy_armor', 'buy_food', 'sell_for_food', 'quote_food_for_trade'):
             goal, flow = 'acquire_or_prepare_inventory_resources', 'acquisition'
         elif kind == 'continue':
             goal, flow = 'preserve_resources_and_return_control', 'continue'

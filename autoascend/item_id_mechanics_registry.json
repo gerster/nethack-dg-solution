@@ -379,6 +379,13 @@
       "resource_cost": "At most offered unit-price ceiling in gold and movement/pickup/payment time; no sale or eating.",
       "prerequisites": "Exact fresh offered square/glyph, unit quote, current cash, normal calm safe shop boundary.",
       "risks_and_unknowns": "Arrival quote may change; refuse over-bound price, debt or unsafe state. Purchase does not prove consumption or nutrition."
+    },
+    "buy_armor": {
+      "source": "NetHack3.6.7 pickup.c:1392-1534; shk.c:1605-1673; shared equipment_policy.assess",
+      "benefit": "Acquire the exact offered single armor as prerequisite to a separate equipment decision.",
+      "resource_cost": "Bounded positive payment, carried weight and pickup/payment time. No sale or resource consumption.",
+      "prerequisites": "Current-square fresh public quote, cash, capacity, calm shop command, no debt/unpaid conflicts, conditional shared owned-armor permission.",
+      "risks_and_unknowns": "Not automatic wearing or completed equipment plan. Unknown BUC/enchantment remain unknown; curse, worse AC and opportunity cost are possible. Reassess after verified ownership."
     }
   }
 }

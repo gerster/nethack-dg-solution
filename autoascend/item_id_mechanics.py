@@ -13,15 +13,17 @@ def cached_rules(native_menu=False):
     from .item_id_conditional_context import enabled
     from . import jf_config
     return _cached_rules(native_menu, enabled(), jf_config.ITEM_ID_SHOP_FOOD_BUY is True,
-                         jf_config.SHARED_ARMOR_POLICY is True)
+                         jf_config.SHARED_ARMOR_POLICY is True, jf_config.ITEM_ID_SHOP_ARMOR_BUY is True)
 
 
 @lru_cache(maxsize=16)
-def _cached_rules(native_menu, conditional_branches, food_buy=False, shared_armor=False):
+def _cached_rules(native_menu, conditional_branches, food_buy=False, shared_armor=False, armor_buy=False):
     registry = (_REGISTRY if not native_menu else dict(_REGISTRY, rules={
         'select_identify_target': _REGISTRY['rules']['select_identify_target']}))
     if not food_buy and not native_menu:
         registry = dict(registry, rules={k:v for k,v in registry['rules'].items()if k!='buy_food'})
+    if not armor_buy and not native_menu:
+        registry = dict(registry, rules={k:v for k,v in registry['rules'].items()if k!='buy_armor'})
     if shared_armor and not native_menu:
         wear = dict(registry['rules']['wear'], prerequisites=
                     'Exact offered public armor transition and access guards, shared with ordinary wearing. '

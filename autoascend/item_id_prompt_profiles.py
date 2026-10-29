@@ -263,6 +263,9 @@ def _select_system(base, packet):
             'capability_transition' in row for row in packet.get('decision_context', {}).get('actions', {}).values()):
         base += '\n'+Path(__file__).with_name('item_id_accessory_capability_profile.txt').read_text()
         profile += '+public_accessory_capability_v1'
+    if jf_config.ITEM_ID_SHOP_ARMOR_BUY is True and any(a.get('action')=='buy_armor' for a in actions.values()):
+        base += '\n'+Path(__file__).with_name('item_id_armor_acquire_profile.txt').read_text()
+        profile += '+bounded_armor_acquisition_v1'
     from .item_id_weapon_state import enabled as weapon_state_enabled
     if weapon_state_enabled() and any(isinstance(a, dict) and a.get('action') == 'wield'
                                       for a in actions.values()):
