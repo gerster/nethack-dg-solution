@@ -64,6 +64,9 @@ class MealProgress:
     def public(self):
         if not enabled() or self.last is None:return None
         result = deepcopy(self.last)
+        result['resumption_uncertainty'] = dict(
+            engine_current_meal='UNKNOWN', same_object_identity='UNVERIFIED',
+            remaining_nutrition='UNKNOWN', guaranteed_no_new_rotten_check=False)
         # A ref is only a current address. Report current text separately;
         # neither equal text nor a partly-eaten label proves engine identity.
         inv = self.agent.inventory.items
@@ -83,6 +86,11 @@ A rotten-food blackout can interrupt a meal without making its remainder permane
 Selecting the engine's still-current meal resumes it before the new-meal rotten check.
 Selecting another food can replace that current meal; a partly eaten label alone does not prove safe resumption.
 Use last_meal_progress as historical public evidence alongside the current offered actions and observations.
+Its resumption_uncertainty fields are binding evidence limits: engine_current_meal UNKNOWN and
+same_object_identity UNVERIFIED mean you cannot assert that any item is the engine current meal
+or that selecting it will avoid a new rotten check. Even the most-recent selected ref is only a lead.
+A justified choice may ATTEMPT to resume an offered meal, with uncertain remaining nutrition and
+possible renewed rotten effects; explain that conditional benefit rather than claiming guaranteed resumption.
 Do not declare all previously rotten food unusable forever, or promise that a ref/text match guarantees resumption.
 Do not count a blackout as completed nutrition restoration. Reassess from the observed result; no future meal is queued.
 '''
