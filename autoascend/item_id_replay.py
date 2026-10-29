@@ -62,9 +62,14 @@ class RecordedPrefixClient:
         self.opportunity_released=False
         self.opportunity=data.get('opportunity')
         if self.bound_opportunity:
-            if (not isinstance(self.opportunity,dict) or set(self.opportunity)!={'required_action'}
-                    or not isinstance(self.opportunity['required_action'],dict)):
+            if (not isinstance(self.opportunity,dict)
+                    or set(self.opportunity)not in ({'required_action'},{'required_preparation'})
+                    or not isinstance(next(iter(self.opportunity.values())),dict)):
                 raise ValueError('Invalid recorded opportunity binding')
+            if 'required_preparation'in self.opportunity and self.opportunity['required_preparation']!={
+                    'objective':'replenish_blocker_ammunition',
+                    'outcome':'ammunition_ready_returned_to_solver'}:
+                raise ValueError('Invalid recorded preparation binding')
             for entry in data['entries']:
                 if (set(entry)!={'expected_public_sha256','decision'}
                         or not isinstance(entry['expected_public_sha256'],str)
@@ -143,8 +148,21 @@ class RecordedPrefixClient:
                 'source':self.source,'source_seed':self.seed,'actual_api_call':False,
                 'raw_usage':{'cost':0,'cache_read_tokens':0}})
         if not self.opportunity_released:
-            target=self.opportunity['required_action']
-            if (target not in packet.get('legal_actions',{}).values()
+            if 'required_action'in self.opportunity:
+                matched=self.opportunity['required_action']in packet.get('legal_actions',{}).values()
+            else:
+                preparation=packet
+                for key in ('environment','inventory_preparation','inventory_situation_assessment',
+                            'unfinished_work','blocked_task_preparation'):
+                    preparation=preparation.get(key,{})if isinstance(preparation,dict)else {}
+                preparation=preparation if isinstance(preparation,dict)else {}
+                last=preparation.get('last')or {}
+                last=last if isinstance(last,dict)else {}
+                matched=(preparation.get('schema')=='blocked_task_preparation_v1'
+                         and preparation.get('active')is None
+                         and all(last.get(k)==v for k,v in self.opportunity['required_preparation'].items())
+                         and type(last.get('acquired_count'))is int and 1<=last['acquired_count']<=12)
+            if (not matched
                     or packet.get('safety',{}).get('calm')is not True
                     or packet.get('safety',{}).get('normal_input')is not True):
                 self.failed=True
