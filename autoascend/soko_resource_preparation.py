@@ -224,16 +224,18 @@ class ResourcePreparation:
         if j['phase']=='collect':
             a.inventory.get_items_below_me()
             rock=next((i for i in a.inventory.items_below_me or []if i.is_unambiguous()and i.object.name=='rock'and i.shop_status==Item.NOT_SHOP),None)
-            if rock is None or rock.count<j['count']or headroom(a)<120:self._finish('aborted_pickup_changed');return False
+            requested=min(j['count'],int(rock.count),headroom(a)//10)if rock is not None else 0
+            if requested<1:self._finish('aborted_pickup_changed');return False
             before=sum(i.count for i in a.inventory.items if i.is_unambiguous()and i.object.name=='rock')
-            a.inventory.pickup(rock,j['count']);a.inventory.items.update(force=True)
+            a.inventory.pickup(rock,requested);a.inventory.items.update(force=True)
             after=sum(i.count for i in a.inventory.items if i.is_unambiguous()and i.object.name=='rock')
-            if after-before!=j['count']or a.blstats.carrying_capacity:
+            if after-before!=requested or a.blstats.carrying_capacity:
                 # Only undo rocks added by this pickup, never the older pack.
                 added=after-before
                 if added>0:
                     fresh=next(i for i in a.inventory.items if i.is_unambiguous()and i.object.name=='rock')
                     a.inventory.drop(fresh,added,smart=False)
                 self._finish('pickup_refused_or_rolled_back');return True
+            j['acquired_count']=int(after-before)
             j['phase']='return';return True
         self._finish('ammunition_ready_returned_to_solver');return False
