@@ -57,6 +57,9 @@ def _select_system(base, packet):
     if not isinstance(packet,dict) or packet.get('scope')!='inventory_preparation_v1':return base,'base'
     actions=packet.get('legal_actions')
     if not isinstance(actions,dict):return base,'base'
+    public_items=packet.get('items')
+    items={i.get('ref'):i for i in public_items
+           if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
     from .item_id_mechanics import cached_rules
     if improved():
         base += '\n'+cached_rules()
@@ -88,7 +91,10 @@ def _select_system(base, packet):
         profile += '+adjacent_one_unit_food_purchase_v1'
     # NetHack3.6.7 wield.c:806-834; read.c:1362-1403. Capability routing
     # changes cached knowledge only, never legality, target choice or execution.
-    if any(isinstance(a,dict) and a.get('action')=='apply_unicorn_horn'for a in actions.values()):
+    if any(isinstance(a,dict) and (a.get('action')=='apply_unicorn_horn'
+            or (a.get('action') in ('read','buy_identify_target','quote_identify_target')
+                and items.get(a.get('identify_target'),{}).get('known_type')=='unicorn horn'))
+           for a in actions.values()):
         base=base+'\n'+Path(__file__).with_name('item_id_horn_profile.txt' if improved() else 'item_id_baseline_850_horn.txt').read_text()
         profile='horn_attribute_restoration_v1'if profile=='base'else profile+'+horn_attribute_restoration_v1'
         if type(jf_config.ITEM_ID_HORN_WOUND_KNOWLEDGE) is not bool:
@@ -101,9 +107,6 @@ def _select_system(base, packet):
     if any(isinstance(a,dict) and a.get('action')=='fund_identify'for a in actions.values()):
         base=base+'\n'+Path(__file__).with_name('item_id_asset_identify_profile.txt').read_text()
         profile='local_identify_funding_v1'if profile=='base'else profile+'+local_identify_funding_v1'
-    public_items=packet.get('items')
-    items={i.get('ref'):i for i in public_items
-           if isinstance(i,dict)and isinstance(i.get('ref'),str)}if isinstance(public_items,list)else{}
     if improved() and any(isinstance(a, dict) and a.get('action') == 'quaff'
            and items.get(a.get('letter'), {}).get('known_type') == 'gain energy'
            for a in actions.values()):
