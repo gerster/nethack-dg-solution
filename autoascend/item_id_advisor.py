@@ -511,6 +511,11 @@ class ItemIDAdvisor:
         if d['snapshot_id']!=p['snapshot_id']or d['choice']not in p['legal_actions']:
             return self._reject_handoff('unbound_decision')
         plan=p['legal_actions'][d['choice']]
+        mapping_card=p.get('decision_context',{}).get('actions',{}).get(d['choice'],{}).get('public_mapping_context')
+        if mapping_card is not None:
+            from .item_id_mapping_context import context as mapping_context
+            if mapping_card != mapping_context(a):
+                return self._reject_handoff('mapping_context_changed')
         if plan['action']=='continue':
             if jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope')=='inventory_preparation_v1':
                 self.planning_memory.accept(d,p)
