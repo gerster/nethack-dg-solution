@@ -4316,7 +4316,7 @@ class Agent:
             dis = self.bfs()
 
             if not monsters or all(dis > 7 for dis, *_ in monsters) or \
-                    (only_ranged_slow_monsters and combat.fight_heur.permitted_ranged_set(self)[1] is None
+                    (only_ranged_slow_monsters and not combat.fight_heur.ranged_planning_available(self)
                      and np.sum(dis != -1) > 1 and not allow_attack_all):
                 if wait_counter:
                     self.search()

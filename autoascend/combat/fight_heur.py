@@ -190,6 +190,33 @@ def permitted_ranged_set(agent):
     return launcher, ammo
 
 
+def ranged_planning_available(agent):
+    """Shared readiness bridge, with an explicit legacy evaluation control."""
+    value = jf_config.RANGED_PLANNING_PERMISSION
+    if type(value) is not bool:
+        raise ValueError('Invalid ranged planning permission flag')
+    nominal = agent.inventory.get_ranged_combinations()
+    permitted = permitted_ranged_set(agent)[1] is not None
+    if nominal and not permitted:
+        # Public diagnostic only: this is not a clear-shot test or turn-savings
+        # claim. Bound repeated receipts without affecting the readiness answer.
+        b = agent.blstats
+        level = tuple(map(int, agent.current_level().key()))
+        signature = (level, int(b.time) // 100, value, len(nominal))
+        if getattr(agent, '_last_ranged_readiness_note', None) != signature:
+            import json
+            agent.log('FIGHT ranged_readiness ' + json.dumps(dict(
+                schema='public_ranged_planning_readiness_v1',
+                turn=int(b.time), level=level, hp=int(b.hitpoints),
+                hpmax=int(b.max_hitpoints), hunger=int(b.hunger_state),
+                nominal_combinations=len(nominal), execution_permitted=False,
+                planning_bridge=value, planning_available=not value,
+                scope='Equipment/policy permission only; not clear shot or useful progress.'),
+                sort_keys=True))
+            agent._last_ranged_readiness_note = signature
+    return permitted if value else bool(nominal)
+
+
 def ranged_priority(agent, dy, dx, monsters):
     launcher, ammo = permitted_ranged_set(agent)
     if ammo is None:

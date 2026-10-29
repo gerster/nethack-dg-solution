@@ -8,8 +8,8 @@ from .monster_utils import WEAK_MONSTERS, ONLY_RANGED_SLOW_MONSTERS, consider_me
 
 def _ranged_available(agent):
     # Local import avoids the existing heatmap/action-selector module cycle.
-    from .fight_heur import permitted_ranged_set
-    return permitted_ranged_set(agent)[1] is not None
+    from .fight_heur import ranged_planning_available
+    return ranged_planning_available(agent)
 
 
 def _draw_around(priority, y, x, value, radius=1, operation='add'):
@@ -81,7 +81,8 @@ def draw_monster_priority_positive(agent, monster, priority, walkable):
                 _draw_around(priority, y, x, 3, radius=2, operation='max')
             else:
                 _draw_around(priority, y, x, 3, radius=3, operation='max')
-        if utils.wielding_ranged_weapon(agent) and _ranged_available(agent):
+        if (utils.wielding_ranged_weapon(agent)
+                and (not jf_config.RANGED_PLANNING_PERMISSION or _ranged_available(agent))):
             _draw_ranged(priority, y, x, 4, walkable, radius=7, operation='max')
         elif _ranged_available(agent):
             _draw_ranged(priority, y, x, 1, walkable, radius=7, operation='max')
