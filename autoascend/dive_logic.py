@@ -17,6 +17,7 @@ preempt it at any step, so all decisions are re-derived from game state.
 
 import functools
 import contextlib
+import json
 from .tool_equipment import temporary_equipment
 import os
 import re
@@ -1214,6 +1215,10 @@ class DiveLogic:
                 self._arrived = (agent.current_level().key(), agent.blstats.time, (origin.key(), position))
                 self._arrival_square = (agent.current_level().key(), (agent.blstats.y, agent.blstats.x))
                 self._arrival_pending = None
+                agent.log('STAIR shared_arrival ' + json.dumps(dict(
+                    origin_level=list(map(int, origin.key())), origin_yx=list(map(int, position)),
+                    destination_level=list(map(int, agent.current_level().key())),
+                    landing_yx=[int(agent.blstats.y), int(agent.blstats.x)], turn=int(agent.blstats.time))))
             else:
                 self._arrival_pending = previous
 
@@ -1948,6 +1953,16 @@ class DiveLogic:
         # than escaping a shop. Declining its prompt leaves us here; selecting
         # it again starved the scheduler of actual turns in disc194.
         if not stairs:
+            if jf_config.SHARED_STAIR_RETREAT_STATE:
+                blocked = [(int(y), int(x), int(self._avoid_stairs_until[(level.key(), (y, x))]))
+                           for y, x in zip(*utils.isin(level.objects, G.STAIR_UP, G.STAIR_DOWN).nonzero())
+                           if dis[y, x] != -1 and not self.planned_stair_available(level, y, x)]
+                marker = (level.key(), tuple(blocked))
+                if blocked and getattr(self, '_stair_deferral_logged', None) != marker:
+                    self._stair_deferral_logged = marker
+                    agent.log('STAIR escape_deferred ' + json.dumps(dict(
+                        level=list(map(int, level.key())), blocked_yx_until=blocked,
+                        reason='existing retreat avoidance', turn=int(agent.blstats.time))))
             yield False
         yield True
         _, y, x = min(stairs)
