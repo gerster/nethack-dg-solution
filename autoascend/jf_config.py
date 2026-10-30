@@ -955,11 +955,11 @@ ITEM_ID_SHARED_PLAN_CONTRACT = False  # opt-in shared plan alternatives and publ
 
 ITEM_ID_MEAL_PROGRESS = False  # opt-in public interrupted/completed meal receipts
 
+SUSTENANCE_PLAN = False  # experimental persistent urgent-food acquisition and consumption
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:
     for _name, _value in json.loads(_raw).items():
         if _name not in _applied and _name in globals() and not _name.startswith('_'):
             globals()[_name] = _value
-
-SUSTENANCE_PLAN = False  # experimental persistent urgent-food acquisition and consumption
