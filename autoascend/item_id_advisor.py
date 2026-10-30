@@ -16,6 +16,7 @@ from . import item_id_acquire as acquire
 from . import item_id_ground as ground
 from . import item_id_charging as charging
 from . import item_id_grease as grease
+from . import item_id_food_horn as food_horn
 from . import item_id_horn as horn
 from . import item_id_asset_identify as asset_identify
 from . import item_id_food_trade as food_trade
@@ -122,6 +123,7 @@ class ItemIDAdvisor:
             extra={'quote_receipt':receipt,'quote_context':inv.item_id_shop_quote_context()}
         if plan['action']=='fund_identify':extra={'subject_stock':list(map(int,a.inventory._identify_local_stock_offer()or()))}
         if plan['action']=='apply_unicorn_horn':extra=horn.context(a)
+        if plan['action']in ('probe_food_horn','use_food_horn'):extra={'generation':getattr(a,'_food_horn_generation',0)}
         if plan['action']=='grease':extra={'application_generation':getattr(a,'_grease_application_generation',0)}
         return digest({'plan':plan,'target':target,'level':list(map(int,a.current_level().key())),
                        'charisma':int(a.blstats.charisma),**extra})
@@ -129,7 +131,7 @@ class ItemIDAdvisor:
         public=facts(self.agent)
         useful={f['ref']for f in public if set(f['missing'])-{'buc'} and not f['known_empty']}
         useful.update(horn.identification_targets(self.agent, self.executor))
-        return [p for p in methods.candidates(self.agent)+horn.candidates(self.agent,self.executor)+asset_identify.candidates(self.agent,self.executor)+acquire.candidates(self.agent,useful,self.executor)+armor_acquire.candidates(self.agent,self.executor)+food_trade.candidates(self.agent,self.executor)+grease.candidates(self.agent,self.executor) if self._method_key(p)not in self.attempted_methods]
+        return [p for p in methods.candidates(self.agent)+horn.candidates(self.agent,self.executor)+asset_identify.candidates(self.agent,self.executor)+acquire.candidates(self.agent,useful,self.executor)+armor_acquire.candidates(self.agent,self.executor)+food_trade.candidates(self.agent,self.executor)+grease.candidates(self.agent,self.executor)+food_horn.candidates(self.agent,self.executor) if self._method_key(p)not in self.attempted_methods]
     def _calls_available(self):
         cap=jf_config.ITEM_ID_MAX_CALLS
         return cap is None or (type(cap)is int and cap>=1
@@ -417,6 +419,7 @@ class ItemIDAdvisor:
             if jf_config.ITEM_ID_GROUND_PICKUP:environment['ground_acquisition']=ground.context(self.agent)
             if jf_config.ITEM_ID_SHOP_ARMOR_BUY:environment['armor_acquisition']=armor_acquire.context(self.agent,self.executor)
             if jf_config.ITEM_ID_SHOP_FOOD_TRADE:environment['shop_food_trade']=food_trade.context(self.agent,self.executor)
+            if jf_config.ITEM_ID_FOOD_HORN:environment['food_horn']=food_horn.context(self.agent,self.executor)
             if jf_config.ITEM_ID_GREASE:environment['grease_preparation']=grease.context(self.agent,self.executor)
             funding=asset_identify.context(self.agent,self.executor)
             if funding:environment['identify_funding']=funding
@@ -530,14 +533,15 @@ class ItemIDAdvisor:
         # Recheck each backend's actual capabilities, independently of model output.
         ground_pickup=plan['action']=='pickup_ground'
         bound_charge=plan['action']=='charge'
+        bound_food_horn=plan['action']in ('probe_food_horn','use_food_horn')
         bound_grease=plan['action']=='grease'
         bound_horn=plan['action']=='apply_unicorn_horn'
         bound_id_funding=plan['action']=='fund_identify'
         armor_purchase=plan['action']=='buy_armor'
         trade=plan['action']in ('quote_food_for_trade','sell_for_food','buy_food')
-        local=armor_purchase or bound_id_funding or bound_horn or bound_grease or trade or bound_charge or ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
+        local=armor_purchase or bound_id_funding or bound_horn or bound_grease or bound_food_horn or trade or bound_charge or ground_pickup or plan['action']in ('altar_test','engrave_wand','quote_shop_item','buy_identify_target','quote_identify_target')
         if local:
-            if plan not in (grease.candidates(a,e)if bound_grease else charging.candidates(a,e)if bound_charge else ground.candidates(a)if ground_pickup else self._methods()):return self._reject_handoff('capability_changed')
+            if plan not in (food_horn.candidates(a,e)if bound_food_horn else grease.candidates(a,e)if bound_grease else charging.candidates(a,e)if bound_charge else ground.candidates(a)if ground_pickup else self._methods()):return self._reject_handoff('capability_changed')
             self.attempted_methods.add(self._method_key(plan))
         else:
             if plan not in e._candidate_actions():return self._reject_handoff('capability_changed')
@@ -578,6 +582,9 @@ class ItemIDAdvisor:
                     if outcome:e._outcomes=(getattr(e,'_outcomes',[])+[dict(outcome,t=int(a.blstats.time))])[-4:]
                 elif bound_horn:
                     outcome=horn.execute(a,e,plan);did=int(outcome is not None)
+                    if outcome:e._outcomes=(getattr(e,'_outcomes',[])+[dict(outcome,t=int(a.blstats.time))])[-4:]
+                elif bound_food_horn:
+                    outcome=food_horn.execute(a,e,plan);did=int(bool(outcome and (outcome['verified_inventory_result']or outcome['stage']=='musical_cancelled')))
                     if outcome:e._outcomes=(getattr(e,'_outcomes',[])+[dict(outcome,t=int(a.blstats.time))])[-4:]
                 elif bound_grease:
                     outcome=grease.execute(a,e,plan);did=int(bool(outcome and outcome['verified_inventory_result']))
@@ -652,7 +659,7 @@ class ItemIDAdvisor:
             record_progress(a, plan, 'step_returned', executor_reported=did,
                             public_inventory_changed=information_before != information_after,
                             information_scope=scope.get('information_scope'))
-            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':([outcome]if (armor_purchase or bound_id_funding or bound_horn or bound_grease or trade or ground_pickup or bound_charge) and outcome else [])if local else [o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
+            a.log('ITEM_ID receipt '+json.dumps({'choice':d['choice'],'plan':plan,'executed':did,'native_steps':a.step_count-native_before,'outcomes':([outcome]if (armor_purchase or bound_id_funding or bound_horn or bound_grease or bound_food_horn or trade or ground_pickup or bound_charge) and outcome else [])if local else [o for o in getattr(e,'_outcomes',[]) if not any(o is old for old in prior_outcomes)],'information_before':information_before,'information_after':information_after,'public_after':observation_state(a),**scope},sort_keys=True))
             return did
         except Exception as exc:
             # Preemption can happen after item consumption but before the final

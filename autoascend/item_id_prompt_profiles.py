@@ -19,6 +19,7 @@ _SEE_INVISIBLE = Path(__file__).with_name('item_id_see_invisible_profile.txt').r
 _SHARED_PROBE = Path(__file__).with_name('item_id_shared_probe_profile.txt').read_text()
 _PROBE_CHARGES = _SHARED_PROBE[_SHARED_PROBE.index('Charges remain unknown'):]
 _GREASE = Path(__file__).with_name('item_id_grease_profile.txt').read_text()
+_FOOD_HORN = Path(__file__).with_name('item_id_food_horn_profile.txt').read_text()
 _REFLECTION_UPKEEP = Path(__file__).with_name('item_id_reflection_upkeep_profile.txt').read_text()
 _ENLIGHTENMENT = Path(__file__).with_name('item_id_enlightenment_profile.txt').read_text()
 _FOOD_TRADE = Path(__file__).with_name('item_id_food_trade_profile.txt').read_text()
@@ -147,6 +148,10 @@ def _select_system(base, packet):
            for a in actions.values()):
         base=base+'\n'+_REAGENT
         suffix='holy_water_and_retained_mc_v1'
+        profile=suffix if profile=='base'else profile+'+'+suffix
+    if jf_config.ITEM_ID_FOOD_HORN is True and any(isinstance(a,dict) and a.get('action') in ('probe_food_horn','use_food_horn') for a in actions.values()):
+        base=base+'\n'+_FOOD_HORN
+        suffix='bounded_food_horn_v1'
         profile=suffix if profile=='base'else profile+'+'+suffix
     if jf_config.ITEM_ID_GREASE is True and any(isinstance(a,dict) and (a.get('action')=='grease'
             or (a.get('action')=='read' and items.get(a.get('identify_target'),{}).get('known_type')=='can of grease'))for a in actions.values()):

@@ -30,6 +30,18 @@ def validate_messages(messages, system):
                 and items[action['letter']].get('public_buc')in ('uncursed','blessed')
                 and action in (p.get('environment',{}).get('horn_restoration')or{}).get('available_actions',[])):
             continue
+        if (preparation and jf_config.ITEM_ID_FOOD_HORN is True
+                and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True
+                and action.get('action')in ('probe_food_horn','use_food_horn') and set(action)=={'action','letter'}
+                and items.get(action['letter'],{}).get('class')=='tool'
+                and items[action['letter']].get('public_buc')in ('uncursed','blessed')
+                and items[action['letter']].get('known_empty')is not True
+                and ((action['action']=='use_food_horn' and items[action['letter']].get('known_type')=='horn of plenty')
+                     or (action['action']=='probe_food_horn' and items[action['letter']].get('known_type')is None
+                         and 'horn of plenty' in items[action['letter']].get('possible_types',[])
+                         and set(items[action['letter']].get('possible_types',[])) <= {'tooled horn','fire horn','frost horn','horn of plenty'}))
+                and action in (p.get('environment',{}).get('food_horn')or{}).get('available_actions',[])):
+            continue
         grease_state=p.get('environment',{}).get('grease_preparation')or{}
         if jf_config.ITEM_ID_GREASE is True and not isinstance(grease_state,dict):raise DeepSeekError('config')
         if (preparation and jf_config.ITEM_ID_GREASE is True

@@ -921,6 +921,7 @@ ITEM_ID_READ_REPLAN = False  # bounded event-driven follow-up; experimental
 ITEM_ID_WAND_PROBE_AUDIT = False  # public automatic engraving boundary records only
 ITEM_ID_QUOTE_PATH_CONTEXT = False  # public owned-appearance and conditional follow-up paths
 ITEM_ID_NATIVE_INVENTORY = False  # fresh structured public fields in advisor context
+ITEM_ID_FOOD_HORN = False  # experimental public horn probe and hungry resource generation
 ITEM_ID_GREASE = False  # experimental bound known-noncursed can and accessible worn target
 ITEM_ID_ASSET_IDENTIFY = False  # experimental one-asset funding of known adjacent identify stock
 ITEM_ID_LOCAL_ACQUISITION_HANDOFF = False  # new local offers bypass outer polling only
