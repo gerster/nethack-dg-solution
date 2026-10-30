@@ -961,3 +961,5 @@ if _raw:
     for _name, _value in json.loads(_raw).items():
         if _name not in _applied and _name in globals() and not _name.startswith('_'):
             globals()[_name] = _value
+
+SUSTENANCE_PLAN = False  # experimental persistent urgent-food acquisition and consumption

@@ -134,6 +134,9 @@ def assess_inventory_situation(agent):
         # Public effect/uncertainty receipt for bot and inventory-advisor
         # consumers. This records use, never hidden charges or a utility score.
         recent['last_combat_item_preparation'] = deepcopy(control.last)
+    if jf_config.SUSTENANCE_PLAN:
+        from .sustenance_plan import get
+        unfinished['sustenance'] = get(a).context()
     return dict(schema='public_inventory_situation_v1',
                 observation_step=int(a.step_count), turn=int(b.time),
                 hero=dict(hp=int(b.hitpoints), hpmax=int(b.max_hitpoints), hunger=int(b.hunger_state),

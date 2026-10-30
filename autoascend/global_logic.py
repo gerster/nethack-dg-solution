@@ -5790,6 +5790,14 @@ class GlobalLogic:
         elif situation['selected_objective'] == 'resume_blocked_task_preparation':
             self._resource_preparation.advance()
 
+    @Strategy.wrap
+    def sustenance_sequence(self):
+        from .sustenance_plan import get
+        strategy = get(self.agent).strategy()
+        if not strategy.check_condition():yield False
+        yield True
+        strategy.run()
+
     def global_strategy(self):
         base = (
             self.current_strategy().repeat()
@@ -6016,6 +6024,7 @@ class GlobalLogic:
                 # At critical HP the existing healing/deadly-status response
                 # must precede another unseen-threat engraving (seed34128).
                 self.agent.unseen_threat(),
+                self.sustenance_sequence().condition(lambda: jf_config.SUSTENANCE_PLAN),
                 self.agent.fight_or_flight(),
                 self.conflict_ring_off(),
                 self.combat_items(),

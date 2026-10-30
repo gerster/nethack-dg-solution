@@ -3153,6 +3153,16 @@ class Agent:
         return None
 
     def engrave(self, text):
+        if not jf_config.SUSTENANCE_PLAN:
+            return self._engrave_with_retries(text)
+        from .sustenance_plan import get
+        before = (self.current_level().key(), int(self.blstats.y), int(self.blstats.x), int(self.blstats.hitpoints))
+        try:
+            return self._engrave_with_retries(text)
+        finally:
+            if text == 'Elbereth':get(self).note_ward(before)
+
+    def _engrave_with_retries(self, text):
         """(2026-09-30) wrapper: an Elbereth that doesn't come out right under attack is not retried forever -- Luna
         autopsies q18esc s10289/10294/10296/10300: re-engraving next to attacking monsters (gargoyle, shark, fire
         ants), each try garbled ('El??'), a free turn of hits every time, dead."""
