@@ -132,7 +132,30 @@ class FloorRecovery:
                 tuple((g, i.text, i.count) for g, i in self._rows()),
                 None if inv.items_below_me is None else
                 tuple((i.text, i.count) for i in inv.items_below_me),
-                int(a.glyphs[a.blstats.y, a.blstats.x]))
+                int(a.glyphs[a.blstats.y, a.blstats.x]),
+                tuple((j['id'], int(a.glyphs[j['position']])) for j in self.jobs
+                      if self.pending(j) and j['level'] == a.current_level().key()))
+
+    def _missing_pile_evidence(self, job):
+        """A failed search needs target evidence, not movement by the hero.
+
+        Keep the obligation even when a stack is covered or currently absent.
+        NetHack3.6.7 display.h:318-335,427-429: public object/body glyphs
+        represent appearances; they permit a retry, never prove ownership.
+        """
+        wanted = {job['profiles'][i]['glyph']
+                  for i, count in job['remaining'].items() if count}
+        a = self.agent
+        here = (int(a.blstats.y), int(a.blstats.x)) == job['position']
+        if here and a.inventory.items_below_me is not None:
+            # A current inspected pile is stronger than its top display glyph.
+            return any(item.shop_status == Item.NOT_SHOP
+                       and any(count and p['glyph'] in item.display_glyphs()
+                               and self._matches(p, p['glyph'], item)
+                               for i, count in job['remaining'].items()
+                               for p in [job['profiles'][i]])
+                       for item in a.inventory.items_below_me)
+        return int(a.glyphs[job['position']]) in wanted
 
     def eligible(self, job):
         a, b = self.agent, self.agent.blstats
@@ -144,6 +167,8 @@ class FloorRecovery:
                 or a.character.prop.polymorph or a.character.prop.blind or a.character.prop.hallu
                 or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV
                 or a.inventory.unreachable_items_until.get(a.inventory._here(), -1) > b.time):
+            return False
+        if job['phase'] == 'missing' and not self._missing_pile_evidence(job):
             return False
         here = (int(b.y), int(b.x)) == job['position']
         for m in a.get_visible_monsters():
