@@ -695,6 +695,22 @@ class ItemIDAdvisor:
             a._haiku_item_transaction=previous
 
 def make_client():
+    if type(jf_config.ITEM_ID_DECISION1_HYBRID) is not bool:
+        raise ValueError('Invalid Decision 1 hybrid flag')
+    if jf_config.ITEM_ID_DECISION1_HYBRID:
+        if (jf_config.ITEM_ID_PROVIDER != 'deepseek'
+                or jf_config.ITEM_ID_PREPARATION is not True
+                or jf_config.ITEM_ID_PERSISTENT_PLANS is not True
+                or jf_config.ITEM_ID_NATIVE_INVENTORY is not True
+                or jf_config.ITEM_ID_RECORDED_PREFIX is not None):
+            raise ValueError('Unsupported Decision 1 hybrid configuration')
+        from .decision1_hybrid_adapter import Decision1HybridAdapter
+        from .decision1_reconciliation_planner import Decision1ReconciliationPlanner
+        from .decision1_transport import Decision1Transport
+        from .decision1_context.selected_candidate_v2 import build_request
+        from .decision1_context.plan_route_v3 import build_route
+        return Decision1HybridAdapter(build_request=build_request, build_route=build_route,
+            transport=Decision1Transport(), full_planner=Decision1ReconciliationPlanner())
     if jf_config.ITEM_ID_PROVIDER == 'anthropic':
         from .anthropic_item_id import AnthropicItemIDClient
         return AnthropicItemIDClient()

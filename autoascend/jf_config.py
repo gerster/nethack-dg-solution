@@ -944,6 +944,7 @@ ITEM_ID_KNOWN_ID_QUOTE_REFRESH = False  # refresh stale adjacent identify-stock 
 ITEM_ID_RING_REMOVAL_INTENT = False  # defer routine ring re-equipping after an observed advisor removal
 ITEM_ID_KNOWLEDGE_VERSION = 'improved_v1'  # same-bot knowledge/context ablation only
 ITEM_ID_PERSISTENT_PLANS = False
+ITEM_ID_DECISION1_HYBRID = False  # qualification only: bounded Google selector, DeepSeek full-plan referrals
 ITEM_ID_FOOD_DETECTION = False  # opt-in planner-selected known-noncursed detection reads
 
 SITUATION_KNOWN_RING_PREPARATION = False  # opt-in shared selection of existing known-ring preparation
