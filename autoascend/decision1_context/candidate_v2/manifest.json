@@ -1,0 +1,8 @@
+{
+  "status": "offline_only_not_live_qualified",
+  "base_manifest_sha256": "8a95cbb3bc9e13bba15efc316866be61e0ab9acbb856df45b36498c5f5022b59",
+  "conditions_sha256": "9898fad2c63f70cd7615792c4d924907a30e9309738f0669aa630e0a5af59cc4",
+  "scope_source_sha256": "3bc06fdb8f5edd8e6ba39f3df5208a4e191f9093910ab1b4ba3d74d62bdaa9eb",
+  "selection": "Same compact/source-calculated/natural-language pipeline, with source-backed applicability knowledge only for write, charge and identifying a known magic marker. No action ranking/filtering.",
+  "limitations": "Crafting14case development score after boundary clarification; no untouched validation after v2. Live native handoff and prize benefit UNTESTED."
+}

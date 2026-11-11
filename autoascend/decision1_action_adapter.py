@@ -39,6 +39,10 @@ class Decision1ActionAdapter:
                 or packet.get('safety', {}).get('calm') is not True
                 or packet.get('safety', {}).get('normal_input') is not True):
             raise ValueError('Missing safe bound preparation state')
+        return self._action_response(packet)
+
+    def _action_response(self, packet):
+        """Internal action selection; hybrid caller owns its plan acknowledgement."""
         actions = packet.get('legal_actions')
         if not isinstance(actions, dict) or not 2 <= len(actions) <= 255:
             raise ValueError('Invalid bounded action menu')

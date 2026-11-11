@@ -1,0 +1,1 @@
+Select the best offered inventory action using the supplied mechanics and public state. Choose only one option; position and identifier have no significance. Continue is appropriate only when no intervention has a greater current benefit.
