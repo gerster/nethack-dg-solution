@@ -901,15 +901,15 @@ SOURCE_WEAPON_DAMAGE = False  # opt-in source-correct mundane damage estimate; n
 LOCAL_BOUNDARY_QUERY_ONLY = False  # observation-effect negative control
 LOCAL_BOUNDARY_MODEL = ""  # provisional exact-context local model, opt-in
 
-# Identification-only Gemini path: default off, independent of broad advisors.
-GEMINI_ITEM_ID = False
+# Bounded inventory advisor: Decision1 by default, independent of broad tactical advisors.
+GEMINI_ITEM_ID = True
 ITEM_ID_OBSERVE = False  # independent public observation control; match across advisor experiment arms
 ITEM_ID_OPPORTUNITY_AUDIT = True  # public, read-only eligibility diagnostics; no consultation/execution authority
-ITEM_ID_PROVIDER = 'gemini'  # legacy default, disabled; explicit approved inventory routes: deepseek or anthropic
+ITEM_ID_PROVIDER = 'deepseek'  # executor compatibility family; actual default selector is Decision1 below
 ITEM_ID_DEEPSEEK_ROUTE = 'auto'  # same-model failover across verified privacy-compatible providers
-ITEM_ID_MODEL = 'google/gemini-3.8-flash'
+ITEM_ID_MODEL = 'deepseek/deepseek-v4.1-flash-1017'  # explicit legacy comparison route only
 ITEM_ID_GROUND_PICKUP = False  # bounded observed current-square inventory acquisition
-ITEM_ID_PREPARATION = False  # extend the bounded menu to existing calm inventory preparation
+ITEM_ID_PREPARATION = True  # calm bounded inventory preparation
 ITEM_ID_SCOPED_WRITING_KNOWLEDGE = False  # opt-in fixed cached mechanics profile, offered enchant-weapon writing only
 ITEM_ID_SCOPED_ENCHANT_KNOWLEDGE = False  # opt-in prerequisite planning, offered enchant-weapon reads only
 ITEM_ID_BOUND_CHARGING = False  # opt-in scroll+wand target selected in one inventory consultation
@@ -920,7 +920,7 @@ ITEM_ID_QUOTE_CHAIN = True  # capability ablation only; overall advisor remains 
 ITEM_ID_READ_REPLAN = False  # bounded event-driven follow-up; experimental
 ITEM_ID_WAND_PROBE_AUDIT = False  # public automatic engraving boundary records only
 ITEM_ID_QUOTE_PATH_CONTEXT = False  # public owned-appearance and conditional follow-up paths
-ITEM_ID_NATIVE_INVENTORY = False  # fresh structured public fields in advisor context
+ITEM_ID_NATIVE_INVENTORY = True  # fresh structured public fields in advisor context
 ITEM_ID_FOOD_HORN = False  # experimental public horn probe and hungry resource generation
 ITEM_ID_GREASE = False  # experimental bound known-noncursed can and accessible worn target
 ITEM_ID_ASSET_IDENTIFY = False  # experimental one-asset funding of known adjacent identify stock
@@ -943,10 +943,10 @@ ITEM_ID_WEAPON_STATE_CONTEXT = False  # explicit public active slot versus carri
 ITEM_ID_KNOWN_ID_QUOTE_REFRESH = False  # refresh stale adjacent identify-stock prices with existing safety gates
 ITEM_ID_RING_REMOVAL_INTENT = False  # defer routine ring re-equipping after an observed advisor removal
 ITEM_ID_KNOWLEDGE_VERSION = 'improved_v1'  # same-bot knowledge/context ablation only
-ITEM_ID_PERSISTENT_PLANS = False
-ITEM_ID_DECISION1_HYBRID = False  # qualification only: bounded Google selector, DeepSeek full-plan referrals
-ITEM_ID_DECISION1_TIERED = False  # qualification only: joint routine choice, compact rare-case expert
-ITEM_ID_DECISION1_EXPERT_MODEL = 'anthropic/claude-opus-5.5'  # used only when both experimental flags are true
+ITEM_ID_PERSISTENT_PLANS = True
+ITEM_ID_DECISION1_HYBRID = True  # default Google inventory selector; set both route flagsFalse for legacy controls
+ITEM_ID_DECISION1_TIERED = True  # routine Decision1; active goals/native identify/hard-case referrals use expert
+ITEM_ID_DECISION1_EXPERT_MODEL = 'anthropic/claude-opus-5.5'  # stronger fallback when both route flags are true
 ITEM_ID_FOOD_DETECTION = False  # opt-in planner-selected known-noncursed detection reads
 
 SITUATION_KNOWN_RING_PREPARATION = False  # opt-in shared selection of existing known-ring preparation
