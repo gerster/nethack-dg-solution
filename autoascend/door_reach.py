@@ -4,9 +4,49 @@ NetHack3.6.7 lock.c:633-669 uses cmd.c:5026-5042 get_adjacent_loc:
 explicit OPEN accepts diagonal neighbors, unlike movement into a doorway.
 dokick.c:838-846 likewise accepts the chosen adjacent direction.
 """
+import json
 from nle import nethack as nh
 from . import jf_config,utils
-from .glyph import G
+from .glyph import G,Hunger
+
+
+def zoo_entry_state(agent,door):
+    """Fresh existing readiness conditions, only entering the known zoo gate.
+
+    sokoban.des:525-529 (soko1-1) and its soko1-2 counterpart define the
+    locked entrance separately from the prize closet doors. No restriction
+    on opening closets from inside the zoo or leaving through its entrance.
+    """
+    if not(jf_config.SOKO_DIAGONAL_DOORS and jf_config.SOKO_ZOO_READY):return None
+    level=agent.current_level()
+    if level.key()!=(4,1) or utils.any_in(level.objects,G.TRAPS):return None
+    logic=getattr(agent,'global_logic',None)
+    tag=getattr(logic,'_bh_tags',{}).get((4,1))
+    entry={'soko-4a':(16,49),'soko-4b':(15,49)}.get(tag)
+    if tuple(door)!=entry or int(agent.blstats.x)<=entry[1]:return None
+    bl=agent.blstats;waited=int(getattr(logic,'_zoo_wait',0))
+    prayer=bool(agent.is_safe_to_pray(1000))
+    health=bl.hitpoints>=0.95*bl.max_hitpoints
+    exception=int(bl.hunger_state)>=Hunger.WEAK or waited>=1500
+    return dict(ready=bool((health and prayer)or exception),turn=int(bl.time),
+                hero=[int(bl.y),int(bl.x)],door=list(entry),hp=int(bl.hitpoints),
+                hpmax=int(bl.max_hitpoints),prayer_safe=prayer,
+                hunger=int(bl.hunger_state),wait_budget_used=waited,
+                original_exception=bool(exception))
+
+
+def zoo_entry_ready(agent,door):
+    state=zoo_entry_state(agent,door)
+    return state is None or state['ready']
+
+
+def enforce_zoo_entry(agent,door,command):
+    state=zoo_entry_state(agent,door)
+    if state is None:return
+    agent.log('SOKO ZOO entry_guard '+json.dumps(dict(state,command=command),sort_keys=True))
+    if not state['ready']:
+        from .exceptions import AgentPanic
+        raise AgentPanic('Sokoban zoo entry readiness changed; defer door action')
 
 
 def diagonal_allowed(agent,level):
@@ -26,5 +66,6 @@ def neighbors(agent,level):
     if diagonal_allowed(agent,level):
         h,w=agent.glyphs.shape
         result.extend((yy,xx)for yy in(y-1,y+1)for xx in(x-1,x+1)
-                      if 0<=yy<h and 0<=xx<w and agent.glyphs[yy,xx]in G.DOOR_CLOSED)
+                      if 0<=yy<h and 0<=xx<w and agent.glyphs[yy,xx]in G.DOOR_CLOSED
+                      and zoo_entry_ready(agent,(yy,xx)))
     return result

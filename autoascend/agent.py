@@ -2369,6 +2369,8 @@ class Agent:
     def open_door(self, y, x):
         with self.panic_if_position_changes():
             assert self.glyphs[y, x] in G.DOOR_CLOSED
+            from .door_reach import enforce_zoo_entry
+            enforce_zoo_entry(self,(y,x),'OPEN')
             if abs(y-self.blstats.y)==1 and abs(x-self.blstats.x)==1:
                 # A diagonal bump cannot open a door. Explicit OPEN can;
                 # bind its actual native direction question before sending a
@@ -2703,6 +2705,9 @@ class Agent:
                          f'poly={poly} legs={self.blstats.time < getattr(self, "_wounded_legs_until", -1)} items {heavy}')
 
     def kick(self, y, x=None):
+        if x is not None and self.glyphs[y,x] in G.DOOR_CLOSED:
+            from .door_reach import enforce_zoo_entry
+            enforce_zoo_entry(self,(y,x),'KICK_OR_UNLOCK')
         # (2026-10-10) never kick (or unlock) the door of a closed shop: hunt5 s10926 read 'Closed for inventory', then a
         # caller without explore1's sign check kicked it ('How dare you break my door?') and the shopkeeper killed it
         if x is not None and jf_config.SHOP_DOOR_GUARD and self.glyphs[y, x] in G.DOOR_CLOSED and \
