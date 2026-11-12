@@ -211,7 +211,7 @@ class ResourcePreparation:
         inv=self.logic.agent.inventory
         if not inv.items._inventory_valid:
             j['phase']='reconcile_pickup';return
-        rocks={inv.items.get_letter(i):i for i in inv.items if i.is_unambiguous()and i.object.name=='rock'}
+        rocks={inv.items.get_letter(i):i for i in inv.items if i.is_unambiguous()and i.object.name==j.get('supply_name','rock')}
         old=j['pickup_before_rocks'];added=sum(i.count for i in rocks.values())-sum(old.values())
         changed=[ref for ref,i in rocks.items()if i.count>old.get(ref,0)]
         if added<0 or added>j['pickup_requested_count']or (added>0 and len(changed)!=1):
@@ -234,7 +234,8 @@ class ResourcePreparation:
         if not self.job_safe(j,allow_rollback=True):return False
         # An emergency may have already used/dropped some rocks. Never remove
         # more than this pickup added or reduce the older public pack total.
-        rocks={inv.items.get_letter(i):i for i in inv.items if i.is_unambiguous()and i.object.name=='rock'}
+        # Legacy pickup_before_rocks is bound to this job's supply_name.
+        rocks={inv.items.get_letter(i):i for i in inv.items if i.is_unambiguous()and i.object.name==j.get('supply_name','rock')}
         excess=max(0,sum(i.count for i in rocks.values())-sum(j['pickup_before_rocks'].values()))
         rock=rocks.get(j['rollback_ref'])
         if excess and rock is None:
@@ -323,14 +324,14 @@ class ResourcePreparation:
         if j['phase']=='collect':
             with a.inventory_transaction():
                 a.inventory.get_items_below_me()
-                rock=next((i for i in a.inventory.items_below_me or []if i.is_unambiguous()and i.object.name=='rock'and i.shop_status==Item.NOT_SHOP),None)
-                requested=min(j['count'],int(rock.count),headroom(a,self.burden_limit(j))//10)if rock is not None else 0
+                rock=next((i for i in a.inventory.items_below_me or []if i.is_unambiguous()and i.object.name==j.get('supply_name','rock')and i.shop_status==Item.NOT_SHOP),None)
+                requested=min(j['count'],int(rock.count),headroom(a,self.burden_limit(j))//max(1,int(rock.unit_weight(with_content=False))))if rock is not None else 0
                 if requested<1:
                     self.supplies.pop((key,corner),None)
                     self._finish('aborted_pickup_changed');return False
                 j['pickup_source_count']=int(rock.count)
                 j['pickup_source_step']=int(a.step_count)
-                j['pickup_before_rocks']={a.inventory.items.get_letter(i):int(i.count)for i in a.inventory.items if i.is_unambiguous()and i.object.name=='rock'}
+                j['pickup_before_rocks']={a.inventory.items.get_letter(i):int(i.count)for i in a.inventory.items if i.is_unambiguous()and i.object.name==j.get('supply_name','rock')}
                 j['pickup_requested_count']=int(requested)
                 try:a.inventory.pickup(rock,requested)
                 finally:self._record_pickup(j)

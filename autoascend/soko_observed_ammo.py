@@ -1,12 +1,16 @@
-"""Existing public rock stock for a solver-owned, exhausted blocked push.
+"""Existing public projectile stock for a solver-owned, exhausted blocked push.
 
 No fracture, puzzle search or tactical model. Source3.6.7 objects.c:1118
-(known unshuffled rock, weight10), hack.c:3103-3113 (burden thresholds).
+(known unshuffled rock, weight10), objects.c:127-130/169-170
+(dart/shuriken/knife), dothrow.c:97-100/1108-1116; hack.c:3103-3113.
 """
 from . import jf_config, objects as O
 from .soko_resource_preparation import ResourcePreparation, safe, headroom, _maps, path_to
 from .glyph import G
 from nle import nethack as nh
+
+
+PUBLIC_PROJECTILES = frozenset(('rock', 'knife', 'dart', 'shuriken'))
 
 
 class ObservedAmmoPreparation(ResourcePreparation):
@@ -41,7 +45,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
         key=a.current_level().key();binding=(key,tuple(stance),tuple(front))
         if binding in self.attempted:return decline('already_failed_for_this_blocker')
         if a._feye_junk()is not None or a.inventory.get_best_ranged_set()[1]is not None:return decline('use_existing_ammunition_first')
-        if a.inventory.items.free_slots()<1 or headroom(a,burden)<10:return decline('same_burden_pack_capacity')
+        if a.inventory.items.free_slots()<1 or headroom(a,burden)<1:return decline('same_burden_pack_capacity')
         walls,walk,boxes,holes=_maps(a);here=(int(a.blstats.y),int(a.blstats.x));dy,dx=front[0]-stance[0],front[1]-stance[1]
         if here!=tuple(stance)or abs(dy)+abs(dx)!=1:return decline('current_cardinal_push_stance')
         target=(front[0]+dy,front[1]+dx)
@@ -52,18 +56,19 @@ class ObservedAmmoPreparation(ResourcePreparation):
             y,x=int(y),int(x);glyph=int(a.glyphs[y,x])
             if not nh.glyph_is_object(glyph):continue
             possible=O.possibilities_from_glyph(glyph)
-            if len(possible)!=1 or possible[0].name!='rock':continue
+            if len(possible)!=1 or possible[0].name not in PUBLIC_PROJECTILES:continue
+            if headroom(a,burden)<int(possible[0].wt):continue
             route=path_to(walk,here,(y,x),walls|boxes)
-            if route is not None and len(route)<=21:candidates.append((len(route),y,x))
-        if not candidates:return decline('public_known_rock_pile_on_bounded_route')
-        _,y,x=min(candidates)
+            if route is not None and len(route)<=21:candidates.append((len(route),y,x,possible[0].name))
+        if not candidates:return decline('public_known_projectile_pile_on_bounded_route')
+        _,y,x,supply_name=min(candidates)
         self.assessment=dict(objective='replenish_blocker_ammunition',available=True,missing_public_prerequisite=None)
         return dict(schema='blocked_task_preparation_v1',objective='replenish_blocker_ammunition',level=list(map(int,key)),
                     return_stance=list(map(int,stance)),essential_front=list(map(int,front)),blocked_target=list(target),
-                    blocked_target_glyph=int(a.glyphs[target]),corner=[y,x],stance=[y,x],certificate='public_unambiguous_rock_glyph_count_unknown',
+                    blocked_target_glyph=int(a.glyphs[target]),corner=[y,x],stance=[y,x],certificate='public_unambiguous_projectile_glyph_count_unknown',supply_name=supply_name,
                     count=min(12,int(remaining_throws)),phase='collect',started=int(a.blstats.time),ticks=0,
                     observed_step=int(a.step_count),waited=int(waited),remaining_throws=int(remaining_throws),
-                    source='public_observed_rock_stock',baseline_burden=burden,
+                    source='public_observed_rock_stock' if supply_name=='rock' else 'public_observed_projectile_stock',baseline_burden=burden,
                     completion='Fresh owned counted pickup, unchanged burden bound, return to original solver task.',
                     costs='Walking and counted pickup only; no fracture or Luck cost; quantity unknown until inspected.')
 
