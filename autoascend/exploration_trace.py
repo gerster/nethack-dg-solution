@@ -5,6 +5,27 @@ import zlib
 import numpy as np
 
 
+def collection_state(agent, level):
+    """Cached public inventory/collection beliefs; no admission/ranking calls."""
+    inv=agent.inventory;key=level.key()
+    piles=[]
+    for y,x in zip(*level.item_count.nonzero()):
+        if max(abs(int(y)-int(agent.blstats.y)),abs(int(x)-int(agent.blstats.x)))>8:continue
+        piles.append(dict(yx=[int(y),int(x)],count=int(level.item_count[y,x]),
+                          items=[dict(text=i.text,count=int(i.count),status=int(i.status),
+                                      shop_status=int(i.shop_status),monster_id=int(i.monster_id) if i.monster_id is not None else None)
+                                 for i in (level.items[y,x] or [])]))
+    return dict(collection_retry_after=int(getattr(inv,'_collection_retry_after',-1)),
+        blocked_inspections=[dict(yx=[int(y),int(x)],until=int(until))
+            for (lk,y,x),until in getattr(inv,'_check_failed',{}).items() if lk==key],
+        unreachable_items=[dict(yx=[int(k[2]),int(k[3])],until=int(until))
+            for k,until in inv.unreachable_items_until.items() if tuple(k[:2])==key],
+        known_nearby_piles=piles,
+        corpse_records=[dict(yx=[int(y),int(x)],species=int(mid),recorded_creation_turn=int(age))
+            for (y,x),bodies in level.corpses_to_eat.items() for mid,age in bodies.items()],
+        limits='Cached public beliefs; unknown creation sentinel stays unknown. No fresh floor inspection, legality, capacity, ranking or engine query.')
+
+
 def capture(agent, level, distances):
     # All values already exist in the public controller. Do not refresh state,
     # call BFS, consult engine memory or change the arrays to prepare a trace.
@@ -17,10 +38,12 @@ def capture(agent, level, distances):
         'was_on': (level.was_on, 'u1'),
         'shop': (level.shop, 'u1'),
         'shop_interior': (level.shop_interior, 'u1'),
+        'item_count': (level.item_count, '<i4'),
     }
 
     return {
         'encoding': 'zlib-base64-c-order',
+        'collection': collection_state(agent,level),
         'scope': 'Cached public state and existing BFS result only; no policy input.',
         'layers': {
             name: dict(shape=list(array.shape), dtype=dtype,
@@ -43,6 +66,7 @@ def capture_search(agent):
         'was_on': (level.was_on, 'u1'),
         'shop': (level.shop, 'u1'),
         'shop_interior': (level.shop_interior, 'u1'),
+        'item_count': (level.item_count, '<i4'),
         'specials': (agent.last_observation['specials'], 'u1'),
         'monster_mask': (agent.monster_tracker.monster_mask, 'u1'),
         'peaceful_monster_mask': (agent.monster_tracker.peaceful_monster_mask, 'u1'),
@@ -60,6 +84,7 @@ def capture_search(agent):
     ]
     return {
         'encoding': 'zlib-base64-c-order',
+        'collection': collection_state(agent,level),
         'distance_status': distance_status,
         'cached_bfs_step': cached_step,
         'current_step': int(agent.step_count),
