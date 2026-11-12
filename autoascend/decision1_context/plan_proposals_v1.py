@@ -5,7 +5,7 @@ current refs/first actions; only future public receipts can establish effects.
 Persistent goal adoption/revision/completion remains expert-owned.
 """
 import copy,json
-from ..item_id_planning import validate_plan
+from ..item_id_planning import validate_plan,plan_text_limits
 from .focused_state_v1 import build_request as action_request
 
 
@@ -18,7 +18,7 @@ def validate_proposal(proposal, packet):
               'next_steps','benefit_claim','uncertainties'}
     if not isinstance(proposal, dict) or set(proposal) != fields:
         raise ValueError('Invalid proposal fields')
-    if not _text(proposal['proposal_id'], 64) or not _text(proposal['objective'], 1200):
+    if not _text(proposal['proposal_id'], 64) or not _text(proposal['objective'], plan_text_limits(packet)[0]):
         raise ValueError('Invalid proposal identifier or objective')
     if proposal['snapshot_id'] != packet['snapshot_id']:
         raise ValueError('Stale proposal snapshot')
