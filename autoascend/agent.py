@@ -1353,6 +1353,10 @@ class Agent:
 
         shopkeepers = list(
             zip(*(utils.isin(self.glyphs, G.SHOPKEEPER) & self.monster_tracker.peaceful_monster_mask).nonzero()))
+        if jf_config.SHOP_ROOM_BOUNDARIES:
+            from .shop_regions import update
+            if update(level,shopkeepers,(int(self.blstats.y),int(self.blstats.x)),shop_type):
+                return
         for y, x in shopkeepers:
             wall_mask = utils.isin(level.objects, G.WALL)
             entry = ((utils.translate(wall_mask, 1, 0) & utils.translate(wall_mask, -1, 0)) |

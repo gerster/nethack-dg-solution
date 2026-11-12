@@ -885,6 +885,7 @@ SOKO_TOP_AMMO_USE = True
 SLOW_MONSTER_PREPARATION = False  # Prototype: native qualification before gameplay.
 SOKO_OBSERVED_AMMO = False  # bounded pickup of observed rocks for an exhausted blocked push; native/game gates pending
 SOKO_CORNER_AMMO = False
+SHOP_ROOM_BOUNDARIES = False  # Public bounded/rebuilt shop regions; native/full-game gates pending.
 SOKO_EARTH_REPAIR = False  # Persistent solver-owned earth repair; native/full-game gates pending.
 SOKO_FIXED_ITEM_INFERENCE = False  # Source-bound first-visit knowledge; native/full-game gates pending.
 SOKO_PRIZE_HANDOFF = False  # Qualify solved-top scheduler handoff before default enablement.
