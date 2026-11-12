@@ -5885,21 +5885,70 @@ class GlobalLogic:
             return
         yield False
 
+    def _shared_item_advisor(self):
+        from .item_id_advisor import ItemIDAdvisor
+        if '_item_id_advisor' not in self.__dict__:
+            self._item_id_advisor = ItemIDAdvisor(self.agent)
+        return self._item_id_advisor
+
+    @Strategy.wrap
+    def _shared_item_action(self, proposal, choice):
+        advisor = self._shared_item_advisor()
+        if advisor.prepare() != proposal:
+            yield False
+        yield True
+        advisor.execute_shared_choice(proposal, choice,
+                                      shared_snapshot=self._calm_policy.active_snapshot)
+
+    @Strategy.wrap
+    def _shared_item_expert(self, proposal):
+        advisor = self._shared_item_advisor()
+        if advisor.prepare() != proposal:
+            yield False
+        yield True
+        failures = advisor._followup_failures
+        result = advisor.consult_shared_expert(proposal)
+        if result is not None:
+            advisor.execute(result)
+        elif advisor._followup_failures > failures:
+            self._calm_policy.failed = True
+            self.agent.log('CALM_POLICY failure inventory_expert_refused_no_retry')
+
     def _calm_policy_candidates(self):
-        # No ordering preference is supplied to Decision1. These are existing
-        # legal executors; emergency meals/recovery retain higher priorities.
-        return [
+        from .calm_policy import CandidateSet
+        values = [
             ('eat_carried_food', 'Eat an admitted carried meal; preserve existing food safety/reserve guards.',
              self.agent.eat_from_inventory()),
             ('eat_ground_staple', 'Eat an admitted safe staple at the current square.',
              self.agent.eat_staple_from_ground()),
             ('buy_food', 'Use existing safe food purchase/trade route, affordability and ownership checks.',
              self.agent.inventory.buy_food()),
-            ('inventory_advice', 'Choose bounded item preparation with existing Decision1 and stronger inventory expert fallback.',
-             self.item_id_advisor_step().condition(lambda: jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE)),
-            ('known_item_preparation', 'Existing admitted known-item preparation; executor retains resource and equipment safeguards.',
+            # This remaining legacy skill has not yet been decomposed. Keep it
+            # explicit until its own item choices have migration coverage.
+            ('known_item_preparation', 'Legacy admitted known-item skill; its internal item ranking is not yet migrated.',
              self.calm_items()),
         ]
+        advisor = self._shared_item_advisor()
+        proposal = advisor.prepare()  # Respect actual timing/seen/cap/backoff; not shadow admission.
+        if proposal is None:
+            return CandidateSet(values)
+        packet = proposal['packet']
+        if packet.get('environment', {}).get('inventory_planning', {}).get('plan') is not None:
+            return CandidateSet(values)  # Owned goals stay on the existing expert lifecycle.
+        from .decision1_context.action_or_expert_v1 import build_request
+        body, mapping = build_request(packet)
+        for option, choice in mapping.items():
+            if choice is None:
+                strategy = self._shared_item_expert(proposal)
+            elif packet['legal_actions'][choice]['action'] == 'continue':
+                continue  # One shared continue alternative, not two competing conservation actions.
+            else:
+                strategy = self._shared_item_action(proposal, choice)
+            values.append(('item_'+option, body['questions']['action']['criteria'][option], strategy))
+        context = (body['input'][0]['text'] + '\n' + body['questions']['action']['instructions'] +
+                   '\nIn the shared menu, item_ prefixes these inventory option identifiers. Only offered shared criteria can be selected.')
+        return CandidateSet(values, context_text=context,
+                            on_continue=lambda: advisor.shadow_continue(proposal))
 
     def _calm_policy_manages(self):
         if not jf_config.DECISION1_CALM_POLICY:
@@ -5909,6 +5958,9 @@ class GlobalLogic:
             return owner.boundary_ready()  # Do not transfer failed provider work back to legacy.
         if self.inventory_followup_pending():
             return False
+        advisor = self.__dict__.get('_item_id_advisor')
+        if advisor is not None and advisor.planning_memory.plan is not None:
+            return False  # Existing multi-stage intent cannot be cleared by a calm direct choice.
         from .calm_policy import CalmPolicy
         if '_calm_policy' not in self.__dict__:
             self._calm_policy = CalmPolicy(self)
@@ -5926,6 +5978,11 @@ class GlobalLogic:
         owner = self.__dict__.get('_calm_policy')
         if owner is None:
             owner = self._calm_policy = CalmPolicy(self)
+        advisor = self._shared_item_advisor()
+        if advisor.observation_needed():
+            yield True
+            advisor.observe()  # Public observation is Python work, not a paid model choice.
+            return
         prepared = owner.prepare(self._calm_policy_candidates())
         if prepared is None:
             yield False

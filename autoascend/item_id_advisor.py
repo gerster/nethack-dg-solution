@@ -326,6 +326,13 @@ class ItemIDAdvisor:
             shared_snapshot=shared_snapshot, item_snapshot=p['snapshot_id'], decision=decision), sort_keys=True))
         return self.execute(dict(proposal=proposal, decision=decision))
 
+    def consult_shared_expert(self, proposal):
+        """Explicit shared-selector referral goes straight to the existing expert."""
+        fresh = self.prepare()
+        if fresh != proposal or fresh is None:
+            return None
+        return self._consult_ready(proposal, shared_expert=True)
+
     def consult(self,proposal):
         fresh=self.prepare()
         if fresh!=proposal:return None
@@ -347,7 +354,7 @@ class ItemIDAdvisor:
         if a.env.native_request() != request:
             return None
         return result
-    def _consult_ready(self,proposal):
+    def _consult_ready(self,proposal, *, shared_expert=False):
         from .item_id_opportunity_audit import record
         record(self.agent,'consultation_start',dict(outcome='requested',
             opportunity_signature=proposal['signature'],snapshot_id=proposal['packet']['snapshot_id'],
@@ -364,13 +371,18 @@ class ItemIDAdvisor:
         timeout=DEEPSEEK_HANDOFF_TIMEOUT if jf_config.ITEM_ID_PROVIDER=='deepseek' else 30.
         self.agent._advisor_request_deadline=started+timeout
         try:
-            if self.client is None:
-                factory=self.client_factory or make_client
-                self.client=factory()
+            if shared_expert:
+                from .decision1_expert_client import CompactInventoryExpert
+                selected_client = CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL)
+            else:
+                if self.client is None:
+                    factory=self.client_factory or make_client
+                    self.client=factory()
+                selected_client = self.client
             from .item_id_prompt_profiles import select_system
             system,profile=select_system(SYSTEM,p)
             if profile!='base':self.agent.log('ITEM_ID prompt_profile '+json.dumps({'profile':profile,'system_sha256':hashlib.sha256(system.encode()).hexdigest()},sort_keys=True))
-            response=self.client.create(system=system,messages=[{'role':'user','content':json.dumps(p,sort_keys=True)}])
+            response=selected_client.create(system=system,messages=[{'role':'user','content':json.dumps(p,sort_keys=True)}])
             self.agent.log('ITEM_ID usage '+json.dumps(getattr(response,'metadata',{}),sort_keys=True))
             raw=''.join(block.text for block in response.content if getattr(block,'type','text')=='text')
             a_response={'text':raw}

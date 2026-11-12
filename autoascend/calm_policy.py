@@ -21,6 +21,14 @@ benefit. No action has succeeded until its public receipt is observed. Never
 invent objects, commands, tactics, prices, curse status or hidden counters.'''
 
 
+class CandidateSet(list):
+    """Executable candidates plus one shared, source-backed item context."""
+    def __init__(self, values=(), *, context_text=None, on_continue=None):
+        super().__init__(values)
+        self.context_text = context_text
+        self.on_continue = on_continue
+
+
 class CalmPolicy:
     def __init__(self, logic, transport=None):
         self.logic = logic
@@ -29,6 +37,7 @@ class CalmPolicy:
         self.last_turn = -1000
         self.last_result = None
         self.failed = False
+        self.active_snapshot = None
 
     def ready(self):
         return not self.failed and self.boundary_ready()
@@ -68,15 +77,23 @@ class CalmPolicy:
                                  for i in a.inventory.items],
                       candidates={k:v[0] for k,v in available.items()},
                       last_result=self.last_result)
+        if getattr(candidates, 'context_text', None):
+            packet['inventory_context'] = candidates.context_text
         packet['candidates']['continue_milestone'] = 'Return control to existing public navigation/milestone executor; no inventory command.'
         return packet, available
 
     def execute(self, prepared, rebuild):
         packet, available = prepared
         digest = hashlib.sha256(json.dumps(packet, sort_keys=True).encode()).hexdigest()
-        body = dict(model='gemini-decision-1', input=[dict(type='text', text=RULES+'\n'+json.dumps(packet))],
+        dynamic = {k:v for k,v in packet.items() if k != 'inventory_context'}
+        context = RULES+'\n'+packet.get('inventory_context', '')+'\n'+json.dumps(dynamic)
+        body = dict(model='gemini-decision-1', input=[dict(type='text', text=context)],
                     questions=dict(intent=dict(type='choice', instructions='Select exactly one currently offered intent.',
                                                criteria=packet['candidates'])))
+        if not 2 <= len(packet['candidates']) <= 255:
+            self.failed = True
+            self.agent.log('CALM_POLICY failure invalid_choice_capacity_no_call')
+            raise ValueError('Shared choice capacity exceeded; no action filtered')
         self.agent.log('CALM_POLICY request '+json.dumps(dict(snapshot=digest, packet=packet), sort_keys=True))
         try:
             value = self.transport(body)
@@ -88,26 +105,34 @@ class CalmPolicy:
         self.agent.log('CALM_POLICY usage '+json.dumps(dict(actual_api_call=True, model='gemini-decision-1',
                               usage=value.get('usage'), actual_invoice='UNKNOWN'), sort_keys=True))
         answers = value.get('answers')
-        if not isinstance(answers, dict) or set(answers) != {'intent'}:
+        if (not isinstance(answers, dict) or set(answers) != {'intent'}
+                or not isinstance(answers['intent'], dict)):
             self.failed = True
             self.agent.log('CALM_POLICY failure invalid_answer_no_retry')
             raise ValueError('Invalid calm intent answer')
         choice = answers['intent'].get('choice')
-        if choice not in packet['candidates']:
+        if not isinstance(choice, str) or choice not in packet['candidates']:
             self.failed = True
             self.agent.log('CALM_POLICY failure unoffered_intent_no_retry')
             raise ValueError('Unoffered calm intent')
-        fresh = self.prepare(rebuild())
+        rebuilt = rebuild()
+        fresh = self.prepare(rebuilt)
         if fresh is None or fresh[0] != packet:
             self.agent.log('CALM_POLICY receipt '+json.dumps(dict(choice=choice, status='stale_no_input')))
             return
         self.last_turn = int(self.agent.blstats.time)
         if choice == 'continue_milestone':
+            if getattr(rebuilt, 'on_continue', None) is not None:
+                rebuilt.on_continue()
             self.last_result = dict(choice=choice, status='returned_to_milestone_no_command')
         else:
             # The admitted production Strategy rechecks its own state and
             # native command transaction, including any stronger advisor call.
-            acted = fresh[1][choice][1].run(return_condition=True)
+            self.active_snapshot = digest
+            try:
+                acted = fresh[1][choice][1].run(return_condition=True)
+            finally:
+                self.active_snapshot = None
             self.last_result = dict(choice=choice, status='executor_returned', admitted=bool(acted),
                                     turn=int(self.agent.blstats.time), step=int(self.agent.step_count),
                                     message=self.agent.message)
