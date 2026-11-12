@@ -3390,14 +3390,15 @@ class GlobalLogic:
         prayP1/C2 drops: a monster's wand of digging destroyed one, or the remembered boulder map dropped a phantom)
         while holes remain. Exact search instead of a drop: BFS over orthogonal pushes (never walking onto an open
         hole or pit, never pushing onto stairs), goal = one hole filled. Executes the first push of the shortest
-        sequence. False: acted; None: no sequence within the limits (the caller drops the level)."""
+        sequence. False: acted; True: preparation suspended, return to arbitration; None: no sequence within the limits (the caller drops the level)."""
         from collections import deque
         agent = self.agent
         lv = agent.current_level()
         H, W = lv.walkable.shape
         preparation = self._soko_resource_owner()
         if exit_to is None and preparation is not None and preparation.advance():
-            return False
+            # Propagate suspension through the BotHack caller to arbitration.
+            return bool(preparation.job and preparation.job.get('suspended_reason'))
         if jf_config.SOKO_NETHACK_MEMORY:
             # Refresh before consuming a cached plan, also on exit routes. The
             # next solver entry reconciles a previous push without overwriting
@@ -4003,13 +4004,16 @@ class GlobalLogic:
         boulders left: a list of straight player walks (src -> dest) that each push one boulder ahead. A walk is
         done when a boulder stands just past its dest, or when both its ends were pushed through, in order, after
         the last hole was plugged. A monster ('I' or seen) just past the boulder: search. True: solved; False:
-        acted; None: level not recognised."""
+        acted; True also returns control when preparation is suspended; None: level not recognised."""
         from .bothack_soko_data import DATA
         agent = self.agent
         lv = agent.current_level()
         preparation = self._soko_resource_owner()
         if preparation is not None and preparation.advance():
-            return False
+            # False keeps solve_sokoban_strategy's inner loop running. A
+            # suspended owner issued no input: return to outer arbitration
+            # rather than consuming its entire tick budget in one world turn.
+            return bool(preparation.job and preparation.job.get('suspended_reason'))
         # Keep the preceding native push receipt before a zero-turn UI view
         # replaces agent.message. Later push execution uses its own new receipt.
         prior_push_message = agent.message or ''
