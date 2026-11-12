@@ -883,6 +883,7 @@ SOKO_TOP_AMMO_USE = True
 # Recorded corner-spare resource prerequisite; OFF pending native handoff and
 # transfer qualification. No model puzzle/tactics delegation.
 SLOW_MONSTER_PREPARATION = False  # Prototype: native qualification before gameplay.
+SOKO_OBSERVED_AMMO = False  # bounded pickup of observed rocks for an exhausted blocked push; native/game gates pending
 SOKO_CORNER_AMMO = False
 SOKO_PRIZE_HANDOFF = False  # Qualify solved-top scheduler handoff before default enablement.
 SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.

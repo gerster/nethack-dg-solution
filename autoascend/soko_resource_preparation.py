@@ -63,7 +63,7 @@ def _maps(a):
     return walls,dry&~blocked,boxes,holes
 
 
-def headroom(a):
+def headroom(a, burden_limit=0):
     b=a.blstats
     # Public nominal capacity (hack.c weight_cap). Unobserved wounded legs can
     # reduce it: pickup must verify burden and undo this job's new rocks before
@@ -72,16 +72,19 @@ def headroom(a):
     bound=getattr(a,'_cap_bound',None)
     if bound is not None and b.time<bound[1]:cap=min(cap,int(bound[0]))
     if b.time<getattr(a,'_squeeze_cap_until',-1):cap=min(cap,550)
+    # hack.c:3103-3113: tier1 ends before excess weight reaches cap/2.
+    if burden_limit == 1:cap += (cap-1)//2
+    elif burden_limit != 0:raise ValueError('Unsupported burden bound')
     return max(0,cap-int(a.inventory.items.total_weight))
 
 
-def safe(a,own_luck_lock=None,allow_rollback_burden=False):
+def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=False,burden_limit=0):
     b=a.blstats;inv=a.inventory
-    if (a.current_level().key()!=(Level.SOKOBAN,1)or not at_command_boundary(a)
+    if ((a.current_level().key()[0]!=Level.SOKOBAN if observed_supply else a.current_level().key()!=(Level.SOKOBAN,1))or not at_command_boundary(a)
         or a.in_atom_operation or getattr(a,'_haiku_item_transaction',False)or any(a.last_observation['misc'])
         or not getattr(inv.items,'_inventory_valid',False)
         or b.hitpoints*4<b.max_hitpoints*3 or b.hunger_state>=Hunger.HUNGRY
-        or (b.carrying_capacity and not(allow_rollback_burden and b.carrying_capacity==1))
+        or b.carrying_capacity > burden_limit + int(allow_rollback_burden)
         or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
         or a.character.prop.polymorph or a.hostile_near(3)
         or (b.time<getattr(a,'_luck_penalty_until',-1)and getattr(a,'_luck_penalty_until',-1)!=own_luck_lock)
@@ -95,15 +98,27 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False):
 def owns_discretionary_inventory(a):
     owner=getattr(a.global_logic,'_resource_preparation',None)
     j=owner.job if owner is not None else None
-    return bool(jf_config.SOKO_CORNER_AMMO and j and tuple(j['level'])==a.current_level().key()
+    return bool(owner is not None and owner.enabled() and j and tuple(j['level'])==a.current_level().key()
                 and a.blstats.time-j['started']<=100 and j['ticks']<=80
-                and safe(a,own_luck_lock=j.get('own_luck_lock'),allow_rollback_burden=j['phase']=='rollback'))
+                and owner.job_safe(j,allow_rollback=j['phase']=='rollback'))
 
 
 class ResourcePreparation:
     """One bounded preparation owner, resumed before the solver selects a stage."""
     def __init__(self,logic):
         self.logic=logic;self.job=None;self.last=None;self.assessment=None;self.attempted=set();self.retired={};self.active=False;self.supplies={}
+
+    def enabled(self):
+        return jf_config.SOKO_CORNER_AMMO
+
+    def burden_limit(self,j):
+        return 0
+
+    def job_safe(self,j,allow_rollback=False):
+        return safe(self.logic.agent,own_luck_lock=j.get('own_luck_lock'),allow_rollback_burden=allow_rollback)
+
+    def wait_for_supply(self,goal):
+        return False
 
     def public(self):
         return copy.deepcopy(dict(schema='blocked_task_preparation_v1',active=self.job,last=self.last,assessment=self.assessment,executing_step=self.active,observed_supplies=list(self.supplies.values())))
@@ -209,14 +224,14 @@ class ResourcePreparation:
             self.supplies[key]=dict(level=list(j['level']),position=list(j['corner']),
                                     count=max(0,j['pickup_source_count']-int(added)),
                                     observed_step=j['pickup_source_step'],own_luck_lock=j.get('own_luck_lock'))
-        if added==j['pickup_requested_count']and not self.logic.agent.blstats.carrying_capacity:
+        if added==j['pickup_requested_count']and self.logic.agent.blstats.carrying_capacity<=self.burden_limit(j):
             j['acquired_count']=int(added);j['phase']='return'
         else:
             j['rollback_count']=int(added);j['rollback_ref']=changed[0]if changed else None;j['phase']='rollback'
 
     def _rollback(self,j):
         a=self.logic.agent;inv=a.inventory
-        if not safe(a,own_luck_lock=j.get('own_luck_lock'),allow_rollback_burden=True):return False
+        if not self.job_safe(j,allow_rollback=True):return False
         # An emergency may have already used/dropped some rocks. Never remove
         # more than this pickup added or reduce the older public pack total.
         rocks={inv.items.get_letter(i):i for i in inv.items if i.is_unambiguous()and i.object.name=='rock'}
@@ -246,7 +261,7 @@ class ResourcePreparation:
         if j is None:return False
         a=self.logic.agent;key=a.current_level().key();j['ticks']+=1
         # Emergencies remain higher-priority. Keep an explicit interrupted result.
-        if (not jf_config.SOKO_CORNER_AMMO or tuple(j['level'])!=key or j['ticks']>80
+        if (not self.enabled() or tuple(j['level'])!=key or j['ticks']>80
             or a.blstats.time-j['started']>100):self._finish('aborted_changed_or_expired');return False
         if not at_command_boundary(a)or a.in_atom_operation:return True
         if j['phase']=='reconcile_pickup':
@@ -255,7 +270,7 @@ class ResourcePreparation:
             if j['phase']=='reconcile_pickup':self._finish('unverified_pickup');return False
         if j['phase']=='rollback':return self._rollback(j)
         # A completed fracture incurs our own Luck lock; do not reject that lock.
-        calm=safe(a,own_luck_lock=j.get('own_luck_lock'))
+        calm=self.job_safe(j)
         if not calm:
             # Retain the bound obligation while the existing outer survival and
             # combat strategies own the next action; expiry still bounds it.
@@ -277,7 +292,9 @@ class ResourcePreparation:
         else:goal=tuple(j['return_stance'])
         if here!=goal:
             path=path_to(walk,here,goal,walls|boxes)
-            if path is None:self._finish('aborted_route_unavailable');return False
+            if path is None:
+                if j['phase']=='collect' and self.wait_for_supply(goal):return True
+                self._finish('aborted_route_unavailable');return False
             # atom_operation invokes update callbacks before its caller resumes.
             # Port tool_equipment.active/inventory_transaction: routine work
             # cannot preempt this same owner before its postcondition commits.
@@ -307,7 +324,7 @@ class ResourcePreparation:
             with a.inventory_transaction():
                 a.inventory.get_items_below_me()
                 rock=next((i for i in a.inventory.items_below_me or []if i.is_unambiguous()and i.object.name=='rock'and i.shop_status==Item.NOT_SHOP),None)
-                requested=min(j['count'],int(rock.count),headroom(a)//10)if rock is not None else 0
+                requested=min(j['count'],int(rock.count),headroom(a,self.burden_limit(j))//10)if rock is not None else 0
                 if requested<1:
                     self.supplies.pop((key,corner),None)
                     self._finish('aborted_pickup_changed');return False

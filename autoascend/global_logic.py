@@ -3961,9 +3961,13 @@ class GlobalLogic:
         agent = self.agent
         lv = agent.current_level()
         preparation = getattr(self, '_resource_preparation', None)
-        if jf_config.SOKO_CORNER_AMMO and preparation is None:
-            from .soko_resource_preparation import ResourcePreparation
-            preparation = self._resource_preparation = ResourcePreparation(self)
+        if (jf_config.SOKO_CORNER_AMMO or jf_config.SOKO_OBSERVED_AMMO) and preparation is None:
+            if jf_config.SOKO_OBSERVED_AMMO:
+                from .soko_observed_ammo import ObservedAmmoPreparation
+                preparation = self._resource_preparation = ObservedAmmoPreparation(self)
+            else:
+                from .soko_resource_preparation import ResourcePreparation
+                preparation = self._resource_preparation = ResourcePreparation(self)
         if preparation is not None and preparation.advance():
             return False
         # Keep the preceding native push receipt before a zero-turn UI view

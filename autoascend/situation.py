@@ -119,7 +119,7 @@ def assess_inventory_situation(agent):
                                 binding=bindings.get('resume_blocked_task_preparation'),
                                 completion='Verified resource pickup and return to the bound task; solver retains clearance and push authority.',
                                 deferral='Safety, food and equipment recovery may interrupt; refresh public bindings before continuing.')]
-                           if jf_config.SOKO_CORNER_AMMO and preparation is not None else [])
+                           if preparation is not None and preparation.enabled() else [])
     from .item_id_plan_contract import enabled, progress_context
     if enabled():
         unfinished['advisor_execution'] = progress_context(a)['last_observation']
