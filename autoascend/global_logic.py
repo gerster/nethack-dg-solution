@@ -5950,7 +5950,19 @@ class GlobalLogic:
             return
         yield True
         before = self.agent.step_count
-        self.solve_sokoban_strategy().run()
+        level = self.agent.current_level()
+        self._soko_learn_scare(level)
+        if self._soko_prize_below(level):
+            # Reuse the existing bound native pickup and failure bookkeeping.
+            self.solve_sokoban_strategy().run()
+        else:
+            status = self._soko_prize_owner_step()
+            if (self.agent.step_count == before
+                    and status in ('deferred_route', 'visited_all')
+                    and self._soko_prize_priority_ready()):
+                # Keep legacy blocker/sleeper handling when bounded navigation
+                # cannot issue an operation, not ahead of a viable prize route.
+                self.solve_sokoban_strategy().run()
         # A blocked route is a wait, not permission for a competing exploration
         # goal to undo the previous step. Higher survival/combat callbacks still
         # preempt this ordinary SEARCH. No repeated zero-input strategy spin.
