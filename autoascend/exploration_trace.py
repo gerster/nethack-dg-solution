@@ -5,6 +5,26 @@ import zlib
 import numpy as np
 
 
+def capture_shop_quote_guard(agent):
+    """Cached public quote gate and local geometry; no admission or refresh."""
+    level=agent.current_level();bl=agent.blstats
+    y,x=int(bl.y),int(bl.x)
+    bounds=(max(0,y-2),min(level.objects.shape[0],y+3),
+            max(0,x-2),min(level.objects.shape[1],x+3))
+    y0,y1,x0,x1=bounds
+    return dict(turn=int(bl.time),step=int(agent.step_count),hero=[y,x],
+        bounds_y0_y1_x0_x1=list(bounds),
+        blind=bool(agent.character.prop.blind),hallu=bool(agent.character.prop.hallu),
+        hero_interior=bool(level.shop_interior[y,x]),
+        any_public_hostile=bool((agent.monster_tracker.monster_mask&
+                               ~agent.monster_tracker.peaceful_monster_mask).any()),
+        anchors=[list(map(int,p)) for p in sorted(getattr(level,'_shop_room_anchors',()))],
+        layers={name:np.asarray(array[y0:y1,x0:x1]).tolist()
+                for name,array in dict(objects=level.objects,walkable=level.walkable,
+                    shop=level.shop,interior=level.shop_interior,glyphs=agent.glyphs).items()},
+        scope='Read-only cached public quote guard; no engine query, BFS, RNG or policy input.')
+
+
 def collection_state(agent, level):
     """Cached public inventory/collection beliefs; no admission/ranking calls."""
     inv=agent.inventory;key=level.key()

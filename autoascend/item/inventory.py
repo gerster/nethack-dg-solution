@@ -2710,6 +2710,10 @@ class Inventory:
         a = self.agent
         level = a.current_level()
         bl = a.blstats
+        if os.environ.get('JF_PACK_FOOD_TRACE')=='1' and level.shop.any():
+            import json
+            from autoascend.exploration_trace import capture_shop_quote_guard
+            a.log('SHOP_QUOTE guard '+json.dumps(capture_shop_quote_guard(a),sort_keys=True))
         if (a.character.prop.blind or a.character.prop.hallu or
                 not level.shop_interior[bl.y, bl.x] or
                 (a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask).any()):
