@@ -238,6 +238,12 @@ def certify_geometry(observation):
         return dict(status='refused',reason='geometry_worker_unavailable_or_limited',executable=False)
 
 
+def pending_here(agent):
+    owner=getattr(getattr(agent,'global_logic',None),'_earth_repair',None)
+    return bool(owner is not None and owner.job is not None
+                and tuple(owner.job['admission']['binding']['level'])==tuple(agent.current_level().key()))
+
+
 class EarthRepair:
     """One public-bound read obligation, retained until native reconciliation.
 
@@ -296,6 +302,9 @@ class EarthRepair:
                     return self._result('needs_reconciliation','unexpected_read_boundary')
                 a.env.bind_native_input(request,ord(binding['scroll']['ref']))
                 j['phase']='effect_submitted'
+                # Disable boulder-count completion inference before any native
+                # callback can inspect a potentially changed earth board.
+                a.current_level().soko_earth=True
                 a.step(ord(binding['scroll']['ref']))
                 j['read_receipt']=a.message
                 return self._reconcile()

@@ -689,6 +689,11 @@ class GlobalLogic:
     def solve_sokoban_strategy(self):
         # TODO: refactor
         agent = self.agent
+        from .soko_earth_preparation import pending_here
+        if pending_here(agent):
+            yield True
+            self._soko_earth_work()
+            return
         bl = agent.blstats
         if jf_config.SOKO_TOP_REST and agent.current_level().key() == (Level.SOKOBAN, 1) and \
                 bl.hitpoints < jf_config.SOKO_TOP_REST * bl.max_hitpoints and bl.hunger_state < Hunger.HUNGRY and \
@@ -3358,6 +3363,45 @@ class GlobalLogic:
             seen.add((h, state))      # can't get there: don't insist
         return False
 
+    def _soko_earth_work(self, allow_start=False):
+        """Return to arbitration while an earth obligation owns this solver.
+
+        Admission only follows existing search failure. A fixed all-BUC proof,
+        known owned scroll and unchanged public safety gates remain mandatory.
+        """
+        from .soko_earth_preparation import (EarthRepair, pending_here,
+            observe_public_board, certify_geometry, board_digest)
+        owner=getattr(self,'_earth_repair',None)
+        if pending_here(self.agent):
+            try:result=owner.advance()
+            except (ValueError,AgentPanic,AssertionError) as error:
+                result=dict(status='needs_reconciliation',reason=str(error),phase=owner.job['phase'] if owner.job else None)
+            self.agent.log('SOKO EARTH service '+json.dumps(result,sort_keys=True))
+            return True
+        if not allow_start or not jf_config.SOKO_EARTH_REPAIR:return False
+        agent=self.agent
+        if not any(i.category==nh.SCROLL_CLASS and i.is_unambiguous() and i.object.name=='earth'
+                   and i.shop_status==Item.NOT_SHOP and i.count>0 for i in agent.inventory.items):return False
+        try:
+            lv=agent.current_level();agent._soko_terrain_refresh(lv,push_boundary=True)
+            observed,offset=observe_public_board(agent)
+        except (ValueError,AgentPanic,AssertionError):return False
+        key=(lv.key(),board_digest(observed))
+        proofs=self.__dict__.setdefault('_earth_proofs',{})
+        if key not in proofs:proofs[key]=certify_geometry(observed)
+        cert=proofs[key]
+        if cert['status']!='certified_hypothetical_repair':return False
+        if owner is None:owner=self._earth_repair=EarthRepair(agent)
+        result=owner.prepare(observed,offset,cert)
+        if result['status']!='prepared':
+            agent.log('SOKO EARTH admission '+json.dumps(result,sort_keys=True))
+            return False
+        try:result=owner.advance()
+        except (ValueError,AgentPanic,AssertionError) as error:
+            result=dict(status='needs_reconciliation',reason=str(error),phase=owner.job['phase'] if owner.job else None)
+        agent.log('SOKO EARTH service '+json.dumps(result,sort_keys=True))
+        return True
+
     def _soko_resource_owner(self):
         preparation = getattr(self, '_resource_preparation', None)
         if preparation is None and (jf_config.SOKO_CORNER_AMMO or jf_config.SOKO_OBSERVED_AMMO):
@@ -3395,6 +3439,8 @@ class GlobalLogic:
         agent = self.agent
         lv = agent.current_level()
         H, W = lv.walkable.shape
+        if self._soko_earth_work():
+            return True
         preparation = self._soko_resource_owner()
         if exit_to is None and preparation is not None and preparation.advance():
             # Propagate suspension through the BotHack caller to arbitration.
@@ -3951,6 +3997,8 @@ class GlobalLogic:
             if r is not None:
                 return r
         if goal is None:
+            if exit_to is None and self._soko_earth_work(allow_start=True):
+                return True
             agent.log(f'SOKO ENDGAME no push sequence fills a hole ({len(B0)} boulders, {len(holes0)} holes, {len(prev)} states)')
             return None
         seq = []
@@ -4008,6 +4056,8 @@ class GlobalLogic:
         from .bothack_soko_data import DATA
         agent = self.agent
         lv = agent.current_level()
+        if self._soko_earth_work():
+            return True
         preparation = self._soko_resource_owner()
         if preparation is not None and preparation.advance():
             # False keeps solve_sokoban_strategy's inner loop running. A
@@ -5816,7 +5866,7 @@ class GlobalLogic:
         situation = assess_and_record(self.agent, 'global_inventory_work')
         supported = ('recover_owned_floor_items', 'collect_underfoot_food',
                      'eat_carried_food', 'restore_combat_equipment', 'prepare_known_ring',
-                     'resume_blocked_task_preparation')
+                     'resume_blocked_task_preparation', 'resume_earth_repair')
         if situation['selected_objective'] not in supported:
             yield False
         selected = (situation['selected_objective'], situation['selected_binding'])
@@ -5835,6 +5885,8 @@ class GlobalLogic:
             self.agent.inventory.tool_equipment.strategy().run()
         elif situation['selected_objective'] == 'prepare_known_ring':
             self.wear_good_rings().run()
+        elif situation['selected_objective'] == 'resume_earth_repair':
+            self._soko_earth_work()
         elif situation['selected_objective'] == 'resume_blocked_task_preparation':
             self._resource_preparation.advance()
 

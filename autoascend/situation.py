@@ -56,7 +56,9 @@ def assess_inventory_situation(agent):
     floor = inv.floor_recovery.proposal()
     food = inv._calm_underfoot_food()
     from .soko_resource_preparation import owns_discretionary_inventory
-    resource_owned = owns_discretionary_inventory(a)
+    resource_owned = owns_discretionary_inventory(a,include_earth=False)
+    from .soko_earth_preparation import pending_here
+    earth_owned = pending_here(a)
     # Preserve the former intervention-layer order while making the actual
     # decision visible to every consumer. Each domain retains its own guards:
     # e.g. floor recovery may safely reconcile under a passive floating eye.
@@ -80,6 +82,8 @@ def assess_inventory_situation(agent):
         objective, reason = 'restore_combat_equipment', 'Temporary tool use ended; restore the reserved setup before disposing of inventory.'
     elif tool.pending:
         objective, reason = 'reconcile_equipment_plan', tool.reason or 'Restoration is pending but has no currently executable step.'
+    elif earth_owned:
+        objective, reason = 'resume_earth_repair', 'Reconcile the bound earth effect before further pushes or discretionary inventory changes.'
     elif resource_owned:
         objective, reason = 'resume_blocked_task_preparation', 'Finish the bound resource prerequisite and return to the original solver before discretionary item changes.'
     elif ring is not None:
@@ -101,6 +105,9 @@ def assess_inventory_situation(agent):
                     eat_carried_food=dict(ref=inv.items.get_letter(meal), text=meal.text,
                                          count=int(meal.count)) if meal is not None else None,
                     restore_combat_equipment=tool.public_pending())
+    if earth_owned:
+        owner=a.global_logic._earth_repair
+        bindings['resume_earth_repair']=dict(phase=owner.job['phase'],binding=owner.job['admission']['binding'])
     if ring_enabled:
         bindings['prepare_known_ring'] = (dict(ref=inv.items.get_letter(ring), text=ring.text,
                                              count=int(ring.count), position=[int(b.y), int(b.x)])
@@ -170,7 +177,7 @@ def assess_inventory_situation(agent):
                             dict(objective='continue_digging', executable=bool(command_ready and continuing_dig and not threatened),
                                  completion='Existing dig executor observes completion or changed site; reassess equipment obligation.',
                                  deferral='Do not restore the tool setup midway through an unfinished pit; emergencies may interrupt.'),
-                            dict(objective='continue_current_milestone', executable=not blocked and not tool.pending and not resource_owned)] + ring_considered + resource_considered,
+                            dict(objective='continue_current_milestone', executable=not blocked and not tool.pending and not resource_owned and not earth_owned)] + ring_considered + resource_considered + ([dict(objective='resume_earth_repair',executable=True,binding=bindings['resume_earth_repair'])] if earth_owned else []),
                 selected_objective=objective, selected_binding=bindings.get(objective), reason=reason, **recent,
                 limits=('Recovery, calm-food, urgent-meal, temporary-equipment and opt-in known-ring intervention arbitration only. '
                         if ring_enabled else 'Recovery, calm-food, urgent-meal and temporary-equipment intervention arbitration only. ') +

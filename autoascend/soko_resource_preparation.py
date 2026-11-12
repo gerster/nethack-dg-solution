@@ -99,7 +99,10 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
     return True
 
 
-def owns_discretionary_inventory(a):
+def owns_discretionary_inventory(a, *, include_earth=True):
+    if include_earth:
+        from .soko_earth_preparation import pending_here
+        if pending_here(a):return True
     owner=getattr(a.global_logic,'_resource_preparation',None)
     j=owner.job if owner is not None else None
     return bool(owner is not None and owner.enabled() and j and tuple(j['level'])==a.current_level().key()
