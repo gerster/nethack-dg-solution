@@ -29,7 +29,7 @@ class Decision1DiagnosticPrefix:
         if data.get('scope') not in boundaries:
             raise ValueError('Unsupported diagnostic Decision1 prefix')
         entries=data.get('entries');opportunity=data.get('opportunity')
-        if not isinstance(entries,list) or not 1<=len(entries)<=200:
+        if not isinstance(entries,list) or not 1<=len(entries)<=1000:
             raise ValueError('Invalid diagnostic prefix length')
         for e in entries:
             if (not isinstance(e,dict) or set(e)!={'expected_public_sha256','decision'}
