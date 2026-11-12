@@ -9,7 +9,7 @@ EXPERT_SYSTEM = EXPERT_PREFIX+LEGACY_INTERFACE+COMMON_PROFILE+ACK_PROFILE
 def build_expert_payload(packet, model='anthropic/claude-opus-5.5'):
     if model not in ('anthropic/claude-opus-5.5', 'deepseek/deepseek-v4.1-flash-1017'):
         raise ValueError('Unqualified expert model')
-    if len(packet['legal_actions']) <= 255:
+    if 2 <= len(packet['legal_actions']) <= 255:
         body, mapping = selected(packet)
     else:
         # Full-text expert has no Decision1 choice-count limit; retain every

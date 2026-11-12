@@ -1,4 +1,4 @@
-"""Default-disabled joint action/expert selector; existing plans use tested bridge.
+"""Default-disabled joint selector; existing objectives belong to the full expert.
 
 Expert is a non-executable meta choice. Original legal actions remain intact.
 No confidence threshold, Python item ranking or automatic service-error fallback.
@@ -23,8 +23,7 @@ class Decision1TieredAdapter(Decision1HybridAdapter):
         packet = json.loads(messages[0]['content'])
         if not isinstance(packet, dict):
             raise ValueError('Invalid public packet')
-        if (packet.get('environment', {}).get('inventory_planning', {}).get('plan') is not None
-                or packet.get('decision_boundary') is not None):
+        if packet.get('decision_boundary') is not None:
             return super().create(system=system, messages=messages)
         if packet.get('scope') != 'inventory_preparation_v1':
             raise UnsupportedDecisionContract('Unsupported tiered preparation boundary')
@@ -36,10 +35,14 @@ class Decision1TieredAdapter(Decision1HybridAdapter):
                 or packet.get('plan_text_contract') not in (None, 'bounded_plan_text_v2')):
             raise UnsupportedDecisionContract('Unsupported planning contract')
         actions = packet.get('legal_actions')
-        if not isinstance(actions, dict) or len(actions) < 2:
+        if not isinstance(actions, dict) or not actions:
             raise ValueError('Invalid bounded action menu')
+        if packet.get('environment', {}).get('inventory_planning', {}).get('plan') is not None:
+            # Free-text objective interpretation is expert work; do not let an
+            # independent cheap completion classifier discard unfinished intent.
+            return self._refer(system, messages, packet, 'existing_inventory_objective')
         # Structural API capacity only; never filter or rank item actions.
-        if len(actions) >= 255:
+        if not 2 <= len(actions) < 255:
             return self._refer(system, messages, packet, 'choice_api_capacity')
         original = copy.deepcopy(packet)
         body, mapping = self.build_empty_request(packet)
