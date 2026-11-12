@@ -56,7 +56,10 @@ def update(level, keepers, hero, shop_type=None):
         # Keep the legacy conservative fringe even before adjacent terrain
         # is known. Requiring room here removed legitimate shop stock quotes;
         # only positive corridor/door evidence excludes that fringe.
-        interior|=fringe&~corridors&~doors&~utils.dilate(entry,radius=1,with_diagonal=False)
+        # Known doors are edges, not a one-square exclusion around the edge.
+        # Their adjacent room floor remains interior (mklev.c:1063-1088).
+        # Only uncertain inferred entrances retain the conservative buffer.
+        interior|=fringe&~corridors&~doors&~utils.dilate(inferred,radius=1,with_diagonal=False)
         if fringe[hero] and shop_type is not None:level.shop_type[fringe]=shop_type
     level.shop[:]=shop;level.shop_interior[:]=interior
     level.shop_type[~shop]=SHOP.UNKNOWN
