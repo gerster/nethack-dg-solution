@@ -6189,7 +6189,8 @@ class GlobalLogic:
                 self.agent.inventory.inspect_shop_prices().condition(lambda: jf_config.SHOP_REMOTE_PRICE_ID).every(3),
                 self.agent.inventory.buy_identify().condition(lambda: jf_config.SHOP_BUY_IDENTIFY).every(3),
                 self.agent.inventory.sell_price_identify().every(3),
-            ])
+            ], continue_after_preemption=not (jf_config.DECISION1_CALM_POLICY and
+                                              jf_config.DECISION1_CALM_NAVIGATION))
             .preempt(self.agent, [
                 # boxed in by diagonal squeezes while carrying > 600 (jf_config.UNSQUEEZE)
                 self.agent.unsqueeze(),
@@ -6332,7 +6333,8 @@ class GlobalLogic:
         # A completed bounded prize operation restarts the full arbitration
         # chain rather than resuming base exploration. Agent.main expects the
         # global strategy to keep running; preserve that lifecycle explicitly.
-        if jf_config.SOKO_PRIZE_OWNER:
+        if jf_config.SOKO_PRIZE_OWNER or (jf_config.DECISION1_CALM_POLICY and
+                                         jf_config.DECISION1_CALM_NAVIGATION):
             strategy = strategy.repeat()
         observer = getattr(self.agent, '_local_branch_observer', None)
         return strategy.preempt(self.agent, [Strategy(observer)]) if observer is not None else strategy
