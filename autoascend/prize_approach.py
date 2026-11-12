@@ -2,7 +2,8 @@
 
 Reward targets: BotHack sokoban.clj:346-360; NetHack3.6.7
  dat/sokoban.des:525-536,626-630. Acquisition authority remains invent.c:841-858.
-Each advance issues at most one existing safe operation and returns to arbitration.
+Each advance returns to arbitration after one operation; a zero-time explicit
+lock probe may precede one existing guarded unlock operation.
 """
 from nle import nethack as nh
 from .glyph import G
@@ -23,8 +24,6 @@ class PrizeApproach:
         self.binding = None
         self.visited = set()
         self.target = None
-        self.unlock_next = None
-        self.unlock_binding = None
 
     def advance(self):
         if not (jf_config.SOKO_DIAGONAL_DOORS and jf_config.SOKO_ZOO_READY):
@@ -38,7 +37,7 @@ class PrizeApproach:
         if binding != self.binding:
             self.binding = binding
             self.visited.clear()
-            self.target = self.unlock_next = None
+            self.target = None
         obs = a.last_observation
         if (obs is None or any(obs['misc']) or
                 int(obs['blstats'][nh.NLE_BL_CONDITION]) or
@@ -57,9 +56,6 @@ class PrizeApproach:
                 if not self.logic._soko_prize_below(lv):
                     self.visited.add(here)
             return 'inspecting_prize'
-        signature = (here, int(a.blstats.time))
-        if self.unlock_binding != signature:
-            self.unlock_next = None
         left = [p for p in self.TARGETS[tag] if p not in self.visited]
         if not left:
             return 'visited_all'
@@ -67,7 +63,6 @@ class PrizeApproach:
             self.target = left[0]
         bfs = a.bfs()
         if bfs[self.target] != -1:
-            self.unlock_next = None
             a.go_to(*self.target, max_steps=1)
             return 'moving_to_prize'
         entry = self.ENTRIES[tag]
@@ -76,7 +71,6 @@ class PrizeApproach:
         inside = ymin <= here[0] <= ymax and 42 <= here[1] <= entry[1]
         door = (self.target[0], 43) if inside else entry
         if a.glyphs[door] not in G.DOOR_CLOSED:
-            self.unlock_next = None
             # An opened entrance is no longer the frontier. Approach the
             # chosen closet through ordinary guarded movement instead.
             door = (self.target[0], 43)
@@ -92,19 +86,26 @@ class PrizeApproach:
                 self.logic._zoo_wait = getattr(self.logic, '_zoo_wait', 0) + delta
             return 'waiting_ready'
         if max(abs(here[0]-door[0]), abs(here[1]-door[1])) == 1:
-            if self.unlock_next == door:
-                # Clear BEFORE submitting: a lost unlock receipt must lead to
-                # a fresh OPEN, never blindly reapply and relock the door.
-                self.unlock_next = None
+            # A zero-turn explicit OPEN is a fresh lock probe, not a stale
+            # intent held across outer-arbitration turns. lock.c:660-714.
+            before = (lv, here, int(a.blstats.time))
+            opened = a.open_door(*door, explicit=True)
+            obs = a.last_observation
+            fresh = (a.current_level() is before[0]
+                     and (int(a.blstats.y), int(a.blstats.x)) == before[1]
+                     and int(a.blstats.time) == before[2]
+                     and obs is not None and not any(obs['misc'])
+                     and not int(obs['blstats'][nh.NLE_BL_CONDITION])
+                     and a.env.native_request()['kind'] == 'command')
+            if (not opened and fresh and a.glyphs[door] in G.DOOR_CLOSED
+                    and (a.message or '').strip() == 'This door is locked.'
+                    and zoo_entry_ready(a, door)):
+                # Existing native-safe quiet unlock/KICK owns its own guards.
+                # Any exception loses no pending lock fact: next time OPEN
+                # probes afresh, so a lost unlock receipt cannot relock it.
                 a.kick(*door)
                 return 'unlock_or_kick'
-            self.unlock_next = None
-            opened = a.open_door(*door)
-            if not opened and 'locked' in (a.message or '').lower():
-                self.unlock_next = door
-                self.unlock_binding = ((int(a.blstats.y), int(a.blstats.x)), int(a.blstats.time))
             return 'opening'
-        self.unlock_next = None
         stances = [(y, x) for y in range(door[0]-1, door[0]+2)
                    for x in range(door[1]-1, door[1]+2)
                    if (y, x) != door and 0 <= y < bfs.shape[0]

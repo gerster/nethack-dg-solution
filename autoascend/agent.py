@@ -2366,13 +2366,16 @@ class Agent:
         # TODO: return value
         return True
 
-    def open_door(self, y, x):
+    def open_door(self, y, x, *, explicit=False):
         with self.panic_if_position_changes():
             assert self.glyphs[y, x] in G.DOOR_CLOSED
             from .door_reach import enforce_zoo_entry
             enforce_zoo_entry(self,(y,x),'OPEN')
-            if abs(y-self.blstats.y)==1 and abs(x-self.blstats.x)==1:
-                # A diagonal bump cannot open a door. Explicit OPEN can;
+            if explicit or (abs(y-self.blstats.y)==1 and abs(x-self.blstats.x)==1):
+                assert max(abs(y-self.blstats.y), abs(x-self.blstats.x)) == 1
+                # A diagonal bump cannot open a door. The experimental prize
+                # owner also uses explicit OPEN as a zero-turn locked probe;
+                # lock.c:660-714. Ordinary cardinal bumps remain unchanged.
                 # bind its actual native direction question before sending a
                 # direction so an unexpected prompt cannot become movement.
                 if (not getattr(self.env,'native_interface_enabled',False)
