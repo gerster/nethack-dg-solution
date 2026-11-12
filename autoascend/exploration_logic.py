@@ -386,7 +386,8 @@ class ExplorationLogic:
             level = self.agent.current_level()
             y0, x0 = self.agent.blstats.y, self.agent.blstats.x
             closed_shop = closed_shop or level.shop[y0, x0] or level.shop_interior[y0, x0]
-            for py, px in self.agent.neighbors(self.agent.blstats.y, self.agent.blstats.x, diagonal=False):
+            from .door_reach import neighbors as door_neighbors
+            for py, px in door_neighbors(self.agent,level):
                 # (bug fix 2026-09-30) the kick branch only while a kick is possible: levitating, the bump into a locked
                 # door takes no time and this re-tried it every step (dev103 s10293: 8271 bumps, turn-inactivity panics)
                 if (self.agent.current_level().door_open_count[py, px] < door_open_count or
@@ -424,11 +425,13 @@ class ExplorationLogic:
 
             to_visit = np.zeros((C.SIZE_Y, C.SIZE_X), dtype=bool)
             tmp = np.zeros((C.SIZE_Y, C.SIZE_X), dtype=bool)
+            from .door_reach import diagonal_allowed
+            diagonal_doors=diagonal_allowed(self.agent,level)
             for dy in [-1, 0, 1]:
                 for dx in [-1, 0, 1]:
                     if dy != 0 or dx != 0:
                         to_visit |= utils.translate(stone, dy, dx, out=tmp)
-                        if dx == 0 or dy == 0:
+                        if dx == 0 or dy == 0 or diagonal_doors:
                             to_visit |= utils.translate(doors, dy, dx, out=tmp)
             return to_visit
 

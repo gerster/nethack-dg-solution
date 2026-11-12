@@ -2369,7 +2369,23 @@ class Agent:
     def open_door(self, y, x):
         with self.panic_if_position_changes():
             assert self.glyphs[y, x] in G.DOOR_CLOSED
-            self.direction(y, x)
+            if abs(y-self.blstats.y)==1 and abs(x-self.blstats.x)==1:
+                # A diagonal bump cannot open a door. Explicit OPEN can;
+                # bind its actual native direction question before sending a
+                # direction so an unexpected prompt cannot become movement.
+                if (not getattr(self.env,'native_interface_enabled',False)
+                        or self.env.native_request()['kind']!='command'
+                        or int(self.last_observation['blstats'][nh.NLE_BL_CONDITION])):
+                    raise AgentPanic('diagonal OPEN requires normal native command and unimpaired direction')
+                with self.atom_operation():
+                    self.step(A.Command.OPEN)
+                    request=self.env.native_request()
+                    if not(request['kind']=='question' and request.get('prompt')=='In what direction?'
+                           and request.get('choices')==''):
+                        raise AgentPanic('diagonal OPEN direction question not confirmed')
+                    self.direction(y,x)
+            else:
+                self.direction(y, x)
             self.current_level().door_open_count[y, x] += 1
             return self.glyphs[y, x] not in G.DOOR_CLOSED
 
