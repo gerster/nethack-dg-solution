@@ -87,7 +87,11 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
         or b.carrying_capacity > burden_limit + int(allow_rollback_burden)
         or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
         or a.character.prop.polymorph or a.hostile_near(3)
-        or (b.time<getattr(a,'_luck_penalty_until',-1)and getattr(a,'_luck_penalty_until',-1)!=own_luck_lock)
+        # Fracture preparation adds Sokoban guilt. Observed-stock jobs walk a
+        # dry, non-squeezing route and pick up typed projectiles, not boulders
+        # (pickup.c:1487-1557; hack.c:344-375; trap.c:5435-5442).
+        or (not observed_supply and b.time<getattr(a,'_luck_penalty_until',-1)
+            and getattr(a,'_luck_penalty_until',-1)!=own_luck_lock)
         or inv.carried_nutrition()<600):return False
     # Unidentified gray stones could prevent negative Luck from timing out.
     if any(i.category==nh.GEM_CLASS and any(o.name in ('luckstone','loadstone','touchstone','flint')for o in i.objs)
