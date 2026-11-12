@@ -94,3 +94,78 @@ def certify_geometry(observation):
                 source_board_digest=board_digest(o),baseline_status=baseline['status'],
                 branches=branches,relative_luck_cost=-1,max_self_boulder_damage=20,
                 limits='Static certificate only; all BUC branches, no creatures or stacking. Live admission/rebinding and native handback required.')
+
+
+def admit_public(agent, observation, offset, certificate, *, observe_current):
+    """Bind a static proof to a live public read opportunity; no input issued.
+
+    A caller cannot use this receipt after any input: re-admit immediately
+    before READ, then bind both native requests individually. This gate never
+    clears blockers or weakens the raw radius-three creature exclusion.
+    """
+    from nle import nethack as nh
+    from .command_protocol import at_command_boundary
+    from .glyph import G, Hunger
+    from .item import Item
+    from .level import Level
+    def refuse(reason):
+        return dict(status='refused',reason=reason,executable=False)
+    if (certificate.get('status')!='certified_hypothetical_repair'
+            or certificate.get('executable') is not False
+            or certificate.get('source_board_digest')!=board_digest(observation)):
+        return refuse('unbound_geometry_certificate')
+    before_step=int(agent.step_count)
+    current,current_offset=observe_current()
+    if (int(agent.step_count)!=before_step or tuple(current_offset)!=tuple(offset)
+            or board_digest(current)!=board_digest(observation)):
+        return refuse('current_public_board_changed')
+    if agent.current_level().key()[0]!=Level.SOKOBAN:
+        return refuse('not_sokoban')
+    b=agent.blstats
+    if (not getattr(agent.env,'native_interface_enabled',False)
+            or not at_command_boundary(agent) or agent.in_atom_operation
+            or getattr(agent,'_haiku_item_transaction',False)
+            or any(agent.last_observation['misc'])):
+        return refuse('not_normal_public_input')
+    if (int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION])
+            or agent.character.prop.polymorph or b.hitpoints<60
+            or b.hitpoints*4<b.max_hitpoints*3 or b.hunger_state>=Hunger.HUNGRY
+            or b.carrying_capacity>1):
+        return refuse('unsafe_public_hero_state')
+    if (not getattr(agent.inventory.items,'_inventory_valid',False)
+            or agent.inventory.carried_nutrition()<600):
+        return refuse('inventory_or_sustenance_unavailable')
+    # Unknown gray stones may preserve negative Luck indefinitely.
+    if any(i.category==nh.GEM_CLASS and any(o.name in ('luckstone','loadstone','touchstone','flint') for o in i.objs)
+           and not(i.is_unambiguous() and i.object.name in ('touchstone','flint')) for i in agent.inventory.items):
+        return refuse('unknown_luck_affecting_gray_stone')
+    if b.time<getattr(agent,'_luck_penalty_until',-1):
+        return refuse('outstanding_public_luck_cost')
+    y,x=int(b.y),int(b.x);oy,ox=map(int,offset)
+    if observation['player']!=[x-ox,y-oy]:
+        return refuse('player_binding_changed')
+    glyphs=agent.glyphs;h,w=glyphs.shape
+    if not(3<=y<h-3 and 3<=x<w-3):
+        return refuse('clipped_hazard_view')
+    for yy in range(y-3,y+4):
+        for xx in range(x-3,x+4):
+            if (yy,xx)==(y,x):continue
+            g=int(glyphs[yy,xx])
+            if nh.glyph_is_monster(g) or g in G.INVISIBLE_MON:
+                return refuse('raw_nearby_creature_or_collateral')
+    scrolls=[i for i in agent.inventory.items if i.category==nh.SCROLL_CLASS
+             and i.is_unambiguous() and i.object.name=='earth'
+             and i.shop_status==Item.NOT_SHOP and i.count>0]
+    if not scrolls:return refuse('no_owned_known_earth_scroll')
+    scroll=min(scrolls,key=lambda i:agent.inventory.items.get_letter(i))
+    ref=agent.inventory.items.get_letter(scroll)
+    # All branches remain required even when public BUC happens to be known.
+    if {c.get('buc') for c in certificate.get('branches',[])}!={'blessed','uncursed','cursed'}:
+        return refuse('incomplete_buc_certificate')
+    binding=dict(level=list(map(int,agent.current_level().key())),turn=int(b.time),
+                 observation_step=int(agent.step_count),player=[y,x],offset=[oy,ox],
+                 board_digest=board_digest(observation),scroll=dict(ref=ref,count=int(scroll.count),
+                 glyphs=list(map(int,scroll.glyphs)),text=scroll.text),
+                 request=copy.deepcopy(agent.env.native_request()))
+    return dict(status='admitted_public_read',executable=False,binding=binding,
+                certificate=copy.deepcopy(certificate),limits='Admission only. Rebind immediately before input; no read, clearance, hidden-state access or native effect claimed.')
