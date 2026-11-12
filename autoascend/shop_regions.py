@@ -23,8 +23,14 @@ def update(level, keepers, hero, shop_type=None):
     walls=utils.isin(level.objects,G.WALL)
     corridors=utils.isin(level.objects,{SS.S_corr,SS.S_litcorr})
     doors=utils.isin(level.objects,G.DOORS)
-    entry=(((utils.translate(walls,1,0)&utils.translate(walls,-1,0))
-           |(utils.translate(walls,0,1)&utils.translate(walls,0,-1)))&level.walkable)|doors
+    inferred=((utils.translate(walls,1,0)&utils.translate(walls,-1,0))
+              |(utils.translate(walls,0,1)&utils.translate(walls,0,-1)))&level.walkable
+    # A positively observed door already bounds the flood. Do not invent a
+    # second entrance in its adjacent narrow vestibule: that erases the
+    # legitimate stock fringe and can omit the real door from shop safety.
+    # The explicit door and known corridors still cannot be crossed.
+    inferred &= ~utils.dilate(doors,radius=1,with_diagonal=False)
+    entry=inferred|doors
     room=level.walkable&~entry&~corridors
     anchors={p for p in level._shop_room_anchors if room[p]}
     for y,x in keepers:
