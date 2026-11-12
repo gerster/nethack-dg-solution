@@ -36,7 +36,10 @@ def update(level, keepers, hero, shop_type=None):
         region=utils.bfs(y,x,walkable=room,walkable_diagonally=room,can_squeeze=False)!=-1
         fringe=utils.dilate(region,radius=1)
         shop|=fringe
-        interior|=fringe&room&~utils.dilate(entry,radius=1,with_diagonal=False)
+        # Keep the legacy conservative fringe even before adjacent terrain
+        # is known. Requiring room here removed legitimate shop stock quotes;
+        # only positive corridor/door evidence excludes that fringe.
+        interior|=fringe&~corridors&~doors&~utils.dilate(entry,radius=1,with_diagonal=False)
         if fringe[hero] and shop_type is not None:level.shop_type[fringe]=shop_type
     level.shop[:]=shop;level.shop_interior[:]=interior
     level.shop_type[~shop]=SHOP.UNKNOWN
