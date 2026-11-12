@@ -105,7 +105,14 @@ class CalmPolicy:
 
     def execute(self, prepared, rebuild):
         packet, available = prepared
-        digest = hashlib.sha256(json.dumps(packet, sort_keys=True).encode()).hexdigest()
+        try:
+            encoded = json.dumps(packet, sort_keys=True)
+        except (TypeError, ValueError) as error:
+            self.failed = True
+            self.agent.log('CALM_POLICY failure '+json.dumps(dict(
+                status='public_packet_not_json_no_call', error_type=type(error).__name__)))
+            raise
+        digest = hashlib.sha256(encoded.encode()).hexdigest()
         dynamic = {k:v for k,v in packet.items() if k != 'inventory_context'}
         context = RULES+'\n'+packet.get('inventory_context', '')+'\n'+json.dumps(dynamic)
         body = dict(model='gemini-decision-1', input=[dict(type='text', text=context)],

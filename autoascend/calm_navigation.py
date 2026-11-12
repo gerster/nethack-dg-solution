@@ -27,10 +27,10 @@ class CalmNavigation:
         a = self.agent
         lv = a.current_level()
         return dict(goal=self.goal, last_receipt=self.last_receipt,
-                    branch_id_legend=Level.dungeon_names,
+                    branch_id_legend={str(k):v for k,v in Level.dungeon_names.items()},
                     known_walkable_tiles=int(lv.walkable.sum()),
                     visited_known_tiles=int((lv.walkable & lv.was_on).sum()),
-                    last_public_prayer_turn=a.last_prayer_turn,
+                    last_public_prayer_turn=(int(a.last_prayer_turn) if a.last_prayer_turn is not None else None),
                     public_prayer_failed=bool(a.prayer_failed),
                     carried_nutrition_estimate=int(a.inventory.carried_nutrition()),
                     uncertainty='Visited fraction is only of known terrain; unknown food/destinations are not guaranteed.')
