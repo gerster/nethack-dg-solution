@@ -27,7 +27,18 @@ def update(level, keepers, hero, shop_type=None):
            |(utils.translate(walls,0,1)&utils.translate(walls,0,-1)))&level.walkable)|doors
     room=level.walkable&~entry&~corridors
     anchors={p for p in level._shop_room_anchors if room[p]}
-    anchors.update((int(y),int(x)) for y,x in keepers if room[y,x])
+    for y,x in keepers:
+        y,x=int(y),int(x)
+        if not level.walkable[y,x] or corridors[y,x] or doors[y,x] or walls[y,x]:continue
+        if room[y,x]:anchors.add((y,x))
+        else:
+            # BotHack floodfill-room starts from the keeper and neighbors.
+            # A newly recognized narrow vestibule is a boundary, not proof
+            # that the shop vanished. Seed only neighboring room cells;
+            # never start BFS on a forbidden door/corridor or cross it.
+            for yy in range(max(0,y-1),min(room.shape[0],y+2)):
+                for xx in range(max(0,x-1),min(room.shape[1],x+2)):
+                    if room[yy,xx]:anchors.add((yy,xx))
     level._shop_room_anchors=anchors
     shop=np.zeros_like(level.shop);interior=np.zeros_like(level.shop_interior)
     for y,x in sorted(anchors):
