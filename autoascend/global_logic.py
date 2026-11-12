@@ -5885,6 +5885,44 @@ class GlobalLogic:
             return
         yield False
 
+    def _calm_policy_candidates(self):
+        # No ordering preference is supplied to Decision1. These are existing
+        # legal executors; emergency meals/recovery retain higher priorities.
+        return [
+            ('eat_carried_food', 'Eat an admitted carried meal; preserve existing food safety/reserve guards.',
+             self.agent.eat_from_inventory()),
+            ('eat_ground_staple', 'Eat an admitted safe staple at the current square.',
+             self.agent.eat_staple_from_ground()),
+            ('buy_food', 'Use existing safe food purchase/trade route, affordability and ownership checks.',
+             self.agent.inventory.buy_food()),
+            ('inventory_advice', 'Choose bounded item preparation with existing Decision1 and stronger inventory expert fallback.',
+             self.item_id_advisor_step().condition(lambda: jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE)),
+            ('known_item_preparation', 'Existing admitted known-item preparation; executor retains resource and equipment safeguards.',
+             self.calm_items()),
+        ]
+
+    def _calm_policy_manages(self):
+        if not jf_config.DECISION1_CALM_POLICY or self.inventory_followup_pending():
+            return False
+        from .calm_policy import CalmPolicy
+        if '_calm_policy' not in self.__dict__:
+            self._calm_policy = CalmPolicy(self)
+        return self._calm_policy.ready()
+
+    @Strategy.wrap
+    def shared_calm_policy(self):
+        if not self._calm_policy_manages():
+            yield False
+        from .calm_policy import CalmPolicy
+        owner = self.__dict__.get('_calm_policy')
+        if owner is None:
+            owner = self._calm_policy = CalmPolicy(self)
+        prepared = owner.prepare(self._calm_policy_candidates())
+        if prepared is None:
+            yield False
+        yield True
+        owner.execute(prepared, self._calm_policy_candidates)
+
     @Strategy.wrap
     def assessed_inventory_work(self):
         from .situation import assess_and_record
@@ -6049,21 +6087,22 @@ class GlobalLogic:
                 .condition(lambda: jf_config.DIVE_EAT and self.dive.diving and not self.agent.prayer_failed and
                            self.agent.blstats.hunger_state >= Hunger.HUNGRY and
                            self.dive.edible_corpse_within(jf_config.DIVE_EAT_RADIUS)),
-                self.agent.eat_staple_from_ground(),
-                self.agent.eat_from_inventory().every(5),
+                self.shared_calm_policy(),
+                self.agent.eat_staple_from_ground().condition(lambda: not self._calm_policy_manages()),
+                self.agent.eat_from_inventory().condition(lambda: not self._calm_policy_manages()).every(5),
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
                 self.local_items_step().condition(lambda: bool(jf_config.LOCAL_ITEM_MODEL)).every(10),
-                self.item_id_advisor_step().condition(lambda: jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE).every(1 if jf_config.ITEM_ID_ASSET_IDENTIFY is True else 10,
+                self.item_id_advisor_step().condition(lambda: not self._calm_policy_manages() and (jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE)).every(1 if jf_config.ITEM_ID_ASSET_IDENTIFY is True else 10,
                     unless=self.inventory_followup_pending),
                 self.haiku_items_step().condition(lambda: jf_config.HAIKU_ITEMS).every(10),
-                self.calm_items().every(10),
+                self.calm_items().condition(lambda: not self._calm_policy_manages()).every(10),
                 self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),
                 # (2026-10-09) READ_EVERYWHERE: scroll reading lived only in exploration/tour, never the dive -- disc96
                 # ground truth: unread identify in 35/132 games, enchant armor 26, remove curse 26 at the end
                 self.read_unknown_scrolls().condition(lambda: jf_config.READ_EVERYWHERE and jf_config.READ_SCROLLS and
                                                       self.dive.diving).every(50),
-                self.agent.inventory.buy_food().every(3),
+                self.agent.inventory.buy_food().condition(lambda: not self._calm_policy_manages()).every(3),
                 # power (SELL_PRICE_ID): offer unknown potions/rings/boots to a shopkeeper for their price group
                 self.agent.inventory.inspect_shop_prices().condition(lambda: jf_config.SHOP_REMOTE_PRICE_ID).every(3),
                 self.agent.inventory.buy_identify().condition(lambda: jf_config.SHOP_BUY_IDENTIFY).every(3),

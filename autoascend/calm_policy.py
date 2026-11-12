@@ -1,0 +1,100 @@
+"""One Decision1 owner for discretionary calm work; native skills are executors.
+
+No combat or Sokoban tactics. Mandatory recovery and emergency layers stay
+outside this selector. A navigation choice returns to the existing milestone
+executor; it does not invent map coordinates or override its safety vetoes.
+"""
+import hashlib
+import json
+from .command_protocol import at_command_boundary
+from .level import Level
+from .decision1_transport import Decision1Transport
+
+RULES = '''Choose one offered calm intent to improve survival and preparation for
+Sokoban. Food-empty travel repeatedly required risky hunger prayers in recorded
+games. Prefer a currently useful safe food opportunity over discretionary item
+experiments; do not assume food can be bought without funds. Item uncertainty
+can be delegated to the existing inventory advisor, which retains its stronger
+expert fallback. Continue the current milestone when no offered preparation is
+worth its time or resources. Candidate availability proves admission only, not
+benefit. No action has succeeded until its public receipt is observed. Never
+invent objects, commands, tactics, prices, curse status or hidden counters.'''
+
+
+class CalmPolicy:
+    def __init__(self, logic, transport=None):
+        self.logic = logic
+        self.agent = logic.agent
+        self.transport = transport if transport is not None else Decision1Transport()
+        self.last_turn = -1000
+        self.last_result = None
+
+    def ready(self):
+        a = self.agent
+        return (not a.in_atom_operation and a.last_observation is not None
+                and not any(a.last_observation['misc']) and at_command_boundary(a)
+                and not getattr(a, '_haiku_item_transaction', False)
+                and a.current_level().dungeon_number != Level.SOKOBAN
+                and not a.character.prop.blind and not a.character.prop.polymorph
+                and not a.character.prop.hallu and int(a.blstats.prop_mask) == 0
+                and not a.hostile_near(5)
+                and a.blstats.hitpoints >= .75 * a.blstats.max_hitpoints
+                and a.blstats.hunger_state < 3
+                and a.inventory.items._inventory_valid)
+
+    def prepare(self, candidates):
+        a = self.agent
+        if not self.ready() or a.blstats.time - self.last_turn < 10:
+            return None
+        available = {}
+        # Admission cannot issue commands, refresh the map or consult a model.
+        with a.disallow_step_calling():
+            for name, description, strategy in candidates:
+                if strategy.check_condition():
+                    available[name] = (description, strategy)
+        if not available:
+            return None
+        b = a.blstats
+        packet = dict(schema='calm_intent_v1', step=int(a.step_count), turn=int(b.time),
+                      level=list(map(int, a.current_level().key())), position=[int(b.y), int(b.x)],
+                      hero=dict(hp=int(b.hitpoints), hpmax=int(b.max_hitpoints),
+                                hunger=int(b.hunger_state), gold=int(b.gold), burden=int(b.carrying_capacity)),
+                      milestone=getattr(self.logic.milestone, 'name', str(self.logic.milestone)),
+                      inventory=[dict(ref=a.inventory.items.get_letter(i), text=i.text, count=int(i.count))
+                                 for i in a.inventory.items],
+                      candidates={k:v[0] for k,v in available.items()},
+                      last_result=self.last_result)
+        packet['candidates']['continue_milestone'] = 'Return control to existing public navigation/milestone executor; no inventory command.'
+        return packet, available
+
+    def execute(self, prepared, rebuild):
+        packet, available = prepared
+        digest = hashlib.sha256(json.dumps(packet, sort_keys=True).encode()).hexdigest()
+        body = dict(model='gemini-decision-1', input=[dict(type='text', text=RULES+'\n'+json.dumps(packet))],
+                    questions=dict(intent=dict(type='choice', instructions='Select exactly one currently offered intent.',
+                                               criteria=packet['candidates'])))
+        self.agent.log('CALM_POLICY request '+json.dumps(dict(snapshot=digest, packet=packet), sort_keys=True))
+        value = self.transport(body)
+        self.agent.log('CALM_POLICY usage '+json.dumps(dict(actual_api_call=True, model='gemini-decision-1',
+                              usage=value.get('usage'), actual_invoice='UNKNOWN'), sort_keys=True))
+        answers = value.get('answers')
+        if not isinstance(answers, dict) or set(answers) != {'intent'}:
+            raise ValueError('Invalid calm intent answer')
+        choice = answers['intent'].get('choice')
+        if choice not in packet['candidates']:
+            raise ValueError('Unoffered calm intent')
+        fresh = self.prepare(rebuild())
+        if fresh is None or fresh[0] != packet:
+            self.agent.log('CALM_POLICY receipt '+json.dumps(dict(choice=choice, status='stale_no_input')))
+            return
+        self.last_turn = int(self.agent.blstats.time)
+        if choice == 'continue_milestone':
+            self.last_result = dict(choice=choice, status='returned_to_milestone_no_command')
+        else:
+            # The admitted production Strategy rechecks its own state and
+            # native command transaction, including any stronger advisor call.
+            acted = fresh[1][choice][1].run(return_condition=True)
+            self.last_result = dict(choice=choice, status='executor_returned', admitted=bool(acted),
+                                    turn=int(self.agent.blstats.time), step=int(self.agent.step_count),
+                                    message=self.agent.message)
+        self.agent.log('CALM_POLICY receipt '+json.dumps(self.last_result, sort_keys=True))
