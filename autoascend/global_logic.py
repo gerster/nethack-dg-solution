@@ -3358,6 +3358,33 @@ class GlobalLogic:
             seen.add((h, state))      # can't get there: don't insist
         return False
 
+    def _soko_resource_owner(self):
+        preparation = getattr(self, '_resource_preparation', None)
+        if preparation is None and (jf_config.SOKO_CORNER_AMMO or jf_config.SOKO_OBSERVED_AMMO):
+            if jf_config.SOKO_OBSERVED_AMMO:
+                from .soko_observed_ammo import ObservedAmmoPreparation
+                preparation = ObservedAmmoPreparation(self)
+            else:
+                from .soko_resource_preparation import ResourcePreparation
+                preparation = ResourcePreparation(self)
+            self._resource_preparation = preparation
+        return preparation
+
+    def _soko_prepare_recovery_ammo(self, stance, front, waited):
+        if not jf_config.SOKO_OBSERVED_AMMO:
+            return False
+        preparation = self._soko_resource_owner()
+        # Recovery has no aggregate throw cap. Twelve is this existing counted
+        # pickup batch size, not a new per-game/solver ammunition limit.
+        proposal = preparation.propose(stance, front, waited, 12)
+        if proposal is None:
+            return False
+        if not preparation.start(proposal):
+            return False
+        preparation.job['throw_budget_scope'] = 'one recovery supply batch; no aggregate recovery throw cap'
+        preparation.advance()
+        return True
+
     def _soko_endgame_push(self, exit_to=None):
         """(ours) JF_SOKO_ENDGAME: the boulder count fell off BotHack's table (one below its last entry in all 14
         prayP1/C2 drops: a monster's wand of digging destroyed one, or the remembered boulder map dropped a phantom)
@@ -3368,6 +3395,9 @@ class GlobalLogic:
         agent = self.agent
         lv = agent.current_level()
         H, W = lv.walkable.shape
+        preparation = self._soko_resource_owner()
+        if exit_to is None and preparation is not None and preparation.advance():
+            return False
         if jf_config.SOKO_NETHACK_MEMORY:
             # Refresh before consuming a cached plan, also on exit routes. The
             # next solver entry reconciles a previous push without overwriting
@@ -3565,6 +3595,11 @@ class GlobalLogic:
                                 agent.inventory.items.update(force=True)
                             n = self.__dict__.setdefault('_endgame_refused', {})
                             n[fail_key] = n_ref + 1
+                            return False
+                        if exit_to is None and self._soko_prepare_recovery_ammo(
+                                (py, px), (py + dy, px + dx), agent.blstats.time - t_ref):
+                            # Keep the board-bound cached plan. The same owner
+                            # returns here before any new solver stage executes.
                             return False
                     # (bug fix 2026-09-29) search on EVERY refusal: it takes a turn, so a monster behind the boulder can
                     # move off (dev26rec s10xxx: a gnome behind the push, 5 instant refusals, soko1-2 dropped with 4
@@ -3972,14 +4007,7 @@ class GlobalLogic:
         from .bothack_soko_data import DATA
         agent = self.agent
         lv = agent.current_level()
-        preparation = getattr(self, '_resource_preparation', None)
-        if (jf_config.SOKO_CORNER_AMMO or jf_config.SOKO_OBSERVED_AMMO) and preparation is None:
-            if jf_config.SOKO_OBSERVED_AMMO:
-                from .soko_observed_ammo import ObservedAmmoPreparation
-                preparation = self._resource_preparation = ObservedAmmoPreparation(self)
-            else:
-                from .soko_resource_preparation import ResourcePreparation
-                preparation = self._resource_preparation = ResourcePreparation(self)
+        preparation = self._soko_resource_owner()
         if preparation is not None and preparation.advance():
             return False
         # Keep the preceding native push receipt before a zero-turn UI view
