@@ -26,7 +26,16 @@ compare exploration with changing floors; do not alternate stairs without a
 concrete public objective. A selected goal persists through guarded single-step
 movement until actual traversal, a resource change, or invalidation. Continue
 means the legacy milestone, not a new navigation plan. No Sokoban puzzle or
-combat choices are offered.'''
+combat choices are offered.
+Normal play is a lawful dwarven female Valkyrie seeking the engine-verified
+Sokoban prize. Deeper survival alone is not that objective. Training can improve
+survival, but repeated searching spends food/time without guaranteed useful
+encounters. Compare staying with food income, prayer uncertainty, equipment,
+known routes and progression; do not invent a fixed experience threshold or
+assume grinding is sustainable from full HP. Travel does not itself acquire
+food. A detour needs a concrete public objective and a way to resume progress.
+Carried nutrition is an estimate, especially for partly eaten food; hunger is
+ordinal and exact remaining nutrition/prayer timeout are unknown.'''
 
 
 class CandidateSet(list):

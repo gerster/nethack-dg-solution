@@ -27,6 +27,7 @@ class CalmNavigation:
         a = self.agent
         lv = a.current_level()
         return dict(goal=self.goal, last_receipt=self.last_receipt,
+                    branch_id_legend=Level.dungeon_names,
                     known_walkable_tiles=int(lv.walkable.sum()),
                     visited_known_tiles=int((lv.walkable & lv.was_on).sum()),
                     last_public_prayer_turn=a.last_prayer_turn,
