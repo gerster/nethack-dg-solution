@@ -1,4 +1,4 @@
-"""Bounded public-state Sokoban prize approach (experimental, not wired).
+"""Bounded public-state Sokoban prize approach (experimental, default off).
 
 Reward targets: BotHack sokoban.clj:346-360; NetHack3.6.7
  dat/sokoban.des:525-536,626-630. Acquisition authority remains invent.c:841-858.
@@ -6,7 +6,7 @@ Each advance issues at most one existing safe operation and returns to arbitrati
 """
 from nle import nethack as nh
 from .glyph import G
-from . import utils
+from . import utils, jf_config
 from .door_reach import zoo_entry_ready
 
 
@@ -21,8 +21,11 @@ class PrizeApproach:
         self.visited = set()
         self.target = None
         self.unlock_next = None
+        self.unlock_binding = None
 
     def advance(self):
+        if not (jf_config.SOKO_DIAGONAL_DOORS and jf_config.SOKO_ZOO_READY):
+            return 'deferred_configuration'
         a = self.logic.agent
         lv = a.current_level()
         tag = getattr(self.logic, '_bh_tags', {}).get(lv.key())
@@ -44,8 +47,16 @@ class PrizeApproach:
         here = (int(a.blstats.y), int(a.blstats.x))
         # Existing higher-priority underfoot pickup owns acquisition. A visit
         # never means prize success, and retry counts never count as visits.
-        if here in self.TARGETS[tag]:
-            self.visited.add(here)
+        if here in self.TARGETS[tag] and here not in self.visited:
+            a.inventory.get_items_below_me()
+            # LOOK can be interrupted. Never record a visit from stale state.
+            if a.current_level() is lv and (int(a.blstats.y), int(a.blstats.x)) == here:
+                if not self.logic._soko_prize_below(lv):
+                    self.visited.add(here)
+            return 'inspecting_prize'
+        signature = (here, int(a.blstats.time))
+        if self.unlock_binding != signature:
+            self.unlock_next = None
         left = [p for p in self.TARGETS[tag] if p not in self.visited]
         if not left:
             return 'visited_all'
@@ -61,7 +72,11 @@ class PrizeApproach:
         door = entry if here[1] > entry[1] else (self.target[0], 43)
         if a.glyphs[door] not in G.DOOR_CLOSED:
             self.unlock_next = None
-            return 'deferred_route'
+            # An opened entrance is no longer the frontier. Approach the
+            # chosen closet through ordinary guarded movement instead.
+            door = (self.target[0], 43)
+            if a.glyphs[door] not in G.DOOR_CLOSED:
+                return 'deferred_route'
         if not zoo_entry_ready(a, door):
             start = int(a.blstats.time)
             try:
@@ -82,6 +97,7 @@ class PrizeApproach:
             opened = a.open_door(*door)
             if not opened and 'locked' in (a.message or '').lower():
                 self.unlock_next = door
+                self.unlock_binding = ((int(a.blstats.y), int(a.blstats.x)), int(a.blstats.time))
             return 'opening'
         self.unlock_next = None
         stances = [(y, x) for y in range(door[0]-1, door[0]+2)

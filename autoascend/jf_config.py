@@ -890,6 +890,7 @@ SOKO_EARTH_REPAIR = False  # Persistent solver-owned earth repair; native/full-g
 SOKO_SHARED_PUSH_MEMORY = False  # Native recovery push/table-memory qualification pending.
 SOKO_DIAGONAL_DOORS = False  # Explicit diagonal prize-door access; native/full-game gate pending.
 SOKO_FIXED_ITEM_INFERENCE = False  # Source-bound first-visit knowledge; native/full-game gates pending.
+SOKO_PRIZE_OWNER = False  # Bounded solved-top approach; native/full-game qualification pending.
 SOKO_PRIZE_HANDOFF = False  # Qualify solved-top scheduler handoff before default enablement.
 SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.
 ELBERETH_LAWFUL_MINIONS = True

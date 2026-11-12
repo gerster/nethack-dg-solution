@@ -860,7 +860,16 @@ class GlobalLogic:
                 # sleeper, underfoot pickup and outer survival/combat precedence.
                 # Acquisition, not filling holes, sets the goal: invent.c:853-856.
                 yield True
-                self._soko_bothack_step()
+                if jf_config.SOKO_PRIZE_OWNER:
+                    from .prize_approach import PrizeApproach
+                    owner = self.__dict__.get('_prize_approach_owner')
+                    if owner is None:
+                        owner = self._prize_approach_owner = PrizeApproach(self)
+                    status = owner.advance()
+                    self.agent.log(f'SOKO PRIZE owner {status} target={owner.target}')
+                    # One bounded operation, then outer survival/combat arbitration.
+                else:
+                    self._soko_bothack_step()
                 return
             yield False
         yield True
