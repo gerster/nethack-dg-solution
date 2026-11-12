@@ -4600,16 +4600,14 @@ class Agent:
                     not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] and
                     max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons):
             yield False
-        # (not deferring to _feye_can_safe_attack(): disc5 s10093 still starved -- the 'safe' way existed on paper for 9500
-        # turns and never happened; after 300 turns pinned it has had its chance)
-        yield True
         _, y, x, _, _ = eyes[0]
-        self._feye_block_since = (here, bl.time - 290)   # keep swinging (~every 10 turns) until it's gone
-        self.log(f'FEYE_BLOCKER pinned {bl.time - st[1]} turns next to the floating eye at {(y, x)}: attacking it')
-        # (2026-10-10) blindfold / throw first -- hunt1 s10906 meleed with a dagger at the ready and 3 orcish daggers in
-        # the pack, was frozen and killed by hill orcs
-        if self._feye_safe_attack(y, x):
-            return
+        # Admission must be read-only. A blocker with no executable ranged
+        # action must not preempt navigation merely to SEARCH indefinitely.
+        # The melee veto remains unconditional (uhitm.c:2876-2904).
+        ranged_available = self.inventory.get_best_ranged_set()[1] is not None or (
+            os.environ.get("JF_FEYE_RANGED") == "1" and self._feye_junk() is not None)
+        safe_ranged = ranged_available and combat.fight_heur.ranged_priority(
+            self, y - bl.y, x - bl.x, mons) is not None
         # (2026-10-10) adjacent and pinned: throw any missile straight at it (no line to check past one square) --
         # hunt7 s10945 meleed with 5 darts in the pack (ranged_priority said no), was frozen, an Uruk-hai killed it
         _, ammo = self.inventory.get_best_ranged_set()
@@ -4643,8 +4641,16 @@ class Agent:
             if self.glyphs[by_, bx_] in G.PETS or self.monster_tracker.peaceful_monster_mask[by_, bx_]:
                 behind_friend = True
                 break
-        if ammo is not None and not self.character.prop.polymorph and not behind_friend and \
-                not self.monster_tracker.peaceful_monster_mask[y, x] and self.glyphs[y, x] not in G.PETS:
+        fallback_ready = ammo is not None and not behind_friend and \
+                not self.monster_tracker.peaceful_monster_mask[y, x] and self.glyphs[y, x] not in G.PETS
+        if not safe_ranged and not fallback_ready:
+            yield False
+        yield True
+        self._feye_block_since = (here, bl.time - 290)
+        self.log(f'FEYE_BLOCKER pinned {bl.time - st[1]} turns next to the floating eye at {(y, x)}: ranged attack')
+        if safe_ranged and self._feye_safe_attack(y, x):
+            return
+        if fallback_ready:
             self.log(f'FEYE_BLOCKER throwing {ammo.text!r} at the floating eye instead of hitting it')
             if self.fire(ammo, self.calc_direction(self.blstats.y, self.blstats.x, y, x)):
                 return
