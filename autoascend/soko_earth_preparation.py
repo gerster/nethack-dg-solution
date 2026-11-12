@@ -278,6 +278,25 @@ class EarthRepair:
                 frozenset((tuple(t['position']),t['kind']) for t in o['traps']),
                 tuple(o['terrain']),json.dumps(o['doors'],sort_keys=True))
 
+    def _tail_reachable(self, observed, target, offset):
+        """Public dry walking connection only; never move or push a box."""
+        import numpy as np
+        from nle import nethack as nh
+        from .glyph import G
+        from .soko_resource_preparation import path_to
+        floor=np.array([[c in '.<>' for c in row] for row in observed['terrain']],dtype=bool)
+        for x,y in observed['boulders']:floor[y,x]=False
+        for trap in observed['traps']:
+            x,y=trap['position'];floor[y,x]=False
+        oy,ox=offset;a=self.agent;player=tuple(reversed(observed['player']))
+        for y in range(floor.shape[0]):
+            for x in range(floor.shape[1]):
+                if (y,x)==player:continue
+                g=int(a.glyphs[y+oy,x+ox])
+                if nh.glyph_is_monster(g) or g in G.INVISIBLE_MON:floor[y,x]=False
+        goal=tuple(reversed(target))
+        return bool(floor[player] and floor[goal] and path_to(floor,player,goal,~floor))
+
     def advance(self):
         from nle.nethack import actions as A
         from .command_protocol import at_command_boundary
@@ -348,9 +367,19 @@ class EarthRepair:
         expected_field='post_prelude' if phase=='exit_submitted' else 'post_drop'
         matches=[c for c in cert['branches'] if self._board_key(c[expected_field])==self._board_key(observed)]
         if phase=='exit_submitted':matches=[c for c in matches if c['buc']==j['selected_buc']]
+        tail_ready=False
+        if len(matches)!=1 and not own:
+            # Survival may move the hero while preserving native B/H. Reuse a
+            # checked tail only if current dry walking reaches its original
+            # start; never replay the old commands from a different position.
+            matches=[c for c in cert['branches']
+                     if self._board_key(c['post_prelude'])[1:]==self._board_key(observed)[1:]
+                     and (phase!='exit_submitted' or c['buc']==j['selected_buc'])
+                     and self._tail_reachable(observed,c['post_prelude']['player'],offset)]
+            tail_ready=len(matches)==1
         if len(matches)!=1:return self._result('needs_reconciliation','native_board_does_not_match_unique_branch')
         branch=matches[0]
-        if phase!='exit_submitted' and branch['prelude']:
+        if phase!='exit_submitted' and branch['prelude'] and not tail_ready:
             y,x=int(a.blstats.y),int(a.blstats.x)
             # Reading wakes monsters. Do not force an exit through a new
             # creature/collateral threat; retain the obligation for arbitration.
@@ -366,7 +395,7 @@ class EarthRepair:
         oy,ox=offset
         B={(y+oy,x+ox) for x,y in observed['boulders']}
         H={(t['position'][1]+oy,t['position'][0]+ox) for t in observed['traps']}
-        P=(int(a.blstats.y),int(a.blstats.x))
+        P=(branch['post_prelude']['player'][1]+oy,branch['post_prelude']['player'][0]+ox)
         stairs={(y+oy,x+ox) for y,row in enumerate(observed['terrain']) for x,c in enumerate(row) if c=='<'}
         plan,n,left,bad=soko_recover.plan_map(branch['commands'],B,H,P,forbid=stairs)
         if left or bad is not None or (H and not n):
@@ -375,7 +404,7 @@ class EarthRepair:
         gl.__dict__.setdefault('_soko_recover_mode',set()).add(lv.key())
         self.last=dict(outcome='native_repair_handed_back',binding=binding,observed_buc_geometry=branch['buc'],
                        consumed_count=1,luck_recorded=j['luck_recorded'],remaining_holes=len(H),pushes=n,
-                       turn=int(a.blstats.time),normal_command=True)
+                       turn=int(a.blstats.time),normal_command=True,relocated_public_hero=tail_ready)
         self.job=None;a.log('SOKO EARTH '+json.dumps(self.last,sort_keys=True))
         return dict(status='completed',receipt=copy.deepcopy(self.last))
 
