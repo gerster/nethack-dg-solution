@@ -1,0 +1,47 @@
+{
+  "schema": "public_conditional_inventory_plans_v1",
+  "limits": "Knowledge proposals only. Match every supported binding; never rank or queue actions. Claims and prerequisites remain conditional on fresh public observations.",
+  "recipes": [
+    {
+      "id": "uncurse_then_review_removal",
+      "first_action": "read",
+      "branches": "remove_curse_effect.known_cursed_targets",
+      "roles": {"remedy": {"action_ref": "letter"}, "subject": {"branch_ref": "ref"}},
+      "conditions": [
+        {"role": "remedy", "field": "known_type", "equals": "remove curse"},
+        {"role": "subject", "field": "public_buc", "equals": "cursed"},
+        {"branch_field": "unconfused_scope", "equals": "covered"}
+      ],
+      "objective": "Uncurse {subject_ref}, then review removal of that item to obtain a concrete benefit.",
+      "steps": [
+        "After unconfused reading, confirm {subject_ref} is publicly noncursed; do not assume the reading succeeded.",
+        "Review the item's benefits and costs. Remove only with a fresh offered action when removal is worthwhile.",
+        "Complete a removal objective only when public equipment shows the item off; changed refs require fresh review."
+      ],
+      "benefit": "The supported read can lift the curse blocker on {subject_text}. Removal may eliminate that item's effects or allow replacement, but losing useful protection can outweigh that benefit. A curse alone is not a reason to remove a good item. Cost: the offered scroll. Future removal remains conditional.",
+      "uncertainties": ["Unconfused reading and actual uncursing must be observed.", "No future removal menu or worthwhile replacement is promised."],
+      "sources": ["NetHack-3.6.7/src/read.c:1269-1336", "Native verified ring uncursing/removal handoff in architecture native_ring_v1"]
+    },
+    {
+      "id": "water_stack_two_dips",
+      "first_action": "dip",
+      "roles": {"subject": {"action_ref": "letter"}, "reagent": {"action_ref": "water"}},
+      "conditions": [
+        {"role": "subject", "field": "known_type", "equals": "water"},
+        {"role": "subject", "field": "public_buc", "equals": "cursed"},
+        {"role": "reagent", "field": "known_type", "equals": "water"},
+        {"role": "reagent", "field": "public_buc", "equals": "blessed"}
+      ],
+      "facts": {"target_units": {"quantity": "subject"}, "reagent_units": {"quantity": "reagent"}, "conditional_blessed_delta": {"subtract": [{"quantity": "subject"}, 2]}},
+      "objective": "Review a two-dip conversion of cursed water {subject_ref} to blessed water, using reagent {reagent_ref}.",
+      "steps": [
+        "After the first dip, verify the target stack became uncursed and one holy-water reagent was consumed.",
+        "Only if a fresh supported dip and a remaining holy-water reagent exist, reconsider blessing the uncursed target stack.",
+        "Complete only after public BUC and quantities establish the final blessed stack; otherwise retain or revise, never claim success."
+      ],
+      "benefit": "Observed target units={target_units}; owned blessed reagent units={reagent_units}. Two successful whole-stack dips require two reagent units. Conditional net blessed-water change={conditional_blessed_delta}. A negative change is a loss, not amplification. Step1 alone spends one blessed unit to uncurse. Future availability, other uses and actual effects must be checked; this is not a recommendation.",
+      "uncertainties": ["UNKNOWN quantities stay unknown; no extra reagent or future menu may be assumed.", "Two current owned reagent units are required for the stated full sequence without acquiring more.", "Check actual BUC and counts after each effect. Extra blessed water has situational value."],
+      "sources": ["NetHack-3.6.7/src/potion.c:1240-1250,1954-1959", "Native whole-stack conversion receipts: inventory_handoff_controller_v1/cursed_stack_requalification_replay.json"]
+    }
+  ]
+}
