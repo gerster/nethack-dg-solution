@@ -3563,11 +3563,18 @@ class GlobalLogic:
                     agent.go_to(py, px)
                     return False
                 t0 = agent.blstats.time
+                shared_push = None
+                if jf_config.SOKO_SHARED_PUSH_MEMORY:
+                    from .soko_push_memory import capture
+                    shared_push = capture(agent, (py, px), (dy, dx))
                 try:
                     with agent.atom_operation():
                         agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
                 finally:
                     squeezed = self._soko_back_out_squeeze((py, px), (py + dy, px + dx))
+                    if shared_push is not None and not squeezed:
+                        from .soko_push_memory import confirm
+                        confirm(self, shared_push)
                 self._soko_last_push_t = agent.blstats.time
                 # (bug fix 2026-09-29) a refused push ('You try to move the boulder, but in vain.') takes no turn: the
                 # cached plan replayed it ~90k times (dev5/dev1/boh2 seed games at 18 steps per turn). After 5 refusals
@@ -4156,10 +4163,8 @@ class GlobalLogic:
         # away) nor one we landed is a mimic -- not counted, and killed first
         glyph_b = {(int(x), int(y) + 1) for y, x in zip(*bmap.nonzero())}
         init = DATA.get('initial_boulders', {}).get(tag)
-        if init:
-            real_b = set(glyph_b & (({tuple(p) for p in init} - moved) | landed))
-        else:
-            real_b = set(glyph_b)
+        from .soko_push_memory import real_boulders
+        real_b = real_boulders(glyph_b, init, moved, landed)
         suspects = glyph_b - real_b
         hits = self.__dict__.setdefault('_bh_mimic_hits', {}).setdefault(key, {})
         for q in [q for q in suspects if hits.get(q, 0) >= 3]:

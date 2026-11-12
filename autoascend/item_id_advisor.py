@@ -738,7 +738,7 @@ def make_client():
             if jf_config.ITEM_ID_RECORDED_PREFIX is not None:
                 from .decision1_diagnostic_prefix import Decision1DiagnosticPrefix
                 client = Decision1DiagnosticPrefix(client, jf_config.ITEM_ID_RECORDED_PREFIX)
-                if (client.opportunity['boundary']=='native_identify_menu'
+                if (client.opportunity is not None and client.opportunity['boundary']=='native_identify_menu'
                         and native_selector is None):
                     raise ValueError('Diagnostic native prefix requires opt-in native selector')
             return client

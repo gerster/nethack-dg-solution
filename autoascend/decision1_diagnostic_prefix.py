@@ -24,6 +24,7 @@ class Decision1DiagnosticPrefix:
         boundaries = {
             'diagnostic_public_decisions_then_native_identify_v1': 'native_identify_menu',
             'diagnostic_public_decisions_then_calm_inventory_v1': 'calm_inventory_preparation',
+            'diagnostic_public_decisions_closed_v1': None,
         }
         if data.get('scope') not in boundaries:
             raise ValueError('Unsupported diagnostic Decision1 prefix')
@@ -35,7 +36,10 @@ class Decision1DiagnosticPrefix:
                     or not isinstance(e['expected_public_sha256'],str) or len(e['expected_public_sha256'])!=64
                     or not isinstance(e['decision'],dict) or 'snapshot_id' in e['decision']):
                 raise ValueError('Invalid diagnostic prefix entry')
-        if (not isinstance(opportunity,dict) or set(opportunity)!={'expected_public_sha256','boundary'}
+        self.closed=boundaries[data['scope']] is None
+        if self.closed and opportunity is not None:
+            raise ValueError('Closed diagnostic must not have a live boundary')
+        if not self.closed and (not isinstance(opportunity,dict) or set(opportunity)!={'expected_public_sha256','boundary'}
                 or opportunity['boundary']!=boundaries[data['scope']]
                 or not isinstance(opportunity['expected_public_sha256'],str)
                 or len(opportunity['expected_public_sha256'])!=64):
@@ -70,6 +74,8 @@ class Decision1DiagnosticPrefix:
                     'model':'diagnostic_recorded_public_decision','actual_api_call':False,
                     'raw_usage':{'cost':0},'prefix_sha256':self.sha256,'prefix_index':index,
                     'source':self.source,'source_seed':self.seed})
+            if self.closed:
+                raise ValueError('Closed diagnostic prefix exhausted; no live model call')
             if not self.released:
                 if bound_public_digest(packet)!=self.opportunity['expected_public_sha256']:
                     raise ValueError('Diagnostic boundary public state mismatch')

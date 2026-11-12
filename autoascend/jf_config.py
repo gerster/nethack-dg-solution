@@ -887,6 +887,7 @@ SOKO_OBSERVED_AMMO = False  # bounded pickup of observed rocks for an exhausted 
 SOKO_CORNER_AMMO = False
 SHOP_ROOM_BOUNDARIES = False  # Public bounded/rebuilt shop regions; native/full-game gates pending.
 SOKO_EARTH_REPAIR = False  # Persistent solver-owned earth repair; native/full-game gates pending.
+SOKO_SHARED_PUSH_MEMORY = False  # Native recovery push/table-memory qualification pending.
 SOKO_FIXED_ITEM_INFERENCE = False  # Source-bound first-visit knowledge; native/full-game gates pending.
 SOKO_PRIZE_HANDOFF = False  # Qualify solved-top scheduler handoff before default enablement.
 SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.
