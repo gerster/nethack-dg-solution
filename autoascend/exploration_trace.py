@@ -11,6 +11,7 @@ def zoo_readiness_state(agent,level):
     from .door_reach import diagonal_allowed,zoo_entry_state
     from nle import nethack as nh
     logic=agent.global_logic
+    optional_int=lambda v:None if v is None else int(v)
     tag=getattr(logic,'_bh_tags',{}).get((4,1))
     entry={'soko-4a':(16,49),'soko-4b':(15,49)}.get(tag)
     return dict(tag=tag,entry=list(entry)if entry else None,
@@ -19,12 +20,12 @@ def zoo_readiness_state(agent,level):
         current_misc=np.asarray(agent._observation['misc']).tolist(),
         observed_condition=int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]),
         in_atomic_operation=bool(agent.in_atom_operation),
-        last_prayer_turn=agent.last_prayer_turn,
+        last_prayer_turn=optional_int(agent.last_prayer_turn),
         prayer_failed=bool(agent.prayer_failed),
         prayer_hold_until=int(agent.prayer_hold_until),
         luck_penalty_until=int(getattr(agent,'_luck_penalty_until',-1)),
         public_divine_anger=bool(getattr(agent,'_public_divine_anger',False)),
-        public_zero_timeout_turn=getattr(agent,'_prayer_timeout_zero_turn',None),
+        public_zero_timeout_turn=optional_int(getattr(agent,'_prayer_timeout_zero_turn',None)),
         entry_state=zoo_entry_state(agent,entry)if entry else None,
         scope='Cached public observations and controller bookkeeping; no native query/BFS/refresh/RNG.')
 
