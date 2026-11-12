@@ -28,10 +28,11 @@ class CalmPolicy:
         self.transport = transport if transport is not None else Decision1Transport()
         self.last_turn = -1000
         self.last_result = None
+        self.failed = False
 
     def ready(self):
         a = self.agent
-        return (not a.in_atom_operation and a.last_observation is not None
+        return (not self.failed and not a.in_atom_operation and a.last_observation is not None
                 and not any(a.last_observation['misc']) and at_command_boundary(a)
                 and not getattr(a, '_haiku_item_transaction', False)
                 and a.current_level().dungeon_number != Level.SOKOBAN
@@ -74,14 +75,24 @@ class CalmPolicy:
                     questions=dict(intent=dict(type='choice', instructions='Select exactly one currently offered intent.',
                                                criteria=packet['candidates'])))
         self.agent.log('CALM_POLICY request '+json.dumps(dict(snapshot=digest, packet=packet), sort_keys=True))
-        value = self.transport(body)
+        try:
+            value = self.transport(body)
+        except Exception as error:
+            self.failed = True
+            self.agent.log('CALM_POLICY failure '+json.dumps(dict(status='transport_refused_no_retry',
+                                                                  error_type=type(error).__name__)))
+            raise
         self.agent.log('CALM_POLICY usage '+json.dumps(dict(actual_api_call=True, model='gemini-decision-1',
                               usage=value.get('usage'), actual_invoice='UNKNOWN'), sort_keys=True))
         answers = value.get('answers')
         if not isinstance(answers, dict) or set(answers) != {'intent'}:
+            self.failed = True
+            self.agent.log('CALM_POLICY failure invalid_answer_no_retry')
             raise ValueError('Invalid calm intent answer')
         choice = answers['intent'].get('choice')
         if choice not in packet['candidates']:
+            self.failed = True
+            self.agent.log('CALM_POLICY failure unoffered_intent_no_retry')
             raise ValueError('Unoffered calm intent')
         fresh = self.prepare(rebuild())
         if fresh is None or fresh[0] != packet:
