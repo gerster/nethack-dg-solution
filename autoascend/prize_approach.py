@@ -59,23 +59,44 @@ class PrizeApproach:
         left = [p for p in self.TARGETS[tag] if p not in self.visited]
         if not left:
             return 'visited_all'
-        if self.target not in left:
-            self.target = left[0]
         bfs = a.bfs()
-        if bfs[self.target] != -1:
+        # BotHack's reward predicate admits ANY unvisited square, not the
+        # first list entry. Use the existing guarded BFS, never a new hazard
+        # mask or a direct movement command. Keep current intent on cost ties.
+        reachable = [p for p in left if bfs[p] != -1]
+        if reachable:
+            self.target = min(reachable, key=lambda p: (bfs[p], p != self.target, p))
             a.go_to(*self.target, max_steps=1)
             return 'moving_to_prize'
+        if self.target not in left:
+            self.target = left[0]
         entry = self.ENTRIES[tag]
-        # Prefer the entrance until inside; then the target closet's door.
         ymin, ymax = self.REWARD_ROWS[tag]
         inside = ymin <= here[0] <= ymax and 42 <= here[1] <= entry[1]
-        door = (self.target[0], 43) if inside else entry
-        if a.glyphs[door] not in G.DOOR_CLOSED:
-            # An opened entrance is no longer the frontier. Approach the
-            # chosen closet through ordinary guarded movement instead.
-            door = (self.target[0], 43)
-            if a.glyphs[door] not in G.DOOR_CLOSED:
+
+        def stances_for(door):
+            return [(y, x) for y in range(door[0]-1, door[0]+2)
+                    for x in range(door[1]-1, door[1]+2)
+                    if (y, x) != door and 0 <= y < bfs.shape[0]
+                    and 0 <= x < bfs.shape[1] and bfs[y, x] != -1
+                    and (door != entry or x > entry[1])]
+
+        if not inside and a.glyphs[entry] in G.DOOR_CLOSED:
+            door = entry
+        else:
+            frontiers = []
+            for goal in left:
+                candidate = (goal[0], 43)
+                if a.glyphs[candidate] not in G.DOOR_CLOSED:
+                    continue
+                adjacent = max(abs(here[0]-candidate[0]), abs(here[1]-candidate[1])) == 1
+                stances = stances_for(candidate)
+                if adjacent or stances:
+                    cost = 0 if adjacent else min(int(bfs[p]) for p in stances)
+                    frontiers.append((cost, goal != self.target, goal, candidate))
+            if not frontiers:
                 return 'deferred_route'
+            _, _, self.target, door = min(frontiers)
         if not zoo_entry_ready(a, door):
             start = int(a.blstats.time)
             try:
@@ -106,11 +127,7 @@ class PrizeApproach:
                 a.kick(*door)
                 return 'unlock_or_kick'
             return 'opening'
-        stances = [(y, x) for y in range(door[0]-1, door[0]+2)
-                   for x in range(door[1]-1, door[1]+2)
-                   if (y, x) != door and 0 <= y < bfs.shape[0]
-                   and 0 <= x < bfs.shape[1] and bfs[y, x] != -1
-                   and (door != entry or x > entry[1])]
+        stances = stances_for(door)
         if not stances:
             return 'deferred_route'
         stance = min(stances, key=lambda p: (bfs[p], p))
