@@ -945,6 +945,8 @@ ITEM_ID_RING_REMOVAL_INTENT = False  # defer routine ring re-equipping after an 
 ITEM_ID_KNOWLEDGE_VERSION = 'improved_v1'  # same-bot knowledge/context ablation only
 ITEM_ID_PERSISTENT_PLANS = False
 ITEM_ID_DECISION1_HYBRID = False  # qualification only: bounded Google selector, DeepSeek full-plan referrals
+ITEM_ID_DECISION1_TIERED = False  # qualification only: joint routine choice, compact rare-case expert
+ITEM_ID_DECISION1_EXPERT_MODEL = 'anthropic/claude-opus-5.5'  # used only when both experimental flags are true
 ITEM_ID_FOOD_DETECTION = False  # opt-in planner-selected known-noncursed detection reads
 
 SITUATION_KNOWN_RING_PREPARATION = False  # opt-in shared selection of existing known-ring preparation

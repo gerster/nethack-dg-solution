@@ -695,6 +695,10 @@ class ItemIDAdvisor:
             a._haiku_item_transaction=previous
 
 def make_client():
+    if type(jf_config.ITEM_ID_DECISION1_TIERED) is not bool:
+        raise ValueError('Invalid Decision 1 tiered flag')
+    if jf_config.ITEM_ID_DECISION1_TIERED and not jf_config.ITEM_ID_DECISION1_HYBRID:
+        raise ValueError('Tiered selector requires explicit hybrid enablement')
     if type(jf_config.ITEM_ID_DECISION1_HYBRID) is not bool:
         raise ValueError('Invalid Decision 1 hybrid flag')
     if jf_config.ITEM_ID_DECISION1_HYBRID:
@@ -704,6 +708,16 @@ def make_client():
                 or jf_config.ITEM_ID_NATIVE_INVENTORY is not True
                 or jf_config.ITEM_ID_RECORDED_PREFIX is not None):
             raise ValueError('Unsupported Decision 1 hybrid configuration')
+        if jf_config.ITEM_ID_DECISION1_TIERED:
+            from .decision1_tiered_adapter import Decision1TieredAdapter
+            from .decision1_expert_client import CompactInventoryExpert
+            from .decision1_transport import Decision1Transport
+            from .decision1_context.selected_candidate_v2 import build_request
+            from .decision1_context.plan_route_v3 import build_route
+            from .decision1_context.action_or_expert_v1 import build_request as build_empty_request
+            return Decision1TieredAdapter(build_request=build_request, build_route=build_route,
+                build_empty_request=build_empty_request, transport=Decision1Transport(),
+                full_planner=CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL))
         from .decision1_hybrid_adapter import Decision1HybridAdapter
         from .decision1_reconciliation_planner import Decision1ReconciliationPlanner
         from .decision1_transport import Decision1Transport
