@@ -21,7 +21,7 @@ def board_digest(observation):
     return hashlib.sha256(json.dumps(observation, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def certify_geometry(observation):
+def _certify_geometry_local(observation):
     """Prove deadlock and one complete repair for EACH possible BUC outcome.
 
     Fixed total work: baseline plus at most twelve one-second solves, with
@@ -54,7 +54,9 @@ def certify_geometry(observation):
     limits=sokorecover.Limits(seconds=1,states=100000,expansions=75000,memory_mb=128)
     baseline=sokorecover.solve(o,limits)
     if baseline.get('status')!='proven_deadlock':
-        return refuse('baseline_not_proven_deadlock:'+str(baseline.get('status')))
+        answer=refuse('baseline_not_proven_deadlock:'+str(baseline.get('status')))
+        answer['baseline_details']=baseline
+        return answer
     branches=[]
     upstairs={(x,y) for y,row in enumerate(terrain) for x,c in enumerate(row) if c=='<'}
     for buc in ('blessed','uncursed','cursed'):
@@ -169,3 +171,75 @@ def admit_public(agent, observation, offset, certificate, *, observe_current):
                  request=copy.deepcopy(agent.env.native_request()))
     return dict(status='admitted_public_read',executable=False,binding=binding,
                 certificate=copy.deepcopy(certificate),limits='Admission only. Rebind immediately before input; no read, clearance, hidden-state access or native effect claimed.')
+
+
+def observe_public_board(agent):
+    """Read-only geometry from complete public walls and a current terrain view.
+
+    Caller refreshes #terrain before admission; this function issues no input.
+    The full wall translation must match one branch-floor source layout, not a
+    partial best-score map. Public trap and boulder observations stay binding.
+    """
+    import numpy as np
+    from . import utils, soko_recover
+    from .glyph import G
+    from .level import Level
+    from .soko_maps import MAPS, exact_wall_layout
+    lv=agent.current_level()
+    if lv.key()[0]!=Level.SOKOBAN or getattr(lv,'_terrain_holes_t',None)!=int(agent.blstats.time):
+        raise ValueError('Current public terrain view required')
+    walls=utils.isin(lv.objects,G.WALL)
+    name=exact_wall_layout(walls,int(lv.key()[1]))
+    if name is None:raise ValueError('Complete exact public wall layout required')
+    rows=MAPS[name];ys,xs=walls.nonzero();ty,tx=min(y for y,row in enumerate(rows) for c in row if c in '-|'),min(x for row in rows for x,c in enumerate(row) if c in '-|')
+    dy,dx=int(ys.min())-ty,int(xs.min())-tx
+    floor=np.zeros_like(walls)
+    for y,row in enumerate(rows):
+        for x,c in enumerate(row):
+            if c in '.+<>{':floor[dy+y,dx+x]=True
+    cells=lambda mask:{(int(y),int(x)) for y,x in zip(*mask.nonzero())}
+    B=cells(agent.global_logic.soko_boulders())
+    H=cells(utils.isin(lv.objects,G.TRAPS))|set(getattr(lv,'soko_holes',()))
+    H-=B
+    doors=utils.isin(lv.objects,G.DOORS);closed=utils.isin(lv.objects,G.DOOR_CLOSED)
+    result=soko_recover.observation(floor,lv.objects,doors,closed,B,H,
+        (int(agent.blstats.y),int(agent.blstats.x)),cells(utils.isin(lv.objects,G.STAIR_UP)),
+        cells(utils.isin(lv.objects,G.STAIR_DOWN)),lv.key())
+    if result is None:raise ValueError('Public board unavailable')
+    return result
+
+
+def certify_geometry(observation):
+    """Keep the fixed search RSS budget independent of the live NLE process.
+
+    Only JSON public geometry crosses a fresh interpreter boundary. The worker
+    retains the original per-solve budgets; no native object/credential/session
+    or policy history is passed. Failure/timeout remains a refusal.
+    """
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    root=Path(__file__).resolve().parents[1]
+    try:
+        run=subprocess.run([sys.executable,'-m','autoascend.soko_earth_preparation'],
+            input=json.dumps(observation),text=True,capture_output=True,timeout=18,
+            cwd=str(root),env={'PATH':os.defpath,'PYTHONPATH':str(root)})
+        if run.returncode:return dict(status='refused',reason='geometry_worker_failed',executable=False)
+        result=json.loads(run.stdout)
+        if (not isinstance(result,dict) or result.get('executable') is not False
+                or result.get('status') not in ('refused','certified_hypothetical_repair')):
+            raise ValueError('Invalid worker output')
+        if (result['status']=='certified_hypothetical_repair'
+                and result.get('source_board_digest')!=board_digest(observation)):
+            raise ValueError('Unbound worker output')
+        return result
+    except (subprocess.TimeoutExpired,OSError,ValueError):
+        return dict(status='refused',reason='geometry_worker_unavailable_or_limited',executable=False)
+
+
+if __name__=='__main__':
+    import sys
+    payload=sys.stdin.read(1048577)
+    if len(payload)>1048576:raise ValueError('Public board too large')
+    print(json.dumps(_certify_geometry_local(json.loads(payload))))
