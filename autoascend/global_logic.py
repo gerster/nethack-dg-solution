@@ -861,13 +861,7 @@ class GlobalLogic:
                 # Acquisition, not filling holes, sets the goal: invent.c:853-856.
                 yield True
                 if jf_config.SOKO_PRIZE_OWNER:
-                    from .prize_approach import PrizeApproach
-                    owner = self.__dict__.get('_prize_approach_owner')
-                    if owner is None:
-                        owner = self._prize_approach_owner = PrizeApproach(self)
-                    status = owner.advance()
-                    self.agent.log(f'SOKO PRIZE owner {status} target={owner.target}')
-                    # One bounded operation, then outer survival/combat arbitration.
+                    self._soko_prize_owner_step()
                 else:
                     self._soko_bothack_step()
                 return
@@ -4063,6 +4057,16 @@ class GlobalLogic:
             agent.search()
         return False
 
+    def _soko_prize_owner_step(self):
+        """Shared solved-top entry; never keep the inner push loop running."""
+        from .prize_approach import PrizeApproach
+        owner = self.__dict__.get('_prize_approach_owner')
+        if owner is None:
+            owner = self._prize_approach_owner = PrizeApproach(self)
+        status = owner.advance()
+        self.agent.log(f'SOKO PRIZE owner {status} target={owner.target}')
+        return status
+
     def _soko_bothack_step(self):
         """(ours) JF_SOKO_BOTHACK: one action of BotHack's Sokoban solver. Its solutions are keyed by the number of
         boulders left: a list of straight player walks (src -> dest) that each push one boulder ahead. A walk is
@@ -4086,6 +4090,13 @@ class GlobalLogic:
         if jf_config.SOKO_NETHACK_MEMORY:
             agent._soko_terrain_refresh(lv, push_boundary=True)
         if not self._soko_puzzle_open(lv):
+            if (jf_config.SOKO_PRIZE_OWNER and jf_config.SOKO_PRIZE_HANDOFF
+                    and lv.key() == (Level.SOKOBAN, 1)
+                    and self.__dict__.get('_bh_tags', {}).get(lv.key()) in ('soko-4a', 'soko-4b')):
+                self._soko_prize_owner_step()
+                # True exits solve_sokoban_strategy's inner loop. It is a
+                # handback, not an assertion of prize acquisition.
+                return True
             # BotHack do-soko: on the top level walk onto each of the prize squares (the item is on one of them)
             prize = {'soko-4a': [(42, 15), (42, 17), (42, 19)], 'soko-4b': [(42, 14), (42, 16), (42, 18)]}.get(
                 self.__dict__.get('_bh_tags', {}).get(lv.key()))
