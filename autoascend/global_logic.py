@@ -5923,6 +5923,40 @@ class GlobalLogic:
         yield True
         strategy.run()
 
+    def _soko_prize_priority_ready(self):
+        # Admission reads cached public state only; never refresh terrain from
+        # a Strategy condition. The ordinary solver handles unfinished holes.
+        if not (jf_config.SOKO_PRIZE_OWNER and jf_config.SOKO_PRIZE_HANDOFF
+                and jf_config.SOKO_DIAGONAL_DOORS and jf_config.SOKO_ZOO_READY
+                and os.environ.get('JF_SOKO_BOTHACK') == '1'
+                and self.milestone == Milestone.SOLVE_SOKOBAN):
+            return False
+        a = self.agent
+        lv = a.current_level()
+        obs = a.last_observation
+        return (lv.key() == (Level.SOKOBAN, 1)
+                and self.__dict__.get('_bh_tags', {}).get(lv.key()) in ('soko-4a', 'soko-4b')
+                and not utils.any_in(lv.objects, G.TRAPS)
+                and obs is not None and not any(obs['misc'])
+                and not int(obs['blstats'][nh.NLE_BL_CONDITION])
+                and getattr(a.env, 'native_interface_enabled', False)
+                and a.env.native_request()['kind'] == 'command'
+                and not self._soko_over_budget())
+
+    @Strategy.wrap
+    def soko_prize_priority(self):
+        if not self._soko_prize_priority_ready():
+            yield False
+            return
+        yield True
+        before = self.agent.step_count
+        self.solve_sokoban_strategy().run()
+        # A blocked route is a wait, not permission for a competing exploration
+        # goal to undo the previous step. Higher survival/combat callbacks still
+        # preempt this ordinary SEARCH. No repeated zero-input strategy spin.
+        if self.agent.step_count == before and self._soko_prize_priority_ready():
+            self.agent.search()
+
     def global_strategy(self):
         base = (
             self.current_strategy().repeat()
@@ -5939,14 +5973,17 @@ class GlobalLogic:
         route_observer = getattr(self.agent, '_local_route_observer', None)
         if route_observer is not None:
             base = base.preempt(self.agent, [Strategy(route_observer)])
+        base = base.preempt(self.agent, [
+            self.solve_sokoban_strategy()
+            .condition(lambda: self.milestone == Milestone.SOLVE_SOKOBAN and
+                               self.agent.current_level().dungeon_number == Level.SOKOBAN and
+                               not self._soko_over_budget())
+        ])
+        if jf_config.SOKO_PRIZE_OWNER:
+            base = base.preempt(self.agent, [self.soko_prize_priority()],
+                                continue_after_preemption=False)
         strategy = (
             base
-            .preempt(self.agent, [
-                self.solve_sokoban_strategy()
-                .condition(lambda: self.milestone == Milestone.SOLVE_SOKOBAN and
-                                   self.agent.current_level().dungeon_number == Level.SOKOBAN and
-                                   not self._soko_over_budget())
-            ])
             # (2026-09-30, David: 'there's usually food in Sokoban') sokoban.des places 4 random food items (plus a ring
             # and a wand) on every level, ~16 per game; item gathering only ran inside the tour's exploration, never
             # while the solver drove, and the bot entered/left Sokoban starving past them. Gather when it is quiet.
@@ -6159,5 +6196,10 @@ class GlobalLogic:
         )
         # Optional local data-collector composition. Default path is unchanged;
         # callback conditions must not issue parent keys (Strategy contract).
+        # A completed bounded prize operation restarts the full arbitration
+        # chain rather than resuming base exploration. Agent.main expects the
+        # global strategy to keep running; preserve that lifecycle explicitly.
+        if jf_config.SOKO_PRIZE_OWNER:
+            strategy = strategy.repeat()
         observer = getattr(self.agent, '_local_branch_observer', None)
         return strategy.preempt(self.agent, [Strategy(observer)]) if observer is not None else strategy
