@@ -736,10 +736,11 @@ def make_client():
                 context_profile='focused_state_v1' if jf_config.ITEM_ID_DECISION1_FOCUSED else 'action_or_expert_v1',
                 transport=transport, native_selector=native_selector, full_planner=expert)
             if jf_config.ITEM_ID_RECORDED_PREFIX is not None:
-                if native_selector is None:
-                    raise ValueError('Diagnostic native prefix requires opt-in native selector')
                 from .decision1_diagnostic_prefix import Decision1DiagnosticPrefix
                 client = Decision1DiagnosticPrefix(client, jf_config.ITEM_ID_RECORDED_PREFIX)
+                if (client.opportunity['boundary']=='native_identify_menu'
+                        and native_selector is None):
+                    raise ValueError('Diagnostic native prefix requires opt-in native selector')
             return client
         from .decision1_hybrid_adapter import Decision1HybridAdapter
         from .decision1_reconciliation_planner import Decision1ReconciliationPlanner

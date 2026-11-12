@@ -1,4 +1,4 @@
-"""Diagnostic public-decision replay ending at an exact active-identify boundary.
+"""Diagnostic public replay ending at an exact native or calm inventory boundary.
 
 Never an efficacy arm. Any state mismatch permanently refuses without a paid
 call; opaque sessions/digests alone are normalized by the existing replay code.
@@ -21,7 +21,11 @@ class Decision1DiagnosticPrefix:
         if hashlib.sha256(raw).hexdigest()!=spec['sha256']:
             raise ValueError('Diagnostic prefix hash mismatch')
         data=json.loads(raw)
-        if data.get('scope')!='diagnostic_public_decisions_then_native_identify_v1':
+        boundaries = {
+            'diagnostic_public_decisions_then_native_identify_v1': 'native_identify_menu',
+            'diagnostic_public_decisions_then_calm_inventory_v1': 'calm_inventory_preparation',
+        }
+        if data.get('scope') not in boundaries:
             raise ValueError('Unsupported diagnostic Decision1 prefix')
         entries=data.get('entries');opportunity=data.get('opportunity')
         if not isinstance(entries,list) or not 1<=len(entries)<=200:
@@ -32,10 +36,10 @@ class Decision1DiagnosticPrefix:
                     or not isinstance(e['decision'],dict) or 'snapshot_id' in e['decision']):
                 raise ValueError('Invalid diagnostic prefix entry')
         if (not isinstance(opportunity,dict) or set(opportunity)!={'expected_public_sha256','boundary'}
-                or opportunity['boundary']!='native_identify_menu'
+                or opportunity['boundary']!=boundaries[data['scope']]
                 or not isinstance(opportunity['expected_public_sha256'],str)
                 or len(opportunity['expected_public_sha256'])!=64):
-            raise ValueError('Invalid diagnostic native boundary')
+            raise ValueError('Invalid diagnostic boundary')
         self.client=client;self.entries=entries;self.opportunity=opportunity
         self.index=0;self.failed=False;self.released=False;self.sha256=spec['sha256']
         self.source=data['source'];self.seed=data['seed']
@@ -68,9 +72,16 @@ class Decision1DiagnosticPrefix:
                     'source':self.source,'source_seed':self.seed})
             if not self.released:
                 if bound_public_digest(packet)!=self.opportunity['expected_public_sha256']:
-                    raise ValueError('Diagnostic native boundary public state mismatch')
-                from .decision1_native_menu import build_request
-                build_request(packet)  # Validate active effect, all refs and offered choices.
+                    raise ValueError('Diagnostic boundary public state mismatch')
+                if self.opportunity['boundary']=='native_identify_menu':
+                    from .decision1_native_menu import build_request
+                    build_request(packet)  # Active effect, refs and offered choices.
+                elif (packet.get('scope')!='inventory_preparation_v1'
+                        or packet.get('decision_boundary') is not None
+                        or packet.get('safety',{}).get('calm') is not True
+                        or packet.get('safety',{}).get('normal_input') is not True
+                        or packet.get('environment',{}).get('identify_effect_already_active')):
+                    raise ValueError('Diagnostic boundary is not calm inventory preparation')
                 self.released=True
         except Exception:
             self.failed=True
