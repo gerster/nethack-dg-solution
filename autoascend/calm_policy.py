@@ -18,15 +18,24 @@ can be delegated to the existing inventory advisor, which retains its stronger
 expert fallback. Continue the current milestone when no offered preparation is
 worth its time or resources. Candidate availability proves admission only, not
 benefit. No action has succeeded until its public receipt is observed. Never
-invent objects, commands, tactics, prices, curse status or hidden counters.'''
+invent objects, commands, tactics, prices, curse status or hidden counters.
+Observed staircase goals are strategic alternatives to staying on the current
+floor. Unknown destination and food availability remain unknown. Use public
+preparation, threats, carried nutrition and actual prior travel receipts to
+compare exploration with changing floors; do not alternate stairs without a
+concrete public objective. A selected goal persists through guarded single-step
+movement until actual traversal, a resource change, or invalidation. Continue
+means the legacy milestone, not a new navigation plan. No Sokoban puzzle or
+combat choices are offered.'''
 
 
 class CandidateSet(list):
     """Executable candidates plus one shared, source-backed item context."""
-    def __init__(self, values=(), *, context_text=None, on_continue=None):
+    def __init__(self, values=(), *, context_text=None, on_continue=None, public_navigation=None):
         super().__init__(values)
         self.context_text = context_text
         self.on_continue = on_continue
+        self.public_navigation = public_navigation
 
 
 class CalmPolicy:
@@ -71,12 +80,15 @@ class CalmPolicy:
         packet = dict(schema='calm_intent_v1', step=int(a.step_count), turn=int(b.time),
                       level=list(map(int, a.current_level().key())), position=[int(b.y), int(b.x)],
                       hero=dict(hp=int(b.hitpoints), hpmax=int(b.max_hitpoints),
+                                xl=int(b.experience_level), ac=int(b.armor_class),
                                 hunger=int(b.hunger_state), gold=int(b.gold), burden=int(b.carrying_capacity)),
                       milestone=getattr(self.logic.milestone, 'name', str(self.logic.milestone)),
                       inventory=[dict(ref=a.inventory.items.get_letter(i), text=i.text, count=int(i.count))
                                  for i in a.inventory.items],
                       candidates={k:v[0] for k,v in available.items()},
                       last_result=self.last_result)
+        if getattr(candidates, 'public_navigation', None) is not None:
+            packet['navigation'] = candidates.public_navigation
         if getattr(candidates, 'context_text', None):
             packet['inventory_context'] = candidates.context_text
         packet['candidates']['continue_milestone'] = 'Return control to existing public navigation/milestone executor; no inventory command.'

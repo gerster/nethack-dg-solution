@@ -5885,6 +5885,12 @@ class GlobalLogic:
             return
         yield False
 
+    def _shared_navigation_owner(self):
+        from .calm_navigation import CalmNavigation
+        if '_calm_navigation' not in self.__dict__:
+            self._calm_navigation = CalmNavigation(self)
+        return self._calm_navigation
+
     def _shared_item_advisor(self):
         from .item_id_advisor import ItemIDAdvisor
         if '_item_id_advisor' not in self.__dict__:
@@ -5928,13 +5934,17 @@ class GlobalLogic:
             ('known_item_preparation', 'Legacy admitted known-item skill; its internal item ranking is not yet migrated.',
              self.calm_items()),
         ]
+        navigation = self._shared_navigation_owner()
+        if jf_config.DECISION1_CALM_NAVIGATION:
+            values.extend(navigation.candidates())
+        navigation_context = navigation.context()
         advisor = self._shared_item_advisor()
         proposal = advisor.prepare()  # Respect actual timing/seen/cap/backoff; not shadow admission.
         if proposal is None:
-            return CandidateSet(values)
+            return CandidateSet(values, public_navigation=navigation_context)
         packet = proposal['packet']
         if packet.get('environment', {}).get('inventory_planning', {}).get('plan') is not None:
-            return CandidateSet(values)  # Owned goals stay on the existing expert lifecycle.
+            return CandidateSet(values, public_navigation=navigation_context)  # Owned goals stay on the expert lifecycle.
         from .decision1_context.action_or_expert_v1 import build_request
         body, mapping = build_request(packet)
         for option, choice in mapping.items():
@@ -5947,7 +5957,7 @@ class GlobalLogic:
             values.append(('item_'+option, body['questions']['action']['criteria'][option], strategy))
         context = (body['input'][0]['text'] + '\n' + body['questions']['action']['instructions'] +
                    '\nIn the shared menu, item_ prefixes these inventory option identifiers. Only offered shared criteria can be selected.')
-        return CandidateSet(values, context_text=context,
+        return CandidateSet(values, context_text=context, public_navigation=navigation_context,
                             on_continue=lambda: advisor.shadow_continue(proposal))
 
     def _calm_policy_manages(self):
@@ -5978,6 +5988,12 @@ class GlobalLogic:
         owner = self.__dict__.get('_calm_policy')
         if owner is None:
             owner = self._calm_policy = CalmPolicy(self)
+        navigation = self._shared_navigation_owner()
+        resume = navigation.resume()
+        if jf_config.DECISION1_CALM_NAVIGATION and resume.check_condition():
+            yield True
+            resume.run()
+            return
         advisor = self._shared_item_advisor()
         if advisor.observation_needed():
             yield True
