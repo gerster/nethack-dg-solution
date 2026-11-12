@@ -70,10 +70,13 @@ class Decision1TieredAdapter(Decision1HybridAdapter):
         selected = answers['action'].get('choice')
         if not isinstance(selected, str) or selected not in mapping:
             raise ValueError('Unoffered joint selection')
+        from .decision1_observation import choice_observation
+        observation = choice_observation(answers['action'], mapping)
         choice = mapping[selected]
         if choice is None:
             result = self._refer(system, messages, packet, 'expert_advice')
             result.metadata['decision1_route_input_tokens'] = value.get('usage', {}).get('total_input_tokens')
+            result.metadata['decision1_choice_observation'] = observation
             result.metadata['decision1_joint'] = True
             result.metadata['decision1_context_profile'] = self.context_profile
             return result
@@ -88,4 +91,5 @@ class Decision1TieredAdapter(Decision1HybridAdapter):
                 'request_snapshot_id': packet['snapshot_id'], 'reply_binding': 'python_request_snapshot_v2',
                 'decision1_route': 'direct_joint_choice', 'decision1_joint': True,
                 'decision1_action_selected': True, 'decision1_context_profile': self.context_profile,
+                'decision1_choice_observation': observation,
                 'model_rationale_available': False, 'actual_cost': None})

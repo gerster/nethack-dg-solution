@@ -68,16 +68,18 @@ class Decision1NativeMenu:
         selected=answers['target'].get('choice')
         if not isinstance(selected,str) or selected not in mapping:
             raise ValueError('Unoffered native identification choice')
+        from .decision1_observation import choice_observation
+        observation=choice_observation(answers['target'],mapping)
         choice=mapping[selected]
         if choice is None:
             result=self.full_planner.create(system=system,messages=copy.deepcopy(messages))
             raw=''.join(x.text for x in result.content if getattr(x,'type','text')=='text')
             parse_response(raw,packet,planning=False)
-            result.metadata=dict(result.metadata,decision1_route_input_tokens=value.get('usage',{}).get('total_input_tokens'),decision1_native_route='expert_referral')
+            result.metadata=dict(result.metadata,decision1_route_input_tokens=value.get('usage',{}).get('total_input_tokens'),decision1_native_route='expert_referral',decision1_choice_observation=observation)
             return result
         decision=parse_response(json.dumps({'choice':choice,'reason':'Bounded Decision1 native-menu selection; no free-text model rationale supplied.'}),packet,planning=False)
         return SimpleNamespace(content=[SimpleNamespace(type='text',text=json.dumps(decision))],metadata={
             'model':'gemini-decision-1','transport':'decision1_native_identify_v1',
             'input_tokens':value.get('usage',{}).get('total_input_tokens'),
             'request_snapshot_id':packet['snapshot_id'],'reply_binding':'python_request_snapshot_v2',
-            'decision1_native_route':'direct','model_rationale_available':False,'actual_cost':None})
+            'decision1_native_route':'direct','decision1_choice_observation':observation,'model_rationale_available':False,'actual_cost':None})
