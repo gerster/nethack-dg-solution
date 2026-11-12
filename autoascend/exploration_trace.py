@@ -5,6 +5,30 @@ import zlib
 import numpy as np
 
 
+def zoo_readiness_state(agent,level):
+    """Read existing public-derived gates; never query native private state."""
+    if level.key()!=(4,1):return None
+    from .door_reach import diagonal_allowed,zoo_entry_state
+    from nle import nethack as nh
+    logic=agent.global_logic
+    tag=getattr(logic,'_bh_tags',{}).get((4,1))
+    entry={'soko-4a':(16,49),'soko-4b':(15,49)}.get(tag)
+    return dict(tag=tag,entry=list(entry)if entry else None,
+        diagonal_allowed=bool(diagonal_allowed(agent,level)),
+        observed_misc=np.asarray(agent.last_observation['misc']).tolist(),
+        current_misc=np.asarray(agent._observation['misc']).tolist(),
+        observed_condition=int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]),
+        in_atomic_operation=bool(agent.in_atom_operation),
+        last_prayer_turn=agent.last_prayer_turn,
+        prayer_failed=bool(agent.prayer_failed),
+        prayer_hold_until=int(agent.prayer_hold_until),
+        luck_penalty_until=int(getattr(agent,'_luck_penalty_until',-1)),
+        public_divine_anger=bool(getattr(agent,'_public_divine_anger',False)),
+        public_zero_timeout_turn=getattr(agent,'_prayer_timeout_zero_turn',None),
+        entry_state=zoo_entry_state(agent,entry)if entry else None,
+        scope='Cached public observations and controller bookkeeping; no native query/BFS/refresh/RNG.')
+
+
 def capture_shop_quote_guard(agent):
     """Cached public quote gate and local geometry; no admission or refresh."""
     level=agent.current_level();bl=agent.blstats
@@ -106,6 +130,7 @@ def capture_search(agent):
         'encoding': 'zlib-base64-c-order',
         'collection': collection_state(agent,level),
         'distance_status': distance_status,
+        'zoo_readiness': zoo_readiness_state(agent,level),
         'cached_bfs_step': cached_step,
         'current_step': int(agent.step_count),
         'ignored_fights': ignored,
