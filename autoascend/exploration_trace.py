@@ -5,6 +5,26 @@ import zlib
 import numpy as np
 
 
+def door_candidate_state(agent,level,selected,limit,kick_doors,closed_shop):
+    """Actual exploration parameters and cached adjacent-door guards."""
+    from .door_reach import zoo_entry_ready
+    from .glyph import G
+    y,x=int(agent.blstats.y),int(agent.blstats.x);h,w=agent.glyphs.shape
+    kick=bool(kick_doors and not closed_shop and agent.blstats.time>=agent._no_kick_until)
+    rows=[]
+    for yy in range(max(0,y-1),min(h,y+2)):
+        for xx in range(max(0,x-1),min(w,x+2)):
+            if agent.glyphs[yy,xx]not in G.DOOR_CLOSED:continue
+            count=int(level.door_open_count[yy,xx]);ready=bool(zoo_entry_ready(agent,(yy,xx)))
+            rows.append(dict(yx=[yy,xx],open_count=count,selected=(yy,xx)in selected,
+                ready=ready,computed_eligible=bool((yy,xx)in selected and ready and(count<limit or kick))))
+    return dict(turn=int(agent.blstats.time),hero=[y,x],open_count_limit=int(limit),
+        kick_doors=bool(kick_doors),closed_shop=bool(closed_shop),
+        shop=bool(level.shop[y,x]),shop_interior=bool(level.shop_interior[y,x]),
+        engraving=agent.inventory.engraving_below_me,no_kick_until=int(agent._no_kick_until),
+        kick_available=kick,doors=rows,scope='Cached guard inputs only; no new neighbors/RNG/BFS/native query.')
+
+
 def zoo_readiness_state(agent,level):
     """Read existing public-derived gates; never query native private state."""
     if level.key()!=(4,1):return None

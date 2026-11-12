@@ -387,7 +387,13 @@ class ExplorationLogic:
             y0, x0 = self.agent.blstats.y, self.agent.blstats.x
             closed_shop = closed_shop or level.shop[y0, x0] or level.shop_interior[y0, x0]
             from .door_reach import neighbors as door_neighbors,zoo_entry_ready
-            for py, px in door_neighbors(self.agent,level):
+            candidates=door_neighbors(self.agent,level)
+            if os.environ.get('JF_PACK_FOOD_TRACE')=='1' and level.key()==(4,1):
+                from .exploration_trace import door_candidate_state
+                trace=door_candidate_state(self.agent,level,candidates,door_open_count,kick_doors,closed_shop)
+                if trace['doors']:
+                    self.agent.log('DOOR candidates '+json.dumps(trace,sort_keys=True))
+            for py, px in candidates:
                 if not zoo_entry_ready(self.agent,(py,px)):
                     continue
                 # (bug fix 2026-09-30) the kick branch only while a kick is possible: levitating, the bump into a locked
