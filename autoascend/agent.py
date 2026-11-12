@@ -1724,7 +1724,11 @@ class Agent:
             if (y, x) not in level.altars:
                 level.altars[y, x] = Character.UNKNOWN
 
+        first_visit = not level.was_on[self.blstats.y, self.blstats.x]
         level.was_on[self.blstats.y, self.blstats.x] = True
+        if jf_config.SOKO_FIXED_ITEM_INFERENCE and first_visit:
+            from .soko_fixed_items import observe_first_visit
+            observe_first_visit(self, level, first_visit=True)
 
         for y, x in self.neighbors(self.blstats.y, self.blstats.x, shuffle=False):
             if self.glyphs[y, x] in G.STONE:

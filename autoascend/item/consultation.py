@@ -76,6 +76,13 @@ def facts(agent):
                            possible_types=sorted({o.name for o in item.objs}) if not known else [],
                            public_buc=buc, counts=list(counts) if counts is not None else None,
                            missing=missing, known_empty=known_empty(agent, item) if charged else None))
+        evidence = next((e for e in reversed(getattr(agent, '_fixed_item_inferences', ()))
+                         if item.glyphs == [e['glyph']] and name == e['inferred_type']), None)
+        if evidence is not None:
+            result[-1]['type_inference'] = dict(
+                source=evidence['source'], layout=evidence['layout'],
+                position=list(evidence['position']), observation_step=evidence['observation_step'],
+                native_identity_changed=False)
     return result
 
 
