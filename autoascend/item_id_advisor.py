@@ -695,6 +695,10 @@ class ItemIDAdvisor:
             a._haiku_item_transaction=previous
 
 def make_client():
+    if type(jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR) is not bool:
+        raise ValueError('Invalid native Decision 1 selector flag')
+    if jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR and not (jf_config.ITEM_ID_DECISION1_TIERED and jf_config.ITEM_ID_DECISION1_HYBRID and jf_config.ITEM_ID_NATIVE_MENU):
+        raise ValueError('Native Decision 1 selector requires tiered hybrid native menus')
     if type(jf_config.ITEM_ID_DECISION1_FOCUSED) is not bool:
         raise ValueError('Invalid focused Decision 1 context flag')
     if jf_config.ITEM_ID_DECISION1_FOCUSED and not (jf_config.ITEM_ID_DECISION1_TIERED and jf_config.ITEM_ID_DECISION1_HYBRID):
@@ -721,11 +725,16 @@ def make_client():
             from .decision1_context.action_or_expert_v1 import build_request as build_empty_request
             if jf_config.ITEM_ID_DECISION1_FOCUSED:
                 from .decision1_context.focused_state_v1 import build_request as build_empty_request
+            expert = CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL)
+            transport = Decision1Transport()
+            native_selector = None
+            if jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR:
+                from .decision1_native_menu import Decision1NativeMenu
+                native_selector = Decision1NativeMenu(transport=transport, full_planner=expert)
             return Decision1TieredAdapter(build_request=build_request, build_route=build_route,
                 build_empty_request=build_empty_request,
                 context_profile='focused_state_v1' if jf_config.ITEM_ID_DECISION1_FOCUSED else 'action_or_expert_v1',
-                transport=Decision1Transport(),
-                full_planner=CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL))
+                transport=transport, native_selector=native_selector, full_planner=expert)
         from .decision1_hybrid_adapter import Decision1HybridAdapter
         from .decision1_reconciliation_planner import Decision1ReconciliationPlanner
         from .decision1_transport import Decision1Transport

@@ -12,10 +12,11 @@ from .item_id_response import parse_response
 
 
 class Decision1TieredAdapter(Decision1HybridAdapter):
-    def __init__(self, *, build_empty_request, context_profile='action_or_expert_v1', **kwargs):
+    def __init__(self, *, build_empty_request, context_profile='action_or_expert_v1', native_selector=None, **kwargs):
         super().__init__(**kwargs)
         if context_profile not in ('action_or_expert_v1', 'focused_state_v1'):
             raise ValueError('Unqualified Decision1 context profile')
+        self.native_selector = native_selector
         self.context_profile = context_profile
         self.build_empty_request = build_empty_request
 
@@ -26,6 +27,8 @@ class Decision1TieredAdapter(Decision1HybridAdapter):
         packet = json.loads(messages[0]['content'])
         if not isinstance(packet, dict):
             raise ValueError('Invalid public packet')
+        if packet.get('decision_boundary') == 'native_identify_menu' and self.native_selector is not None:
+            return self.native_selector.create(system=system, messages=messages)
         if packet.get('decision_boundary') is not None:
             return super().create(system=system, messages=messages)
         if packet.get('scope') != 'inventory_preparation_v1':
