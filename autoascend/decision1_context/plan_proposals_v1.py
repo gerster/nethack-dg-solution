@@ -5,6 +5,7 @@ current refs/first actions; only future public receipts can establish effects.
 Persistent goal adoption/revision/completion remains expert-owned.
 """
 import copy,json
+from ..item_id_planning import validate_plan
 from .focused_state_v1 import build_request as action_request
 
 
@@ -34,6 +35,10 @@ def validate_proposal(proposal, packet):
             raise ValueError('Unbounded proposal prose')
     if not proposal['next_steps'] or not _text(proposal['benefit_claim'],2400):
         raise ValueError('Missing proposed sequence or benefit')
+    validate_plan({'objective':proposal['objective'],
+                   'watch_refs':list(watched),
+                   'next_steps':proposal['next_steps']},
+                  {i['ref']:i for i in packet['items']},packet=packet)
     return copy.deepcopy(proposal)
 
 

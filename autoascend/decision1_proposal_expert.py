@@ -5,6 +5,7 @@ from .deepseek_advisor import DeepSeekError,_ENDPOINT
 from .expert_response_framing import decode_json_object
 from .decision1_context.selected_candidate_v2 import build_request as public_request
 from .decision1_context.plan_proposals_v1 import validate_proposal
+from .item_id_planning import plan_text_limits
 
 SYSTEM = '''You propose bounded calm inventory objectives for NetHack3.6.7, using only supplied public facts and sourced mechanics. No combat, Sokoban puzzle planning, hidden knowledge or future command authority. Return JSON with exactly {"proposals": [...]} and zero to eight proposals. An empty list is correct when no specific worthwhile multi-step/deferred inventory benefit is supported. Do not invent tasks for unidentified possessions alone. Consider supported whole-sequence benefits even when the first step spends a resource. Reject unsupported blessing/charging/identification benefits. A direct single-step improvement does not itself need a persistent proposal. Every proposal has exactly objective (string), first_choice (an exact offered option), watch_refs (nonempty list of current item references), next_steps (nonempty list of bounded conditional intentions), benefit_claim (string explaining concrete mechanical benefit and costs), uncertainties (list of missing facts and conditional prerequisites). Future actions must remain conditional on fresh public receipts and offered menus. State observable completion conditions in next_steps; do not declare success before observations. Do not echo snapshot hashes, generate commands or claim native effects. Proposals are intentions for independent evaluation, not executable instructions.'''
 
@@ -25,6 +26,8 @@ def build_payload(packet,model='anthropic/claude-opus-5.5'):
              'response_format':{'type':'json_object'},
              'provider':{'only':['Anthropic'],'allow_fallbacks':False,
                          'require_parameters':True,'data_collection':'deny'}}
+    objective_max,step_max=plan_text_limits(packet)
+    payload['messages'][1]['content']+='\nCURRENT PERSISTENT-PLAN CONTRACT: '+json.dumps({'objective_max_characters':objective_max,'next_steps_max':6,'each_step_max_characters':step_max,'watch_refs_max':8})
     return payload,mapping
 
 
@@ -51,9 +54,11 @@ def bind_proposals(value,packet,mapping):
 
 
 class InventoryProposalExpert(CompactInventoryExpert):
+    build_payload = staticmethod(build_payload)
+
     def propose(self,packet):
         self.last_response = None
-        before=copy.deepcopy(packet);payload,mapping=build_payload(packet,self.model)
+        before=copy.deepcopy(packet);payload,mapping=self.build_payload(packet,self.model)
         request=urllib.request.Request(_ENDPOINT,data=json.dumps(payload).encode(),
                   headers={'Authorization':'Bearer '+self.key_loader(),'Content-Type':'application/json'})
         try:
