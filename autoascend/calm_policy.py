@@ -31,8 +31,11 @@ class CalmPolicy:
         self.failed = False
 
     def ready(self):
+        return not self.failed and self.boundary_ready()
+
+    def boundary_ready(self):
         a = self.agent
-        return (not self.failed and not a.in_atom_operation and a.last_observation is not None
+        return (not a.in_atom_operation and a.last_observation is not None
                 and not any(a.last_observation['misc']) and at_command_boundary(a)
                 and not getattr(a, '_haiku_item_transaction', False)
                 and a.current_level().dungeon_number != Level.SOKOBAN

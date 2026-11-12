@@ -295,6 +295,37 @@ class ItemIDAdvisor:
         self.plan_replan = False
         self.handoff.consume_decision()
         self.agent.log('ITEM_ID shadow_continue '+json.dumps({'snapshot_id':proposal['packet']['snapshot_id']},sort_keys=True))
+    def execute_shared_choice(self, proposal, choice, *, shared_snapshot):
+        """Consume an externally selected, still-current legal item action.
+
+        The shared Decision1 owner already paid for this choice. Reuse the
+        existing parser, transaction owner and native executor without a second
+        model consultation. Existing persistent goals remain on the expert route.
+        """
+        if not isinstance(shared_snapshot, str) or len(shared_snapshot) != 64:
+            raise ValueError('Missing shared decision binding')
+        fresh = self.prepare()
+        if fresh is None or fresh != proposal:
+            return None
+        p = proposal['packet']
+        if p.get('environment', {}).get('inventory_planning', {}).get('plan') is not None:
+            raise ValueError('Shared direct choice cannot replace an existing objective')
+        from .item_id_response import parse_response
+        decision = dict(choice=choice, reason='Selected by the bound shared Decision1 owner.',
+                        inventory_plan=None)
+        if p.get('plan_ack_contract') == 'retain_revise_clear_v1':
+            decision['plan_ack'] = 'clear'
+        decision = parse_response(json.dumps(decision), p, planning=bool(
+            jf_config.ITEM_ID_PERSISTENT_PLANS and p.get('scope') == 'inventory_preparation_v1'))
+        self.seen.add(proposal['signature'])
+        self.last_turn = int(self.agent.blstats.time)
+        self.opportunities += 1
+        self.read_replan = self.trade_replan = self.plan_replan = False
+        self.handoff.consume_decision()
+        self.agent.log('CALM_POLICY item_choice '+json.dumps(dict(
+            shared_snapshot=shared_snapshot, item_snapshot=p['snapshot_id'], decision=decision), sort_keys=True))
+        return self.execute(dict(proposal=proposal, decision=decision))
+
     def consult(self,proposal):
         fresh=self.prepare()
         if fresh!=proposal:return None

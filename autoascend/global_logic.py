@@ -5902,12 +5902,21 @@ class GlobalLogic:
         ]
 
     def _calm_policy_manages(self):
-        if not jf_config.DECISION1_CALM_POLICY or self.inventory_followup_pending():
+        if not jf_config.DECISION1_CALM_POLICY:
+            return False
+        owner = self.__dict__.get('_calm_policy')
+        if owner is not None and owner.failed:
+            return owner.boundary_ready()  # Do not transfer failed provider work back to legacy.
+        if self.inventory_followup_pending():
             return False
         from .calm_policy import CalmPolicy
         if '_calm_policy' not in self.__dict__:
             self._calm_policy = CalmPolicy(self)
         return self._calm_policy.ready()
+
+    def _shared_provider_failed(self):
+        owner = self.__dict__.get('_calm_policy')
+        return bool(jf_config.DECISION1_CALM_POLICY and owner is not None and owner.failed)
 
     @Strategy.wrap
     def shared_calm_policy(self):
@@ -6093,7 +6102,7 @@ class GlobalLogic:
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
                 self.local_items_step().condition(lambda: bool(jf_config.LOCAL_ITEM_MODEL)).every(10),
-                self.item_id_advisor_step().condition(lambda: not self._calm_policy_manages() and (jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE)).every(1 if jf_config.ITEM_ID_ASSET_IDENTIFY is True else 10,
+                self.item_id_advisor_step().condition(lambda: not self._shared_provider_failed() and not self._calm_policy_manages() and (jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE)).every(1 if jf_config.ITEM_ID_ASSET_IDENTIFY is True else 10,
                     unless=self.inventory_followup_pending),
                 self.haiku_items_step().condition(lambda: jf_config.HAIKU_ITEMS).every(10),
                 self.calm_items().condition(lambda: not self._calm_policy_manages()).every(10),
