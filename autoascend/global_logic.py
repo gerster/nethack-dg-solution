@@ -3099,14 +3099,26 @@ class GlobalLogic:
     def _bh_tag(self):
         lv = self.agent.current_level()
         tags = self.__dict__.setdefault('_bh_tags', {})
-        if lv.key() not in tags:
-            from .bothack_soko_data import DATA
-            lines = [bytes(r).decode(errors='replace').replace('\0', ' ').replace('`', '8')
-                     for r in self.agent.last_observation['tty_chars']]
-            tag = next((t for y, line, t in DATA['recog'] if lines[y].startswith(line)), None)
+        if tags.get(lv.key()) is not None:
+            return tags[lv.key()]
+        from .bothack_soko_data import DATA
+        lines = [bytes(r).decode(errors='replace').replace('\0', ' ').replace('`', '8')
+                 for r in self.agent.last_observation['tty_chars']]
+        tag = next((t for y, line, t in DATA['recog'] if lines[y].startswith(line)), None)
+        if tag is None and lv.key()[0] == Level.SOKOBAN:
+            # Resumed games have no original recognition cache and may already
+            # have moved the boulders used by BotHack's initial-screen pattern.
+            from .soko_maps import exact_wall_layout, BOTHACK_LAYOUT_TAGS
+            name = exact_wall_layout(utils.isin(lv.objects, G.WALL), int(lv.key()[1]))
+            if name is not None:
+                tag = BOTHACK_LAYOUT_TAGS[name]
+        if tag is not None:
             tags[lv.key()] = tag
+        reports = self.__dict__.setdefault('_bh_recognition_reported', {})
+        if lv.key() not in reports or reports[lv.key()] != tag:
+            reports[lv.key()] = tag
             self.agent.log(f'SOKO BOTHACK level {lv.key()} recognised as {tag}')
-        return tags[lv.key()]
+        return tag
 
     def _soko_official_match(self, lv):
         """(ours) SOKO_OFFICIAL_FLOOR: the official map placed on this level, cached: (name, floor mask or None, score,

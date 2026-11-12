@@ -216,3 +216,38 @@ def puzzle_region(name):
     for y, x in seen:
         out[y, x] = True
     return out
+
+
+# Source layout IDs and BotHack solution tags are different namespaces.
+# Verified using dat/sokoban.des initial boulder declarations versus the
+# BotHack solution's initial stage (explicit starting lists on the top floor).
+BOTHACK_LAYOUT_TAGS = {
+    'soko4-1': 'soko-1a', 'soko4-2': 'soko-1b',
+    'soko3-1': 'soko-2b', 'soko3-2': 'soko-2a',
+    'soko2-1': 'soko-3b', 'soko2-2': 'soko-3a',
+    'soko1-1': 'soko-4a', 'soko1-2': 'soko-4b',
+}
+
+
+def exact_wall_layout(walls, dlevel):
+    """Recognize a resumed Sokoban level by its complete public wall mask.
+
+    Dynamic boulders, monsters, objects and filled traps never select a layout.
+    Match exact whole-mask translations among this public branch floor's two
+    source maps; partial, extra, wrong-floor or ambiguous masks refuse.
+    NetHack3.6.7 dat/sokoban.des MAP blocks and LEVEL declarations.
+    """
+    import numpy as np
+    if type(dlevel) is not int or dlevel not in (1,2,3,4):return None
+    walls=np.asarray(walls,dtype=bool)
+    if walls.ndim!=2 or not walls.any():return None
+    ys,xs=np.nonzero(walls);y0,x0=int(ys.min()),int(xs.min())
+    observed=walls[y0:int(ys.max())+1,x0:int(xs.max())+1];matches=[]
+    for name,rows in MAPS.items():
+        if not name.startswith(f'soko{dlevel}-'):continue
+        template=np.zeros((len(rows),max(map(len,rows))),bool)
+        for y,row in enumerate(rows):
+            for x,c in enumerate(row):template[y,x]=c in '-|'
+        yy,xx=np.nonzero(template);template=template[int(yy.min()):int(yy.max())+1,int(xx.min()):int(xx.max())+1]
+        if observed.shape==template.shape and np.array_equal(observed,template):matches.append(name)
+    return matches[0] if len(matches)==1 else None
