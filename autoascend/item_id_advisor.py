@@ -714,7 +714,7 @@ def make_client():
                 or jf_config.ITEM_ID_PREPARATION is not True
                 or jf_config.ITEM_ID_PERSISTENT_PLANS is not True
                 or jf_config.ITEM_ID_NATIVE_INVENTORY is not True
-                or jf_config.ITEM_ID_RECORDED_PREFIX is not None):
+                or (jf_config.ITEM_ID_RECORDED_PREFIX is not None and not jf_config.ITEM_ID_DECISION1_TIERED)):
             raise ValueError('Unsupported Decision 1 hybrid configuration')
         if jf_config.ITEM_ID_DECISION1_TIERED:
             from .decision1_tiered_adapter import Decision1TieredAdapter
@@ -731,10 +731,16 @@ def make_client():
             if jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR:
                 from .decision1_native_menu import Decision1NativeMenu
                 native_selector = Decision1NativeMenu(transport=transport, full_planner=expert)
-            return Decision1TieredAdapter(build_request=build_request, build_route=build_route,
+            client = Decision1TieredAdapter(build_request=build_request, build_route=build_route,
                 build_empty_request=build_empty_request,
                 context_profile='focused_state_v1' if jf_config.ITEM_ID_DECISION1_FOCUSED else 'action_or_expert_v1',
                 transport=transport, native_selector=native_selector, full_planner=expert)
+            if jf_config.ITEM_ID_RECORDED_PREFIX is not None:
+                if native_selector is None:
+                    raise ValueError('Diagnostic native prefix requires opt-in native selector')
+                from .decision1_diagnostic_prefix import Decision1DiagnosticPrefix
+                client = Decision1DiagnosticPrefix(client, jf_config.ITEM_ID_RECORDED_PREFIX)
+            return client
         from .decision1_hybrid_adapter import Decision1HybridAdapter
         from .decision1_reconciliation_planner import Decision1ReconciliationPlanner
         from .decision1_transport import Decision1Transport
