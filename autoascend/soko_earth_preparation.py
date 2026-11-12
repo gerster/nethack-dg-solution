@@ -238,6 +238,139 @@ def certify_geometry(observation):
         return dict(status='refused',reason='geometry_worker_unavailable_or_limited',executable=False)
 
 
+class EarthRepair:
+    """One public-bound read obligation, retained until native reconciliation.
+
+    Unwired: a production caller must own the original solver task and service
+    this object before issuing another push. A refusal never authorizes a read.
+    Read submission is not retried after an interrupted or ambiguous effect.
+    """
+    def __init__(self, agent):
+        self.agent=agent
+        self.job=None
+        self.last=None
+        self.attempted=set()
+
+    def prepare(self, observation, offset, certificate):
+        if self.job is not None:return dict(status='deferred',reason='unfinished_earth_obligation')
+        admission=admit_public(self.agent,observation,offset,certificate,
+                              observe_current=lambda:observe_public_board(self.agent))
+        if admission['status']!='admitted_public_read':return admission
+        identity=(tuple(admission['binding']['level']),admission['binding']['board_digest'],
+                  tuple(admission['binding']['scroll']['glyphs']))
+        if identity in self.attempted:return dict(status='refused',reason='read_already_attempted',executable=False)
+        self.job=dict(phase='prepared',admission=admission,observation=copy.deepcopy(observation),
+                      identity=identity,luck_recorded=False,read_receipt=None)
+        return dict(status='prepared',executable=False,binding=copy.deepcopy(admission['binding']))
+
+    def _result(self, status, reason):
+        return dict(status=status,reason=reason,phase=self.job['phase'] if self.job else None)
+
+    @staticmethod
+    def _board_key(o):
+        return (tuple(o['player']),frozenset(map(tuple,o['boulders'])),
+                frozenset((tuple(t['position']),t['kind']) for t in o['traps']),
+                tuple(o['terrain']),json.dumps(o['doors'],sort_keys=True))
+
+    def advance(self):
+        from nle.nethack import actions as A
+        from .command_protocol import at_command_boundary
+        a=self.agent;j=self.job
+        if j is None:return dict(status='idle')
+        binding=j['admission']['binding'];cert=j['admission']['certificate'];offset=tuple(binding['offset'])
+        if tuple(map(int,a.current_level().key()))!=tuple(binding['level']):
+            return self._result('deferred','original_level_required')
+        if j['phase']=='prepared':
+            current=admit_public(a,j['observation'],offset,cert,observe_current=lambda:observe_public_board(a))
+            if current['status']!='admitted_public_read' or current['binding']!=binding:
+                self.last=dict(outcome='stale_before_input',binding=binding);self.job=None
+                return dict(status='refused',reason='read_binding_changed',executable=False)
+            glyphs=binding['scroll']['glyphs']
+            j['appearance_count_before']=sum(int(i.count) for i in a.inventory.items if list(i.glyphs)==glyphs)
+            # Mark before input. An exception cannot cause a duplicate READ.
+            j['phase']='read_submitted';self.attempted.add(j['identity'])
+            with a.inventory_transaction(),a.atom_operation():
+                a.env.bind_native_input(a.env.native_request(),A.Command.READ);a.step(A.Command.READ)
+                request=a.env.native_request()
+                if request['kind'] not in ('key','question') or not request['prompt'].startswith('What do you want to read?'):
+                    return self._result('needs_reconciliation','unexpected_read_boundary')
+                a.env.bind_native_input(request,ord(binding['scroll']['ref']))
+                j['phase']='effect_submitted'
+                a.step(ord(binding['scroll']['ref']))
+                j['read_receipt']=a.message
+                return self._reconcile()
+        if not at_command_boundary(a):return self._result('needs_reconciliation','normal_input_required')
+        with a.inventory_transaction(),a.atom_operation():
+            return self._reconcile()
+
+    def _reconcile(self):
+        from nle import nethack as nh
+        from . import utils, soko_recover
+        from .glyph import G
+        from .command_protocol import at_command_boundary
+        a=self.agent;j=self.job;binding=j['admission']['binding'];cert=j['admission']['certificate']
+        if not at_command_boundary(a):return self._result('needs_reconciliation','read_not_at_command')
+        if j['phase']=='read_submitted':
+            return self._result('needs_reconciliation','scroll_selection_not_verified_no_retry')
+        # If input unwound before the caller captured text, retain uncertainty.
+        if not j.get('read_receipt') or 'rumbles' not in j['read_receipt']:
+            return self._result('needs_reconciliation','earth_effect_receipt_missing_no_retry')
+        lv=a.current_level();lv.soko_earth=True
+        if not j['luck_recorded']:
+            a.add_bad_luck(1,'owned Sokoban earth repair')
+            j['luck_recorded']=True
+        a.inventory.items.update(force=True)
+        after_count=sum(int(i.count) for i in a.inventory.items if list(i.glyphs)==binding['scroll']['glyphs'])
+        if j['appearance_count_before']-after_count!=1:
+            return self._result('needs_reconciliation','one_scroll_consumption_not_verified')
+        if int(a.last_observation['blstats'][nh.NLE_BL_CONDITION]) or a.character.prop.polymorph:
+            return self._result('needs_reconciliation','public_condition_changed')
+        # soko_boulders clears the hero tile: detect and restore this one public
+        # underfoot boulder in the observation before choosing an exit branch.
+        a.inventory.get_items_below_me()
+        own=any(i.is_unambiguous() and i.object.name=='boulder' for i in (a.inventory.items_below_me or []))
+        a._soko_terrain_refresh(lv,push_boundary=True)
+        observed,offset=observe_public_board(a)
+        if tuple(offset)!=tuple(binding['offset']):return self._result('needs_reconciliation','map_offset_changed')
+        if own:
+            here=list(observed['player'])
+            if here not in observed['boulders']:observed['boulders'].append(here)
+        phase=j['phase']
+        expected_field='post_prelude' if phase=='exit_submitted' else 'post_drop'
+        matches=[c for c in cert['branches'] if self._board_key(c[expected_field])==self._board_key(observed)]
+        if phase=='exit_submitted':matches=[c for c in matches if c['buc']==j['selected_buc']]
+        if len(matches)!=1:return self._result('needs_reconciliation','native_board_does_not_match_unique_branch')
+        branch=matches[0]
+        if phase!='exit_submitted' and branch['prelude']:
+            y,x=int(a.blstats.y),int(a.blstats.x)
+            # Reading wakes monsters. Do not force an exit through a new
+            # creature/collateral threat; retain the obligation for arbitration.
+            h,w=a.glyphs.shape
+            if any((yy,xx)!=(y,x) and (nh.glyph_is_monster(int(a.glyphs[yy,xx])) or int(a.glyphs[yy,xx]) in G.INVISIBLE_MON)
+                   for yy in range(max(0,y-3),min(h,y+4)) for xx in range(max(0,x-3),min(w,x+4))):
+                return self._result('deferred','new_creature_before_self_boulder_exit')
+            dy,dx=soko_recover.KEY[branch['prelude']]
+            j['selected_buc']=branch['buc'];j['phase']='exit_submitted'
+            a.direction(a.calc_direction(y,x,y+dy,x+dx))
+            return self._reconcile()
+        # A native board match, not assumed BUC, selects the prechecked tail.
+        oy,ox=offset
+        B={(y+oy,x+ox) for x,y in observed['boulders']}
+        H={(t['position'][1]+oy,t['position'][0]+ox) for t in observed['traps']}
+        P=(int(a.blstats.y),int(a.blstats.x))
+        stairs={(y+oy,x+ox) for y,row in enumerate(observed['terrain']) for x,c in enumerate(row) if c=='<'}
+        plan,n,left,bad=soko_recover.plan_map(branch['commands'],B,H,P,forbid=stairs)
+        if left or bad is not None or (H and not n):
+            return self._result('needs_reconciliation','verified_tail_not_installable')
+        gl=a.global_logic;gl.__dict__.setdefault('_endgame_plan',{})[(lv.key(),False)]=plan
+        gl.__dict__.setdefault('_soko_recover_mode',set()).add(lv.key())
+        self.last=dict(outcome='native_repair_handed_back',binding=binding,observed_buc_geometry=branch['buc'],
+                       consumed_count=1,luck_recorded=j['luck_recorded'],remaining_holes=len(H),pushes=n,
+                       turn=int(a.blstats.time),normal_command=True)
+        self.job=None;a.log('SOKO EARTH '+json.dumps(self.last,sort_keys=True))
+        return dict(status='completed',receipt=copy.deepcopy(self.last))
+
+
 if __name__=='__main__':
     import sys
     payload=sys.stdin.read(1048577)
