@@ -14,6 +14,9 @@ class PrizeApproach:
     TARGETS = {'soko-4a': ((14, 42), (16, 42), (18, 42)),
                'soko-4b': ((13, 42), (15, 42), (17, 42))}
     ENTRIES = {'soko-4a': (16, 49), 'soko-4b': (15, 49)}
+    # Zoo rows plus west prize closets, not the northern puzzle corridor.
+    # NetHack3.6.7 dat/sokoban.des:529,630; public offset (y+3,x+26).
+    REWARD_ROWS = {'soko-4a': (13, 19), 'soko-4b': (12, 18)}
 
     def __init__(self, logic):
         self.logic = logic
@@ -69,7 +72,9 @@ class PrizeApproach:
             return 'moving_to_prize'
         entry = self.ENTRIES[tag]
         # Prefer the entrance until inside; then the target closet's door.
-        door = entry if here[1] > entry[1] else (self.target[0], 43)
+        ymin, ymax = self.REWARD_ROWS[tag]
+        inside = ymin <= here[0] <= ymax and 42 <= here[1] <= entry[1]
+        door = (self.target[0], 43) if inside else entry
         if a.glyphs[door] not in G.DOOR_CLOSED:
             self.unlock_next = None
             # An opened entrance is no longer the frontier. Approach the
