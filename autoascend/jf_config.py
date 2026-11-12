@@ -948,6 +948,7 @@ ITEM_ID_PERSISTENT_PLANS = True
 ITEM_ID_DECISION1_HYBRID = True  # default Google inventory selector; set both route flagsFalse for legacy controls
 ITEM_ID_DECISION1_TIERED = True  # routine Decision1; active goals/native identify/hard-case referrals use expert
 ITEM_ID_DECISION1_EXPERT_MODEL = 'anthropic/claude-opus-5.5'  # stronger fallback when both route flags are true
+ITEM_ID_DECISION1_FOCUSED = False  # experiment: lossless current-state ordering for direct Google decisions
 ITEM_ID_FOOD_DETECTION = False  # opt-in planner-selected known-noncursed detection reads
 
 SITUATION_KNOWN_RING_PREPARATION = False  # opt-in shared selection of existing known-ring preparation

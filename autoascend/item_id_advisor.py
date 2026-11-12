@@ -695,6 +695,10 @@ class ItemIDAdvisor:
             a._haiku_item_transaction=previous
 
 def make_client():
+    if type(jf_config.ITEM_ID_DECISION1_FOCUSED) is not bool:
+        raise ValueError('Invalid focused Decision 1 context flag')
+    if jf_config.ITEM_ID_DECISION1_FOCUSED and not (jf_config.ITEM_ID_DECISION1_TIERED and jf_config.ITEM_ID_DECISION1_HYBRID):
+        raise ValueError('Focused context requires tiered Decision 1 route')
     if type(jf_config.ITEM_ID_DECISION1_TIERED) is not bool:
         raise ValueError('Invalid Decision 1 tiered flag')
     if jf_config.ITEM_ID_DECISION1_TIERED and not jf_config.ITEM_ID_DECISION1_HYBRID:
@@ -715,8 +719,12 @@ def make_client():
             from .decision1_context.selected_candidate_v2 import build_request
             from .decision1_context.plan_route_v3 import build_route
             from .decision1_context.action_or_expert_v1 import build_request as build_empty_request
+            if jf_config.ITEM_ID_DECISION1_FOCUSED:
+                from .decision1_context.focused_state_v1 import build_request as build_empty_request
             return Decision1TieredAdapter(build_request=build_request, build_route=build_route,
-                build_empty_request=build_empty_request, transport=Decision1Transport(),
+                build_empty_request=build_empty_request,
+                context_profile='focused_state_v1' if jf_config.ITEM_ID_DECISION1_FOCUSED else 'action_or_expert_v1',
+                transport=Decision1Transport(),
                 full_planner=CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL))
         from .decision1_hybrid_adapter import Decision1HybridAdapter
         from .decision1_reconciliation_planner import Decision1ReconciliationPlanner

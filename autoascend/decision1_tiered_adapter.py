@@ -12,8 +12,11 @@ from .item_id_response import parse_response
 
 
 class Decision1TieredAdapter(Decision1HybridAdapter):
-    def __init__(self, *, build_empty_request, **kwargs):
+    def __init__(self, *, build_empty_request, context_profile='action_or_expert_v1', **kwargs):
         super().__init__(**kwargs)
+        if context_profile not in ('action_or_expert_v1', 'focused_state_v1'):
+            raise ValueError('Unqualified Decision1 context profile')
+        self.context_profile = context_profile
         self.build_empty_request = build_empty_request
 
     def create(self, *, system, messages):
@@ -69,6 +72,7 @@ class Decision1TieredAdapter(Decision1HybridAdapter):
             result = self._refer(system, messages, packet, 'expert_advice')
             result.metadata['decision1_route_input_tokens'] = value.get('usage', {}).get('total_input_tokens')
             result.metadata['decision1_joint'] = True
+            result.metadata['decision1_context_profile'] = self.context_profile
             return result
         decision = {'choice': choice, 'reason': 'Bounded Decision 1 joint action selection; no free-text rationale supplied.',
                     'inventory_plan': None}
@@ -80,4 +84,5 @@ class Decision1TieredAdapter(Decision1HybridAdapter):
                 'input_tokens': value.get('usage', {}).get('total_input_tokens'),
                 'request_snapshot_id': packet['snapshot_id'], 'reply_binding': 'python_request_snapshot_v2',
                 'decision1_route': 'direct_joint_choice', 'decision1_joint': True,
-                'decision1_action_selected': True, 'model_rationale_available': False, 'actual_cost': None})
+                'decision1_action_selected': True, 'decision1_context_profile': self.context_profile,
+                'model_rationale_available': False, 'actual_cost': None})
