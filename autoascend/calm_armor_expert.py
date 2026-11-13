@@ -114,3 +114,45 @@ def candidates(logic):
     if request is None or request['review_key'] in getattr(logic._calm_policy,'armor_expert_reviewed',set()):
         return []
     return [('armor_expert_review','Review these exact ordinary-admitted armor targets with the stronger inventory expert. It may choose one target or continue. Unknown BUC and dressing risks remain; review is not equipment use. No combat/puzzle advice or persistent plan. The native executor revalidates the exact public state.',execute(logic,request))]
+
+
+def checkpoint_request(logic):
+    """First calm admitted preparation review on a public Sokoban floor."""
+    from .level import Level
+    if (not jf_config.DECISION1_SOKO_ARMOR_CHECKPOINT
+            or logic.agent.current_level().dungeon_number != Level.SOKOBAN):
+        return None
+    owner=logic.__dict__.get('_calm_policy')
+    floor=tuple(map(int,logic.agent.current_level().key()))
+    if (owner is None or owner.active_snapshot is not None
+            or floor in getattr(owner,'armor_checkpoint_attempted',set())):
+        return None
+    request=snapshot(logic)
+    if request is None or request['review_key'] in getattr(owner,'armor_expert_reviewed',set()):
+        return None
+    return request
+
+
+@Strategy.wrap
+def checkpoint(logic):
+    request=checkpoint_request(logic)
+    if request is None:
+        yield False
+        return
+    yield True
+    if checkpoint_request(logic)!=request:return
+    a=logic.agent;owner=logic._calm_policy
+    owner.active_snapshot=digest(request)
+    try:
+        execute(logic,request).run()
+    finally:
+        owner.active_snapshot=None
+        attempted=request['review_key'] in getattr(owner,'armor_expert_reviewed',set())
+        if attempted:
+            owner.__dict__.setdefault('armor_checkpoint_attempted',set()).add(tuple(request['public']['level']))
+            owner.last_turn=int(a.blstats.time)
+            owner.last_result=dict(choice='armor_checkpoint_review',status='checkpoint_review_attempted',
+                                   turn=int(a.blstats.time),step=int(a.step_count))
+        a.log('CALM_ARMOR_CHECKPOINT receipt '+json.dumps(dict(
+            attempted=attempted,level=request['public']['level'],review_key=request['review_key'],
+            turn=int(a.blstats.time),limits='One bounded inventory review, not a Google selection or guaranteed armor/prize benefit.')))

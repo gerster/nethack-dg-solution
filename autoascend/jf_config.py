@@ -972,6 +972,7 @@ SUSTENANCE_PLAN = False  # experimental persistent urgent-food acquisition and c
 
 # Staged shared Decision1 calm intent selector; native/full-game qualification required.
 DECISION1_FOOD_DISCOVERY = False  # one fresh arbitration for newly admitted underfoot food
+DECISION1_SOKO_ARMOR_CHECKPOINT = False  # first calm armor review per Soko floor; routine Decision1 unchanged
 DECISION1_SHARED_ARMOR_EXPERT = False  # exact ordinary-armor review, separate canonical authority
 DECISION1_CALM_POLICY = False
 DECISION1_CALM_NAVIGATION = False  # model-selected public stair goals; separate causal ablation

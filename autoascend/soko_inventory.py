@@ -49,6 +49,16 @@ def strategy(logic):
         with scope(a):
             continuation.run(return_condition=True)
         return
+    if jf_config.DECISION1_SOKO_ARMOR_CHECKPOINT:
+        from .calm_armor_expert import checkpoint
+        with scope(a):
+            review=checkpoint(logic)
+            admitted=review.check_condition()
+        if admitted:
+            yield True
+            with scope(a):
+                review.run()
+            return
     with scope(a):
         prepared = owner.prepare(logic._calm_policy_candidates(inventory_only=True)) if owner.ready() else None
     if prepared is None:
