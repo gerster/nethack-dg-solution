@@ -972,6 +972,7 @@ SUSTENANCE_PLAN = False  # experimental persistent urgent-food acquisition and c
 
 # Staged shared Decision1 calm intent selector; native/full-game qualification required.
 DECISION1_FOOD_DISCOVERY = False  # one fresh arbitration for newly admitted underfoot food
+SOKO_NAV_UNKNOWN_OVERSHOT = False  # experimental bounds-backed return route below D10
 ITEM_USE_CRITICAL_ELBERETH = False  # retain working critical-HP hold before offensive item use
 DECISION1_MAIN_ARMOR_CHECKPOINT = False  # first calm admitted armor review per main-dungeon floor
 DECISION1_SOKO_ARMOR_CHECKPOINT = False  # first calm armor review per Soko floor; routine Decision1 unchanged

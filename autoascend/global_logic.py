@@ -2355,7 +2355,7 @@ class GlobalLogic:
     def go_to_sokoban(self):
         """(ours) JF_SOKO_NAV: a direct route to Sokoban for the FIND_SOKOBAN milestone, replacing the tour's level
         search. dungeon.def: 'CHAINBRANCH "Sokoban" "oracle" + (1, 0) up' -- the entrance is a second up staircase
-        on the level right below the Oracle (Dlvl 5-9).
+        on the level right below the Oracle (entrance Dlvl 6-10).
           1. In the Mines: take the known up stairs, level by level, back to the main dungeon.
           2. Main dungeon above the entrance level: take the nearest known down stairs (no exhaustive exploration).
           3. On the entrance level: take an up staircase that does not lead back to the Oracle's level; while only
@@ -2373,8 +2373,12 @@ class GlobalLogic:
             # (2026-09-30) Luna autopsy q18esc s10302: retreat up at 19/79 HP, then this route took '>' straight back
             # down into the same monster -- 4 times, dead at 7 HP. Hurt or just retreated: no stairs, recover first
             yield False
-        overshot = os.environ.get("JF_SOKO_OVERSHOOT") == "1" and self.oracle_level is not None and \
-            level.dungeon_number == Level.DUNGEONS_OF_DOOM and level.level_number > self.oracle_level[1] + 1
+        # dungeon.def:22-24 and cached Sokoban:111 put every entrance on D6-10.
+        # Unknown Oracle is not a reason to keep the XP gate below that range.
+        overshot = os.environ.get("JF_SOKO_OVERSHOOT") == "1" and \
+            level.dungeon_number == Level.DUNGEONS_OF_DOOM and (
+                (self.oracle_level is not None and level.level_number > self.oracle_level[1] + 1)
+                or (jf_config.SOKO_NAV_UNKNOWN_OVERSHOT and level.level_number > 10))
         if agent.blstats.experience_level < int(os.environ.get("JF_SOKO_MIN_XL", 0)) and \
                 level.dungeon_number != Level.GNOMISH_MINES and not overshot:
             yield False   # (ours) earn it first: explore normally (XP, loot) until XL JF_SOKO_MIN_XL, then go direct
