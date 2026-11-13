@@ -1060,7 +1060,11 @@ class Inventory:
         blocked = (failure is not None and failure[:2] == (self.items.get_letter(item), item.text)
                 and failure[2][:2] == where[:2] and item.status != Item.BLESSED
                 and self._safe_tin_opener(item) is None
-                and self._tin_mobile_hostile_nearby())
+                and (self._tin_mobile_hostile_nearby()
+                     or (jf_config.TIN_INTERRUPTED_POSITION_GUARD
+                         and failure[2] == where
+                         and getattr(self.agent, '_interrupted_tin_condition', None)
+                             == int(bl.prop_mask))))
         if report and blocked and failure[2] != where:
             token = (failure[:2], where[:2])
             if getattr(self.agent, '_tin_retry_notice', None) != token:
@@ -1247,6 +1251,10 @@ class Inventory:
                     bl = self.agent.blstats
                     self.agent._interrupted_tin_at = (
                         letter, item.text, (bl.dungeon_number, bl.level_number, bl.y, bl.x))
+                    # monmove.c:110-129 also stops occupations on newly noticed
+                    # threats beyond the adjacent-monster check. An observed
+                    # failure is stronger evidence than an empty local tracker.
+                    self.agent._interrupted_tin_condition = int(bl.prop_mask)
                     self.agent.log('TIN interrupted opening; wait for clear space or safe opener')
                     return False
                 return True
