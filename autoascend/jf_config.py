@@ -975,6 +975,7 @@ DECISION1_CALM_POLICY = False
 DECISION1_CALM_NAVIGATION = False  # model-selected public stair goals; separate causal ablation
 DECISION1_CALM_FOOD_VALUE = False  # source-grounded public value/time descriptors only
 DECISION1_SOKO_INVENTORY = False  # inventory-only interruption; retain native solver generator
+DECISION1_LOCAL_CONTINUATION = False  # bounded current-floor execution instead of opaque training delegation
 DECISION1_CALM_ARMOR_VALUE = False  # explicit conditional AC/MC/property/cost facts, no action ranking
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:

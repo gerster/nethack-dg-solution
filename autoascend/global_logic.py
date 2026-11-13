@@ -6029,6 +6029,10 @@ class GlobalLogic:
         def candidate_set(*args, **kwargs):
             value = CandidateSet(*args, **kwargs)
             value.inventory_only = inventory_only
+            if (not inventory_only and jf_config.DECISION1_CALM_NAVIGATION
+                    and jf_config.DECISION1_LOCAL_CONTINUATION):
+                from .calm_progression import local_exploration
+                value.continue_strategy = local_exploration(self)
             return value
         advisor = self._shared_item_advisor()
         proposal = advisor.prepare()  # Respect actual timing/seen/cap/backoff; not shadow admission.

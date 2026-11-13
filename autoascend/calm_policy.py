@@ -29,7 +29,10 @@ shared floor objective and uses native local exploration there. The explicit
 release_shared_progression choice gives strategic routing back to the legacy
 milestone, which may return to a previous training floor. Emergency level
 changes and milestone completion end that floor lease. Continue without a
-floor objective means the legacy milestone, not a new navigation plan. No Sokoban puzzle or
+floor objective normally means the legacy milestone. If its offered description
+explicitly specifies bounded current-floor execution, that choice establishes
+and retains the current-floor objective instead; explicit release restores the
+legacy route. No Sokoban puzzle or
 combat choices are offered.
 Normal play is a lawful dwarven female Valkyrie seeking the engine-verified
 Sokoban prize. Deeper survival alone is not that objective. Training can improve
@@ -49,6 +52,7 @@ class CandidateSet(list):
         self.context_text = context_text
         self.on_continue = on_continue
         self.public_navigation = public_navigation
+        self.continue_strategy = None
 
 
 class CalmPolicy:
@@ -112,6 +116,8 @@ class CalmPolicy:
         if getattr(candidates, 'inventory_only', False):
             packet['authority'] = 'Inventory preparation only; resume the suspended native Sokoban solver. No movement, puzzle, exploration or combat authority.'
         packet['candidates']['continue_milestone'] = (
+            'Explore/search only the current public floor with a 12-input budget checked at native command boundaries, then return to shared arbitration. Retain the current-floor objective between consultations; release_shared_progression explicitly restores legacy training routing. No automatic staircase traversal. Emergency guards retain priority; food and discoveries are not guaranteed.'
+            if getattr(candidates, 'continue_strategy', None) is not None else
             'Resume the native Sokoban solver without an inventory command or new navigation objective.'
             if getattr(candidates, 'inventory_only', False) else
             'Continue native local exploration on the shared destination floor; preserve its progression objective, no inventory command.'
@@ -179,7 +185,18 @@ class CalmPolicy:
         if choice == 'continue_milestone':
             if getattr(rebuilt, 'on_continue', None) is not None:
                 rebuilt.on_continue()
-            self.last_result = dict(choice=choice, status='returned_to_milestone_no_command')
+            strategy = getattr(rebuilt, 'continue_strategy', None)
+            if strategy is None:
+                self.last_result = dict(choice=choice, status='returned_to_milestone_no_command')
+            else:
+                self.active_snapshot = digest
+                try:
+                    acted = strategy.run(return_condition=True)
+                finally:
+                    self.active_snapshot = None
+                self.last_result = dict(choice=choice, status='bounded_local_exploration_returned',
+                                        admitted=bool(acted), turn=int(self.agent.blstats.time),
+                                        step=int(self.agent.step_count), message=self.agent.message)
         else:
             # The admitted production Strategy rechecks its own state and
             # native command transaction, including any stronger advisor call.
