@@ -8,6 +8,8 @@ from functools import wraps
 from . import jf_config
 
 REPLACEMENTS = {
+    'buy_food': 'calm_food_acquisition explicit purchase/inspection/tool-stash stages; owned debt/stash recovery separate',
+    'collect_calm_underfoot_food': 'calm_food_acquisition exact one-unit owned floor food',
     'eat_corpses_from_ground': 'calm_food exact public corpse targets; urgent/owned rescue stays native',
     'eat_from_inventory': 'calm_food exact carried meals; urgent rescue stays native',
     'eat_staple_from_ground': 'calm_food exact underfoot staples; urgent rescue stays native',

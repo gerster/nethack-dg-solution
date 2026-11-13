@@ -20,7 +20,7 @@ from autoascend.item import ItemManager, Item, ContainerContent, check_if_trigge
 from autoascend.item.inventory_items import InventoryItems
 from autoascend.item.item_manager import TruncatedItemText
 from autoascend.strategy import Strategy
-from autoascend.calm_ownership import migrated, legacy_allowed
+from autoascend.calm_ownership import migrated, legacy_allowed, recovery_ready
 
 
 
@@ -2322,8 +2322,10 @@ class Inventory:
             return True
         return False
 
-    def _calm_underfoot_food(self):
+    def _calm_underfoot_food(self, *, _index=None):
         """Public, stationary collection; no eating or navigation authority."""
+        if _index is None and not legacy_allowed(self.agent,'collect_calm_underfoot_food'):
+            return None
         a, b = self.agent, self.agent.blstats
         if (jf_config.CALM_FOOD_PICKUP is not True or a.in_atom_operation
                 or getattr(a, '_haiku_item_transaction', False)
@@ -2332,7 +2334,7 @@ class Inventory:
                 or a.character.prop.polymorph or a.character.prop.blind or a.character.prop.hallu
                 or b.hunger_state >= Hunger.FAINTING or b.carrying_capacity != 0
                 or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV
-                or self.items.free_slots() <= 0 or self.carried_nutrition() > 0
+                or self.items.free_slots() <= 0 or (_index is None and self.carried_nutrition() > 0)
                 or a.current_level().shop[b.y, b.x]
                 or self.unreachable_items_until.get(self._here(), -1) > b.time):
             return None
@@ -2347,8 +2349,8 @@ class Inventory:
             return None
         from .hunger import STAPLES
         meals = STAPLES | {'tripe ration'}
-        candidates = [i for i in self.items_below_me
-                      if i.category == nh.FOOD_CLASS and i.is_unambiguous()
+        candidates = [i for index,i in enumerate(self.items_below_me)
+                      if (_index is None or index==_index) and i.category == nh.FOOD_CLASS and i.is_unambiguous()
                       and i.object.name in meals and i.status != Item.CURSED
                       and i.shop_status == Item.NOT_SHOP and 'rotten' not in i.text
                       and not self.dropped_here(i)
@@ -2363,19 +2365,22 @@ class Inventory:
         return item, token
 
     @Strategy.wrap
-    def collect_calm_underfoot_food(self):
-        proposal = self._calm_underfoot_food()
+    def collect_calm_underfoot_food(self, *, _index=None):
+        proposal = self._calm_underfoot_food(_index=_index)
         if proposal is None:
             yield False
         yield True
-        if self._calm_underfoot_food() != proposal:
+        if self._calm_underfoot_food(_index=_index) != proposal:
             return
         item, token = proposal
         self.__dict__.setdefault('_calm_food_attempts', set()).add(token)
         self.agent.log(f'FOOD collect underfoot before discretionary activity: {item.text!r}')
         # pickup.c:505-506,575-583: bind a single unit, never transiently lift
         # a large stack. The ordinary collector still owns general pack policy.
-        self.pickup([item], [1])
+        previous=getattr(self.agent,'_haiku_item_transaction',False)
+        self.agent._haiku_item_transaction=True
+        try:self.pickup([item], [1])
+        finally:self.agent._haiku_item_transaction=previous
 
     def _food_shop_preparation_meal(self):
         """One owned, known-safe meal before an already selected purchase.
@@ -2498,7 +2503,7 @@ class Inventory:
               f'hunger={int(a.blstats.hunger_state)}; {text!r}')
         return True
 
-    def _food_for_sale(self, dis):
+    def _food_for_sale(self, dis, *, _all=False):
         level = self.agent.current_level()
         gold = self.agent.blstats.gold
         def deferred(y, x):
@@ -2508,6 +2513,7 @@ class Inventory:
             return (jf_config.BUY_FOOD_GIVEUP
                     and self._buy_food_blocked.get(key, (0, -1))[1] > self.agent.blstats.time)
         best = None
+        offers = []
         for y, x in zip(*(level.shop_interior & (level.item_count > 0)).nonzero()):
             if dis[y, x] == -1 or deferred(y, x):
                 continue
@@ -2521,6 +2527,7 @@ class Inventory:
                 if nutrition is None or not unit or unit > gold:
                     continue
                 score = nutrition / unit - dis[y, x] / 1000
+                offers.append((score,int(y),int(x),item.object.name,unit))
                 if best is None or score > best[0]:
                     best = (score, int(y), int(x), item.object.name, unit)
         # A far-look describes the visible top item, not the complete pile.
@@ -2539,9 +2546,10 @@ class Inventory:
             if unit > gold:
                 continue
             score = self.BUY_FOOD_NUTRITION[item.object.name] / unit - dis[y, x] / 1000
+            offers.append((score,int(y),int(x),item.object.name,unit))
             if best is None or score > best[0]:
                 best = (score, int(y), int(x), item.object.name, unit)
-        return best
+        return list(dict.fromkeys(offers)) if _all else best
 
     def _food_shop_survey_target(self, dis, purchase):
         """Inspect a visible better meal before spending a limited food budget.
@@ -3182,9 +3190,10 @@ class Inventory:
             self.pickup(mine)
         self.items.update(force=True)
 
-    @utils.debug_log('inventory.buy_food')
     @Strategy.wrap
-    def buy_food(self):
+    def recover_food_shop_obligations(self):
+        if not recovery_ready(self.agent):
+            yield False
         agent = self.agent
         bl = agent.blstats
         if jf_config.SHOP_DROPDIG and self._dig_stash is not None:
@@ -3196,10 +3205,30 @@ class Inventory:
         # SHOP_RULES: a debt (usage fee, shop gold picked up) is paid before anything else, whatever our gold
         if jf_config.SHOP_RULES and getattr(agent, '_shop_debt', False) and bl.gold > 0 and \
                 agent.current_level().shop[bl.y, bl.x] and self._debt_pay_turn != bl.time:
+            yield True
             self._debt_pay_turn = bl.time
+            self.pay_or_drop_unpaid()
+            return
+        if (jf_config.BUY_FOOD and bl.gold>0 and bl.hunger_state<Hunger.FAINTING
+                and agent.current_level().shop_interior.any()
+                and any(i.shop_status==Item.UNPAID for i in flatten_items(self.items))):
             yield True
             self.pay_or_drop_unpaid()
             return
+        yield False
+
+    @utils.debug_log('inventory.buy_food')
+    @Strategy.wrap
+    def buy_food(self):
+        recovery=self.recover_food_shop_obligations()
+        if recovery.check_condition():
+            yield True
+            recovery.run()
+            return
+        if not legacy_allowed(self.agent,'buy_food'):
+            yield False
+        agent=self.agent
+        bl=agent.blstats
         level_ = agent.current_level()
         def _trace(why):
             # (2026-09-30) JF_SHOP_TRACE: why no food is bought on a level with a shop (every 200 turns per reason)
@@ -3321,6 +3350,13 @@ class Inventory:
                       f'{int(agent.blstats.hunger_state)}; purchase requires fresh evaluation')
             return  # Do not execute the pre-meal price/route/ownership decision.
         yield True
+        self._purchase_food_target(target,level)
+
+    def _purchase_food_target(self,target,level,*,max_price=None):
+        agent=self.agent
+        bl=agent.blstats
+        _,y,x,name,price=target
+        key=(level.dungeon_number,level.level_number,y,x)
         if jf_config.FOOD_SHOP_PASSIVE_EYE is True:
             eyes = [(int(m[1]), int(m[2])) for m in agent.get_visible_monsters()
                     if m[3].mname == 'floating eye'
@@ -3354,7 +3390,7 @@ class Inventory:
         # Arrival may cross a hunger/price boundary. Buy only what the current
         # underfoot quote says we can pay for, not the earlier remote offer.
         price = items[0].price / max(1, items[0].count or 1) if items[0].price else None
-        if not price or price > agent.blstats.gold:
+        if not price or price > agent.blstats.gold or (max_price is not None and price>max_price):
             return
         agent.log(f'SHOP buying {name} for {price} (gold {bl.gold})')
         self.pickup(items[0], 1)

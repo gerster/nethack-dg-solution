@@ -5990,10 +5990,8 @@ class GlobalLogic:
         from .calm_trials import candidates as trial_candidates
         from .calm_equipment import candidates as equipment_candidates
         from .calm_food import candidates as food_candidates
-        values = food_candidates(self) + equipment_candidates(self) + trial_candidates(self) + [
-            ('buy_food', 'Use existing safe food purchase/trade route, affordability and ownership checks.',
-             self.agent.inventory.buy_food()),
-        ]
+        from .calm_food_acquisition import candidates as acquisition_candidates
+        values = acquisition_candidates(self) + food_candidates(self) + equipment_candidates(self) + trial_candidates(self)
         navigation = self._shared_navigation_owner()
         if jf_config.DECISION1_CALM_NAVIGATION:
             values.extend(navigation.candidates())
@@ -6285,6 +6283,7 @@ class GlobalLogic:
                 # 2. disc36: 5 of 6 AC-10 deaths carried unworn armour (an incubus' 'Take off your ...' on Sokoban's top
                 # level, mhitu.c mayberem); wear_best_stuff only ran inside exploration's gather_items, never in the
                 # solver or a fight.
+                self.agent.inventory.recover_food_shop_obligations(),
                 self.recover_ring_trial(),
                 self.recover_amulet_trial(),
                 self.restore_known_preparation_equipment(),
