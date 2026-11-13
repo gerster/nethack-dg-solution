@@ -980,6 +980,8 @@ DECISION1_OBJECTIVE_SELECTOR = False  # objective first, then exact member actio
 DECISION1_LOCAL_CONTINUATION = False  # bounded current-floor execution instead of opaque training delegation
 DECISION1_CALM_ARMOR_VALUE = False  # explicit conditional AC/MC/property/cost facts, no action ranking
 
+TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off 10 turns or changed position/condition
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:
@@ -987,4 +989,3 @@ if _raw:
         if _name not in _applied and _name in globals() and not _name.startswith('_'):
             globals()[_name] = _value
 
-TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off 10 turns or changed position/condition
