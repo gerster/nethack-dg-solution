@@ -146,6 +146,12 @@ class CalmNavigation:
             steps = a.step_count
             a.go_to(y, x, max_steps=1)
             status = 'approach_operation' if a.step_count > steps else 'blocked_no_input'
+            if (status == 'approach_operation'
+                    and list(map(int, a.current_level().key())) == before['level']
+                    and [int(a.blstats.y), int(a.blstats.x)] == before['position']):
+                status = 'approach_no_displacement'
+                self.goal = None
+                self.logic._calm_policy.executor_status = 'deferred_no_displacement'
             if status == 'blocked_no_input':
                 self.goal = None
             elif list(map(int, a.current_level().key())) != goal['origin']:

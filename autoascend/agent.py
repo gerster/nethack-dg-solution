@@ -3097,6 +3097,15 @@ class Agent:
                     # uhitm.c: a pet won't swap in a shop or onto rock ('You stop.  Your kitten is in the way!'): ~800 such
                     # bumps in disc36. Path around it for 10 turns.
                     self.current_level().forbidden_until[expected_y, expected_x] = self.blstats.time + 10
+                    from .movement_admission import public_pet_refusal
+                    from .command_protocol import at_command_boundary
+                    after = dict(level=list(map(int, self.current_level().key())),
+                                 position=[int(self.blstats.y), int(self.blstats.x)],
+                                 condition=int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]))
+                    if public_pet_refusal(move_before, after, self.message or '',
+                                          not any(self.last_observation['misc']) and at_command_boundary(self)):
+                        self.log('MOVE expected pet refusal: no displacement; existing ten-turn avoidance retained')
+                        return False
                 elif "doesn't seem to move" in (self.message or '') and jf_config.FROZEN_PET_AVOID:
                     # (2026-10-09) uhitm.c: a frozen / paralysed pet (a floating eye's gaze) refuses the swap 5 times in 6.
                     # dev193 s10386 walked into its large dog 976 times over T8801-11653. Path around it a while.
