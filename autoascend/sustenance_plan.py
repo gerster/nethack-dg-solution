@@ -176,7 +176,8 @@ class SustenancePlan:
                 elif stage == 'approach_food':
                     a.go_to(bound['y'], bound['x'], max_steps=1)
                 else:
-                    a.eat_corpses_from_ground(only_below_me=True, max_age=30, only_ids={bound['species']}).run()
+                    a.eat_corpses_from_ground(only_below_me=True, max_age=30, only_ids={bound['species']},
+                        _target=(tuple(a.current_level().key()),bound['y'],bound['x'],bound['species'],bound['born'])).run()
                     if (bound['species'] not in a.current_level().corpses_to_eat.get((bound['y'],bound['x']), {})):
                         self.log('meal_returned'); self.target = None
         finally:

@@ -23,6 +23,7 @@ from .glyph import MON, C, Hunger, G, SHOP, SS
 from .item import Item, flatten_items
 from .item.inventory import Inventory
 from .level import Level
+from .calm_ownership import legacy_allowed
 from .monster_tracker import MonsterTracker, disappearance_mask
 from .stats_logger import StatsLogger
 from .strategy import Strategy
@@ -5386,8 +5387,10 @@ class Agent:
         return None if st is None else st['est']
 
     @Strategy.wrap
-    def eat_staple_from_ground(self):
+    def eat_staple_from_ground(self, *, _floor_index=None):
         """Use a known owned staple already underfoot during calm hungry travel."""
+        if _floor_index is None and not legacy_allowed(self,'eat_staple_from_ground'):
+            yield False
         from .item.hunger import STAPLES
         bl = self.blstats
         if bl.hunger_state not in (Hunger.HUNGRY, Hunger.WEAK, Hunger.FAINTING) or \
@@ -5397,10 +5400,10 @@ class Agent:
             yield False
         # Preserve normal carried-meal and last-cure handling. No route search,
         # inventory transfer or sale: eat.c:3088-3104,3142-3169 handles floor food.
-        if any(not i.is_corpse() for i in self.edible_carried_food()):
+        if _floor_index is None and any(not i.is_corpse() for i in self.edible_carried_food()):
             yield False
-        food = next((i for i in (self.inventory.items_below_me or [])
-                     if i.category == nh.FOOD_CLASS and i.is_unambiguous() and
+        food = next((i for index,i in enumerate(self.inventory.items_below_me or [])
+                     if (_floor_index is None or index==_floor_index) and i.category == nh.FOOD_CLASS and i.is_unambiguous() and
                      not i.is_corpse() and not i.is_glob() and i.object.name in STAPLES and
                      i.shop_status == Item.NOT_SHOP and i.status != Item.CURSED), None)
         if food is None:
@@ -5575,7 +5578,9 @@ class Agent:
 
     @utils.debug_log('eat_corpses_from_ground')
     @Strategy.wrap
-    def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None, only_ids=None):
+    def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None, only_ids=None, *, _target=None):
+        if _target is None and not legacy_allowed(self,'eat_corpses_from_ground'):
+            yield False
         # max_dist / max_age (CLAIM_CORPSES): only fresh corpses a few steps away
         if self.blstats.time < getattr(self, '_eat_blocked_until', -1):
             yield False
@@ -5633,6 +5638,10 @@ class Agent:
         if only_ids is not None:
             ids = only_ids() if callable(only_ids) else only_ids   # evaluated now (the strategy list is built once)
             to_eat = [e for e in to_eat if e[2] in ids]
+        if _target is not None:
+            key,y,x,species,born = _target
+            to_eat = [e for e in to_eat if tuple(level.key())==tuple(key) and e==(y,x,species)
+                      and level.corpses_to_eat.get((y,x),{}).get(species)==born]
         if not to_eat:
             yield False
 
@@ -5668,6 +5677,8 @@ class Agent:
         # TODO: checking level.corpses_to_eat again (moving to non-existing corpses often)
         if (target_y, target_x) in level.corpses_to_eat and monster_id in level.corpses_to_eat[target_y, target_x]:
             corpse_age = level.corpses_to_eat[target_y, target_x][monster_id]
+            if _target is not None and (tuple(self.current_level().key())!=tuple(_target[0]) or corpse_age!=_target[4]):
+                return  # Route/observation changed the selected public corpse binding.
             if level.shop[target_y, target_x]:
                 del level.corpses_to_eat[target_y, target_x]
                 return
@@ -6191,7 +6202,7 @@ class Agent:
 
         yield False
 
-    def carried_meal_proposal(self):
+    def carried_meal_proposal(self, *, _meal_ref=None):
         """Pure existing meal policy: public candidate or None, no commands/logs.
 
         Keep the same grind/reserve/prayer and fallback-food rules. Reporting
@@ -6207,20 +6218,23 @@ class Agent:
         diving = self.global_logic.dive.diving or (os.environ.get("JF_EAT_WHEN_HUNGRY") == "1" and not grind)
         if jf_config.FOOD_RESERVE_NORMAL and not self.global_logic.dive.diving:
             diving = False
-        if not diving and not self.prayer_failed and self.blstats.hunger_state < Hunger.FAINTING and \
+        if _meal_ref is None and not diving and not self.prayer_failed and self.blstats.hunger_state < Hunger.FAINTING and \
                 (self.blstats.hunger_state == Hunger.HUNGRY or self.is_safe_to_pray(self.SAFE_HUNGER_PRAYER_GAP)) and \
                 not (self.blstats.hunger_state >= Hunger.WEAK and self._eat_before_praying(report=False)):
             return None
         return next((item for item in self.edible_carried_food()
-                     if not self.inventory.tin_eating_blocked(item, report=False)), None)
+                     if (_meal_ref is None or self.inventory.items.get_letter(item)==_meal_ref)
+                     and not self.inventory.tin_eating_blocked(item, report=False)), None)
 
     @utils.debug_log('eat_from_inventory')
     @Strategy.wrap
-    def eat_from_inventory(self):
-        item = self.carried_meal_proposal()
+    def eat_from_inventory(self, *, _meal_ref=None):
+        if _meal_ref is None and not legacy_allowed(self,'eat_from_inventory'):
+            yield False
+        item = self.carried_meal_proposal(_meal_ref=_meal_ref)
         if (self.blstats.time >= getattr(self, '_eat_blocked_until', -1)
                 and self.blstats.hunger_state >= Hunger.HUNGRY):
-            if (jf_config.FOOD_RESERVE_NORMAL and not self.global_logic.dive.diving
+            if (_meal_ref is None and jf_config.FOOD_RESERVE_NORMAL and not self.global_logic.dive.diving
                     and self.blstats.hunger_state == Hunger.HUNGRY and self.edible_carried_food()
                     and not getattr(self, '_food_reserve_logged', False)):
                 self._food_reserve_logged = True
@@ -6231,7 +6245,7 @@ class Agent:
             yield False
         yield True
         # Inventory, hunger and prayer facts may change at the scheduler yield.
-        item = self.carried_meal_proposal()
+        item = self.carried_meal_proposal(_meal_ref=_meal_ref)
         if item is None:
             return
         if item.objs[0].name == 'sprig of wolfsbane':

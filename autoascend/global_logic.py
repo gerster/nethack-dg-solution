@@ -5989,11 +5989,8 @@ class GlobalLogic:
         from .calm_policy import CandidateSet
         from .calm_trials import candidates as trial_candidates
         from .calm_equipment import candidates as equipment_candidates
-        values = equipment_candidates(self) + trial_candidates(self) + [
-            ('eat_carried_food', 'Eat an admitted carried meal; preserve existing food safety/reserve guards.',
-             self.agent.eat_from_inventory()),
-            ('eat_ground_staple', 'Eat an admitted safe staple at the current square.',
-             self.agent.eat_staple_from_ground()),
+        from .calm_food import candidates as food_candidates
+        values = food_candidates(self) + equipment_candidates(self) + trial_candidates(self) + [
             ('buy_food', 'Use existing safe food purchase/trade route, affordability and ownership checks.',
              self.agent.inventory.buy_food()),
         ]

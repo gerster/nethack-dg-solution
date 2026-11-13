@@ -8,6 +8,9 @@ from functools import wraps
 from . import jf_config
 
 REPLACEMENTS = {
+    'eat_corpses_from_ground': 'calm_food exact public corpse targets; urgent/owned rescue stays native',
+    'eat_from_inventory': 'calm_food exact carried meals; urgent rescue stays native',
+    'eat_staple_from_ground': 'calm_food exact underfoot staples; urgent rescue stays native',
     'wear_best_stuff': 'calm_equipment exact eligible armor targets; durable restoration remains mandatory',
     'wear_good_rings': 'ItemIDAdvisor known accessories plus calm_trials exact unknown-item choices; mandatory recovery separate',
     'wear_unknown_amulet': 'ItemIDAdvisor: concrete accessory put_on/remove choices; harmful trial recovery remains mandatory',
