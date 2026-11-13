@@ -239,7 +239,7 @@ class AutoAscendDriver:
 
     def _advisor_wait_seconds(self) -> float:
         """Cumulative bounded actual DeepSeek request wait for this game."""
-        if not _deepseek_advisor_enabled():
+        if not (_deepseek_advisor_enabled() or getattr(self._agent,'_decision1_wait_accounted',False)):
             return 0.0
         agent = self._agent
         if agent is None:
@@ -268,20 +268,33 @@ class AutoAscendDriver:
             return None
         return float(deadline)
 
+    def _decision1_service_deadline(self, now):
+        if self._agent is None:
+            return None
+        value = getattr(self._agent, '_decision1_service_deadline', None)
+        if _positive_finite(value) and now < value <= now+90.5:
+            return float(value)
+        finished = getattr(self._agent, '_decision1_service_finished', None)
+        if _positive_finite(finished) and now < finished+5.:
+            return float(finished+5.)
+        return None
+
     def _await_advisor_deadline(self):
-        if not _deepseek_advisor_enabled():
-            return None
-        now = time.monotonic()
-        deadline = self._trusted_advisor_deadline(now)
-        if deadline is None:
-            return None
-        wait = deadline + _ADVISOR_WAIT_MARGIN - now
-        if wait <= 0:
-            return None
-        try:
-            return self._env.next_action_index(timeout=wait)
-        except queue.Empty:
-            return None
+        # A renewable, bounded service lease is distinct from native livelock.
+        # Re-read it rather than injecting AgentHang at the old attempt deadline.
+        while True:
+            now = time.monotonic()
+            service = self._decision1_service_deadline(now)
+            deadline = service or self._trusted_advisor_deadline(now)
+            if deadline is None:
+                return None
+            try:
+                return self._env.next_action_index(timeout=(min(5.,deadline+_ADVISOR_WAIT_MARGIN-now)
+                    if service is not None else deadline+_ADVISOR_WAIT_MARGIN-now))
+            except queue.Empty:
+                if service is None:
+                    return None
+                # A stale/cleared service lease cannot mask a native hang.
 
     def trusted_advisor_finished(self, now: float) -> float | None:
         if not _deepseek_advisor_enabled() or self._agent is None:

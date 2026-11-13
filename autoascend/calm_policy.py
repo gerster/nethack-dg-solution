@@ -55,7 +55,7 @@ class CalmPolicy:
     def __init__(self, logic, transport=None):
         self.logic = logic
         self.agent = logic.agent
-        self.transport = transport if transport is not None else Decision1Transport(max_service_attempts=3)
+        self.transport = transport if transport is not None else Decision1Transport(max_service_attempts=3, recover_transient=True, agent=self.agent)
         self.last_turn = -1000
         self.last_result = None
         self.failed = False

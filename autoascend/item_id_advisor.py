@@ -377,7 +377,7 @@ class ItemIDAdvisor:
             else:
                 if self.client is None:
                     factory=self.client_factory or make_client
-                    self.client=factory()
+                    self.client=factory() if self.client_factory else make_client(agent=self.agent)
                 selected_client = self.client
             from .item_id_prompt_profiles import select_system
             system,profile=select_system(SYSTEM,p)
@@ -737,7 +737,7 @@ class ItemIDAdvisor:
                 observe(a,finish=True)
             a._haiku_item_transaction=previous
 
-def make_client():
+def make_client(agent=None):
     if type(jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR) is not bool:
         raise ValueError('Invalid native Decision 1 selector flag')
     if jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR and not (jf_config.ITEM_ID_DECISION1_TIERED and jf_config.ITEM_ID_DECISION1_HYBRID and jf_config.ITEM_ID_NATIVE_MENU):
@@ -769,7 +769,7 @@ def make_client():
             if jf_config.ITEM_ID_DECISION1_FOCUSED:
                 from .decision1_context.focused_state_v1 import build_request as build_empty_request
             expert = CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL)
-            transport = Decision1Transport()
+            transport = Decision1Transport(max_service_attempts=3, recover_transient=agent is not None, agent=agent)
             native_selector = None
             if jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR:
                 from .decision1_native_menu import Decision1NativeMenu
@@ -791,7 +791,7 @@ def make_client():
         from .decision1_context.selected_candidate_v2 import build_request
         from .decision1_context.plan_route_v3 import build_route
         return Decision1HybridAdapter(build_request=build_request, build_route=build_route,
-            transport=Decision1Transport(), full_planner=Decision1ReconciliationPlanner())
+            transport=Decision1Transport(max_service_attempts=3, recover_transient=agent is not None, agent=agent), full_planner=Decision1ReconciliationPlanner())
     if jf_config.ITEM_ID_PROVIDER == 'anthropic':
         from .anthropic_item_id import AnthropicItemIDClient
         return AnthropicItemIDClient()
