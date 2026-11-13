@@ -9,6 +9,7 @@ import json
 from .glyph import G
 from .level import Level
 from .strategy import Strategy
+from .movement_admission import retreat_rest_blocks
 
 
 class CalmNavigation:
@@ -50,6 +51,8 @@ class CalmNavigation:
             if (direction is None or (direction == '<' and (lv.key() == (0, 1)
                     or int(a.blstats.carrying_capacity) > 1)) or dis[y, x] < 0):
                 continue
+            if retreat_rest_blocks(a,direction,y,x):
+                continue
             out.append(dict(origin=list(map(int, lv.key())), target=[y, x], glyph=glyph,
                             direction=direction, distance=int(dis[y, x]),
                             known_destination=list(map(int, destination[0])) if destination is not None else None))
@@ -65,7 +68,8 @@ class CalmNavigation:
         if list(map(int, a.current_level().key())) != goal['origin']:
             return False
         y, x = goal['target']
-        return (int(a.current_level().objects[y, x]) == goal['glyph']
+        return (not retreat_rest_blocks(a,goal['direction'],y,x)
+                and int(a.current_level().objects[y, x]) == goal['glyph']
                 and self._inventory_token() == goal['inventory_token']
                 and int(a.bfs()[y, x]) >= 0)
 
