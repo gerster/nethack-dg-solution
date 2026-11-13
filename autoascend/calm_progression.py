@@ -2,6 +2,7 @@
 import json
 from .strategy import Strategy
 from .level import Level
+from . import jf_config
 
 @Strategy.wrap
 def local_exploration(logic):
@@ -25,7 +26,9 @@ def local_exploration(logic):
     # operations; it never injects an input into an open atomic command.
     stop = lambda: (a.step_count - start >= 12 or
                     tuple(a.current_level().key()) != origin or
-                    not logic._calm_policy.boundary_ready())
+                    not logic._calm_policy.boundary_ready() or
+                    (jf_config.DECISION1_FOOD_DISCOVERY and
+                     logic._calm_policy.pending_food_discovery()))
     strategy = (logic.tour_strategy() if route_search else
                 Strategy(lambda: a.exploration.explore1().strategy()))
     strategy.until(a, stop).run()

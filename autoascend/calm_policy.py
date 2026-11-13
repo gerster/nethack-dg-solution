@@ -66,6 +66,7 @@ class CalmPolicy:
         self.failed = False
         self.active_snapshot = None
         self.executor_status = None
+        self.acknowledged_food_events = frozenset()
 
     def ready(self):
         return not self.failed and self.boundary_ready()
@@ -84,9 +85,26 @@ class CalmPolicy:
                 and a.blstats.hunger_state < 3
                 and a.inventory.items._inventory_valid)
 
+    def food_events(self, available):
+        if not jf_config.DECISION1_FOOD_DISCOVERY:
+            return frozenset()
+        from .calm_food_events import underfoot_events
+        return underfoot_events(self.agent, available)
+
+    def pending_food_discovery(self):
+        if not jf_config.DECISION1_FOOD_DISCOVERY or not self.ready():
+            return False
+        from .calm_food import candidates
+        with self.agent.disallow_step_calling():
+            available = {name: (description, strategy)
+                         for name, description, strategy in candidates(self.logic)
+                         if strategy.check_condition()}
+            return bool(self.food_events(available) - self.acknowledged_food_events)
+
     def prepare(self, candidates):
         a = self.agent
-        if not self.ready() or a.blstats.time - self.last_turn < 10:
+        if (not self.ready() or (a.blstats.time - self.last_turn < 10
+                                 and not jf_config.DECISION1_FOOD_DISCOVERY)):
             return None
         available = {}
         # Admission cannot issue commands, refresh the map or consult a model.
@@ -95,6 +113,9 @@ class CalmPolicy:
                 if strategy.check_condition():
                     available[name] = (description, strategy)
         if not available:
+            return None
+        if (a.blstats.time - self.last_turn < 10
+                and not (self.food_events(available) - self.acknowledged_food_events)):
             return None
         b = a.blstats
         packet = dict(schema='calm_intent_v1', step=int(a.step_count), turn=int(b.time),
@@ -107,6 +128,10 @@ class CalmPolicy:
                                  for i in a.inventory.items],
                       candidates={k:v[0] for k,v in available.items()},
                       last_result=self.last_result)
+        if jf_config.DECISION1_FOOD_DISCOVERY:
+            packet['food_discovery'] = dict(
+                new_underfoot_meals=len(self.food_events(available) - self.acknowledged_food_events),
+                cooldown_bypassed=bool(a.blstats.time - self.last_turn < 10))
         if hasattr(self.logic, '_known_armor_restore'):
             from .known_item_actions import restoration_context
             packet['equipment_recovery'] = restoration_context(self.logic)
@@ -196,6 +221,9 @@ class CalmPolicy:
         if fresh is None or fresh[0] != packet:
             self.agent.log('CALM_POLICY receipt '+json.dumps(dict(choice=choice, status='stale_no_input')))
             return
+        # Acknowledge only after the reply and fresh binding. Read-only prepare
+        # calls (including objective-stage freshness checks) cannot consume it.
+        self.acknowledged_food_events = self.food_events(fresh[1])
         self.last_turn = int(self.agent.blstats.time)
         if choice == 'continue_milestone':
             if getattr(rebuilt, 'on_continue', None) is not None:
