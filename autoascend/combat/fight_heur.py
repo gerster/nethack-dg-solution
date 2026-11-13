@@ -827,17 +827,19 @@ def _soko_reserve_holds(agent):
     return n <= jf_config.SOKO_AMMO_RESERVE
 
 
-def preserve_critical_elbereth(agent):
+def preserve_critical_elbereth(agent, *, losing=False):
     """Reuse the emergency hold policy before a separate item-use owner attacks.
 
     mon.c:2895-2913 removes Elbereth on hostile attacks, including missed zaps.
-    No claim of protection from unknown/unobserved attackers or recent damage.
+    Retain the hold while the existing fight outlook still reports losing, even
+    after crossing the prayer critical-HP threshold. No claim of protection
+    from unknown/unobserved attackers or recent damage.
     """
     from ..level import Level
     if (not jf_config.ITEM_USE_CRITICAL_ELBERETH or not jf_config.LR_TRUST_ELBERETH
             or agent.current_level().dungeon_number not in (Level.DUNGEONS_OF_DOOM,Level.SOKOBAN)
             or agent.character.prop.blind or agent.character.prop.hallu
-            or not agent._critically_low_hp()
+            or not (agent._critically_low_hp() or losing)
             or (agent.inventory.engraving_below_me or '').lower()!='elbereth'):
         return False
     dive=agent.global_logic.dive

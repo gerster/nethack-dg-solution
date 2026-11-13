@@ -1403,10 +1403,10 @@ class GlobalLogic:
         # Healing/escape/speed above retain priority. Only defer an offensive
         # zap that would invalidate the already working emergency hold.
         from .combat.fight_heur import preserve_critical_elbereth
-        if preserve_critical_elbereth(agent):
+        if preserve_critical_elbereth(agent, losing=losing):
             if getattr(self, '_iu_elbereth_notice', None)!=bl.time:
                 self._iu_elbereth_notice=bl.time
-                agent.log('ITEMUSE deferred offensive wand: intact Elbereth at critical HP')
+                agent.log('ITEMUSE deferred offensive wand: intact Elbereth during critical or losing fight')
             yield False
             return
         yield True
