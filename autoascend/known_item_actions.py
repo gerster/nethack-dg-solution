@@ -85,7 +85,7 @@ def proposals(logic):
     if jf_config.REGEN_RING:
         for i in logic._known(nh.RING_CLASS, ('regeneration',)):
             # Do not turn an unknown-BUC ring into a potentially stuck food drain.
-            if i.status not in (Item.UNCURSED, Item.BLESSED) or not ring_access(logic, i, putting_on=not i.equipped):
+            if (i.status not in (Item.UNCURSED, Item.BLESSED) or not getattr(i, 'buc_seen', False)) or not ring_access(logic, i, putting_on=not i.equipped):
                 continue
             add('remove' if i.equipped else 'put_on', i,
                 'Regeneration provides at least 1 HP recovery per game turn while injured. '

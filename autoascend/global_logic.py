@@ -23,7 +23,7 @@ from .item.enchantment import armor_enchantment_targets
 from .item.item_priority_base import ItemPriorityBase
 from .level import Level
 from .strategy import Strategy
-from .calm_ownership import migrated
+from .calm_ownership import migrated, legacy_allowed, recovery_ready
 
 
 class ItemPriority(ItemPriorityBase):
@@ -1955,47 +1955,58 @@ class GlobalLogic:
             agent._punished = False
         agent.inventory.items.update(force=True)
 
+    @Strategy.wrap
+    def recover_amulet_trial(self):
+        agent = self.agent
+        if not recovery_ready(agent):
+            yield False
+        if agent.character.prop.polymorph:
+            yield False
+        items = list(agent.inventory.items)
+        tested = self.__dict__.setdefault('_amulet_bad', set())
+        # (2026-10-09, doctrine audit gap 9) an unknown amulet worn when 'You fall asleep' comes out of nowhere is restful
+        # sleep (timeout.c: falls asleep every 1-100 turns for up to 20) -- take it off (only possible if not cursed)
+        worn_am = next((i for i in items if i.category == nh.AMULET_CLASS and i.equipped and not i.is_unambiguous()), None)
+        if jf_config.SLEEPY_AMULET and worn_am is not None and worn_am.status != Item.CURSED and \
+                getattr(agent, '_fell_asleep_t', -1) > getattr(self, '_amulet_on_t', 10 ** 9) and \
+                not agent.get_visible_monsters() and not self._ring_access_blocked(worn_am):
+            yield True
+            tested.add(worn_am.glyphs[0])
+            removed = self._remove_ring(worn_am, 'sleep observed during unknown amulet trial')
+            if removed:
+                self._amulet_on_t = 10 ** 9
+            else:
+                self._record_ring_access_failure(worn_am, agent.message or '')
+            agent.log('AMULET trial recovery '+json.dumps(dict(observed_removed=bool(removed),pending=not removed)))
+            return
+        yield False
+
     @utils.debug_log('wear_unknown_amulet')
     @Strategy.wrap
-    def wear_unknown_amulet(self):
+    def wear_unknown_amulet(self, *, _trial_ref=None):
         """Try an unidentified amulet only after public noncurse evidence.
         mkobj.c:970-975 heavily curses sleep/strangulation; do_wear.c:774-788
         starts six-turn strangulation or recurring sleep. Prayer eligibility is
         an estimate, not curse safety (seeds34020/34074 died after failed prayer).
         """
         agent = self.agent
+        recovery = self.recover_amulet_trial()
+        if recovery.check_condition():
+            yield True
+            recovery.run()
+            return
+        if _trial_ref is None and not legacy_allowed(agent, 'wear_unknown_amulet'):
+            yield False
         bl = agent.blstats
         tested = self.__dict__.setdefault('_amulet_bad', set())
         items = list(agent.inventory.items)
-        # (2026-10-09, doctrine audit gap 9) an unknown amulet worn when 'You fall asleep' comes out of nowhere is restful
-        # sleep (timeout.c: falls asleep every 1-100 turns for up to 20) -- take it off (only possible if not cursed)
-        worn_am = next((i for i in items if i.category == nh.AMULET_CLASS and i.equipped and not i.is_unambiguous()), None)
-        if jf_config.SLEEPY_AMULET and worn_am is not None and \
-                getattr(agent, '_fell_asleep_t', -1) > getattr(self, '_amulet_on_t', 10 ** 9) and \
-                not agent.get_visible_monsters():
-            yield True
-            tested.add(worn_am.glyphs[0])
-            let = agent.inventory.items.get_letter(worn_am)
-
-            def gen_rm():
-                if 'What do you want to remove?' in agent.single_message:
-                    yield let
-
-            with agent.atom_operation():
-                agent.step(A.Command.REMOVE, gen_rm())
-            agent.log(f'AMULET fell asleep while wearing {worn_am.text!r}: removing -> {(agent.message or "")[:70]!r}')
-            from . import item_id
-            if 'You were wearing' in (agent.message or ''):
-                item_id.learn_names(agent, worn_am, ('amulet of restful sleep',), 'fell asleep while wearing it')
-            self._amulet_on_t = 10 ** 9
-            agent.inventory.items.update(force=True)
-            return
         if agent.character.prop.polymorph or any(i.category == nh.AMULET_CLASS and i.equipped for i in items) or \
                 agent.get_visible_monsters() or bl.hitpoints < 0.8 * bl.max_hitpoints:
             yield False
         candidates = [i for i in items if i.category == nh.AMULET_CLASS and not i.is_unambiguous() and
                       i.status != Item.CURSED and i.glyphs[0] not in tested]
-        cand = next((i for i in candidates if self._amulet_trial_safe(i)), None)
+        cand = next((i for i in candidates if self._amulet_trial_safe(i) and
+                     (_trial_ref is None or agent.inventory.items.get_letter(i)==_trial_ref)), None)
         if cand is None and candidates:
             deferred = self.__dict__.setdefault('_amulet_unsafe_logged', set())
             for item in candidates:
@@ -2100,6 +2111,8 @@ class GlobalLogic:
     def known_ring_proposal(self):
         """Existing known-ring ranking without trials, commands or new policy."""
         agent = self.agent
+        if not legacy_allowed(agent, 'wear_good_rings'):
+            return None
         if not agent.inventory.items._inventory_valid or agent.character.prop.polymorph or agent.get_visible_monsters():
             return None
         rings = [i for i in agent.inventory.items if i.category == nh.RING_CLASS]
@@ -2112,12 +2125,48 @@ class GlobalLogic:
         cands = self._known_ring_candidates(rings, {i.object.name for i in worn if i.is_unambiguous()})
         return min(cands, key=lambda c: c[0])[1] if cands else None
 
+    @Strategy.wrap
+    def recover_ring_trial(self):
+        """Finish a prior trial independently of optional ring selection."""
+        agent = self.agent
+        if not recovery_ready(agent):
+            yield False
+        trial = getattr(self, '_ring_trial', None)
+        if not jf_config.UNKNOWN_RING_WEAR or trial is None or agent.character.prop.polymorph or agent.get_visible_monsters():
+            yield False
+        tr = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and i.equipped and
+                   i.glyphs and i.glyphs[0] == trial), None)
+        if tr is None:
+            self._ring_trial = None
+            yield False
+        bad = tr.is_unambiguous() and tr.object.name not in self._GOOD_RINGS
+        expired = (not tr.is_unambiguous() and jf_config.TRIAL_RING_TIMEOUT and
+                   agent.blstats.time-getattr(self, '_ring_trial_t',agent.blstats.time)>jf_config.TRIAL_RING_TIMEOUT)
+        if not (bad or expired) or tr.status == Item.CURSED or self._ring_access_blocked(tr):
+            yield False
+        yield True
+        # _remove_ring rebinds the exact public item and verifies unequipped.
+        removed = self._remove_ring(tr, 'trial identified harmful/unwanted' if bad else 'trial timeout; identity still unknown')
+        if removed:
+            self._ring_rejected.add(trial)
+            self._ring_trial = None
+        else:
+            self._record_ring_access_failure(tr, agent.message or '')
+        agent.log('RING trial recovery '+json.dumps(dict(observed_removed=bool(removed),pending=self._ring_trial is not None)))
+
     @utils.debug_log('wear_good_rings')
     @Strategy.wrap
-    def wear_good_rings(self):
+    def wear_good_rings(self, *, _trial_ref=None):
         """(ours) JF_RINGS: put on identified good rings, best first, at most two. Each ring costs hunger (eat.c
         gethungry: +1 per 20 turns), and food is what this bot runs out of, so the list is short: slow digestion
         (cancels it), free action, poison resistance; protection / increase damage only with a known plus."""
+        recovery = self.recover_ring_trial()
+        if recovery.check_condition():
+            yield True
+            recovery.run()
+            return
+        if _trial_ref is None and not legacy_allowed(self.agent, 'wear_good_rings'):
+            yield False
         agent = self.agent
         if agent.character.prop.polymorph or agent.get_visible_monsters():
             yield False
@@ -2129,31 +2178,7 @@ class GlobalLogic:
         if len(worn) >= 2:
             yield False
         worn_names = {i.object.name for i in worn if i.is_unambiguous()}
-        cands = self._known_ring_candidates(rings, worn_names)
-        # B17 UNKNOWN_RING_WEAR: a trial ring whose identity turned out bad (or that levitates) comes off again
-        trial = getattr(self, '_ring_trial', None)
-        if jf_config.UNKNOWN_RING_WEAR and trial is not None:
-            tr = next((i for i in worn if i.glyphs[0] == trial), None)
-            if tr is None:
-                self._ring_trial = None
-            elif tr.is_unambiguous() and tr.object.name not in self._GOOD_RINGS and 'cursed' not in tr.text.replace('uncursed', ''):
-                yield True
-                self._remove_ring(tr, f'trial ring is {tr.object.name}')
-                self._ring_rejected.add(trial)
-                self._ring_trial = None
-                return
-            elif jf_config.TRIAL_RING_TIMEOUT and not tr.is_unambiguous() and \
-                    agent.blstats.time - getattr(self, '_ring_trial_t', agent.blstats.time) > jf_config.TRIAL_RING_TIMEOUT and \
-                    'cursed' not in tr.text.replace('uncursed', ''):
-                # (2026-10-09) a silent trial ring may be regeneration / hunger (eat.c gethungry: +1 nutrition every other
-                # turn): disc99 s10465 wore regeneration 1500 turns, went Weak twice, prayed it away, died.
-                # Silence does not mean useless: slow digestion is also silent. Coarse Normal hunger
-                # for300turns cannot identify it; explicit identification remains needed before retention.
-                yield True
-                self._remove_ring(tr, f'trial ring silent for {jf_config.TRIAL_RING_TIMEOUT} turns')
-                self._ring_rejected.add(trial)
-                self._ring_trial = None
-                return
+        cands = self._known_ring_candidates(rings, worn_names) if _trial_ref is None else []
         # (2026-10-10) no trial with the pet within 7: a trial ring of conflict (4.5% of unknown rings) turns it on us --
         # three disc137 deaths (XL 1 kitten at T177 and T1177, XL 5 housecat), all within a few turns of the put-on
         pet_near = jf_config.TRIAL_RING_NO_PET and any(
@@ -2170,7 +2195,8 @@ class GlobalLogic:
             # only a ring the game shows as uncursed/blessed (altar), narrowed to that group by the sell price test
             for i in rings:
                 t = i.text
-                if i.equipped or i.is_unambiguous() or i.glyphs[0] in self._ring_rejected or \
+                if (_trial_ref is not None and agent.inventory.items.get_letter(i)!=_trial_ref) or \
+                        i.equipped or i.is_unambiguous() or i.glyphs[0] in self._ring_rejected or \
                         not (' uncursed ' in f' {t} ' or ' blessed ' in f' {t} ' or
                              (i.glyphs[0], agent.inventory.items.get_letter(i)) in getattr(agent, '_pet_ok', ())) or \
                         not ({o.name for o in i.objs} <= self._TRIAL_RINGS or self._trial_by_odds(i)):
@@ -2244,13 +2270,20 @@ class GlobalLogic:
     _TRIAL_RINGS = frozenset(('free action', 'levitation', 'regeneration', 'searching', 'slow digestion', 'teleportation'))
 
     def _remove_ring(self, ring, why):
+        from .item.references import ItemReference
         agent = self.agent
+        letter = agent.inventory.items.get_letter(ring)
+        bound = ItemReference.capture(letter, ring)
         with agent.atom_operation():
             agent.step(A.Command.REMOVE)
             if 'What do you want to remove?' in agent.message:
-                agent.type_text(agent.inventory.items.get_letter(ring))
-        agent.log(f'RING removed {ring.text!r} ({why}): {(agent.message or "")[:80]!r}')
+                agent.type_text(letter)
+        message = agent.message or ''
         agent.inventory.items.update(force=True)
+        current = bound.resolve(lambda ref: next((i for i in agent.inventory.items if agent.inventory.items.get_letter(i)==ref),None))
+        removed = current is not None and not current.equipped
+        agent.log(f'RING remove receipt {ring.text!r} ({why}): observed_removed={removed} {message[:80]!r}')
+        return removed
 
     @utils.debug_log('wear_soko_prize')
     @Strategy.wrap
@@ -2445,12 +2478,14 @@ class GlobalLogic:
 
     @utils.debug_log('quaff_unknown_potions')
     @Strategy.wrap
-    def quaff_unknown_potions(self):
+    def quaff_unknown_potions(self, *, _trial_ref=None):
         """(2026-09-29, David: identify the pile) QUAFF_TEST: drink-test one potion of each unknown appearance when safe
         (HP >= 90%, nothing hostile in view, not Weak, open room square, not Sokoban/shop). potion.c odds: most unknown
         potions are harmless or good (healing 5.7%, extra healing 4.7%, restore/gain ability, speed, see invisible, water);
         the bad ones pass (sleeping, blindness, hallucination, confusion, levitation) or hurt a little (sickness, acid).
         Knowing healing potions matters: the emergency code quaffs only identified ones."""
+        if _trial_ref is None and not legacy_allowed(self.agent, 'quaff_unknown_potions'):
+            yield False
         agent = self.agent
         bl = agent.blstats
         cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
@@ -2468,6 +2503,7 @@ class GlobalLogic:
         done = self.__dict__.setdefault('_quaffed_looks', set())
         pot = next((i for i in agent.inventory.items
                     if i.category == nh.POTION_CLASS and not i.is_unambiguous() and i.status != Item.CURSED and
+                    (_trial_ref is None or agent.inventory.items.get_letter(i)==_trial_ref) and
                     (i.text or '').split(' (')[0].split(' ', 1)[-1] not in done), None)
         if pot is None or self._elb_test_cooldown():
             yield False
@@ -2523,12 +2559,13 @@ class GlobalLogic:
 
     @utils.debug_log('read_unknown_scrolls')
     @Strategy.wrap
-    @migrated('read_unknown_scrolls')
-    def read_unknown_scrolls(self):
+    def read_unknown_scrolls(self, *, _trial_ref=None):
         """(ours) JF_READ_SCROLLS: read-test an unidentified scroll when it is safe. objects.c odds: identify 18%,
         enchant weapon 8%, enchant armor 7% (AC), remove curse 6.5%, teleport 5.5%, mapping 4.5% vs destroy armor
         3.2%, amnesia 3.5%, fire 3%, create monster 4.5%, punishment 1.5%. Genocide asks for a species: ravens
         (Medusa-3's flock, the top pre-Castle killer); other menus/prompts get ESC."""
+        if _trial_ref is None and not legacy_allowed(self.agent, 'read_unknown_scrolls'):
+            yield False
         agent = self.agent
         bl = agent.blstats
         cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
@@ -2562,7 +2599,7 @@ class GlobalLogic:
         safe_to_enchant = worn and all(i.modifier is None or i.modifier <= _limit(i) for i in worn)
         known_ea = next((i for i in flatten_items(agent.inventory.items)
                          if i.category == nh.SCROLL_CLASS and i.is_unambiguous() and
-                         i.object.name == 'enchant armor' and i.status != Item.CURSED), None) if safe_to_enchant else None
+                         i.object.name == 'enchant armor' and i.status != Item.CURSED), None) if safe_to_enchant and _trial_ref is None else None
         if known_ea is not None:
             yield True
             known_ea = agent.inventory.move_to_inventory(known_ea)
@@ -2607,8 +2644,11 @@ class GlobalLogic:
             return jf_config.READ_STACKS and same >= 2 and \
                 not (names and names <= (item_id.SCROLL_MEDIUM | item_id.SCROLL_DANGER))
         from . import item_id
+        from .known_item_actions import references
+        public_refs = references(agent) if _trial_ref is not None else {}
         eligible = [i for i in flatten_items(agent.inventory.items)
                     if i.category == nh.SCROLL_CLASS and not i.is_unambiguous() and 'labeled' in (i.text or '')
+                    and (_trial_ref is None or public_refs.get(_trial_ref) is i)
                     and 'unlabeled' not in (i.text or '') and i.status != Item.CURSED and
                     i.text.split(' labeled ')[-1].split(' (')[0] not in done and
                     (_ok_by_price(i) if jf_config.READ_BY_PRICE else
@@ -2625,7 +2665,7 @@ class GlobalLogic:
         # carried (xt5 ground truth: 9/16 games ended with identify scrolls unread -- once the label was known, nothing
         # ever read the rest). Rings/wands/amulets first; the menu handler below picks the target.
         known_id = None
-        if jf_config.READ_KNOWN_IDENTIFY:
+        if jf_config.READ_KNOWN_IDENTIFY and _trial_ref is None:
             worth = [i for i in agent.inventory.items if
                      (i.category in (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS,
                                      nh.POTION_CLASS, nh.SCROLL_CLASS) and not i.is_unambiguous()) or
@@ -5947,7 +5987,8 @@ class GlobalLogic:
 
     def _calm_policy_candidates(self):
         from .calm_policy import CandidateSet
-        values = [
+        from .calm_trials import candidates as trial_candidates
+        values = trial_candidates(self) + [
             ('eat_carried_food', 'Eat an admitted carried meal; preserve existing food safety/reserve guards.',
              self.agent.eat_from_inventory()),
             ('eat_ground_staple', 'Eat an admitted safe staple at the current square.',
@@ -6246,6 +6287,8 @@ class GlobalLogic:
                 # 2. disc36: 5 of 6 AC-10 deaths carried unworn armour (an incubus' 'Take off your ...' on Sokoban's top
                 # level, mhitu.c mayberem); wear_best_stuff only ran inside exploration's gather_items, never in the
                 # solver or a fight.
+                self.recover_ring_trial(),
+                self.recover_amulet_trial(),
                 self.restore_known_preparation_equipment(),
                 self.assessed_inventory_work(),
                 self.excal_seek().every(50),

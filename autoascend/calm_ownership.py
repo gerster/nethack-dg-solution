@@ -8,11 +8,21 @@ from functools import wraps
 from . import jf_config
 
 REPLACEMENTS = {
+    'wear_good_rings': 'ItemIDAdvisor known accessories plus calm_trials exact unknown-item choices; mandatory recovery separate',
+    'wear_unknown_amulet': 'ItemIDAdvisor: concrete accessory put_on/remove choices; harmful trial recovery remains mandatory',
+    'quaff_unknown_potions': 'ItemIDAdvisor known quaff choices plus calm_trials exact unknown-item choices',
     'regen_ring_manage': 'known_item_actions: concrete regeneration put_on/remove',
-    'read_unknown_scrolls': 'ItemIDAdvisor: concrete read/identify target actions',
+    'read_unknown_scrolls': 'ItemIDAdvisor known reads/targets plus calm_trials exact unknown-scroll choices',
     'inspect_shop_prices': 'ItemIDAdvisor: quote_shop_item bound public stock',
     'buy_identify': 'ItemIDAdvisor: buy_identify_target bound public stock/target',
 }
+
+
+def recovery_ready(agent):
+    from .command_protocol import at_command_boundary
+    return (not agent.in_atom_operation and not getattr(agent, '_haiku_item_transaction', False)
+            and agent.inventory.items._inventory_valid and agent.last_observation is not None
+            and not any(agent.last_observation['misc']) and at_command_boundary(agent))
 
 
 def legacy_allowed(agent, name):
@@ -20,6 +30,8 @@ def legacy_allowed(agent, name):
         raise ValueError('Unregistered calm policy owner')
     if not jf_config.DECISION1_CALM_POLICY:
         return True
+    if agent.__dict__.get('_haiku_item_transaction', False):
+        return False  # Another bound executor owns inventory, not a policy gap.
     # This also retains the failed shared provider's ownership. A continuation
     # into exploration cannot silently choose a different discretionary policy.
     return not agent.global_logic._calm_policy_manages()
