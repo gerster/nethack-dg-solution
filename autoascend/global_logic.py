@@ -6112,6 +6112,13 @@ class GlobalLogic:
             yield True
             advisor.observe()  # Public observation is Python work, not a paid model choice.
             return
+        if jf_config.DECISION1_MAIN_ARMOR_CHECKPOINT:
+            from .calm_armor_expert import checkpoint
+            review=checkpoint(self)
+            if review.check_condition():
+                yield True
+                review.run()
+                return
         prepared = owner.prepare(self._calm_policy_candidates())
         if prepared is None:
             yield False

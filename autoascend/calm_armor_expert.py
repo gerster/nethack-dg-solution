@@ -117,11 +117,12 @@ def candidates(logic):
 
 
 def checkpoint_request(logic):
-    """First calm admitted preparation review on a public Sokoban floor."""
+    """First calm admitted preparation review on an enabled public floor."""
     from .level import Level
-    if (not jf_config.DECISION1_SOKO_ARMOR_CHECKPOINT
-            or logic.agent.current_level().dungeon_number != Level.SOKOBAN):
-        return None
+    branch=logic.agent.current_level().dungeon_number
+    enabled=((jf_config.DECISION1_SOKO_ARMOR_CHECKPOINT and branch==Level.SOKOBAN)
+             or (jf_config.DECISION1_MAIN_ARMOR_CHECKPOINT and branch==Level.DUNGEONS_OF_DOOM))
+    if not enabled:return None
     owner=logic.__dict__.get('_calm_policy')
     floor=tuple(map(int,logic.agent.current_level().key()))
     if (owner is None or owner.active_snapshot is not None
