@@ -64,6 +64,12 @@ def options(logic):
                     recorded_origin_turn=int(born),profile=public_profile,
                     effect='Approach and eat this exact remembered corpse under existing edibility/freshness/path guards. Arrival must confirm it remains present and edible. Travel is not consumption; public age is a record, not hidden native age.'))
                 break  # Same target admitted by multiple legacy hooks is one choice.
+    if c.DECISION1_CALM_FOOD_VALUE:
+        from .calm_food_value import corpse_value, item_value
+        for spec in out:
+            if spec['kind']=='corpse':spec['public_food_value']=corpse_value(spec,a)
+            elif spec['kind']=='staple':spec['public_food_value']=item_value(a.inventory.items_below_me[spec['index']])
+            else:spec['public_food_value']=item_value(next(i for i in a.inventory.items if a.inventory.items.get_letter(i)==spec['ref']))
     return out
 
 
