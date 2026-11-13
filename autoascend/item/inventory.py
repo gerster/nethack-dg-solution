@@ -20,7 +20,7 @@ from autoascend.item import ItemManager, Item, ContainerContent, check_if_trigge
 from autoascend.item.inventory_items import InventoryItems
 from autoascend.item.item_manager import TruncatedItemText
 from autoascend.strategy import Strategy
-from autoascend.calm_ownership import migrated
+from autoascend.calm_ownership import migrated, legacy_allowed
 
 
 
@@ -1955,13 +1955,29 @@ class Inventory:
 
     @utils.debug_log('inventory.wear_best_stuff')
     @Strategy.wrap
-    def wear_best_stuff(self):
+    def wear_best_stuff(self, *, _target_ref=None):
+        from ..known_item_actions import references, reserve_restoration
+        from .references import ItemReference
+        if _target_ref is None and not legacy_allowed(self.agent,'wear_best_stuff'):
+            yield False
+        target_binding = None
+        if _target_ref is not None:
+            target = references(self.agent).get(_target_ref)
+            if target is None or not target.is_armor() or target.equipped:
+                yield False
+            target_binding = ItemReference.capture(_target_ref,target)
         yielded = False
         while 1:
             candidates = self.items
+            if target_binding is not None:
+                target = target_binding.resolve(references(self.agent).get)
+                if target is None or target.equipped:break
+                # Compare every offered target with the currently worn set,
+                # without ranking it against another unworn candidate.
+                candidates = [target]+[i for i in self.items if i.is_armor() and i.equipped]
             if jf_config.ITEM_ID_PERSISTENT_PLANS:
                 from ..item_id_equipment_intent import defer_auto_wear
-                candidates = [item for item in self.items
+                candidates = [item for item in candidates
                               if not defer_auto_wear(self.agent, item)]
             best_armorset = self.get_best_armorset(candidates)
 
@@ -1974,7 +1990,7 @@ class Inventory:
                     continue
                 # HAIKU_ITEMS: a piece Haiku chose stays on (its own swaps go through haiku_items)
                 worn = getattr(self.items, name)
-                if worn is not None and haiku_key(worn) in getattr(self.agent, '_haiku_worn', ()):
+                if _target_ref is None and worn is not None and haiku_key(worn) in getattr(self.agent, '_haiku_worn', ()):
                     continue
                 additional_cond = True
                 if slot == O.ARM_SHIELD:
@@ -1994,12 +2010,15 @@ class Inventory:
                         yielded = True
                         yield True
                     if (slot == O.ARM_SHIRT or slot == O.ARM_SUIT) and self.items.cloak is not None:
+                        reserve_restoration(self.agent.global_logic,self.items.cloak)
                         self.takeoff(self.items.cloak)
                         break
                     if slot == O.ARM_SHIRT and self.items.suit is not None:
+                        reserve_restoration(self.agent.global_logic,self.items.suit)
                         self.takeoff(self.items.suit)
                         break
                     if getattr(self.items, name) is not None:
+                        reserve_restoration(self.agent.global_logic,getattr(self.items,name))
                         self.takeoff(getattr(self.items, name))
                         break
                     assert best_armorset[slot] is not None

@@ -2271,6 +2271,8 @@ class HaikuItems:
                                 continue
                             outer_let = a.inventory.items.get_letter(outer)
                             outer_ref = ItemReference.capture(outer_let, outer)
+                            from .known_item_actions import reserve_restoration
+                            reserve_restoration(a.global_logic,outer)
                             if not a.inventory.takeoff(outer):
                                 equipment_blocker = a.message
                                 ok = False
@@ -2292,6 +2294,8 @@ class HaikuItems:
                                 old = next((i for i in a.inventory.items if i.is_armor() and i.equipped and
                                             getattr(i.objs[0], 'sub', None) == sub), None)
                                 if old is not None:
+                                    from .known_item_actions import reserve_restoration
+                                    reserve_restoration(a.global_logic,old)
                                     ok = a.inventory.takeoff(old)
                                     if ok is False:
                                         equipment_blocker = a.message
@@ -2306,7 +2310,10 @@ class HaikuItems:
                                     ok = a.inventory.wear(item)
                     finally:
                         # Restore inner to outer even if the requested action panicked.
-                        for outer_ref in reversed(outer_letters):
+                        # The shared architecture has durable restoration.
+                        # Do not issue dressing commands while an emergency is
+                        # unwinding, or restore a cloak ahead of a missing suit.
+                        for outer_ref in ([] if jf_config.DECISION1_CALM_POLICY else reversed(outer_letters)):
                             a.inventory.items.update(force=True)
                             outer = outer_ref.resolve(self._peek)
                             if outer is not None and not outer.equipped:

@@ -214,6 +214,17 @@ def execute(logic, spec):
                   turn=int(a.blstats.time),scope='Public command/inventory receipt; no hidden intrinsic or goal success inferred.'),sort_keys=True))
 
 
+def reserve_restoration(logic, item):
+    """Reserve exact worn gear before native removal; no policy/command here."""
+    if not jf_config.DECISION1_CALM_POLICY or not item.equipped:return
+    ref = logic.agent.inventory.items.get_letter(item)
+    bound = ItemReference.capture(ref,item)
+    jobs = list(getattr(logic,'_known_armor_restore',[]))
+    if not any(existing==bound for existing,_ in jobs):
+        jobs.append((bound,armor_slot(item)))
+    logic._known_armor_restore = jobs
+
+
 def restoration_context(logic):
     refs = references(logic.agent)
     out, pending = [], []
@@ -249,9 +260,16 @@ def restore(logic):
     if getattr(logic,'_known_restore_token',None)!=token:
         logic._known_restore_token=token
         logic._known_restore_attempted=set()
-    for bound,expected_slot in getattr(logic,'_known_armor_restore',[]):
+    from . import objects as O
+    priority = {O.ARM_SHIRT:0,O.ARM_SUIT:1,O.ARM_CLOAK:2}
+    jobs = sorted(getattr(logic,'_known_armor_restore',[]), key=lambda job:priority.get(job[1],0))
+    for bound,expected_slot in jobs:
         item = bound.resolve(refs.get)
         if item is None or item.equipped:
+            continue
+        if expected_slot in (O.ARM_SHIRT,O.ARM_SUIT) and a.inventory.items.cloak is not None:
+            continue
+        if expected_slot==O.ARM_SHIRT and a.inventory.items.suit is not None:
             continue
         if any(other is not item and other.category==nh.ARMOR_CLASS and other.equipped
                and armor_slot(other)==expected_slot for other in refs.values()):

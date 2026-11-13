@@ -5988,7 +5988,8 @@ class GlobalLogic:
     def _calm_policy_candidates(self):
         from .calm_policy import CandidateSet
         from .calm_trials import candidates as trial_candidates
-        values = trial_candidates(self) + [
+        from .calm_equipment import candidates as equipment_candidates
+        values = equipment_candidates(self) + trial_candidates(self) + [
             ('eat_carried_food', 'Eat an admitted carried meal; preserve existing food safety/reserve guards.',
              self.agent.eat_from_inventory()),
             ('eat_ground_staple', 'Eat an admitted safe staple at the current square.',

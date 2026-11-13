@@ -8,6 +8,7 @@ from functools import wraps
 from . import jf_config
 
 REPLACEMENTS = {
+    'wear_best_stuff': 'calm_equipment exact eligible armor targets; durable restoration remains mandatory',
     'wear_good_rings': 'ItemIDAdvisor known accessories plus calm_trials exact unknown-item choices; mandatory recovery separate',
     'wear_unknown_amulet': 'ItemIDAdvisor: concrete accessory put_on/remove choices; harmful trial recovery remains mandatory',
     'quaff_unknown_potions': 'ItemIDAdvisor known quaff choices plus calm_trials exact unknown-item choices',
