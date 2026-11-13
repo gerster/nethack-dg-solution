@@ -35,6 +35,7 @@ def armor_slot(item):
 
 def safe(logic, *, owned=False):
     a = logic.agent
+    from .soko_inventory import active
     return (jf_config.ITEM_USE and (owned or not getattr(a,'_haiku_item_transaction',False))
             and not a.in_atom_operation and a.last_observation is not None
             and not any(a.last_observation['misc']) and at_command_boundary(a)
@@ -42,7 +43,7 @@ def safe(logic, *, owned=False):
             and not a.character.prop.polymorph and not a.character.prop.blind
             and not a.character.prop.hallu and not int(a.blstats.prop_mask)
             and a.blstats.hitpoints >= .75*a.blstats.max_hitpoints
-            and a.current_level().dungeon_number != Level.SOKOBAN)
+            and (a.current_level().dungeon_number != Level.SOKOBAN or active(a)))
 
 
 def ring_access(logic, ring, *, putting_on):

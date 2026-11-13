@@ -1473,6 +1473,10 @@ class GlobalLogic:
     @utils.debug_log('item_id_advisor')
     @Strategy.wrap
     def item_id_advisor_step(self):
+        from .soko_inventory import active
+        if active(self.agent):
+            yield False
+            return  # The inventory-only interruption owns this consultation.
         from .item_id_advisor import ItemIDAdvisor
         advisor = self.__dict__.get('_item_id_advisor')
         if advisor is None:
@@ -4116,6 +4120,14 @@ class GlobalLogic:
         done when a boulder stands just past its dest, or when both its ends were pushed through, in order, after
         the last hole was plugged. A monster ('I' or seen) just past the boulder: search. True: solved; False:
         acted; True also returns control when preparation is suspended; None: level not recognised."""
+        if jf_config.DECISION1_SOKO_INVENTORY:
+            from .soko_inventory import strategy as inventory_strategy
+            # Synchronous checkpoint: Agent.preempt unwinds/restarts callers.
+            origin = (self.agent.current_level().key(), self.agent.blstats.y, self.agent.blstats.x)
+            if inventory_strategy(self).run(return_condition=True):
+                # Actual displacement invalidates the old stance; hand back
+                # rather than continuing a push from a fabricated position.
+                return origin != (self.agent.current_level().key(), self.agent.blstats.y, self.agent.blstats.x)
         from .bothack_soko_data import DATA
         agent = self.agent
         lv = agent.current_level()
@@ -5996,25 +6008,36 @@ class GlobalLogic:
             values.append(('known_item_'+str(index), json.dumps(spec, sort_keys=True), execute(self, spec)))
         return values
 
-    def _calm_policy_candidates(self):
+    def _calm_policy_candidates(self, inventory_only=False):
         from .calm_policy import CandidateSet
         from .calm_trials import candidates as trial_candidates
         from .calm_equipment import candidates as equipment_candidates
         from .calm_food import candidates as food_candidates
         from .calm_food_acquisition import candidates as acquisition_candidates
-        values = acquisition_candidates(self) + food_candidates(self) + equipment_candidates(self) + trial_candidates(self)
+        meals = food_candidates(self)
+        if inventory_only:
+            # Underfoot/carried use is inventory work; remote corpse travel
+            # must never move the solver's stance on behalf of a model.
+            meals = [c for c in meals if (json.loads(c[1]).get('kind') != 'corpse'
+                     or (json.loads(c[1]).get('y'), json.loads(c[1]).get('x')) ==
+                     (self.agent.blstats.y, self.agent.blstats.x))]
+        values = ([] if inventory_only else acquisition_candidates(self)) + meals + equipment_candidates(self) + trial_candidates(self)
         navigation = self._shared_navigation_owner()
-        if jf_config.DECISION1_CALM_NAVIGATION:
+        if jf_config.DECISION1_CALM_NAVIGATION and not inventory_only:
             values.extend(navigation.candidates())
-        navigation_context = navigation.context()
+        navigation_context = None if inventory_only else navigation.context()
+        def candidate_set(*args, **kwargs):
+            value = CandidateSet(*args, **kwargs)
+            value.inventory_only = inventory_only
+            return value
         advisor = self._shared_item_advisor()
         proposal = advisor.prepare()  # Respect actual timing/seen/cap/backoff; not shadow admission.
         if proposal is None:
             values.extend(self._calm_known_candidates())
-            return CandidateSet(values, public_navigation=navigation_context)
+            return candidate_set(values, public_navigation=navigation_context)
         packet = proposal['packet']
         if packet.get('environment', {}).get('inventory_planning', {}).get('plan') is not None:
-            return CandidateSet(values, public_navigation=navigation_context)  # Owned goals stay on the expert lifecycle.
+            return candidate_set(values, public_navigation=navigation_context)  # Owned goals stay on the expert lifecycle.
         values.extend(self._calm_known_candidates(packet['legal_actions'].values()))
         from .decision1_context.action_or_expert_v1 import build_request
         body, mapping = build_request(packet)
@@ -6028,7 +6051,7 @@ class GlobalLogic:
             values.append(('item_'+option, body['questions']['action']['criteria'][option], strategy))
         context = (body['input'][0]['text'] + '\n' + body['questions']['action']['instructions'] +
                    '\nIn the shared menu, item_ prefixes these inventory option identifiers. Only offered shared criteria can be selected.')
-        return CandidateSet(values, context_text=context, public_navigation=navigation_context,
+        return candidate_set(values, context_text=context, public_navigation=navigation_context,
                             on_continue=lambda: advisor.shadow_continue(proposal))
 
     def _calm_policy_manages(self):
@@ -6053,6 +6076,9 @@ class GlobalLogic:
 
     @Strategy.wrap
     def shared_calm_policy(self):
+        if self.agent.current_level().dungeon_number == Level.SOKOBAN:
+            yield False
+            return  # Separate resumable inventory-only interruption owns this branch.
         if not self._calm_policy_manages():
             yield False
         from .calm_policy import CalmPolicy

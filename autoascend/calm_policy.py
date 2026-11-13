@@ -67,10 +67,11 @@ class CalmPolicy:
 
     def boundary_ready(self):
         a = self.agent
+        from .soko_inventory import active
         return (not a.in_atom_operation and a.last_observation is not None
                 and not any(a.last_observation['misc']) and at_command_boundary(a)
                 and not getattr(a, '_haiku_item_transaction', False)
-                and a.current_level().dungeon_number != Level.SOKOBAN
+                and (a.current_level().dungeon_number != Level.SOKOBAN or active(a))
                 and not a.character.prop.blind and not a.character.prop.polymorph
                 and not a.character.prop.hallu and int(a.blstats.prop_mask) == 0
                 and not a.hostile_near(5)
@@ -108,7 +109,11 @@ class CalmPolicy:
             packet['navigation'] = candidates.public_navigation
         if getattr(candidates, 'context_text', None):
             packet['inventory_context'] = candidates.context_text
+        if getattr(candidates, 'inventory_only', False):
+            packet['authority'] = 'Inventory preparation only; resume the suspended native Sokoban solver. No movement, puzzle, exploration or combat authority.'
         packet['candidates']['continue_milestone'] = (
+            'Resume the native Sokoban solver without an inventory command or new navigation objective.'
+            if getattr(candidates, 'inventory_only', False) else
             'Continue native local exploration on the shared destination floor; preserve its progression objective, no inventory command.'
             if packet.get('navigation', {}).get('floor_objective') is not None else
             'Return control to existing public navigation/milestone executor; no inventory command.')

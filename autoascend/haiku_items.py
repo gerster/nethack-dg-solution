@@ -1245,7 +1245,8 @@ class HaikuItems:
         if jf_config.HAIKU_HUNGER_PLANNING and (int(bl.hunger_state) >= 5 or input_pending):
             return False
         # (2026-10-11) never in Sokoban: a Haiku turn mid-puzzle resets the solver's plan (disc149: Sokoban top 40 -> 30)
-        if a.current_level().dungeon_number == 4:   # Level.SOKOBAN
+        from .soko_inventory import active as soko_inventory_active
+        if a.current_level().dungeon_number == 4 and not soko_inventory_active(a):
             return False
         # Eligibility must not call get_visible_monsters(): it invokes bfs(), which
         # writes shared routing caches even when this strategy never claims a turn.
