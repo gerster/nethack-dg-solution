@@ -5920,6 +5920,28 @@ class GlobalLogic:
             self._calm_policy.failed = True
             self.agent.log('CALM_POLICY failure inventory_expert_refused_no_retry')
 
+    @Strategy.wrap
+    def restore_known_preparation_equipment(self):
+        if not jf_config.DECISION1_CALM_POLICY:
+            yield False
+        from .known_item_actions import restore
+        strategy = restore(self).repeat()
+        if not strategy.check_condition():
+            yield False
+        yield True
+        strategy.run()
+
+    def _calm_known_candidates(self, canonical_actions=()):
+        from .known_item_actions import proposals, execute
+        values = []
+        for index, spec in enumerate(proposals(self)):
+            if spec['kind'] in ('read', 'quaff') and any(
+                    p.get('action') == spec['kind'] and p.get('letter') == spec['ref']
+                    for p in canonical_actions):
+                continue  # The canonical broker already supplies this exact action.
+            values.append(('known_item_'+str(index), json.dumps(spec, sort_keys=True), execute(self, spec)))
+        return values
+
     def _calm_policy_candidates(self):
         from .calm_policy import CandidateSet
         values = [
@@ -5929,10 +5951,6 @@ class GlobalLogic:
              self.agent.eat_staple_from_ground()),
             ('buy_food', 'Use existing safe food purchase/trade route, affordability and ownership checks.',
              self.agent.inventory.buy_food()),
-            # This remaining legacy skill has not yet been decomposed. Keep it
-            # explicit until its own item choices have migration coverage.
-            ('known_item_preparation', 'Legacy admitted known-item skill; its internal item ranking is not yet migrated.',
-             self.calm_items()),
         ]
         navigation = self._shared_navigation_owner()
         if jf_config.DECISION1_CALM_NAVIGATION:
@@ -5941,10 +5959,12 @@ class GlobalLogic:
         advisor = self._shared_item_advisor()
         proposal = advisor.prepare()  # Respect actual timing/seen/cap/backoff; not shadow admission.
         if proposal is None:
+            values.extend(self._calm_known_candidates())
             return CandidateSet(values, public_navigation=navigation_context)
         packet = proposal['packet']
         if packet.get('environment', {}).get('inventory_planning', {}).get('plan') is not None:
             return CandidateSet(values, public_navigation=navigation_context)  # Owned goals stay on the expert lifecycle.
+        values.extend(self._calm_known_candidates(packet['legal_actions'].values()))
         from .decision1_context.action_or_expert_v1 import build_request
         body, mapping = build_request(packet)
         for option, choice in mapping.items():
@@ -6178,7 +6198,7 @@ class GlobalLogic:
                 self.item_id_advisor_step().condition(lambda: not self._shared_provider_failed() and not self._calm_policy_manages() and (jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE)).every(1 if jf_config.ITEM_ID_ASSET_IDENTIFY is True else 10,
                     unless=self.inventory_followup_pending),
                 self.haiku_items_step().condition(lambda: jf_config.HAIKU_ITEMS).every(10),
-                self.calm_items().condition(lambda: not self._calm_policy_manages()).every(10),
+                self.calm_items().condition(lambda: not jf_config.DECISION1_CALM_POLICY).every(10),
                 self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),
                 # (2026-10-09) READ_EVERYWHERE: scroll reading lived only in exploration/tour, never the dive -- disc96
                 # ground truth: unread identify in 35/132 games, enchant armor 26, remove curse 26 at the end
@@ -6223,6 +6243,7 @@ class GlobalLogic:
                 # 2. disc36: 5 of 6 AC-10 deaths carried unworn armour (an incubus' 'Take off your ...' on Sokoban's top
                 # level, mhitu.c mayberem); wear_best_stuff only ran inside exploration's gather_items, never in the
                 # solver or a fight.
+                self.restore_known_preparation_equipment(),
                 self.assessed_inventory_work(),
                 self.excal_seek().every(50),
                 self.agent.buy_protection(),

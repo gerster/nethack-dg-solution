@@ -96,6 +96,9 @@ class CalmPolicy:
                                  for i in a.inventory.items],
                       candidates={k:v[0] for k,v in available.items()},
                       last_result=self.last_result)
+        if hasattr(self.logic, '_known_armor_restore'):
+            from .known_item_actions import restoration_context
+            packet['equipment_recovery'] = restoration_context(self.logic)
         if getattr(candidates, 'public_navigation', None) is not None:
             packet['navigation'] = candidates.public_navigation
         if getattr(candidates, 'context_text', None):
@@ -127,8 +130,17 @@ class CalmPolicy:
             value = self.transport(body)
         except Exception as error:
             self.failed = True
-            self.agent.log('CALM_POLICY failure '+json.dumps(dict(status='transport_refused_no_retry',
-                                                                  error_type=type(error).__name__)))
+            failure = dict(status='transport_refused_no_retry', error_type=type(error).__name__)
+            metadata = getattr(error, 'metadata', None)
+            if isinstance(metadata, dict):
+                # Provider status only: never arbitrary exception text, headers,
+                # URLs, response bodies or credential-loader output.
+                if type(metadata.get('http_status')) is int:
+                    failure['http_status'] = metadata['http_status']
+                if metadata.get('status') in ('http_error', 'transport_failure',
+                        'credential_unavailable', 'invalid_request', 'invalid_response', 'invalid_usage'):
+                    failure['provider_status'] = metadata['status']
+            self.agent.log('CALM_POLICY failure '+json.dumps(failure))
             raise
         self.agent.log('CALM_POLICY usage '+json.dumps(dict(actual_api_call=True, model='gemini-decision-1',
                               usage=value.get('usage'), actual_invoice='UNKNOWN'), sort_keys=True))
