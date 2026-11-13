@@ -9,6 +9,7 @@ from .strategy import Strategy
 from .calm_ownership import recovery_ready
 from .known_item_actions import references
 from .item.references import ItemReference
+from . import jf_config
 
 
 def options(logic):
@@ -32,6 +33,9 @@ def options(logic):
                    'Compare whole-loadout AC, properties, MC and uncertainty with other offered choices. '
                    'Unknown BUC/enchantment is not safety or guaranteed benefit. Layer changes cost turns. '
                    'Temporarily removed gear remains a mandatory recovery obligation; another worn item can supersede it.'))
+        if jf_config.DECISION1_CALM_ARMOR_VALUE:
+            from .item_id_armor_context import transition
+            out[-1]['public_effect'] = transition(a, item, incumbent, ref=ref)
     return out
 
 
