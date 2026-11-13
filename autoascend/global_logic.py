@@ -23,6 +23,7 @@ from .item.enchantment import armor_enchantment_targets
 from .item.item_priority_base import ItemPriorityBase
 from .level import Level
 from .strategy import Strategy
+from .calm_ownership import migrated
 
 
 class ItemPriority(ItemPriorityBase):
@@ -1669,6 +1670,7 @@ class GlobalLogic:
 
     @utils.debug_log('regen_ring_manage')
     @Strategy.wrap
+    @migrated('regen_ring_manage')
     def regen_ring_manage(self):
         """(2026-10-09, David: 'a whole separate strategy for regeneration ... taking it off and putting it on before
         battles') REGEN_RING: a known ring of regeneration heals 1 HP every turn (allmain.c) but costs 1 nutrition every
@@ -2521,6 +2523,7 @@ class GlobalLogic:
 
     @utils.debug_log('read_unknown_scrolls')
     @Strategy.wrap
+    @migrated('read_unknown_scrolls')
     def read_unknown_scrolls(self):
         """(ours) JF_READ_SCROLLS: read-test an unidentified scroll when it is safe. objects.c odds: identify 18%,
         enchant weapon 8%, enchant armor 7% (AC), remove curse 6.5%, teleport 5.5%, mapping 4.5% vs destroy armor

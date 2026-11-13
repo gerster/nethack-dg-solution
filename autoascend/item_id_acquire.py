@@ -53,7 +53,7 @@ def execute(a, plan, executor):
         from .item_id_plan_contract import record_progress
         record_progress(a, plan, stage, **kw)
     receipt('acquire_start', target_before=before, gold_before=gold)
-    purchase = a.inventory.buy_identify()
+    purchase = a.inventory._execute_identify_purchase()
     if not purchase.check_condition():
         return False
     purchase.run()

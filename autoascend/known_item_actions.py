@@ -45,6 +45,24 @@ def safe(logic, *, owned=False):
             and a.current_level().dungeon_number != Level.SOKOBAN)
 
 
+def ring_access(logic, ring, *, putting_on):
+    """Public hand/slot constraints, do_wear.c:1901-1959,2331-2341."""
+    a = logic.agent
+    gloves = getattr(a.inventory.items, 'gloves', None)
+    if gloves is not None and gloves.status == Item.CURSED:
+        return False
+    worn = [i for i in a.inventory.items if i.category == nh.RING_CLASS and i.equipped]
+    if putting_on and (len(worn) >= 2 or getattr(logic, '_ring_access_blocked', lambda i: False)(ring)):
+        return False
+    main = a.inventory.items.main_hand
+    if main is not None and main.status == Item.CURSED:
+        if bool(getattr(main.objs[0], 'bi', False)):
+            return False
+        if (putting_on and any('left' in i.text for i in worn)) or (not putting_on and 'right' in ring.text):
+            return False
+    return True
+
+
 def proposals(logic):
     if not safe(logic):
         return []
@@ -64,6 +82,18 @@ def proposals(logic):
                 return
         out.append(dict(kind=kind,ref=ref,item_text=item.text,count=int(item.count),known_type=item.object.name,
                         binding=token,effect=effect,**extra))
+    if jf_config.REGEN_RING:
+        for i in logic._known(nh.RING_CLASS, ('regeneration',)):
+            # Do not turn an unknown-BUC ring into a potentially stuck food drain.
+            if i.status not in (Item.UNCURSED, Item.BLESSED) or not ring_access(logic, i, putting_on=not i.equipped):
+                continue
+            add('remove' if i.equipped else 'put_on', i,
+                'Regeneration provides at least 1 HP recovery per game turn while injured. '
+                'A worn regeneration ring adds 1 nutrition drain on odd turns, plus ordinary ring drain '
+                '1 per 20 turns. Benefit ends at full HP, drain continues; compare HP, carried food '
+                'and future threats. No Python HP threshold chooses this action. '
+                'Removal stops this ring source, not other possible regeneration sources.',
+                expected_worn=not i.equipped)
     wep = a.inventory.items.main_hand
     for i in logic._known(nh.SCROLL_CLASS,('enchant weapon',)):
         if wep is not None and wep.is_weapon() and (wep.modifier is None or wep.modifier<=5):
@@ -112,6 +142,7 @@ def execute(logic, spec):
     prior = getattr(a,'_haiku_item_transaction',False)
     a._haiku_item_transaction = True
     status = 'not_executed'
+    equipment_receipt = None
     if pieces:
         logic._known_armor_restore = [(bound,armor_slot(refs[ref])) for ref,bound in pieces.items()]
     try:
@@ -144,19 +175,42 @@ def execute(logic, spec):
                 if 'What do you want to read?' in (a.single_message or a.message):a.type_text(letter)
                 else:a.step(A.Command.ESC)
         elif spec['kind']=='quaff':a.inventory.quaff(item)
+        elif spec['kind'] in ('put_on', 'remove'):
+            putting_on = spec['kind'] == 'put_on'
+            if not ring_access(logic, item, putting_on=putting_on):
+                status = 'ring_access_changed_no_input'
+                return
+            letter = a.inventory.items.get_letter(item)
+            worn = [i for i in a.inventory.items if i.category == nh.RING_CLASS and i.equipped]
+            main = a.inventory.items.main_hand
+            def ring_selection():
+                prompt = 'What do you want to put on?' if putting_on else 'What do you want to remove?'
+                if prompt not in (a.single_message or ''):
+                    return
+                yield letter
+                if putting_on and 'Which ring-finger' in (a.single_message or ''):
+                    welded = main is not None and main.status == Item.CURSED
+                    yield 'l' if welded or any('right' in i.text for i in worn) else 'r'
+            with a.atom_operation():
+                a.step(A.Command.PUTON if putting_on else A.Command.REMOVE, ring_selection())
         else:
             a.zap(item,'.')
             if 'You speed up.' in (a.message or '') or 'quickness feels more natural' in (a.message or ''):
                 a._fast_intrinsic = True
         status = 'native_executor_returned_not_utility_proof'
         a.inventory.items.update(force=True)
+        if spec['kind'] in ('put_on', 'remove'):
+            current = scroll_binding.resolve(lambda address: references(a).get(address))
+            equipment_receipt = dict(expected_worn=spec['expected_worn'],
+                observed_equipped=None if current is None else bool(current.equipped),
+                postcondition_verified=current is not None and bool(current.equipped)==spec['expected_worn'])
     except BaseException:
         status = 'interrupted_native_execution'
         raise
     finally:
         a._haiku_item_transaction = prior
         record_bot_receipt(a,'shared known-item '+spec['known_type'],before,a.message or '')
-        a.log('CALM_KNOWN receipt '+json.dumps(dict(choice=spec,status=status,message=a.message,
+        a.log('CALM_KNOWN receipt '+json.dumps(dict(choice=spec,status=status,equipment=equipment_receipt,message=a.message,
                   turn=int(a.blstats.time),scope='Public command/inventory receipt; no hidden intrinsic or goal success inferred.'),sort_keys=True))
 
 

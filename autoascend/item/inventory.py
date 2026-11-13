@@ -20,6 +20,7 @@ from autoascend.item import ItemManager, Item, ContainerContent, check_if_trigge
 from autoascend.item.inventory_items import InventoryItems
 from autoascend.item.item_manager import TruncatedItemText
 from autoascend.strategy import Strategy
+from autoascend.calm_ownership import migrated
 
 
 
@@ -2789,6 +2790,7 @@ class Inventory:
 
     @utils.debug_log('inventory.inspect_shop_prices')
     @Strategy.wrap
+    @migrated('inspect_shop_prices')
     def inspect_shop_prices(self):
         candidates = self.item_id_shop_quote_candidates()
         if not candidates:
@@ -2863,7 +2865,14 @@ class Inventory:
 
     @utils.debug_log('inventory.buy_identify')
     @Strategy.wrap
+    @migrated('buy_identify')
     def buy_identify(self):
+        yield from self._execute_identify_purchase().strategy()
+
+    @Strategy.wrap
+    def _execute_identify_purchase(self):
+        # Native executor, also called by a freshly bound advisor purchase.
+        # Autonomous admission stays in buy_identify above.
         offer = self._identify_purchase_offer()
         if offer is None:
             yield False
