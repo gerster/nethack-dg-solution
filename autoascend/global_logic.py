@@ -6026,6 +6026,9 @@ class GlobalLogic:
                      or (json.loads(c[1]).get('y'), json.loads(c[1]).get('x')) ==
                      (self.agent.blstats.y, self.agent.blstats.x))]
         values = ([] if inventory_only else acquisition_candidates(self)) + meals + equipment_candidates(self) + trial_candidates(self)
+        if jf_config.DECISION1_SHARED_ARMOR_EXPERT:
+            from .calm_armor_expert import candidates as armor_expert_candidates
+            values.extend(armor_expert_candidates(self))
         navigation = self._shared_navigation_owner()
         if jf_config.DECISION1_CALM_NAVIGATION and not inventory_only:
             values.extend(navigation.candidates())

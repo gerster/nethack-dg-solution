@@ -972,6 +972,7 @@ SUSTENANCE_PLAN = False  # experimental persistent urgent-food acquisition and c
 
 # Staged shared Decision1 calm intent selector; native/full-game qualification required.
 DECISION1_FOOD_DISCOVERY = False  # one fresh arbitration for newly admitted underfoot food
+DECISION1_SHARED_ARMOR_EXPERT = False  # exact ordinary-armor review, separate canonical authority
 DECISION1_CALM_POLICY = False
 DECISION1_CALM_NAVIGATION = False  # model-selected public stair goals; separate causal ablation
 DECISION1_CALM_FOOD_VALUE = False  # source-grounded public value/time descriptors only
