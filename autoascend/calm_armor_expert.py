@@ -88,6 +88,7 @@ def execute(logic, request):
     owner.__dict__.setdefault('armor_expert_reviewed',set()).add(request['review_key'])
     a=logic.agent
     transport=logic.__dict__.get('_armor_expert_transport') or ArmorExpertTransport()
+    a.log('CALM_ARMOR_EXPERT request '+json.dumps(request,sort_keys=True))
     try:
         result=transport(request)
         a.log('ITEM_ID usage '+json.dumps(dict(result.get('metadata',{}),transport='shared_armor_expert'),sort_keys=True))
@@ -103,7 +104,7 @@ def execute(logic, request):
         a.log('CALM_ARMOR_EXPERT receipt '+json.dumps(dict(status='stale_no_action',review_key=request['review_key'])))
         return
     choice=decision['choice']
-    a.log('CALM_ARMOR_EXPERT receipt '+json.dumps(dict(status='fresh_review_returned',choice=choice,review_key=request['review_key'],snapshot_id=request['snapshot_id'])))
+    a.log('CALM_ARMOR_EXPERT receipt '+json.dumps(dict(status='fresh_review_returned',choice=choice,reason=decision['reason'],review_key=request['review_key'],snapshot_id=request['snapshot_id'])))
     if choice!='continue':
         from .calm_equipment import execute as wear
         wear(logic,request['public']['choices'][choice]).run()
