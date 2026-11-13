@@ -1400,6 +1400,15 @@ class GlobalLogic:
                  if w.object.name == 'striking' or (w.object.name == 'cold' and cold_ok) or self._ray_safe(dy, dx)]
         if not wands or agent.current_level().shop[bl.y, bl.x]:
             yield False
+        # Healing/escape/speed above retain priority. Only defer an offensive
+        # zap that would invalidate the already working emergency hold.
+        from .combat.fight_heur import preserve_critical_elbereth
+        if preserve_critical_elbereth(agent):
+            if getattr(self, '_iu_elbereth_notice', None)!=bl.time:
+                self._iu_elbereth_notice=bl.time
+                agent.log('ITEMUSE deferred offensive wand: intact Elbereth at critical HP')
+            yield False
+            return
         yield True
         self._iu_turn = bl.time
         w = wands[0]
