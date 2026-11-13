@@ -2467,6 +2467,28 @@ class GlobalLogic:
         agent.log(f'SOKO nav: {why} from {level.key()}')
         agent.move(direction)
 
+    @Strategy.wrap
+    def finish_sokoban_overshot_stair(self):
+        """Finish the selected upward correction before distant combat reroutes it.
+
+        do.c:1095-1137 requires actual upstairs. No safe destination, monster
+        exclusion on the next floor, or escape is assumed.
+        Outer emergency/healing layers still preempt this one native command.
+        """
+        from .calm_milestones import seeking, pending_inventory
+        a = self.agent
+        level = a.current_level()
+        if (not jf_config.SOKO_NAV_UNKNOWN_OVERSHOT or not seeking(self)
+                or self.oracle_level is not None
+                or level.dungeon_number != Level.DUNGEONS_OF_DOOM or level.level_number <= 10
+                or a.character.prop.blind or a.character.prop.hallu
+                or level.objects[a.blstats.y, a.blstats.x] not in G.STAIR_UP
+                or a._mobile_hostile_adjacent(radius=2) or pending_inventory(self)
+                or not self.go_to_sokoban().check_condition()):
+            yield False
+        yield True
+        self.go_to_sokoban().run()
+
     @utils.debug_log('climb_out_of_mines')
     @Strategy.wrap
     def climb_out_of_mines(self):
@@ -6343,6 +6365,7 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.agent.fight2(),
             ])
+            .preempt(self.agent, [self.finish_sokoban_overshot_stair()])
             .preempt(self.agent, [
                 # Public admission allows only passive eyes; outer emergency,
                 # food, prayer and equipment recoveries retain their priorities.

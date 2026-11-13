@@ -29,8 +29,15 @@ def local_exploration(logic):
                     not logic._calm_policy.boundary_ready() or
                     (jf_config.DECISION1_FOOD_DISCOVERY and
                      logic._calm_policy.pending_food_discovery()))
-    strategy = (logic.tour_strategy() if route_search else
-                Strategy(lambda: a.exploration.explore1().strategy()))
+    if (route_search and jf_config.SOKO_NAV_UNKNOWN_OVERSHOT
+            and logic.go_to_sokoban().check_condition()):
+        # A selected native search continues its admitted route rather than
+        # first running the generic tour's exploration/altar/fountain work.
+        # Route legality, XP, recovery and outer emergency guards still apply.
+        strategy = logic.go_to_sokoban().repeat()
+    else:
+        strategy = (logic.tour_strategy() if route_search else
+                    Strategy(lambda: a.exploration.explore1().strategy()))
     strategy.until(a, stop).run()
     a.log('CALM_PROGRESSION receipt '+json.dumps(dict(
         kind='bounded_sokoban_search' if route_search else 'bounded_local_exploration', before_turn=before,
