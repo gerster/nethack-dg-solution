@@ -3051,7 +3051,8 @@ class Agent:
                            'level': list(map(int, self.current_level().key())),
                            'position': [int(from_y), int(from_x)],
                            'condition': int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]),
-                           'target_glyph': int(self.glyphs[expected_y, expected_x])}
+                           'target_glyph': int(self.glyphs[expected_y, expected_x]),
+                           'teleportitis': bool(self.character.teleportitis)}
             self.direction(dir)
 
             # hack.c:1227-1233: climbing consumes movement without displacement,
@@ -3079,6 +3080,20 @@ class Agent:
                 return False
 
             if self.blstats.y != expected_y or self.blstats.x != expected_x:
+                import json
+                from .movement_admission import public_involuntary_displacement
+                from .command_protocol import at_command_boundary
+                displaced_after = dict(t=int(self.blstats.time),
+                    level=list(map(int,self.current_level().key())),
+                    position=[int(self.blstats.y),int(self.blstats.x)],
+                    condition=int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]))
+                if public_involuntary_displacement(move_before, displaced_after,
+                        not any(self.last_observation['misc']) and at_command_boundary(self)):
+                    self._public_displacement_epoch = getattr(self,'_public_displacement_epoch',0)+1
+                    self.log('MOVE known-teleportitis distant displacement '+json.dumps(dict(
+                        before=move_before,after=displaced_after,expected=[int(expected_y),int(expected_x)],
+                        limits='Public displacement; hidden cause unproven. Replan from actual position.'),sort_keys=True))
+                    return False
                 # the map thought this was a doorless doorway, but the door is intact: remember it as a
                 # door so BFS stops planning diagonal steps through it (a b5 dive looped on this)
                 if 'diagonally out of an intact doorway' in self.message:

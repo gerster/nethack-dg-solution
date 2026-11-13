@@ -143,9 +143,15 @@ class CalmNavigation:
                       position=[int(a.blstats.y), int(a.blstats.x)], turn=int(a.blstats.time))
         y, x = goal['target']
         if (int(a.blstats.y), int(a.blstats.x)) != (y, x):
+            displacement_epoch = getattr(a,'_public_displacement_epoch',0)
             steps = a.step_count
             a.go_to(y, x, max_steps=1)
             status = 'approach_operation' if a.step_count > steps else 'blocked_no_input'
+            if getattr(a,'_public_displacement_epoch',0) != displacement_epoch:
+                status = 'unexpected_public_displacement'
+                self.goal = None
+                self.logic._calm_policy.executor_status = 'deferred_public_displacement'
+                self.logic._calm_policy.last_turn = int(a.blstats.time)-10
             if (status == 'approach_operation'
                     and list(map(int, a.current_level().key())) == before['level']
                     and [int(a.blstats.y), int(a.blstats.x)] == before['position']):
