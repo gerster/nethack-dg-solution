@@ -8,6 +8,7 @@ import hashlib
 import json
 from .command_protocol import at_command_boundary
 from .level import Level
+from . import jf_config
 from .decision1_transport import Decision1Transport
 
 RULES = '''Choose one offered calm intent to improve survival and preparation for
@@ -146,7 +147,18 @@ class CalmPolicy:
             raise ValueError('Shared choice capacity exceeded; no action filtered')
         self.agent.log('CALM_POLICY request '+json.dumps(dict(snapshot=digest, packet=packet), sort_keys=True))
         try:
-            value = self.transport(body)
+            if (jf_config.DECISION1_OBJECTIVE_SELECTOR
+                    and getattr(rebuild(), 'continue_strategy', None) is not None):
+                from .calm_objectives import choose
+                def still_fresh():
+                    current = self.prepare(rebuild())
+                    return current is not None and current[0] == packet
+                value = choose(packet, body, RULES, self.transport, still_fresh, self.agent.log)
+                if value.get('objective_stale'):
+                    self.agent.log('CALM_POLICY receipt '+json.dumps(dict(status='stale_objective_no_input')))
+                    return
+            else:
+                value = self.transport(body)
         except Exception as error:
             self.failed = True
             failure = dict(status='transport_refused_after_bounded_attempts', error_type=type(error).__name__)
@@ -163,7 +175,8 @@ class CalmPolicy:
                     failure['provider_status'] = metadata['status']
             self.agent.log('CALM_POLICY failure '+json.dumps(failure))
             raise
-        self.agent.log('CALM_POLICY usage '+json.dumps(dict(actual_api_call=True, model='gemini-decision-1',
+        if 'objective' not in value:
+            self.agent.log('CALM_POLICY usage '+json.dumps(dict(actual_api_call=True, model='gemini-decision-1',
                               usage=value.get('usage'), http_attempts=(self.transport.last_attempts if isinstance(self.transport, Decision1Transport) else None), actual_invoice='UNKNOWN'), sort_keys=True))
         answers = value.get('answers')
         if (not isinstance(answers, dict) or set(answers) != {'intent'}
@@ -209,4 +222,6 @@ class CalmPolicy:
             self.last_result = dict(choice=choice, status=self.executor_status or 'executor_returned', admitted=bool(acted),
                                     turn=int(self.agent.blstats.time), step=int(self.agent.step_count),
                                     message=self.agent.message)
+        if 'objective' in value:
+            self.last_result['selected_objective'] = value['objective']
         self.agent.log('CALM_POLICY receipt '+json.dumps(self.last_result, sort_keys=True))
