@@ -1472,9 +1472,9 @@ class GlobalLogic:
 
     @utils.debug_log('item_id_advisor')
     @Strategy.wrap
-    def item_id_advisor_step(self):
+    def item_id_advisor_step(self, _owned_soko=False):
         from .soko_inventory import active
-        if active(self.agent):
+        if (active(self.agent) and not _owned_soko) or (_owned_soko and not active(self.agent)):
             yield False
             return  # The inventory-only interruption owns this consultation.
         from .item_id_advisor import ItemIDAdvisor

@@ -26,18 +26,29 @@ def strategy(logic):
     a = logic.agent
     if (not jf_config.DECISION1_SOKO_INVENTORY or not jf_config.DECISION1_CALM_POLICY
             or a.current_level().dungeon_number != Level.SOKOBAN
-            or getattr(a, '_soko_inventory_scope', False)
-            or logic.inventory_followup_pending()):
+            or getattr(a, '_soko_inventory_scope', False)):
         yield False
         return
     advisor = logic.__dict__.get('_item_id_advisor')
-    if advisor is not None and advisor.planning_memory.plan is not None:
-        yield False
-        return  # Never steal an existing expert's persistent item objective.
     from .calm_policy import CalmPolicy
     if '_calm_policy' not in logic.__dict__:
         logic._calm_policy = CalmPolicy(logic)
     owner = logic._calm_policy
+    if advisor is not None and (logic.inventory_followup_pending()
+                                or advisor.planning_memory.plan is not None):
+        # Resume the existing broker lifecycle, including observation, exact
+        # rebind, cadence/backoff and stronger-expert routing. A new shared
+        # choice must not replace or strand the pending inventory objective.
+        with scope(a):
+            continuation = logic.item_id_advisor_step(_owned_soko=True)
+            admitted = owner.ready() and continuation.check_condition()
+        if not admitted:
+            yield False
+            return
+        yield True
+        with scope(a):
+            continuation.run(return_condition=True)
+        return
     with scope(a):
         prepared = owner.prepare(logic._calm_policy_candidates(inventory_only=True)) if owner.ready() else None
     if prepared is None:
