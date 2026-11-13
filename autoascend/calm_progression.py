@@ -12,7 +12,12 @@ def local_exploration(logic):
     yield True
     # Keep the current floor owned during selector cadence gaps as well as
     # during this bounded call. Explicit release restores legacy routing.
-    logic._shared_navigation_owner()._own_floor()
+    from .calm_milestones import seeking
+    route_search = seeking(logic)
+    if route_search:
+        logic._shared_navigation_owner().floor_objective = None
+    else:
+        logic._shared_navigation_owner()._own_floor()
     start = a.step_count
     origin = tuple(a.current_level().key())
     before = int(a.blstats.time)
@@ -21,9 +26,11 @@ def local_exploration(logic):
     stop = lambda: (a.step_count - start >= 12 or
                     tuple(a.current_level().key()) != origin or
                     not logic._calm_policy.boundary_ready())
-    Strategy(lambda: a.exploration.explore1().strategy()).until(a, stop).run()
+    strategy = (logic.tour_strategy() if route_search else
+                Strategy(lambda: a.exploration.explore1().strategy()))
+    strategy.until(a, stop).run()
     a.log('CALM_PROGRESSION receipt '+json.dumps(dict(
-        kind='bounded_local_exploration', before_turn=before,
+        kind='bounded_sokoban_search' if route_search else 'bounded_local_exploration', before_turn=before,
         after_turn=int(a.blstats.time), native_inputs=a.step_count-start,
         origin=list(map(int,origin)), after_level=list(map(int,a.current_level().key())),
         limits='Native command boundaries can complete multi-input operations; no food or exploration-success claim.'),sort_keys=True))

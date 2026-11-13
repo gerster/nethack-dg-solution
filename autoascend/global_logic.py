@@ -5644,6 +5644,10 @@ class GlobalLogic:
             self._noop_done = True
             self.agent.search()
         while 1:
+            if jf_config.DECISION1_SOKO_SEARCH_GOAL:
+                from .calm_milestones import finish_changed_search
+                if finish_changed_search(self):
+                    return  # Return to arbitration before dispatching another native milestone.
             explore_stairs_condition = lambda: False
             rust_exit_epoch = getattr(self.agent, '_rust_exit_epoch', 0)
             restart = lambda: False   # ends the current strategy without finishing the milestone
@@ -6025,6 +6029,9 @@ class GlobalLogic:
         navigation = self._shared_navigation_owner()
         if jf_config.DECISION1_CALM_NAVIGATION and not inventory_only:
             values.extend(navigation.candidates())
+            if jf_config.DECISION1_LOCAL_CONTINUATION and jf_config.DECISION1_SOKO_SEARCH_GOAL:
+                from .calm_milestones import candidates as milestone_candidates
+                values.extend(milestone_candidates(self))
         navigation_context = None if inventory_only else navigation.context()
         def candidate_set(*args, **kwargs):
             value = CandidateSet(*args, **kwargs)
@@ -6033,6 +6040,8 @@ class GlobalLogic:
                     and jf_config.DECISION1_LOCAL_CONTINUATION):
                 from .calm_progression import local_exploration
                 value.continue_strategy = local_exploration(self)
+                from .calm_milestones import seeking
+                value.searching_sokoban = seeking(self)
             return value
         advisor = self._shared_item_advisor()
         proposal = advisor.prepare()  # Respect actual timing/seen/cap/backoff; not shadow admission.

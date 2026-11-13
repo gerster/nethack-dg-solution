@@ -117,6 +117,8 @@ class CalmPolicy:
         if getattr(candidates, 'inventory_only', False):
             packet['authority'] = 'Inventory preparation only; resume the suspended native Sokoban solver. No movement, puzzle, exploration or combat authority.'
         packet['candidates']['continue_milestone'] = (
+            'Advance native routing toward the explicitly selected Sokoban entrance-search objective with a 12-input budget at command boundaries. Do not replace it with a local training-floor lease. Existing search abandonment, safety and emergency guards remain. No entrance or prize is assumed.'
+            if getattr(candidates,'searching_sokoban',False) else
             'Explore/search only the current public floor with a 12-input budget checked at native command boundaries, then return to shared arbitration. Retain the current-floor objective between consultations; release_shared_progression explicitly restores legacy training routing. No automatic staircase traversal. Emergency guards retain priority; food and discoveries are not guaranteed.'
             if getattr(candidates, 'continue_strategy', None) is not None else
             'Resume the native Sokoban solver without an inventory command or new navigation objective.'

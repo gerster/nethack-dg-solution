@@ -9,6 +9,8 @@ def groups(packet):
             goal = 'explore_current_floor'
         elif key == 'release_shared_progression':
             goal = 'delegate_legacy_route'
+        elif key=='progression_seek_sokoban':
+            goal='seek_sokoban_entrance'
         elif key.startswith('navigate_stair_'):
             goal = 'travel_'+key
         elif key.startswith(('meal_', 'food_acquire_')):
