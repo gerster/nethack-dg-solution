@@ -1063,6 +1063,8 @@ class Inventory:
                 and (self._tin_mobile_hostile_nearby()
                      or (jf_config.TIN_INTERRUPTED_POSITION_GUARD
                          and failure[2] == where
+                         and getattr(self.agent, '_interrupted_tin_turn', None) is not None
+                         and 0 <= bl.time - self.agent._interrupted_tin_turn < 10
                          and getattr(self.agent, '_interrupted_tin_condition', None)
                              == int(bl.prop_mask))))
         if report and blocked and failure[2] != where:
@@ -1255,6 +1257,7 @@ class Inventory:
                     # threats beyond the adjacent-monster check. An observed
                     # failure is stronger evidence than an empty local tracker.
                     self.agent._interrupted_tin_condition = int(bl.prop_mask)
+                    self.agent._interrupted_tin_turn = int(bl.time)
                     self.agent.log('TIN interrupted opening; wait for clear space or safe opener')
                     return False
                 return True
