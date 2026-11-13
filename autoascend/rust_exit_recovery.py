@@ -6,7 +6,7 @@ forms have extra effects. Ordinary avoidance and all other traps stay intact.
 import json
 import numpy as np
 from nle import nethack as nh
-from . import jf_config
+from . import jf_config, utils
 from .glyph import G, SS
 from .level import Level
 
@@ -31,6 +31,23 @@ def healthy(a):
     mask = a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask
     y, x = int(b.y), int(b.x)
     return not mask[max(0,y-2):y+3, max(0,x-2):x+3].any()
+
+
+def public_trap_cut(a, level, stairs):
+    """Public structural proof, never permission to cross an arbitrary trap.
+
+    Keep native doorway geometry (hack.c:828-882); deliberately ignore moving
+    blockers/controller forbids and allow squeezing regardless of weight. If
+    even this more permissive graph lacks a trap-free exit, waiting for a
+    moving blocker cannot restore a known safe route. Actual crossing still
+    uses full native BFS, one rust cell, health/form guards and twelve moves.
+    """
+    walkable = level.walkable & ~utils.isin(level.objects,G.TRAPS)
+    diagonally = (walkable & ~utils.isin(level.objects,G.DOORS)
+                  & (level.objects != -1) & ~level.intact_doors)
+    dis = utils.bfs(int(a.blstats.y),int(a.blstats.x),walkable=walkable,
+                    walkable_diagonally=diagonally,can_squeeze=True)
+    return bool(stairs) and not any(dis[p]>=0 for p in stairs)
 
 
 def plan(a):
@@ -58,12 +75,15 @@ def plan(a):
             candidates.append(p)
     if not candidates:
         return None
+    structural_cut = public_trap_cut(a, level, stairs)
     key = (level.key(), component)
     wait = getattr(a, '_rust_exit_wait', None)
     if wait is None or wait[0] != key:
         a._rust_exit_wait = key, int(a.blstats.time)
-        return None
-    if a.blstats.time - wait[1] < 100:
+        if not structural_cut:
+            return None
+        wait = a._rust_exit_wait
+    if not structural_cut and a.blstats.time - wait[1] < 100:
         return None
     tries = a.__dict__.setdefault('_rust_exit_tries', {})
     for cell in sorted(candidates):
