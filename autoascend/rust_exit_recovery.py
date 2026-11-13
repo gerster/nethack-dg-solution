@@ -106,10 +106,32 @@ def plan(a):
                 continue
             # Stop immediately beyond the selected trap, not at distant stairs.
             route = path[:path.index(cell)+2]
-            if len(route)-1 > 12 or level.objects[route[-1]] in G.TRAPS:
+            if level.objects[route[-1]] in G.TRAPS:
                 continue
+            phase = 'cross'
+            if len(route)-1 > 12:
+                # Approach in ordinary trap-avoiding space first. Never extend
+                # the twelve-input crossing allowance or grant permission on
+                # this leg (hack.c:861-878, normal travel avoids seen traps).
+                destination = route[12]
+                a._rust_exit_permission = None
+                a.last_bfs_step = -1
+                ordinary = a.bfs()
+                if ordinary[destination] < 0 or ordinary[destination] > 12:
+                    continue
+                rng = a.rng.get_state()
+                try:
+                    route = [tuple(map(int,p)) for p in a.path(
+                        int(a.blstats.y), int(a.blstats.x), *destination, dis=ordinary)]
+                finally:
+                    a.rng.set_state(rng)
+                if (len(route) < 2 or len(route)-1 > 12
+                        or any(level.objects[p] in G.TRAPS for p in route)):
+                    continue
+                phase = 'approach'
             return dict(level=tuple(map(int,level.key())), component=component, trap=cell,
-                        destination=route[-1], path=tuple(route), known_exit=goal)
+                        destination=route[-1], path=tuple(route), known_exit=goal,
+                        phase=phase)
         finally:
             a._rust_exit_permission = None
             a.last_bfs_step = -1
@@ -132,16 +154,20 @@ def execute(a, proposal):
     before_hp = int(a.blstats.hitpoints)
     before_time = int(a.blstats.time)
     success = False
+    approach = proposal.get('phase') == 'approach'
     a.log('RUST_EXIT plan '+json.dumps(proposal))
-    a._rust_exit_permission = key
+    a._rust_exit_permission = None if approach else key
     a.last_bfs_step = -1
     try:
         for _ in range(12):
             if a.current_level().key() != proposal['level'] or not healthy(a):
                 break
             pos = int(a.blstats.y), int(a.blstats.x)
-            if pos not in proposal['component'] and pos != proposal['trap']:
+            if approach and pos == proposal['destination']:
                 success = True
+                break
+            if pos not in proposal['component'] and pos != proposal['trap']:
+                success = not approach
                 break
             dis = a.bfs()
             target = proposal['destination']
@@ -152,16 +178,18 @@ def execute(a, proposal):
                 break
             a.move(*path[1])
         pos = int(a.blstats.y), int(a.blstats.x)
-        success = success or (a.current_level().key() == proposal['level']
-                             and pos not in proposal['component'] and pos != proposal['trap'])
-        if success:
+        success = success or (a.current_level().key() == proposal['level'] and
+                             (pos == proposal['destination'] if approach else
+                              pos not in proposal['component'] and pos != proposal['trap']))
+        if success and not approach:
             # Re-admit the tour route after physically leaving its old pocket.
             a._rust_exit_epoch = getattr(a, '_rust_exit_epoch', 0)+1
         return success
     finally:
         a._rust_exit_permission = None
         a.last_bfs_step = -1
-        a.log('RUST_EXIT result '+json.dumps(dict(verified_escape=success,
+        a.log('RUST_EXIT result '+json.dumps(dict(verified_escape=success and not approach,
+            verified_approach=success and approach,
             trap=proposal['trap'],position=[int(a.blstats.y),int(a.blstats.x)],
             elapsed_turns=int(a.blstats.time)-before_time,
             hp_before=before_hp,hp_after=int(a.blstats.hitpoints),
