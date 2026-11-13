@@ -1,8 +1,8 @@
 """One Decision1 owner for discretionary calm work; native skills are executors.
 
 No combat or Sokoban tactics. Mandatory recovery and emergency layers stay
-outside this selector. A navigation choice returns to the existing milestone
-executor; it does not invent map coordinates or override its safety vetoes.
+outside this selector. A navigation choice binds a public floor objective to
+native exploration; it does not invent coordinates or override safety vetoes.
 """
 import hashlib
 import json
@@ -24,8 +24,12 @@ floor. Unknown destination and food availability remain unknown. Use public
 preparation, threats, carried nutrition and actual prior travel receipts to
 compare exploration with changing floors; do not alternate stairs without a
 concrete public objective. A selected goal persists through guarded single-step
-movement until actual traversal, a resource change, or invalidation. Continue
-means the legacy milestone, not a new navigation plan. No Sokoban puzzle or
+movement until actual traversal, a resource change, or invalidation. After successful traversal, continue retains the observed destination as a
+shared floor objective and uses native local exploration there. The explicit
+release_shared_progression choice gives strategic routing back to the legacy
+milestone, which may return to a previous training floor. Emergency level
+changes and milestone completion end that floor lease. Continue without a
+floor objective means the legacy milestone, not a new navigation plan. No Sokoban puzzle or
 combat choices are offered.
 Normal play is a lawful dwarven female Valkyrie seeking the engine-verified
 Sokoban prize. Deeper survival alone is not that objective. Training can improve
@@ -103,7 +107,10 @@ class CalmPolicy:
             packet['navigation'] = candidates.public_navigation
         if getattr(candidates, 'context_text', None):
             packet['inventory_context'] = candidates.context_text
-        packet['candidates']['continue_milestone'] = 'Return control to existing public navigation/milestone executor; no inventory command.'
+        packet['candidates']['continue_milestone'] = (
+            'Continue native local exploration on the shared destination floor; preserve its progression objective, no inventory command.'
+            if packet.get('navigation', {}).get('floor_objective') is not None else
+            'Return control to existing public navigation/milestone executor; no inventory command.')
         return packet, available
 
     def execute(self, prepared, rebuild):

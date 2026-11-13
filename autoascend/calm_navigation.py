@@ -18,16 +18,41 @@ class CalmNavigation:
         self.agent = logic.agent
         self.goal = None
         self.last_receipt = None
+        self.floor_objective = None
 
     def _inventory_token(self):
         items = [(self.agent.inventory.items.get_letter(i), i.text, int(i.count))
                  for i in self.agent.inventory.items]
         return hashlib.sha256(json.dumps(items).encode()).hexdigest()
 
+    def floor_target(self):
+        """Public lease only; never route back after an emergency level change."""
+        goal = self.floor_objective
+        current = tuple(map(int, self.agent.current_level().key()))
+        if (goal is None or tuple(goal['level']) != current or
+                current[0] == Level.SOKOBAN or
+                goal['milestone'] != getattr(self.logic, 'milestone', None)):
+            self.floor_objective = None
+            return None
+        return current
+
+    def _own_floor(self):
+        self.floor_objective = dict(level=list(map(int, self.agent.current_level().key())),
+                                    milestone=getattr(self.logic, 'milestone', None))
+
+    @Strategy.wrap
+    def release_floor(self):
+        yield self.logic._calm_policy.ready() and self.floor_target() is not None
+        self.floor_objective = None
+        self.agent.log('CALM_NAVIGATION progression released_to_legacy')
+
     def context(self):
         a = self.agent
         lv = a.current_level()
         return dict(goal=self.goal, last_receipt=self.last_receipt,
+                    floor_objective=(dict(level=list(self.floor_target()),
+                        continuation="Native local exploration on this floor; legacy return target suspended")
+                        if self.floor_target() is not None else None),
                     branch_id_legend={str(k):v for k,v in Level.dungeon_names.items()},
                     known_walkable_tiles=int(lv.walkable.sum()),
                     visited_known_tiles=int((lv.walkable & lv.was_on).sum()),
@@ -59,9 +84,14 @@ class CalmNavigation:
         return out
 
     def candidates(self):
-        return [(f'navigate_stair_{p["target"][0]}_{p["target"][1]}',
-                 'Travel to and try this observed staircase. Unknown destination stays UNKNOWN; deeper travel can increase danger. '
+        values = [(f'navigate_stair_{p["target"][0]}_{p["target"][1]}',
+                 'Travel to and try this observed staircase. Actual traversal retains the destination as a local exploration objective until explicit release, emergency level change or milestone change. Unknown destination stays UNKNOWN; deeper travel can increase danger. '
                  +json.dumps(p, sort_keys=True), self.select(p)) for p in self.proposals()]
+        if self.floor_target() is not None:
+            values.append(('release_shared_progression',
+                'Release the shared floor objective and resume the legacy milestone route, which may return to a prior training floor.',
+                self.release_floor()))
+        return values
 
     def _current(self, goal):
         a = self.agent
@@ -130,5 +160,8 @@ class CalmNavigation:
                       else 'stair_refused_or_no_level_change')
             self.goal = None
             if status == 'traversed_observed_level_change':
+                # Travel selects a floor objective, not a one-turn detour that
+                # silently hands its destination back to the old grind target.
+                self._own_floor()
                 self.logic._calm_policy.last_turn = int(a.blstats.time) - 10
         self._receipt(status, before, goal)

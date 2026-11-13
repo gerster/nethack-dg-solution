@@ -5812,6 +5812,17 @@ class GlobalLogic:
                 continue
 
 
+            # Shared traversal retains the observed destination as its public
+            # progression objective. Native local exploration remains the
+            # executor; emergencies/milestone completion keep their priorities.
+            shared_floor = None
+            if jf_config.DECISION1_CALM_POLICY and jf_config.DECISION1_CALM_NAVIGATION:
+                shared_floor = self._shared_navigation_owner().floor_target()
+                if shared_floor is not None:
+                    level = shared_floor
+                    legacy_restart = restart
+                    restart = lambda: legacy_restart() or self._shared_navigation_owner().floor_target() != shared_floor
+
             def exploration_strategy(level, **kwargs):
                 return (
                     Strategy(lambda: self.agent.exploration.explore1(level, trap_search_offset=1,
