@@ -12,7 +12,7 @@ from nle.nethack import actions as A
 from autoascend import objects as O, utils
 from autoascend import power
 from autoascend.character import Character
-from autoascend.exceptions import AgentPanic
+from autoascend.exceptions import AgentPanic, RouteUnavailable
 from autoascend.glyph import G, MON, Hunger
 from autoascend import jf_config
 from autoascend.item import ItemManager, Item, ContainerContent, check_if_triggered_container_trap, \
@@ -3374,6 +3374,17 @@ class Inventory:
             # walk there and buy in one go (between every(3) turns check_items walked us off the square again)
             try:
                 agent.go_to(y, x)
+            except RouteUnavailable:
+                # Route invalidation is a deferred approach, never purchase
+                # success. Only finish at a proven ordinary command boundary;
+                # all protocol/ownership failures retain native panic recovery.
+                from ..command_protocol import at_command_boundary
+                if (agent.in_atom_operation or not self.items._inventory_valid
+                        or agent.last_observation is None
+                        or any(agent.last_observation['misc'])
+                        or not at_command_boundary(agent)):
+                    raise
+                return 'deferred_route_unavailable'
             finally:
                 # BUY_FOOD_GIVEUP: a shopkeeper standing in the path panicked every go_to ('Monster on a next
                 # tile'), and the tour walked back between two tries: base4-jf14 s6 went N/S ~660 times per

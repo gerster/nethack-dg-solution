@@ -81,9 +81,10 @@ def execute(logic,spec):
         try:inv.collect_calm_underfoot_food(_index=d['index']).run()
         finally:record_bot_receipt(a,'shared one-unit food acquisition',before,a.message or '')
         return
+    outcome=None
     prior=getattr(a,'_haiku_item_transaction',False);a._haiku_item_transaction=True
     try:
-        if spec['stage']=='buy':inv._purchase_food_target((0,d['y'],d['x'],d['name'],d['max_unit_price']),a.current_level(),max_price=d['max_unit_price'])
+        if spec['stage']=='buy':outcome=inv._purchase_food_target((0,d['y'],d['x'],d['name'],d['max_unit_price']),a.current_level(),max_price=d['max_unit_price'])
         elif spec['stage']=='stash_tools':inv._drop_dig_tools(*d['spot'])
         elif spec['stage'] in ('quote','refresh_quote'):
             y,x,glyph=d['y'],d['x'],d['glyph']
@@ -91,10 +92,13 @@ def execute(logic,spec):
             target=(y,x,glyph,key)
             (inv._inspect_shop_food_offer if spec['stage']=='quote' else inv._refresh_food_quote)(target)
         else:inv._look_at_shop_food(d['y'],d['x'])
+        if outcome == 'deferred_route_unavailable':
+            owner=logic.__dict__.get('_calm_policy')
+            if owner is not None:owner.executor_status=outcome
     finally:
         a._haiku_item_transaction=prior
         record_bot_receipt(a,'shared food acquisition '+spec['stage'],before,a.message or '')
-        a.log('CALM_ACQUIRE receipt '+json.dumps(dict(choice=spec,message=a.message,
+        a.log('CALM_ACQUIRE receipt '+json.dumps(dict(choice=spec,status=outcome or 'native_return_or_interruption_ungraded',message=a.message,
               gold_after=int(a.blstats.gold),limits='Native return/public receipt, not proof of buying, ownership, eating or future access.'),sort_keys=True))
 
 

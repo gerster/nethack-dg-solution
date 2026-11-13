@@ -16,7 +16,7 @@ from . import jf_config, jf_log, jf_scenario
 from . import power
 from . import utils
 from .character import Character
-from .exceptions import AgentPanic, AgentFinished, AgentChangeStrategy
+from .exceptions import AgentPanic, AgentFinished, AgentChangeStrategy, RouteUnavailable
 from .exploration_logic import ExplorationLogic
 from .global_logic import GlobalLogic, Milestone
 from .glyph import MON, C, Hunger, G, SHOP, SS
@@ -4020,7 +4020,7 @@ class Agent:
                                  f'monster={bool(self.monster_tracker.monster_mask[y, x])} '
                                  f'peaceful={bool(self.monster_tracker.peaceful_monster_mask[y, x])} '
                                  f'caller={"/".join(getattr(self.env, "dbg_stack", [])[-6:])}')
-                raise AgentPanic('end point is no longer accessible')
+                raise RouteUnavailable('end point is no longer accessible')
             path = self.path(self.blstats.y, self.blstats.x, y, x)
             orig_path = path
             path = path[1:]

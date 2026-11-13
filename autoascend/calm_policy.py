@@ -60,6 +60,7 @@ class CalmPolicy:
         self.last_result = None
         self.failed = False
         self.active_snapshot = None
+        self.executor_status = None
 
     def ready(self):
         return not self.failed and self.boundary_ready()
@@ -178,11 +179,12 @@ class CalmPolicy:
             # The admitted production Strategy rechecks its own state and
             # native command transaction, including any stronger advisor call.
             self.active_snapshot = digest
+            self.executor_status = None
             try:
                 acted = fresh[1][choice][1].run(return_condition=True)
             finally:
                 self.active_snapshot = None
-            self.last_result = dict(choice=choice, status='executor_returned', admitted=bool(acted),
+            self.last_result = dict(choice=choice, status=self.executor_status or 'executor_returned', admitted=bool(acted),
                                     turn=int(self.agent.blstats.time), step=int(self.agent.step_count),
                                     message=self.agent.message)
         self.agent.log('CALM_POLICY receipt '+json.dumps(self.last_result, sort_keys=True))

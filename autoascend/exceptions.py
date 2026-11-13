@@ -8,3 +8,8 @@ class AgentPanic(Exception):
 
 class AgentChangeStrategy(Exception):
     pass
+
+
+class RouteUnavailable(AgentPanic):
+    """A previously planned public destination is no longer BFS-reachable."""
+    pass
