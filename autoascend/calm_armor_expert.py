@@ -129,6 +129,10 @@ def checkpoint_request(logic):
     if (owner is None or owner.active_snapshot is not None
             or floor in getattr(owner,'armor_checkpoint_attempted',set())):
         return None
+    # A newly available meal already owns an immediate shared decision window.
+    # Do not spend its native lifetime dressing before Decision1 can compare it.
+    if jf_config.DECISION1_FOOD_DISCOVERY and owner.pending_food_discovery():
+        return None
     request=snapshot(logic)
     if request is None or request['review_key'] in getattr(owner,'armor_expert_reviewed',set()):
         return None
