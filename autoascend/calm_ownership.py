@@ -2,7 +2,8 @@
 
 The entries name actual replacement providers. A declaration is not proof of
 native qualification. Safety, emergency recovery and puzzle policies are outside
-this registry. Config-off and unsafe/emergency legacy behavior stays intact.
+this registry. Config-off and urgent survival behavior stays intact. Discretionary armor
+remains owned even when the calm selector is temporarily unavailable.
 """
 from functools import wraps
 from . import jf_config
@@ -36,6 +37,11 @@ def legacy_allowed(agent, name):
         raise ValueError('Unregistered calm policy owner')
     if not jf_config.DECISION1_CALM_POLICY:
         return True
+    if name == 'wear_best_stuff':
+        # A nearby monster suspends calm selection; it does not authorize an
+        # independent discretionary armor gamble. Bound wear and mandatory
+        # restoration use their own native executors and remain available.
+        return False
     if agent.__dict__.get('_haiku_item_transaction', False):
         return False  # Another bound executor owns inventory, not a policy gap.
     # This also retains the failed shared provider's ownership. A continuation
