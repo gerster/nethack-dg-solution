@@ -51,7 +51,7 @@ class CalmPolicy:
     def __init__(self, logic, transport=None):
         self.logic = logic
         self.agent = logic.agent
-        self.transport = transport if transport is not None else Decision1Transport()
+        self.transport = transport if transport is not None else Decision1Transport(max_service_attempts=3)
         self.last_turn = -1000
         self.last_result = None
         self.failed = False
@@ -130,7 +130,9 @@ class CalmPolicy:
             value = self.transport(body)
         except Exception as error:
             self.failed = True
-            failure = dict(status='transport_refused_no_retry', error_type=type(error).__name__)
+            failure = dict(status='transport_refused_after_bounded_attempts', error_type=type(error).__name__)
+            if isinstance(self.transport, Decision1Transport):
+                failure['http_attempts'] = self.transport.last_attempts
             metadata = getattr(error, 'metadata', None)
             if isinstance(metadata, dict):
                 # Provider status only: never arbitrary exception text, headers,
@@ -143,7 +145,7 @@ class CalmPolicy:
             self.agent.log('CALM_POLICY failure '+json.dumps(failure))
             raise
         self.agent.log('CALM_POLICY usage '+json.dumps(dict(actual_api_call=True, model='gemini-decision-1',
-                              usage=value.get('usage'), actual_invoice='UNKNOWN'), sort_keys=True))
+                              usage=value.get('usage'), http_attempts=(self.transport.last_attempts if isinstance(self.transport, Decision1Transport) else None), actual_invoice='UNKNOWN'), sort_keys=True))
         answers = value.get('answers')
         if (not isinstance(answers, dict) or set(answers) != {'intent'}
                 or not isinstance(answers['intent'], dict)):

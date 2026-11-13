@@ -1,6 +1,6 @@
 """Direct Decision 1 transport, instantiated only by explicit callers.
 
-No model fallback or inference retries. Preserve provider failures for broker
+No model fallback. Explicit callers may retry HTTP503 at most twice. Preserve final failures for broker
 backoff; credentials never enter metadata. Rolling pacing is per process, so
 multi-game qualification must separately size aggregate API concurrency.
 """
@@ -39,7 +39,11 @@ class Decision1Transport:
     ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/decisions'
 
     def __init__(self, *, key_loader=_keychain_key, opener=urllib.request.urlopen,
-                 clock=time.monotonic, sleeper=time.sleep):
+                 clock=time.monotonic, sleeper=time.sleep, max_service_attempts=1):
+        if type(max_service_attempts) is not int or not 1 <= max_service_attempts <= 3:
+            raise ValueError("Service attempts must be between one and three")
+        self.max_service_attempts = max_service_attempts
+        self.last_attempts = 0
         self.key_loader = key_loader
         self.opener = opener
         self.clock = clock
@@ -72,17 +76,35 @@ class Decision1Transport:
                     raise Decision1TransportError('credential_unavailable')
             request = urllib.request.Request(self.ENDPOINT, data=data,
                         headers={'x-goog-api-key': self.key, 'Content-Type': 'application/json'})
-            try:
-                with self.opener(request, timeout=25) as response:
-                    value = json.load(response)
-            except urllib.error.HTTPError as error:
-                status = error.code
-                error.close()
-                raise Decision1TransportError('http_error', http_status=status) from None
-            except (TimeoutError, urllib.error.URLError):
-                raise Decision1TransportError('transport_failure') from None
-            except (ValueError, UnicodeError):
-                raise Decision1TransportError('invalid_response') from None
+            self.last_attempts = 0
+            for attempt in range(1, self.max_service_attempts + 1):
+                self.last_attempts = attempt
+                try:
+                    with self.opener(request, timeout=25) as response:
+                        value = json.load(response)
+                    break
+                except urllib.error.HTTPError as error:
+                    status = error.code
+                    retry_after = error.headers.get('Retry-After') if error.headers else None
+                    error.close()
+                    delay = float(2 ** (attempt - 1))
+                    allowed = status == 503 and attempt < self.max_service_attempts
+                    if retry_after is not None:
+                        # Unknown/date/long advice fails closed, never retry sooner.
+                        if retry_after.strip().isdigit() and int(retry_after) <= 15:
+                            delay = max(delay, int(retry_after))
+                        else:
+                            allowed = False
+                    if allowed:
+                        self.sleeper(delay)
+                        continue
+                    failure = Decision1TransportError('http_error', http_status=status)
+                    failure.metadata['http_attempts'] = attempt
+                    raise failure from None
+                except (TimeoutError, urllib.error.URLError):
+                    raise Decision1TransportError('transport_failure') from None
+                except (ValueError, UnicodeError):
+                    raise Decision1TransportError('invalid_response') from None
             if not isinstance(value, dict):
                 raise Decision1TransportError('invalid_response')
             usage = value.get('usage')
