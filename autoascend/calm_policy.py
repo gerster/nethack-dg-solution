@@ -143,6 +143,9 @@ class CalmPolicy:
             packet['equipment_recovery'] = restoration_context(self.logic)
         if getattr(candidates, 'public_navigation', None) is not None:
             packet['navigation'] = candidates.public_navigation
+        if jf_config.DECISION1_CALM_WANDS:
+            from .calm_wands import context as wand_context
+            packet['wand_experiments'] = wand_context(self.logic)
         if jf_config.DECISION1_PUBLIC_PROGRESS:
             from .calm_public_progress import PublicProgress
             if not hasattr(self, '_public_progress'):

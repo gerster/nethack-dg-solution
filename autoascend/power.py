@@ -250,7 +250,13 @@ _WISH_GOT = re.compile(r'(?:^|\s)([a-zA-Z]) - ((?:an?|\d+) [^.]+?)\.(?=\s|$)')
 
 def note_wish(agent, text):
     """WISH_LEARN: the wish prompt was answered with `text` (agent.update); learn_wished names the result."""
+    bound = getattr(agent, '_shared_wand_wish_text', None) == text
+    if bound:
+        agent._shared_wand_observed_wish = dict(requested_text=text,
+            step=int(agent.step_count),turn=int(agent.blstats.time),
+            limits='Public wish prompt observed and selected text submitted, not grant/blessing/enchantment proof.')
     if jf_config.WISH_LEARN:
+        # Preserve existing learning configuration and matching-gift checks.
         agent._wish_pending = (WISH_OBJECTS.get(text), text, agent.step_count)
 
 
