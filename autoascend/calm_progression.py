@@ -19,6 +19,10 @@ def local_exploration(logic):
         logic._shared_navigation_owner().floor_objective = None
     else:
         logic._shared_navigation_owner()._own_floor()
+    if route_search and jf_config.DECISION1_SOKO_BUDGET_ADMISSION:
+        # Start at the unchanged XP/overshoot gate after explicit admission;
+        # direct route continuations must use the same finite clock as tours.
+        logic._soko_search_budget_start()
     start = a.step_count
     origin = tuple(a.current_level().key())
     before = int(a.blstats.time)

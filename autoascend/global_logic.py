@@ -2365,6 +2365,18 @@ class GlobalLogic:
         from .calm_milestones import seeking
         return jf_config.DECISION1_SOKO_BUDGET_ADMISSION and seeking(self)
 
+    @staticmethod
+    def _soko_search_budget_cap():
+        return int(os.environ.get("JF_SOKO_SEARCH_TURNS", 6000)) if os.environ.get("JF_SOKO_FIND") == "1" else 0
+
+    def _shared_search_budget_expired(self):
+        """Read-only route admission; clock creation belongs to selected execution."""
+        if not self._shared_search_budget_owned() or not getattr(self, '_shared_soko_budget_started', False):
+            return False
+        since = self._milestone_since.get(Milestone.FIND_SOKOBAN)
+        cap = self._soko_search_budget_cap()
+        return bool(since is not None and cap and self.agent.blstats.time - since > cap)
+
     def _soko_search_budget_start(self):
         if self._shared_search_budget_owned():
             if not getattr(self, '_shared_soko_budget_started', False) and self._soko_route_xp_blocked():
@@ -2395,6 +2407,8 @@ class GlobalLogic:
         if self.milestone != Milestone.FIND_SOKOBAN or level.dungeon_number == Level.SOKOBAN or \
                 agent.character.prop.polymorph:
             yield False
+        if self._shared_search_budget_expired():
+            yield False  # Defer to the existing tour cap/goal handoff, not another direct route.
         bl_ = agent.blstats
         if jf_config.SOKO_NAV_RECOVER and (bl_.hitpoints < 0.6 * bl_.max_hitpoints or
                                            bl_.time - getattr(agent, '_last_retreat_t', -999) < 100):
@@ -5782,7 +5796,7 @@ class GlobalLogic:
             elif self.milestone == Milestone.FIND_SOKOBAN:
                 since_s = self._soko_search_budget_start()
                 # (ours) JF_SOKO_FIND: give up after SOKO_SEARCH_TURNS (like MINES_SEARCH_TURNS) and go on to Mines' End
-                cap = int(os.environ.get("JF_SOKO_SEARCH_TURNS", 6000)) if os.environ.get("JF_SOKO_FIND") == "1" else 0
+                cap = self._soko_search_budget_cap()
                 condition = lambda: self.agent.current_level().dungeon_number == Level.SOKOBAN or \
                     (cap and since_s is not None and self.agent.blstats.time - since_s > cap)
                 level = (Level.SOKOBAN, 4)
