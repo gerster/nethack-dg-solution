@@ -981,6 +981,7 @@ DECISION1_MAIN_ARMOR_CHECKPOINT = False  # first calm admitted armor review per 
 DECISION1_SOKO_ARMOR_CHECKPOINT = False  # first calm armor review per Soko floor; routine Decision1 unchanged
 DECISION1_SHARED_ARMOR_EXPERT = False  # exact ordinary-armor review, separate canonical authority
 DECISION1_CALM_POLICY = False
+DECISION1_SOKO_BUDGET_ADMISSION = False  # shared search timer starts at existing route XP eligibility
 DECISION1_PUBLIC_PROGRESS = False  # bounded public history only; no policy/authority change
 DECISION1_CALM_NAVIGATION = False  # model-selected public stair goals; separate causal ablation
 DECISION1_CALM_FOOD_VALUE = False  # source-grounded public value/time descriptors only

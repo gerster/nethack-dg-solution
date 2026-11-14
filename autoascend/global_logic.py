@@ -2350,6 +2350,34 @@ class GlobalLogic:
         self._stop_after_soko()
         return True
 
+    def _soko_route_xp_blocked(self):
+        """Existing native route eligibility; no extra BFS, commands or gate changes."""
+        agent = self.agent
+        level = agent.current_level()
+        overshot = os.environ.get("JF_SOKO_OVERSHOOT") == "1" and \
+            level.dungeon_number == Level.DUNGEONS_OF_DOOM and (
+                (self.oracle_level is not None and level.level_number > self.oracle_level[1] + 1)
+                or (jf_config.SOKO_NAV_UNKNOWN_OVERSHOT and level.level_number > 10))
+        return (agent.blstats.experience_level < int(os.environ.get("JF_SOKO_MIN_XL", 0))
+                and level.dungeon_number != Level.GNOMISH_MINES and not overshot)
+
+    def _shared_search_budget_owned(self):
+        from .calm_milestones import seeking
+        return jf_config.DECISION1_SOKO_BUDGET_ADMISSION and seeking(self)
+
+    def _soko_search_budget_start(self):
+        if self._shared_search_budget_owned():
+            if not getattr(self, '_shared_soko_budget_started', False) and self._soko_route_xp_blocked():
+                self._milestone_since.pop(Milestone.FIND_SOKOBAN, None)
+                if not getattr(self, '_shared_soko_budget_wait_logged', False):
+                    self.agent.log('CALM_MILESTONE search_budget waiting_for_existing_route_xp_gate')
+                    self._shared_soko_budget_wait_logged = True
+                return None
+            if not getattr(self, '_shared_soko_budget_started', False):
+                self.agent.log('CALM_MILESTONE search_budget started_at_existing_route_xp_gate')
+            self._shared_soko_budget_started = True
+        return self._milestone_since.setdefault(Milestone.FIND_SOKOBAN, self.agent.blstats.time)
+
     @utils.debug_log('go_to_sokoban')
     @Strategy.wrap
     def go_to_sokoban(self):
@@ -2373,16 +2401,8 @@ class GlobalLogic:
             # (2026-09-30) Luna autopsy q18esc s10302: retreat up at 19/79 HP, then this route took '>' straight back
             # down into the same monster -- 4 times, dead at 7 HP. Hurt or just retreated: no stairs, recover first
             yield False
-        # dungeon.def:22-24 and cached Sokoban:111 put every entrance on D6-10.
-        # Unknown Oracle is not a reason to keep the XP gate below that range.
-        overshot = os.environ.get("JF_SOKO_OVERSHOOT") == "1" and \
-            level.dungeon_number == Level.DUNGEONS_OF_DOOM and (
-                (self.oracle_level is not None and level.level_number > self.oracle_level[1] + 1)
-                or (jf_config.SOKO_NAV_UNKNOWN_OVERSHOT and level.level_number > 10))
-        if agent.blstats.experience_level < int(os.environ.get("JF_SOKO_MIN_XL", 0)) and \
-                level.dungeon_number != Level.GNOMISH_MINES and not overshot:
-            yield False   # (ours) earn it first: explore normally (XP, loot) until XL JF_SOKO_MIN_XL, then go direct
-            # (JF_SOKO_OVERSHOOT: except below the entrance level -- a stall dig to entry+1 at XL 9 wandered on down)
+        if self._soko_route_xp_blocked():
+            yield False   # Existing XP gate, including Mines/overshoot exceptions.
         dis = agent.bfs()
         def reachable(glyphs):
             return [p for p in zip(*utils.isin(level.objects, glyphs).nonzero()) if dis[p] != -1]
@@ -5760,11 +5780,11 @@ class GlobalLogic:
                     restart = lambda lv=grind_level: self._grind_level() != lv
 
             elif self.milestone == Milestone.FIND_SOKOBAN:
-                since_s = self._milestone_since.setdefault(self.milestone, self.agent.blstats.time)
+                since_s = self._soko_search_budget_start()
                 # (ours) JF_SOKO_FIND: give up after SOKO_SEARCH_TURNS (like MINES_SEARCH_TURNS) and go on to Mines' End
                 cap = int(os.environ.get("JF_SOKO_SEARCH_TURNS", 6000)) if os.environ.get("JF_SOKO_FIND") == "1" else 0
                 condition = lambda: self.agent.current_level().dungeon_number == Level.SOKOBAN or \
-                    (cap and self.agent.blstats.time - since_s > cap)
+                    (cap and since_s is not None and self.agent.blstats.time - since_s > cap)
                 level = (Level.SOKOBAN, 4)
                 # (ours) JF_EARN_MAX_DL: with no Dlvl 1 grind (JF_GRIND_END_XL=1, eatD: fainting deaths 10 -> 3)
                 # bots explored down to Dlvl 5-12 at XL 4-8 and died there (pyrolisk, mumak, ogre, leocrotta).
@@ -5774,7 +5794,9 @@ class GlobalLogic:
                 min_xl = int(os.environ.get("JF_SOKO_MIN_XL", 0))
                 if earn and self.agent.blstats.experience_level < min_xl:
                     level = (Level.DUNGEONS_OF_DOOM, earn)
-                    self._milestone_since.pop(self.milestone, None)
+                    if not (self._shared_search_budget_owned() and
+                            getattr(self, '_shared_soko_budget_started', False)):
+                        self._milestone_since.pop(self.milestone, None)
                     restart = lambda: self.agent.blstats.experience_level >= min_xl
 
             elif self.milestone == Milestone.FIND_GNOMISH_MINES:

@@ -44,6 +44,8 @@ def seek_sokoban(logic):
     nav.floor_objective=None
     logic.milestone=Milestone.FIND_SOKOBAN
     logic._shared_soko_search=True
+    logic._shared_soko_budget_started=False
+    logic._shared_soko_budget_wait_logged=False
     logic._milestone_since.pop(Milestone.FIND_SOKOBAN,None)
     logic._stall_anchor=None
     logic.agent.log('CALM_MILESTONE receipt '+json.dumps(dict(
