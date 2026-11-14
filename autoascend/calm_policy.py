@@ -143,6 +143,11 @@ class CalmPolicy:
             packet['equipment_recovery'] = restoration_context(self.logic)
         if getattr(candidates, 'public_navigation', None) is not None:
             packet['navigation'] = candidates.public_navigation
+        if jf_config.DECISION1_PUBLIC_PROGRESS:
+            from .calm_public_progress import PublicProgress
+            if not hasattr(self, '_public_progress'):
+                self._public_progress = PublicProgress()
+            packet['public_progress'] = self._public_progress.observe(packet, getattr(a, '_ta', None))
         if getattr(candidates, 'context_text', None):
             packet['inventory_context'] = candidates.context_text
         if getattr(candidates, 'inventory_only', False):
@@ -171,6 +176,9 @@ class CalmPolicy:
         digest = hashlib.sha256(encoded.encode()).hexdigest()
         dynamic = {k:v for k,v in packet.items() if k != 'inventory_context'}
         rules = RULES
+        if jf_config.DECISION1_PUBLIC_PROGRESS:
+            from .calm_public_progress import RULES as progress_rules
+            rules += '\n'+progress_rules
         if jf_config.DECISION1_CALM_FOUNTAIN:
             from .calm_fountain import RULES as fountain_rules
             rules += '\n'+fountain_rules
