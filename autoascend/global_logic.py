@@ -4696,6 +4696,20 @@ class GlobalLogic:
             self._soko_last_push_t = agent.blstats.time
             return False
         agent.log(f'SOKO BOTHACK {tag}: no more moves for {n} boulders')
+        if (jf_config.SOKO_TABLE_EXHAUST_RECOVER
+                and os.environ.get('JF_SOKO_ENDGAME') == '1'
+                and n <= jf_config.SOKO_OFFTABLE_MAX_BOULDERS):
+            # BotHack sokoban.clj:335 only logs table exhaustion; our drop is
+            # not proof that the board is dead. NetHack3.6.7 hack.c:225-243
+            # removes a hole and boulder only on an actual filling push.
+            # Recorded042 exhausted this table two native pushes from filling
+            # its last hole. Reuse bounded recovery and its refusal caches;
+            # retain ownership so a changed table count cannot steal its plan.
+            recovered = self._soko_endgame_push()
+            if recovered is not None:
+                self.__dict__.setdefault('_soko_recover_mode', set()).add(key)
+                agent.log(f'SOKO table exhausted: native recovery owns {key}')
+                return recovered
         self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
 
     def _soko_clearable_eye_after_break(self, gone):

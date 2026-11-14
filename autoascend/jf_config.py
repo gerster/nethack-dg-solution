@@ -699,6 +699,7 @@ WIPE_FAST_NAMES = frozenset({'leocrotta', 'jaguar', 'winter wolf', 'warg', 'hell
 
 # SOKO_TABLE_RESYNC (2026-09-30): a BotHack table walk with no boulder on it = table out of sync -> exact search at once
 SOKO_TABLE_RESYNC = True
+SOKO_TABLE_EXHAUST_RECOVER = False  # Native recovery before dropping an exhausted table with holes remaining.
 
 # SOKO_TOP_RETREAT (2026-09-30): Sokoban top level below 40% HP (55% with the prayer used) -> heal on the solved level below
 SOKO_TOP_RETREAT = False   # off: dbg138 fired 2x in 4 games, the stairs are mostly too far from the zoo; 10337 died sooner
