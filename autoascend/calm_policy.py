@@ -132,6 +132,12 @@ class CalmPolicy:
             packet['food_discovery'] = dict(
                 new_underfoot_meals=len(self.food_events(available) - self.acknowledged_food_events),
                 cooldown_bypassed=bool(a.blstats.time - self.last_turn < 10))
+        if jf_config.DECISION1_CALM_FOUNTAIN:
+            trip = self.logic.__dict__.get('_shared_fountain_trip')
+            packet['fountain_preparation'] = dict(
+                active_trip=(dict(destination=list(map(int, trip['target'])),
+                                  departed=trip['departed']) if trip else None),
+                limits='A bounded approach never authorizes a dip. Another selected objective releases this trip.')
         if hasattr(self.logic, '_known_armor_restore'):
             from .known_item_actions import restoration_context
             packet['equipment_recovery'] = restoration_context(self.logic)
@@ -164,7 +170,11 @@ class CalmPolicy:
             raise
         digest = hashlib.sha256(encoded.encode()).hexdigest()
         dynamic = {k:v for k,v in packet.items() if k != 'inventory_context'}
-        context = RULES+'\n'+packet.get('inventory_context', '')+'\n'+json.dumps(dynamic)
+        rules = RULES
+        if jf_config.DECISION1_CALM_FOUNTAIN:
+            from .calm_fountain import RULES as fountain_rules
+            rules += '\n'+fountain_rules
+        context = rules+'\n'+packet.get('inventory_context', '')+'\n'+json.dumps(dynamic)
         body = dict(model='gemini-decision-1', input=[dict(type='text', text=context)],
                     questions=dict(intent=dict(type='choice', instructions='Select exactly one currently offered intent.',
                                                criteria=packet['candidates'])))
@@ -180,7 +190,7 @@ class CalmPolicy:
                 def still_fresh():
                     current = self.prepare(rebuild())
                     return current is not None and current[0] == packet
-                value = choose(packet, body, RULES, self.transport, still_fresh, self.agent.log)
+                value = choose(packet, body, rules, self.transport, still_fresh, self.agent.log)
                 if value.get('objective_stale'):
                     self.agent.log('CALM_POLICY receipt '+json.dumps(dict(status='stale_objective_no_input')))
                     return
@@ -224,6 +234,9 @@ class CalmPolicy:
         # Acknowledge only after the reply and fresh binding. Read-only prepare
         # calls (including objective-stage freshness checks) cannot consume it.
         self.acknowledged_food_events = self.food_events(fresh[1])
+        if jf_config.DECISION1_CALM_FOUNTAIN:
+            from .calm_fountain import selected
+            selected(self.logic, choice)
         self.last_turn = int(self.agent.blstats.time)
         if choice == 'continue_milestone':
             if getattr(rebuilt, 'on_continue', None) is not None:

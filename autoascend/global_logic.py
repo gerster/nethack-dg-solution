@@ -2801,9 +2801,25 @@ class GlobalLogic:
         agent.inventory.items.update(force=True)
         record_bot_receipt(agent, 'scroll read test', before_public, agent.message or '')
 
+    def _excalibur_swords(self):
+        candidates = []
+        for item in flatten_items(self.agent.inventory.items):
+            if item.is_unambiguous() and item.object == O.from_name('long sword'):
+                if item.dmg_bonus is not None:
+                    return []  # Preserve existing public artifact exclusion.
+                candidates.append(item)
+        return candidates
+
     @utils.debug_log('dip_for_excalibur')
     @Strategy.wrap
-    def dip_for_excalibur(self):
+    def dip_for_excalibur(self, _shared=False, _target_item=None, _fountain=None):
+        from .calm_fountain import owns
+        if owns(self) and not _shared:
+            yield False
+        if _shared and (not owns(self) or not self._safe_to_dip()
+                        or _target_item is None or _fountain !=
+                        (int(self.agent.blstats.y), int(self.agent.blstats.x))):
+            yield False
         if self.agent.character.alignment != Character.LAWFUL or self.agent.blstats.experience_level < 5:
             yield False
         if self.agent.current_level().dungeon_number == Level.GNOMISH_MINES and \
@@ -2816,19 +2832,22 @@ class GlobalLogic:
             yield False
 
         def excalibur_candidate():
-            candidate = None
-            for item in flatten_items(self.agent.inventory.items):
-                if item.is_unambiguous() and item.object == O.from_name('long sword'):
-                    if item.dmg_bonus is not None: # TODO: better condition for excalibur existance
-                        return None
-                    candidate = item
-            return candidate
+            candidates = self._excalibur_swords()
+            if _shared:
+                from .known_item_actions import references
+                item = references(self.agent).get(_target_item.address)
+                return item if (_target_item.matches(item) and item.count == 1
+                                and any(item is c for c in candidates)) else None
+            return candidates[-1] if candidates else None
 
         if excalibur_candidate() is None:
             yield False
         yield True
 
-        self.agent.go_to(*list(zip(*mask.nonzero()))[0])
+        target = _fountain if _shared else list(zip(*mask.nonzero()))[0]
+        if _shared and not mask[target]:
+            return
+        self.agent.go_to(*target)
 
         # fountain.c:167-215/368-407 can remove the feature after a dip.
         # Hero/object glyphs may leave cached terrain unchanged. Re-read public
@@ -2860,15 +2879,19 @@ class GlobalLogic:
             if ('What do you want to dip ' in self.agent.message and 'into?' in self.agent.message) or \
                     "You don't have anything to dip " in self.agent.message:
                 raise AgentPanic('no fountain here')
+        return True  # One native DIP issued, not proof of Excalibur or benefit.
 
     @utils.debug_log('excal_seek')
     @Strategy.wrap
-    def excal_seek(self):
+    def excal_seek(self, _shared=False, _approach_only=False, _target_level=None):
         """(2026-10-09, David: 'no meaningful awareness of item strategy') EXCAL_SEEK: dip_for_excalibur only uses a
         fountain on the current level. disc45: of 32 games alive past T15000 without Excalibur, 6 had seen a fountain
         and never dipped. Lawful, XL 5+, a plain long sword, no fountain here: travel to the nearest visited main-dungeon
         level with a known fountain; dip_for_excalibur fires on arrival. Two tries per target level."""
         agent = self.agent
+        from .calm_fountain import owns
+        if (owns(self) and not _shared) or (_shared and (not owns(self) or not _approach_only)):
+            yield False
         if not jf_config.EXCAL_SEEK or agent.character.alignment != Character.LAWFUL or \
                 agent.blstats.experience_level < 5 or agent.character.prop.polymorph or not self._safe_to_dip() or \
                 agent.hostile_near(6):
@@ -2885,8 +2908,10 @@ class GlobalLogic:
         tries = self.__dict__.setdefault('_excal_seek_tries', {})
         departs = self.__dict__.setdefault('_excal_seek_departs', {})
         # (2026-10-09) also cap departures: disc71 had 2145 'going' for 83 arrivals -- interrupted trips didn't count
+        from .calm_fountain import continuing_seek
         targets = [k for k, lv in agent.levels.items() if k[0] == Level.DUNGEONS_OF_DOOM and k != cur.key() and
-                   tries.get(k, 0) < 2 and departs.get(k, 0) < jf_config.EXCAL_SEEK_MAX_TRIPS and
+                   tries.get(k, 0) < 2 and (departs.get(k, 0) < jf_config.EXCAL_SEEK_MAX_TRIPS
+                                          or (_shared and continuing_seek(self, k))) and
                    utils.isin(lv.objects, G.FOUNTAIN).any()]
         oracle_trip = False
         if not targets and jf_config.EXCAL_ORACLE and self.oracle_level is not None and \
@@ -2896,12 +2921,18 @@ class GlobalLogic:
             targets, oracle_trip = [self.oracle_level], True
         if not targets:
             yield False
-        target = min(targets, key=lambda k: abs(k[1] - agent.blstats.depth))
+        if _target_level is not None and _target_level not in targets:
+            yield False
+        target = (_target_level if _target_level is not None else
+                  min(targets, key=lambda k: abs(k[1] - agent.blstats.depth)))
         path = agent.exploration.get_path_to_level(*target)
         if path is None:
             yield False
         yield True
-        departs[target] = departs.get(target, 0) + 1
+        if not (_shared and continuing_seek(self, target)):
+            departs[target] = departs.get(target, 0) + 1
+            if _shared:
+                self._shared_fountain_trip['departed'] = True
         agent.log(f'EXCAL_SEEK going to the fountain level {target} (trip {departs[target]}, arrivals {tries.get(target, 0)})')
         try:
             agent.exploration.follow_level_path_strategy(path, agent.exploration.go_to_strategy).run()
@@ -2920,6 +2951,8 @@ class GlobalLogic:
             agent.exploration.explore1(None).until(
                 agent, lambda: have() or agent.blstats.time - t0 > 400 or agent.hostile_near(4) or
                 agent.current_level().key() != target).run()
+        if _approach_only:
+            return  # Shared travel/investigation never authorizes a dip.
         # fountain.c dipfountain: Excalibur 1 time in 6 per dip at XL 5+, so keep dipping (up to 8) while it is safe
         for n in range(8):
             if agent.current_level().key() != target or agent.hostile_near(6):
@@ -6075,6 +6108,9 @@ class GlobalLogic:
                      or (json.loads(c[1]).get('y'), json.loads(c[1]).get('x')) ==
                      (self.agent.blstats.y, self.agent.blstats.x))]
         values = ([] if inventory_only else acquisition_candidates(self)) + meals + equipment_candidates(self) + trial_candidates(self)
+        if not inventory_only:
+            from .calm_fountain import candidates as fountain_candidates
+            values.extend(fountain_candidates(self))
         if jf_config.DECISION1_SHARED_ARMOR_EXPERT:
             from .calm_armor_expert import candidates as armor_expert_candidates
             values.extend(armor_expert_candidates(self))

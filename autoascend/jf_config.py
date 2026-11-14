@@ -985,6 +985,7 @@ DECISION1_SOKO_INVENTORY = False  # inventory-only interruption; retain native s
 DECISION1_SOKO_SEARCH_GOAL = False  # explicit model-owned transition from training to native entrance search
 DECISION1_OBJECTIVE_SELECTOR = False  # objective first, then exact member action; requires local continuation
 DECISION1_LOCAL_CONTINUATION = False  # bounded current-floor execution instead of opaque training delegation
+DECISION1_CALM_FOUNTAIN = False  # explicit bounded fountain approach / separately selected single sword dip
 DECISION1_CALM_ARMOR_VALUE = False  # explicit conditional AC/MC/property/cost facts, no action ranking
 
 TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off 10 turns or changed position/condition
