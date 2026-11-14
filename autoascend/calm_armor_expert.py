@@ -104,7 +104,20 @@ def execute(logic, request):
         metadata=getattr(error,'metadata',{})
         if isinstance(metadata,dict) and metadata.get('raw_usage'):
             a.log('ITEM_ID usage '+json.dumps(dict(metadata,transport='shared_armor_expert'),sort_keys=True))
-        a.log('CALM_ARMOR_EXPERT receipt '+json.dumps(dict(status='review_failed_no_action',error_type=type(error).__name__,review_key=request['review_key'])))
+        failure=dict(status='review_failed_no_action',error_type=type(error).__name__,
+                     failure_kind='UNKNOWN',review_key=request['review_key'])
+        kind=getattr(error,'kind',None)
+        if isinstance(kind,str) and kind in ('config','transport','malformed','empty',
+                                            'model_mismatch','request_mutation'):
+            failure['failure_kind']=kind
+        elif isinstance(error,(ValueError,TypeError)):
+            failure['failure_kind']='reply_validation'
+        # Preserve classification, never exception text, HTTP bodies/headers,
+        # URLs or arbitrary provider metadata (which may contain credentials).
+        status=metadata.get('http_status') if isinstance(metadata,dict) else None
+        if type(status) is int and 100 <= status <= 599:
+            failure['http_status']=status
+        a.log('CALM_ARMOR_EXPERT receipt '+json.dumps(failure))
         return
     if snapshot(logic)!=request:
         a.log('CALM_ARMOR_EXPERT receipt '+json.dumps(dict(status='stale_no_action',review_key=request['review_key'])))
