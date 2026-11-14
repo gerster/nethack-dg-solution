@@ -417,6 +417,7 @@ LR_ELBERETH = False
 REST_FIGHT_WEAK = False
 # never kill a gas spore whose blast reaches any @ (or anything in Minetown); its melee is filtered out of fight2
 SPORE_SAFE = False
+SPORE_SELF_BLAST_GUARD = False  # known adjacent 4d6 death blast must not be potentially lethal
 # a floating eye is hit blindfolded (blindfold/towel on, F-attack, off again), else by a throw, else as before
 # ON (train 3.4, grind-combat A063): blindfold/towel on before meleeing a floating eye (jf16 s12 replay: no freeze, no rock-mole death)
 FEYE_BLIND = True

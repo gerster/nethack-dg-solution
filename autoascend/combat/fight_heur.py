@@ -14,6 +14,18 @@ from .movement_priority import draw_monster_priority_positive, draw_monster_prio
 from .utils import wielding_ranged_weapon, line_dis_from, inside
 
 
+def spore_self_blast_unsafe(agent, y, x):
+    """Public worst-case bound; no hidden HP/charges or assumed damage reduction.
+
+    NetHack3.6.7 src/monst.c:302-304: AT_BOOM physical 4d6.
+    src/mon.c:2089-2095,2119-2121 rolls it and calls explode on death.
+    Strictly more than 24 HP survives the unmitigated maximum.
+    """
+    return (jf_config.SPORE_SELF_BLAST_GUARD
+            and agent.blstats.hitpoints <= 24
+            and adjacent((y, x), (agent.blstats.y, agent.blstats.x)))
+
+
 def spore_blast_hits_friend(agent, y, x):
     """A gas spore killed at (y, x) explodes over its 3x3 square: a pet or peaceful there gets hurt and
     the hero gets the blame (a shopkeeper next to a spore turned hostile and killed an XL8 Valkyrie)."""
@@ -268,7 +280,8 @@ def ranged_priority(agent, dy, dx, monsters):
             # hypothesis: a gas spore's explosion (radius 1) that kills the pet costs -15 alignment
             # ("rumble of distant thunder"), after which every prayer fails and the character
             # starves (DT6A seed 1). Astra: kill spores from range only, away from pets.
-            if mon.mname == 'gas spore' and spore_blast_hits_friend(agent, y, x):
+            if mon.mname == 'gas spore' and (spore_blast_hits_friend(agent, y, x)
+                                             or spore_self_blast_unsafe(agent, y, x)):
                 return None
             # a miss, or the rest of a multishot volley, flies on past the target: never with a pet or a
             # peaceful behind it (two unseen games hit Minetown gnomes that way: the Watch killed them)
@@ -397,6 +410,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
     # TODO: also get items recursively from bags
     for item in agent.inventory.items:
         targeted_monsters = set()
+        unsafe_spore_blast = False
         # Striking is immediate, not a bouncing ray. Previously absent from
         # ordinary combat and blanket-banned by the Sokoban emergency path.
         from ..level import Level
@@ -433,6 +447,8 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
                         seen.add(key)
                         agent.log(f'WAND damage reward excluded: {item.object.name} vs {mon.mname} (known immunity)')
                     continue
+                if mon.mname == 'gas spore' and spore_self_blast_unsafe(agent, y, x) and p > 0:
+                    unsafe_spore_blast = True
                 if mon.mname in WEAK_MONSTERS:
                     priority += min(p, 1) * 1
                 elif is_dangerous_monster(monster):
@@ -440,7 +456,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
                 else:
                     priority += min(p, 1) * 10
                 targeted_monsters.add((y, x, monster))
-        if targeted_monsters:
+        if targeted_monsters and not unsafe_spore_blast:
             # priority = priority * (1 - player_hp_ratio) - 10
             priority = priority - 15
             if jf_config.AT_ELBERETH_FIX:
@@ -606,6 +622,12 @@ def get_available_actions(agent, monsters):
     for monster in monsters:
         _, y, x, mon, _ = monster
         if adjacent((y, x), (agent.blstats.y, agent.blstats.x)):
+            if mon.mname == 'gas spore' and spore_self_blast_unsafe(agent, y, x):
+                signature = (int(agent.blstats.time) // 25, int(y), int(x))
+                if getattr(agent, '_spore_self_veto_note', None) != signature:
+                    agent._spore_self_veto_note = signature
+                    agent.log(f'SPORE_SELF_BLAST veto at {(int(y), int(x))} hp={int(agent.blstats.hitpoints)}')
+                continue  # A score penalty can still win when cornered or forced to attack.
             priority = melee_monster_priority(agent, monsters, monster)
             priority += elbereth_attack_penalty(agent, monsters, monster)
             if focus_ignorer(agent, mon):
