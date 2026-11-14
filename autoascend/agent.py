@@ -4370,11 +4370,14 @@ class Agent:
             # to the stall breaker (allow_attack_all keeps it, with FEYE_FIX's safe-melee rule)
             if os.environ.get("JF_FEYE_IGNORE") == "1" and not allow_attack_all and not self.character.prop.blind:
                 monsters = [m for m in monsters if not self._is_floating_eye_at(m[1], m[2])]
-            # a gelatinous cube close by keeps the fight on, to step out of its paralysing reach
+            # A nearby active slow attacker still owns combat; ranged-only does not mean harmless.
+            # Preserve the legacy close-cube exception and existing melee scoring.
             only_ranged_slow_monsters = all([monster[3].mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS
                                              and not combat.monster_utils.consider_melee_only_ranged_if_hp_full(self,
                                                                                                                 monster)
                                              and not (monster[3].mname == 'gelatinous cube' and monster[0] <= 3)
+                                             and not (jf_config.ACTIVE_SLOW_FIGHT_OWNERSHIP and
+                                                      combat.monster_utils.close_active_slow_threat(self, monster))
                                              for monster in monsters])
 
             dis = self.bfs()

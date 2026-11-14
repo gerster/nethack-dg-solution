@@ -1,5 +1,32 @@
 # heuristic monster types lists
 from .. import jf_config
+from functools import lru_cache
+import json
+from pathlib import Path
+
+
+@lru_cache(maxsize=1)
+def _public_active_attacks():
+    """Fixed species mechanics, never native monster state.
+
+    BotHack montype.clj:6-7 distinguishes all-passive species by attacks.
+    NetHack3.6.7 monattk.h:12,24: AT_NONE is passive, AT_BOOM is
+    on death. monst.c:522-528 gives ochre jelly an active engulf too.
+    Unknown/missing profiles conservatively retain combat ownership.
+    """
+    try:
+        records = json.loads((Path(__file__).resolve().parents[2] / 'kb/monsters.json').read_text())
+        return {r['name']: any(a['type'] not in ('none', 'boom') for a in r['attacks'])
+                for r in records}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+
+
+def close_active_slow_threat(agent, monster):
+    _, y, x, mon, _ = monster
+    return (mon.mname in ONLY_RANGED_SLOW_MONSTERS
+            and max(abs(int(y) - int(agent.blstats.y)), abs(int(x) - int(agent.blstats.x))) <= 3
+            and _public_active_attacks().get(mon.mname, True))
 
 # the Oracle: passive magic missiles on every melee hit (a hallucinating XL9 angered, hit and died to her)
 ONLY_RANGED_SLOW_MONSTERS = ['floating eye', 'blue jelly', 'brown mold', 'gas spore', 'acid blob', 'Oracle']

@@ -722,6 +722,7 @@ NO_WET_DIG = True
 
 # (2026-10-09) PASSIVE_MELEE: melee acid blobs and red/green/yellow molds with HP to spare (combat/monster_utils)
 PASSIVE_MELEE = True
+ACTIVE_SLOW_FIGHT_OWNERSHIP = False  # ranged-only is not harmless: retain native combat near active slow attackers
 
 # (2026-10-09) STRANGLE_REMOVE: on the Strngl status take off a worn non-cursed amulet before praying (agent.emergency_strategy)
 STRANGLE_REMOVE = True
