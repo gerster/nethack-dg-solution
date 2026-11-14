@@ -1380,7 +1380,11 @@ class Agent:
             return False
         try:
             pm = MON.permonst(MON.from_name(name))
-            return not (pm.geno & 0x1000)  # G_UNIQ (monflag.h)
+            # Kill messages do not prove food. G_NOCORPSE types can leave
+            # special remains (e.g. a different species), not this species' body.
+            # NetHack3.6.7 mon.c:291-295,443-460; gas-spore death:2089-2128.
+            # Actual observed corpse items are tracked independently below.
+            return not (pm.geno & (MON.G_UNIQ | MON.G_NOCORPSE))
         except AssertionError:
             return False
 
