@@ -1758,6 +1758,10 @@ class Inventory:
     @utils.debug_log('inventory.wand_engrave_identify')
     @Strategy.wrap
     def wand_engrave_identify(self):
+        from ..calm_wands import owns
+        if owns(self.agent.global_logic):
+            yield False
+            return
         if self.agent.character.prop.polymorph:
             yield False  # TODO: only for handless monsters (which cannot write)
 
@@ -1822,6 +1826,10 @@ class Inventory:
         """SPARE_WISHES: a wand of wishing keeps rnd(3) - 1 charges after the engrave-test wish (51 of 3158 games
         in our runs had one). Zap it until it's empty; power.wish_text picks the wish (the Castle passage ring,
         then speed boots)."""
+        from ..calm_wands import owns
+        if owns(self.agent.global_logic):
+            yield False
+            return
         if not jf_config.SPARE_WISHES or self.agent.character.prop.polymorph or self.agent.hands_welded():
             yield False
             return

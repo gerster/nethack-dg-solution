@@ -176,6 +176,9 @@ class CalmPolicy:
         digest = hashlib.sha256(encoded.encode()).hexdigest()
         dynamic = {k:v for k,v in packet.items() if k != 'inventory_context'}
         rules = RULES
+        if jf_config.DECISION1_CALM_WANDS:
+            from .calm_wands import RULES as wand_rules
+            rules += '\n'+wand_rules
         if jf_config.DECISION1_PUBLIC_PROGRESS:
             from .calm_public_progress import RULES as progress_rules
             rules += '\n'+progress_rules
@@ -186,14 +189,19 @@ class CalmPolicy:
         body = dict(model='gemini-decision-1', input=[dict(type='text', text=context)],
                     questions=dict(intent=dict(type='choice', instructions='Select exactly one currently offered intent.',
                                                criteria=packet['candidates'])))
-        if not 2 <= len(packet['candidates']) <= 255:
+        objective_mode = (jf_config.DECISION1_OBJECTIVE_SELECTOR and
+                          (getattr(rebuild(), 'continue_strategy', None) is not None or
+                           any(key.startswith('wand_') for key in packet['candidates'])))
+        from .calm_objectives import groups
+        question_groups = groups(packet) if objective_mode else {'intent':packet['candidates']}
+        if (len(packet['candidates']) < 2 or len(question_groups) > 255 or
+                any(not 1 <= len(actions) <= 255 for actions in question_groups.values())):
             self.failed = True
             self.agent.log('CALM_POLICY failure invalid_choice_capacity_no_call')
             raise ValueError('Shared choice capacity exceeded; no action filtered')
         self.agent.log('CALM_POLICY request '+json.dumps(dict(snapshot=digest, packet=packet), sort_keys=True))
         try:
-            if (jf_config.DECISION1_OBJECTIVE_SELECTOR
-                    and getattr(rebuild(), 'continue_strategy', None) is not None):
+            if objective_mode:
                 from .calm_objectives import choose
                 def still_fresh():
                     current = self.prepare(rebuild())

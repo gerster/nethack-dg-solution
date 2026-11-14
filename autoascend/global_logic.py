@@ -6122,6 +6122,7 @@ class GlobalLogic:
         from .calm_equipment import candidates as equipment_candidates
         from .calm_food import candidates as food_candidates
         from .calm_food_acquisition import candidates as acquisition_candidates
+        from .calm_wands import candidates as wand_candidates
         meals = food_candidates(self)
         if inventory_only:
             # Underfoot/carried use is inventory work; remote corpse travel
@@ -6129,7 +6130,7 @@ class GlobalLogic:
             meals = [c for c in meals if (json.loads(c[1]).get('kind') != 'corpse'
                      or (json.loads(c[1]).get('y'), json.loads(c[1]).get('x')) ==
                      (self.agent.blstats.y, self.agent.blstats.x))]
-        values = ([] if inventory_only else acquisition_candidates(self)) + meals + equipment_candidates(self) + trial_candidates(self)
+        values = ([] if inventory_only else acquisition_candidates(self)) + meals + equipment_candidates(self) + trial_candidates(self) + wand_candidates(self)
         if not inventory_only:
             from .calm_fountain import candidates as fountain_candidates
             values.extend(fountain_candidates(self))
