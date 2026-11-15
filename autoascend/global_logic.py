@@ -6205,6 +6205,10 @@ class GlobalLogic:
                             on_continue=lambda: advisor.shadow_continue(proposal))
 
     def _calm_policy_manages(self):
+        if jf_config.DECISION1_STRATEGIC_PROGRESSION and not all((
+                jf_config.DECISION1_CALM_POLICY, jf_config.DECISION1_CALM_NAVIGATION,
+                jf_config.DECISION1_LOCAL_CONTINUATION)):
+            raise ValueError('Strategic progression requires calm policy, navigation and local continuation')
         if not jf_config.DECISION1_CALM_POLICY:
             return False
         owner = self.__dict__.get('_calm_policy')

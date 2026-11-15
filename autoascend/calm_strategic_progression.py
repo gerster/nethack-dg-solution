@@ -1,5 +1,6 @@
 """Public strategy context and operation receipts, never a Python goal ranker.
 
+Route facts: NetHack3.6.7 dat/dungeon.def:22-24 and cached Sokoban.txt:109-111.
 V2 reuses native exploration and exact stair skills. The model selects which;
 this module does not infer food, destinations or a preferred experience level.
 """
@@ -15,7 +16,13 @@ receipt. Compare food income, current preparation, observed routes and progress
 against the Sokoban-prize objective. No fixed XP rule chooses for you. A known
 Oracle level constrains entrance location by public game mechanics; an unknown
 stair destination is still unknown. Arrival does not prove food, safety or prize.
-Legacy milestone is diagnostic context, not an order. Native emergency/combat
+Fixed route mechanics: on the main dungeon, the Oracle appears at depth5-9.
+The Sokoban entrance is an UP staircase one floor below the Oracle, at depth6-10;
+further descent is not required to find this entrance. Going beyond that range
+can still find resources but is not evidence of Sokoban progress. Unknown
+stair destinations remain unknown; distinguish main-dungeon depth from other
+branches' level numbers. Choose routes from the public stair graph, not invented
+coordinates. Legacy milestone is diagnostic context, not an order. Native emergency/combat
 and Sokoban puzzle execution stay outside this strategic authority. Native inventory work is an explicit separate delegation choice; exploration
 does not invoke gather. Full inventory migration inside that named delegation
 is not claimed. A receipt with no input, displacement or useful change is not
