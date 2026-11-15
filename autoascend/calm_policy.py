@@ -110,10 +110,13 @@ class CalmPolicy:
         available = {}
         # Admission cannot issue commands, refresh the map or consult a model.
         with a.disallow_step_calling():
+            continue_available = (not strategic or
+                                  (candidates.continue_strategy is not None and
+                                   candidates.continue_strategy.check_condition()))
             for name, description, strategy in candidates:
                 if strategy.check_condition():
                     available[name] = (description, strategy)
-        if not available and not (strategic and candidates.continue_strategy is not None):
+        if not available and not (strategic and continue_available):
             return None
         if (not strategic and a.blstats.time - self.last_turn < 10
                 and not (self.food_events(available) - self.acknowledged_food_events)):
@@ -159,18 +162,19 @@ class CalmPolicy:
             packet['inventory_context'] = candidates.context_text
         if getattr(candidates, 'inventory_only', False):
             packet['authority'] = 'Inventory preparation only; resume the suspended native Sokoban solver. No movement, puzzle, exploration or combat authority.'
-        packet['candidates']['continue_milestone'] = (
-            'Explore this current floor for one bounded segment, then return to Decision1. No legacy training target, Sokoban search route, experience gate or automatic floor choice is delegated. Existing native exploration executes without inventory gathering; choose the explicit inventory-work option for that delegation. No guaranteed food or progress.'
-            if strategic else
-            'Advance native routing toward the explicitly selected Sokoban entrance-search objective with a 12-input budget at command boundaries. Do not replace it with a local training-floor lease. Existing search abandonment, safety and emergency guards remain. No entrance or prize is assumed.'
-            if getattr(candidates,'searching_sokoban',False) else
-            'Explore/search only the current public floor with a 12-input budget checked at native command boundaries, then return to shared arbitration. Retain the current-floor objective between consultations; release_shared_progression explicitly restores legacy training routing. No automatic staircase traversal. Emergency guards retain priority; food and discoveries are not guaranteed.'
-            if getattr(candidates, 'continue_strategy', None) is not None else
-            'Resume the native Sokoban solver without an inventory command or new navigation objective.'
-            if getattr(candidates, 'inventory_only', False) else
-            'Continue native local exploration on the shared destination floor; preserve its progression objective, no inventory command.'
-            if packet.get('navigation', {}).get('floor_objective') is not None else
-            'Return control to existing public navigation/milestone executor; no inventory command.')
+        if continue_available:
+            packet['candidates']['continue_milestone'] = (
+                'Explore this current floor for one bounded segment, then return to Decision1. No legacy training target, Sokoban search route, experience gate or automatic floor choice is delegated. Existing native exploration executes without inventory gathering; choose the explicit inventory-work option for that delegation. No guaranteed food or progress.'
+                if strategic else
+                'Advance native routing toward the explicitly selected Sokoban entrance-search objective with a 12-input budget at command boundaries. Do not replace it with a local training-floor lease. Existing search abandonment, safety and emergency guards remain. No entrance or prize is assumed.'
+                if getattr(candidates,'searching_sokoban',False) else
+                'Explore/search only the current public floor with a 12-input budget checked at native command boundaries, then return to shared arbitration. Retain the current-floor objective between consultations; release_shared_progression explicitly restores legacy training routing. No automatic staircase traversal. Emergency guards retain priority; food and discoveries are not guaranteed.'
+                if getattr(candidates, 'continue_strategy', None) is not None else
+                'Resume the native Sokoban solver without an inventory command or new navigation objective.'
+                if getattr(candidates, 'inventory_only', False) else
+                'Continue native local exploration on the shared destination floor; preserve its progression objective, no inventory command.'
+                if packet.get('navigation', {}).get('floor_objective') is not None else
+                'Return control to existing public navigation/milestone executor; no inventory command.')
         return packet, available
 
     def execute(self, prepared, rebuild):

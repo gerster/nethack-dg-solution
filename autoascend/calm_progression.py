@@ -10,6 +10,12 @@ def local_exploration(logic):
     if (a.current_level().dungeon_number == Level.SOKOBAN
             or not logic._calm_policy.boundary_ready()):
         yield False
+    selected_exploration = None
+    if jf_config.DECISION1_STRATEGIC_PROGRESSION:
+        selected_exploration = a.exploration.explore1(gather_items=False)
+        if not selected_exploration.check_condition():
+            yield False
+            return
     yield True
     # Keep the current floor owned during selector cadence gaps as well as
     # during this bounded call. Explicit release restores legacy routing.
@@ -40,7 +46,8 @@ def local_exploration(logic):
         # Route legality, XP, recovery and outer emergency guards still apply.
         strategy = logic.go_to_sokoban().repeat()
     else:
-        strategy = (logic.tour_strategy() if route_search else
+        strategy = (selected_exploration if selected_exploration is not None else
+                    logic.tour_strategy() if route_search else
                     Strategy(lambda: a.exploration.explore1(
                         gather_items=not jf_config.DECISION1_STRATEGIC_PROGRESSION).strategy()))
     strategy.until(a, stop).run()
