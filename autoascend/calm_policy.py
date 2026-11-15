@@ -67,6 +67,8 @@ class CalmPolicy:
         self.active_snapshot = None
         self.executor_status = None
         self.acknowledged_food_events = frozenset()
+        self.no_input_state = None
+        self.no_input_operations = set()
 
     def ready(self):
         return not self.failed and self.boundary_ready()
@@ -101,19 +103,48 @@ class CalmPolicy:
                          if strategy.check_condition()}
             return bool(self.food_events(available) - self.acknowledged_food_events)
 
+    def operation_state(self):
+        """Bind no-input retry protection to public state, never utility ranking."""
+        a = self.agent
+        digest = hashlib.sha256()
+        public = dict(step=int(a.step_count), turn=int(a.blstats.time),
+                      level=list(map(int, a.current_level().key())),
+                      inventory=[(a.inventory.items.get_letter(i),i.text,int(i.count))
+                                 for i in a.inventory.items])
+        digest.update(json.dumps(public,sort_keys=True).encode())
+        for key,value in sorted((getattr(a,'last_observation',None) or {}).items()):
+            if key.startswith('public_native_'):
+                continue  # Opaque native session/binding is not gameplay evidence.
+            digest.update(key.encode());digest.update(value.tobytes())
+        return digest.hexdigest()
+
+    def note_no_input(self, choice):
+        state = self.operation_state()
+        if self.no_input_state != state:
+            self.no_input_state = state
+            self.no_input_operations.clear()
+        self.no_input_operations.add(choice)
+
     def prepare(self, candidates):
         a = self.agent
         strategic = bool(getattr(candidates, "strategic_progression", False))
         if (not self.ready() or (not strategic and a.blstats.time - self.last_turn < 10
                                  and not jf_config.DECISION1_FOOD_DISCOVERY)):
             return None
+        if strategic and self.no_input_state != self.operation_state():
+            self.no_input_state = self.operation_state()
+            self.no_input_operations.clear()
         available = {}
         # Admission cannot issue commands, refresh the map or consult a model.
         with a.disallow_step_calling():
             continue_available = (not strategic or
                                   (candidates.continue_strategy is not None and
                                    candidates.continue_strategy.check_condition()))
+            if strategic and "continue_milestone" in self.no_input_operations:
+                continue_available = False
             for name, description, strategy in candidates:
+                if strategic and name in self.no_input_operations:
+                    continue
                 if strategy.check_condition():
                     available[name] = (description, strategy)
         if not available and not (strategic and continue_available):
@@ -135,6 +166,7 @@ class CalmPolicy:
         if strategic:
             from .calm_strategic_progression import context
             packet['strategic_progression'] = context(self.logic)
+            packet['strategic_progression']['unavailable_no_input_operations'] = sorted(self.no_input_operations)
         if jf_config.DECISION1_FOOD_DISCOVERY:
             packet['food_discovery'] = dict(
                 new_underfoot_meals=len(self.food_events(available) - self.acknowledged_food_events),
@@ -310,6 +342,9 @@ class CalmPolicy:
         if 'objective' in value:
             self.last_result['selected_objective'] = value['objective']
         if jf_config.DECISION1_STRATEGIC_PROGRESSION and not packet.get('authority'):
+            if self.agent.step_count == before_execution['step']:
+                self.note_no_input(choice)
+                self.last_result['status'] = 'no_native_input_reconsider_operation'
             from .calm_strategic_progression import record
             record(self.logic, before_execution, self.last_result)
         self.agent.log('CALM_POLICY receipt '+json.dumps(self.last_result, sort_keys=True))

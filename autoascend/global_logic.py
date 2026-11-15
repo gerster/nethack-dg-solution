@@ -6259,6 +6259,9 @@ class GlobalLogic:
                 return
         prepared = owner.prepare(self._calm_policy_candidates())
         if prepared is None:
+            if jf_config.DECISION1_STRATEGIC_PROGRESSION and owner.ready():
+                yield True
+                raise AgentPanic('No executable strategic operation; native recovery must change public state')
             yield False
         yield True
         owner.execute(prepared, self._calm_policy_candidates)
