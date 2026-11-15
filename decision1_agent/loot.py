@@ -26,7 +26,7 @@ def scalar(value):
 
 
 def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), default=scalar).encode()).hexdigest()
 
 
 def here(agent):
@@ -180,6 +180,8 @@ class LootAdapter:
         before = boundary(a)
         acquired_before = (sum(i.count for i in a.inventory.items if operation.target.same_stack_kind(i))
                            if operation.target else None)
+        prior_addresses = ({a.inventory.items.get_letter(i) for i in a.inventory.items
+                            if operation.target.same_stack_kind(i)} if operation.target else set())
         receipt = dict(event='loot_returned', operation=operation.public(), before=before,
                        acquired=False, status='interrupted')
         old = getattr(a, '_haiku_item_transaction', False)
@@ -197,7 +199,10 @@ class LootAdapter:
                 a.inventory.items.update(force=True)
                 after_count = sum(i.count for i in a.inventory.items if operation.target.same_stack_kind(i))
                 receipt.update(carried_count_before=int(acquired_before), carried_count_after=int(after_count),
-                               acquired=after_count == acquired_before + 1)
+                               acquired=after_count == acquired_before + 1,
+                               new_public_stacks=[asdict(ItemReference.capture(a.inventory.items.get_letter(i), i))
+                                   for i in a.inventory.items if operation.target.same_stack_kind(i)
+                                   and a.inventory.items.get_letter(i) not in prior_addresses])
             else:
                 raise ValueError('unknown loot operation')
             receipt['status'] = 'returned'

@@ -1,0 +1,225 @@
+"""Public opportunities, persistent purpose targets and operation relationships.
+
+All utility choices belong to Decision1. Observing a new floor does not discard
+an active acquisition goal; routes remain available to return to its public
+location. Unsupported loot is visible even when it has no direct executor.
+"""
+from dataclasses import asdict
+from autoascend import calm_food
+from autoascend.glyph import Hunger
+from autoascend.item.references import ItemReference
+from autoascend.level import Level
+from .equipment import EquipmentAdapter
+from .loot import LootAdapter, boundary, digest, here, item_facts, public_binding
+from .navigation import NavigationAdapter
+from .purpose import Phase, Purpose
+
+
+def item_reference(value):
+    def freeze(v):
+        return tuple(freeze(x) for x in v) if isinstance(v, (tuple, list)) else v
+    return ItemReference(value['address'], value['text'], freeze(value['public_state']),
+                         None if value.get('known_type') is None else freeze(value['known_type']))
+
+
+class PurposeWorld:
+    def __init__(self, agent, journal):
+        self.agent, self.journal = agent, journal
+        self.loot = LootAdapter(agent, journal)
+        self.equipment = EquipmentAdapter(agent, self.loot, journal)
+        self.navigation = NavigationAdapter(agent, self.loot, journal)
+        self.expert_completed = set()
+        self.acquisitions = {}
+
+    def observe(self, book):
+        a = self.agent
+        floor, loot_ops = self.loot.observe()
+        gear, gear_ops = self.equipment.observe()
+        routes, route_ops = self.navigation.observe()
+        food = []
+        for spec in calm_food.options(a.global_logic):
+            if spec['kind'] == 'corpse':
+                # A kill/age record is not proof that a corpse still exists.
+                pile = a.current_level().items[spec['y'], spec['x']] or []
+                if not any(i.is_corpse() and i.monster_id == spec['species'] for i in pile):
+                    continue
+            food.append(spec)
+        b = a.blstats
+        packet = dict(binding=public_binding(a), here=here(a), turn=int(b.time),
+            hero=dict(hp=int(b.hitpoints), hpmax=int(b.max_hitpoints), xl=int(b.experience_level),
+                      ac=int(b.armor_class), hunger=int(b.hunger_state), burden=int(b.carrying_capacity),
+                      gold=int(b.gold), condition=int(b.prop_mask)),
+            inventory=[dict(ref=a.inventory.items.get_letter(i), **item_facts(i)) for i in a.inventory.items],
+            carried_nutrition_estimate=int(a.inventory.carried_nutrition()),
+            last_observed_prayer_turn=None if a.last_prayer_turn is None else int(a.last_prayer_turn),
+            public_prayer_failed=bool(a.prayer_failed),
+            branch_legend={str(k):v for k,v in Level.dungeon_names.items()},
+            floor_loot=floor, equipment=gear, routes=routes, meals=food,
+            recent_outcomes=book.public()['recent_outcomes'])
+        purposes = {}
+        active = book.public()
+        seek = Purpose('seek:sokoban', 'seek_sokoban', dict(destination_branch='Sokoban'),
+                       dict(observed_branch='Sokoban'))
+        purposes[seek.id] = seek
+        for pile in floor['piles']:
+            if not pile['items']:
+                pid = 'inspect:' + ':'.join(map(str, pile['location']))
+                purposes[pid] = Purpose(pid, 'inspect', dict(location=pile['location'], identity='UNKNOWN'),
+                                        dict(inspected_location=pile['location']))
+            for row in pile['items']:
+                if row['pickup_unavailable'] is not None:
+                    continue
+                ref = item_reference(row['binding'])
+                is_armor = 'equip_effect_if_acquired' in row
+                pid = ('prepare:' if is_armor else 'acquire:') + digest([pile['location'], row['binding']])[:20]
+                target = dict(location=pile['location'], item=row['binding'], facts=row,
+                              initial_carried_count=int(sum(i.count for i in a.inventory.items if ref.same_stack_kind(i))))
+                kind = 'equip' if is_armor else 'acquire'
+                completion = {('worn_item' if is_armor else 'carried_one_more'):row['binding']}
+                purposes[pid] = Purpose(pid, kind, target, completion)
+        for operation in gear_ops.values():
+            active_value = active['purpose']
+            if active_value is not None and active['phase'] != Phase.COMPLETED.value and active_value['kind'] == 'equip':
+                active_target = active_value['target']
+                bound = (self.acquisitions.get(active_value['id'], {}).get('new_public_stacks', [])
+                         if 'location' in active_target else [active_target['item']])
+                if len(bound) == 1 and operation.target == item_reference(bound[0]):
+                    continue  # One purpose, not an alias that invites a fake revision.
+            pid = 'equip:' + digest(asdict(operation.target))[:20]
+            row = next(r for r in gear['armor'] if r.get('operation') == operation.id)
+            purposes[pid] = Purpose(pid, 'equip', dict(item=asdict(operation.target), facts=row),
+                                    dict(worn_item=asdict(operation.target)))
+        if food and b.hunger_state >= Hunger.HUNGRY:
+            purposes['relieve:hunger'] = Purpose('relieve:hunger', 'relieve_hunger',
+                dict(public_hunger_below=Hunger.HUNGRY), dict(public_hunger_below=Hunger.HUNGRY))
+        # The existing advisor retains its preparation scope, scheduling,
+        # public binding, expert route, accounting and executor. Consultation
+        # never substitutes for a concrete floor acquisition operation.
+        advisor = a.global_logic._shared_item_advisor()
+        expert = advisor.prepare() if self.loot.ready() else None
+        if expert is not None:
+            pid = 'expert:' + expert['signature']
+            packet['inventory_expert'] = dict(available=True, snapshot=expert['packet']['snapshot_id'],
+                legal_actions=expert['packet']['legal_actions'],
+                limits='Existing stronger inventory expert; response/execution is recorded, not guaranteed useful.')
+            if pid not in self.expert_completed:
+                purposes[pid] = Purpose(pid, 'expert', dict(signature=expert['signature']),
+                                        dict(expert_response=expert['signature']))
+        else:
+            packet['inventory_expert'] = dict(available=False)
+        if active['purpose'] is not None and active['phase'] != Phase.COMPLETED.value:
+            value = active['purpose']
+            purposes[value['id']] = Purpose(**value)
+        state = dict(packet=packet, purposes=purposes, loot_ops=loot_ops, gear_ops=gear_ops,
+                     route_ops=route_ops, meals=food, expert=expert)
+        packet['available_work_by_purpose'] = {pid:list(self.operations(p, state)) for pid,p in purposes.items()}
+        return state
+
+    def operations(self, purpose, state):
+        """Map exact legal operations to this purpose, never choose their value."""
+        a = self.agent
+        kind, target = purpose.kind, purpose.target
+        def routes():
+            return {oid:dict(kind='route', facts=op.public(), value=op)
+                    for oid,op in state['route_ops'].items()}
+        if kind == 'seek_sokoban':
+            return routes()
+        if kind in ('equip', 'acquire'):
+            ref = item_reference(target['item'])
+            carried = [i for i in a.inventory.items if ref.same_stack_kind(i)]
+            acquired_floor_target = 'location' not in target or purpose.id in self.acquisitions
+            if kind == 'equip' and carried and acquired_floor_target:
+                exact = (self.acquisitions[purpose.id].get('new_public_stacks', [])
+                         if 'location' in target else [target['item']])
+                if len(exact) != 1:
+                    return {}  # No invented identity among indistinguishable stacks.
+                selected = item_reference(exact[0])
+                return {oid:dict(kind='gear', facts=op.public(), value=op)
+                        for oid,op in state['gear_ops'].items()
+                        if op.target == selected}
+            if target.get('location', here(a))[:2] != here(a)[:2]:
+                return routes()
+            return {oid:dict(kind='loot', facts=op.public(), value=op)
+                    for oid,op in state['loot_ops'].items()
+                    if list(op.location) == target.get('location') and
+                    (op.target is None or (op.target.text == ref.text and op.target.public_state == ref.public_state))}
+        if kind == 'inspect':
+            if target['location'][:2] != here(a)[:2]:
+                return routes()
+            return {oid:dict(kind='loot', facts=op.public(), value=op)
+                    for oid,op in state['loot_ops'].items()
+                    if list(op.location) == target['location'] and op.kind in ('inspect', 'approach')}
+        if kind == 'relieve_hunger':
+            return {f'meal:{index}':dict(kind='meal', facts=spec, value=spec)
+                    for index,spec in enumerate(state['meals'])}
+        if kind == 'expert' and state['expert'] is not None and state['expert']['signature'] == target['signature']:
+            return {'consult_inventory_expert':dict(kind='expert', facts=state['packet']['inventory_expert'], value=state['expert'])}
+        return {}
+
+    def completion(self, purpose):
+        a = self.agent
+        if purpose.kind == 'seek_sokoban' and a.current_level().dungeon_number == Level.SOKOBAN:
+            return dict(observed_level=list(map(int, a.current_level().key())))
+        if purpose.kind in ('equip', 'acquire'):
+            ref = item_reference(purpose.target['item'])
+            if purpose.kind == 'equip':
+                if 'location' in purpose.target:
+                    receipt = self.acquisitions.get(purpose.id)
+                    if receipt is None or len(receipt.get('new_public_stacks', [])) != 1:
+                        return None
+                    ref = item_reference(receipt['new_public_stacks'][0])
+                found = [dict(ref=a.inventory.items.get_letter(i), text=i.text) for i in a.inventory.items
+                         if i.equipped and ref.matches_after_wear(i)]
+                return dict(observed_worn=found) if found else None
+            count = sum(i.count for i in a.inventory.items if ref.same_stack_kind(i))
+            if purpose.id in self.acquisitions and count >= purpose.target['initial_carried_count'] + 1:
+                return dict(carried_count=int(count), initial_carried_count=purpose.target['initial_carried_count'])
+        if purpose.kind == 'inspect' and self.loot.inspected == self.loot._inspection_key() and here(a) == purpose.target['location']:
+            return dict(inspected_location=here(a), items=[item_facts(i) for i in a.inventory.items_below_me])
+        if purpose.kind == 'relieve_hunger' and a.blstats.hunger_state < Hunger.HUNGRY:
+            return dict(observed_hunger=int(a.blstats.hunger_state), mechanism='See native emergency/meal receipts; not necessarily food.')
+        if purpose.kind == 'expert' and purpose.id in self.expert_completed:
+            return dict(expert_response_recorded=purpose.target['signature'], benefit='UNKNOWN')
+        return None
+
+    def execute(self, purpose, task):
+        a = self.agent
+        kind, value = task['kind'], task['value']
+        if kind == 'loot':
+            receipt = self.loot.execute(value)
+            if receipt.get('acquired'):
+                self.acquisitions[purpose.id] = receipt
+            return receipt
+        if kind == 'gear':
+            return self.equipment.execute(value)
+        if kind == 'route':
+            return self.navigation.execute(value)
+        receipt = dict(event=kind+'_returned', before=boundary(a), status='interrupted')
+        try:
+            if kind == 'meal':
+                if value not in calm_food.options(a.global_logic):
+                    receipt['status'] = 'stale'
+                    return receipt
+                calm_food.execute(a.global_logic, value).run()
+                receipt['observed_hunger'] = int(a.blstats.hunger_state)
+            elif kind == 'expert':
+                advisor = a.global_logic._shared_item_advisor()
+                if advisor.prepare() != value:
+                    receipt['status'] = 'stale'
+                    return receipt
+                response = advisor.consult_shared_expert(value)
+                receipt['response_available'] = response is not None
+                if response is not None:
+                    self.expert_completed.add(purpose.id)
+                    receipt['native_executions'] = advisor.execute(response)
+            else:
+                raise ValueError('unknown native task')
+            receipt['status'] = 'returned'
+        except BaseException as error:
+            receipt['error_type'] = type(error).__name__
+            raise
+        finally:
+            receipt['after'] = boundary(a)
+            receipt['native_inputs'] = receipt['after']['step'] - receipt['before']['step']
+            self.journal(receipt)
+        return receipt
