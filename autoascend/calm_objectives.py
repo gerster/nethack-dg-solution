@@ -7,6 +7,8 @@ def groups(packet):
     for key, description in packet['candidates'].items():
         if key == 'continue_milestone':
             goal = ('continue_current_milestone' if packet.get('authority') else 'explore_current_floor')
+        elif key == 'strategic_search_current_area':
+            goal = 'search_current_area'
         elif key.startswith('wand_'):
             goal = 'inventory_'+key.rsplit('_',1)[0]
         elif key == 'release_shared_progression':

@@ -6,6 +6,7 @@ this module does not infer food, destinations or a preferred experience level.
 """
 import json
 from .strategy import Strategy
+from .level import Level
 
 RULES = '''STRATEGIC PROGRESSION V2: You own calm exploration and floor changes.
 continue_milestone means bounded exploration of the CURRENT floor only, even
@@ -26,7 +27,13 @@ coordinates. Legacy milestone is diagnostic context, not an order. Native emerge
 and Sokoban puzzle execution stay outside this strategic authority. Native inventory work is an explicit separate delegation choice; exploration
 does not invoke gather. Full inventory migration inside that named delegation
 is not claimed. A receipt with no input, displacement or useful change is not
-success. Reconsider repeated searches and travel without useful public progress.'''
+success. Reconsider repeated searches and travel without useful public progress.
+When initial exploration declines, additional local searching is a separate
+choice, not proof that travel is required. Search-current-area stays on this
+square for up to five search turns, subject to native interruptions. Searching
+consumes time and food; hidden features or useful encounters are not guaranteed.
+Compare its actual receipts and resources against travel and preparation; there
+is no Python-selected training duration or experience target.'''
 
 
 def context(logic):
@@ -80,7 +87,23 @@ def inventory_work(logic):
                 not logic._calm_policy.boundary_ready()).run()
 
 
+@Strategy.wrap
+def search_current_area(logic):
+    a = logic.agent
+    if a.current_level().dungeon_number == Level.SOKOBAN or not logic._calm_policy.boundary_ready():
+        yield False
+        return
+    yield True
+    # The model chose SEARCH, not a learned door route or automatic food trip.
+    # Retain Agent.search's atomic native protocol and outer emergency callbacks.
+    # NetHack3.6.7 detect.c:1696-1786; no success/encounter guarantee.
+    a.search(max_count=5, strategic_owned=True)
+
+
 def candidates(logic):
-    return [('strategic_native_inventory_work',
+    return [('strategic_search_current_area',
+             'Stay on the current square and search for up to five turns, then reconsider. This spends time and food and can be interrupted; it does not guarantee hidden features, encounters, experience, healing or food. No stair travel, inventory experiment, fixed training target or legacy route is delegated.',
+             search_current_area(logic)),
+            ('strategic_native_inventory_work',
              'Explicitly delegate one bounded native inventory-work segment. This legacy skill can collect items, equip gear or test an unknown wand, and may trigger a prebound native wish. It is not pure observation or exploration. Compare exact food/equipment actions and stronger expert referral first. Full migration of its internal choices is pending; native hazards and command guards remain.',
              inventory_work(logic))]
