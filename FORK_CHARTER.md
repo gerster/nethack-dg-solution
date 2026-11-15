@@ -30,4 +30,4 @@ Existing v2 evidence: two execution timeouts with nonterminal prizeUNKNOWN, one 
 
 ## Current state
 
-Setup only. Goal paused. No code migration, manifest change, new test game or paid request performed as part of this fork creation. Next implementation, when resumed, starts with observation/opportunity and persistent-purpose contracts together—not another legacy selector patch.
+Setup only. David has authorized the specific trial in LAST_CHANCE_GOAL.md; app registration is pending clearance of the old paused goal. No code migration, manifest change, test game or paid request has begun for the new trial. The new controller must implement opportunity visibility and persistent purpose together. The last-chance specification now defines the bounded evaluation, with the first candidate smoke included in its eight-game count.
