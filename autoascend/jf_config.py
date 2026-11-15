@@ -996,6 +996,10 @@ DECISION1_CALM_ARMOR_VALUE = False  # explicit conditional AC/MC/property/cost f
 
 TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off 10 turns or changed position/condition
 
+# One entrypoint mode selector for the isolated controller, not a legacy-policy
+# feature stack. Default keeps the comparison unchanged; manifest not switched.
+DECISION1_PURPOSE_AGENT = False
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

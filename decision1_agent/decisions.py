@@ -17,12 +17,21 @@ Sokoban is a four-level ascending branch reached by an up staircase on the
 main-dungeon level immediately below the Oracle. A staircase with an unknown
 destination remains unknown; do not treat every up stair as the entrance.
 Source: NetHack3.6.7 dat/dungeon.def:24,94-101; cached wiki Sokoban.
+Valkyries gain intrinsic speed at experience level7 (attrib.c:80-83; cached
+wiki Valkyrie). This is a useful capability, not a mandatory entrance gate.
+An offered combat-readiness purpose invests in one additional experience level;
+you choose whether that marginal investment is worth its food/time/danger.
+Searching does not guarantee an encounter, experience, food or survival.
 Choose concrete preparation and resources when they improve the chance of that
 objective; preparation itself is not victory. Python supplies public facts,
 physical legality and bounded native execution. It does not choose your XP,
 armor, training floor or route utility. Combat, emergencies and Sokoban puzzle
 execution stay native. Never invent hidden nutrition, prayer timeout, item
 identity, curse/enchantment, stock, prices, destination or resources.
+Visible distant threats still matter for long dressing/removal delays.
+Levitation/flying are public properties, not a reason to disable strategy.
+Levitation can block floor pickup and descent; use the inventory expert for
+exact reversible gear/curse work when needed, or wait out a temporary source.
 
 An unfinished purpose persists across movements, floors, emergencies and API
 errors. Continue it unless a concrete opportunity, changed risk/resource or
@@ -40,6 +49,9 @@ layers leaves mandatory restoration obligations. Ordinary floor acquisition
 here is one unit; pickup does not authorize eating, quaffing, reading or wearing.
 No useful body armor is guaranteed to exist. Unknown piles are not known food.
 Static mechanics precede the dynamic public packet. Select only offered IDs.'''
+
+from autoascend.calm_fountain import RULES as FOUNTAIN_RULES
+RULES += '\n' + FOUNTAIN_RULES
 
 
 class DecisionOwner:

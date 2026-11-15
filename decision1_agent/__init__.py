@@ -1,1 +1,1 @@
-"""Isolated purpose-driven controller components; native entrypoint not switched."""
+"""Isolated persistent-purpose controller and native arena runtime."""

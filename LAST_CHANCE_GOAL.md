@@ -29,4 +29,4 @@ If the bounded trial fails, stop and present the negative evidence. No additiona
 
 ## Current status
 
-Goal registered and ACTIVE. Implementation has started with the isolated persistent-purpose reducer and its mutation/stale-selection/revision/emergency/receipt controls. This is not the connected native controller, an actual model decision, or prize success. The entrypoint remains unchanged. Scoring games used:0/8; no paid requests made for this goal.
+Goal ACTIVE. Separate controller, real arena driver, public-only restart retention and connected native lifecycle are implemented and qualified on recorded prefixes. Three first-response development requests used21,176 Google input tokens/0output; invoice/cache UNKNOWN. Final menus are broader than those pilot cases. No new paid expert calls, scoring0/8. First scoring seed973240001 is the candidate smoke within the fixed four-seed matched trial. See parent QUOTA_CHECKPOINT.md for current launch and review facts.

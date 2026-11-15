@@ -1,8 +1,8 @@
 """Separate purpose-driven orchestration; no legacy tour/global policy call.
 
 Native survival, combat, recovery and puzzle skills are composed explicitly.
-This module is not activated by the inherited entrypoint. Qualification and a
-separate entrypoint are required before any scoring game can use it.
+The bot.py/make_agent shim activates this controller only when the explicit
+DECISION1_PURPOSE_AGENT mode flag is true.
 """
 from autoascend import jf_config
 from autoascend.exceptions import AgentPanic
@@ -87,10 +87,11 @@ class PurposeController:
             return
         self.owner.book.operation_receipt(purpose_id=pid, operation_id=oid,
             before=receipt['before'], after=receipt['after'],
-            public_effects={k:receipt[k] for k in ('acquired', 'equipped', 'traversed', 'observed_hunger', 'response_available') if k in receipt})
+            public_effects={k:receipt[k] for k in ('status', 'public_message', 'acquired', 'equipped', 'traversed', 'observed_hunger', 'response_available') if k in receipt})
         if receipt['native_inputs'] == 0 and not receipt.get('response_available'):
             self.blocked.add((current['packet']['binding'], pid))
         self.assess()
+        self.journal(dict(event='controller_boundary', purpose=self.owner.book.public()))
 
     @Strategy.wrap
     def _turn(self):
@@ -118,6 +119,8 @@ class PurposeController:
             return  # Never reset a reported terminal solver result and retry it.
         self.solver_started = True
         gl.milestone = Milestone.SOLVE_SOKOBAN
+        if gl._soko_over_budget():
+            return
         self.journal(dict(event='native_solver_handoff', here=here(a), purpose=self.owner.book.public()))
         if jf_config.SOKO_PRIZE_OWNER and gl.soko_prize_priority().check_condition():
             gl.soko_prize_priority().run()
@@ -138,6 +141,13 @@ class PurposeController:
         self.owner.book.suspend_for_native_emergency('complete_existing_inventory_advisor_handoff')
         self.journal(dict(event='native_inventory_followup', purpose=self.owner.book.public()))
         skill.run()
+
+    @Strategy.wrap
+    def _restore_armor(self):
+        if not self.world.equipment.restoration_candidates():
+            yield False
+        yield True
+        self.world.equipment.restore_pending()
 
     def strategy(self):
         """Explicit priorities from the native survival substrate, not its tour."""
@@ -163,10 +173,13 @@ class PurposeController:
             ('retreat_upstairs', gl.dive.retreat_upstairs().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('sokoban_top_retreat', gl.soko_top_retreat()),
             ('sokoban_blind_wait', gl.soko_blind_wait()),
+            ('water_demon_vigil', gl.dive.water_demon_vigil()),
             ('food_shop_obligations', a.inventory.recover_food_shop_obligations()),
             ('ring_recovery', gl.recover_ring_trial()),
             ('amulet_recovery', gl.recover_amulet_trial()),
-            ('armor_restoration', gl.restore_known_preparation_equipment()),
+            ('armor_restoration', self._restore_armor()),
+            ('owned_tool_equipment', a.inventory.tool_equipment.strategy()),
+            ('owned_floor_recovery', a.inventory.floor_recovery.strategy()),
             ('urgent_carried_food', a.eat_from_inventory().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_floor_food', a.eat_staple_from_ground().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),

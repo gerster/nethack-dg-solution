@@ -34,7 +34,8 @@ def verify_runtime_config(root):
     types = {k: type(v).__name__ for k, v in vars(jf_config).items() if _public(k)}
     sources = {name: str(Path(module.__file__).resolve())
                for name, module in tuple(sys.modules.items())
-               if (name == 'arena_adapter' or name == 'autoascend' or name.startswith('autoascend.'))
+               if (name in ('bot', 'legacy_bot', 'arena_adapter', 'autoascend', 'decision1_bot', 'decision1_agent')
+                   or name.startswith(('autoascend.', 'decision1_agent.')))
                and getattr(module, '__file__', None)}
     failures = ['module:' + name for name, path in sources.items()
                 if not Path(path).is_relative_to(root)]

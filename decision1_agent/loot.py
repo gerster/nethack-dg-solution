@@ -11,12 +11,16 @@ classes require specialized executors. artilist.h:210 is the artifact helmet.
 from dataclasses import asdict, dataclass
 import hashlib
 import json
+import re
 
-from autoascend.calm_ownership import recovery_ready
+from autoascend.command_protocol import at_command_boundary
 from autoascend.item.references import ItemReference
 from autoascend.item.item import Item
 from nle import nethack as nh
 import numpy as np
+from .artifact_names import ARTIFACT_NAMES
+
+_ARTIFACT_NAME = re.compile(r'(?<!\w)(?:' + '|'.join(re.escape(n.removeprefix('The ')) for n in ARTIFACT_NAMES) + r')(?!\w)', re.I)
 
 
 def scalar(value):
@@ -77,12 +81,18 @@ class LootAdapter:
         self.no_input = set()
 
     def ready(self):
+        return not getattr(self.agent, '_haiku_item_transaction', False) and self.physical_ready()
+
+    def physical_ready(self):
         a = self.agent
         # Reuse the stationary floor-food executor's physical threat admission:
         # a known floating eye has no active attack. Movement keeps native vetoes.
-        return (recovery_ready(a) and not a.character.prop.blind
+        benign = nh.BL_MASK_LEV | nh.BL_MASK_FLY
+        return (not a.in_atom_operation and a.inventory.items._inventory_valid
+                and a.last_observation is not None and not any(a.last_observation['misc'])
+                and at_command_boundary(a) and not a.character.prop.blind
                 and not a.character.prop.hallu and not a.character.prop.polymorph
-                and int(a.blstats.prop_mask) == 0 and a.blstats.hunger_state < 3
+                and not (int(a.blstats.prop_mask) & ~benign) and a.blstats.hunger_state < 3
                 and not self.near_threat())
 
     def near_threat(self):
@@ -99,12 +109,13 @@ class LootAdapter:
         y, x = location[-2:]
         if item.shop_status != Item.NOT_SHOP or level.shop[y, x] or level.shop_interior[y, x]:
             return 'shop acquisition needs the purchase executor'
-        if item.naming or ' named ' in (item.text or ''):
+        if item.naming or ' named ' in (item.text or '') or _ARTIFACT_NAME.search(item.text or ''):
             return 'named object needs artifact-aware executor'
         # Initial ordinary pickup coverage is explicit, not a claim that other
         # observed classes have no value. Never hide unsupported loot.
         names = {o.name for o in item.objs}
-        ordinary = item.category in (nh.POTION_CLASS, nh.WAND_CLASS, nh.RING_CLASS)
+        ordinary = item.category in (nh.POTION_CLASS, nh.WAND_CLASS, nh.RING_CLASS, nh.WEAPON_CLASS)
+        ordinary |= item.category == nh.TOOL_CLASS and not item.is_possible_container()
         ordinary |= bool(item.is_armor() and 'helm of brilliance' not in names)
         ordinary |= bool(item.is_food() and not item.is_corpse() and not any(n.startswith('glob of ') for n in names))
         ordinary |= item.category == nh.SCROLL_CLASS and item.is_unambiguous() and 'scare monster' not in names

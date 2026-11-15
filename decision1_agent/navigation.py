@@ -6,7 +6,8 @@ guards (NetHack3.6.7 do.c:940-946,1095-1137). No XP/training destination gate.
 from dataclasses import asdict, dataclass
 from autoascend.calm_navigation import CalmNavigation
 from autoascend.level import Level
-from .loot import boundary, public_binding
+from .loot import boundary, public_binding, digest
+import hashlib
 
 
 @dataclass(frozen=True)
@@ -28,9 +29,25 @@ class NavigationAdapter:
         self.physical = CalmNavigation(agent.global_logic)
         self.no_input = set()
         self.pending_stair = None
+        self.traversals = []
+        self.last_observed_level = None
+        self.no_effect = set()
+
+    def semantic_state(self):
+        a = self.agent
+        return digest(dict(here=boundary(a)['here'], condition=int(a.blstats.prop_mask),
+            burden=int(a.blstats.carrying_capacity),
+            inventory=[(a.inventory.items.get_letter(i), i.text, int(i.count)) for i in a.inventory.items],
+            public_map=hashlib.sha256(a.glyphs.tobytes() + a.current_level().objects.tobytes()
+                                      + a.current_level().seen.tobytes()).hexdigest()))
 
     def observe(self):
         a = self.agent
+        level_key = list(map(int, a.current_level().key()))
+        if self.last_observed_level is not None and level_key != self.last_observed_level:
+            self.traversals = (self.traversals + [dict(kind='observed_level_change_outside_route_receipt',
+                origin=self.last_observed_level, after=boundary(a), cause='UNKNOWN')])[-16:]
+        self.last_observed_level = level_key
         binding = public_binding(a)
         stairs = self.physical.proposals()
         operations = {}
@@ -44,7 +61,9 @@ class NavigationAdapter:
             if explore.check_condition():
                 operations['explore_floor'] = RouteOperation('explore_floor', 'explore', None, None, None, binding)
             operations['search_here'] = RouteOperation('search_here', 'search', None, None, None, binding)
-        operations = {k:v for k,v in operations.items() if (binding, k) not in self.no_input}
+        semantic = self.semantic_state()
+        operations = {k:v for k,v in operations.items() if (binding, k) not in self.no_input
+                      and (semantic, k) not in self.no_effect}
         graph = []
         for key, level in sorted(a.levels.items()):
             graph.append(dict(level=list(map(int, key)), stairs=[dict(position=list(map(int, pos)),
@@ -52,6 +71,8 @@ class NavigationAdapter:
                 for pos, dest in sorted(level.get_stairs(all=True).items())]))
         return dict(binding=binding, stairs=stairs, known_graph=graph,
                     pending_stair=self.pending_stair,
+                    recent_traversals=self.traversals,
+                    unavailable_no_public_effect=sorted(oid for key,oid in self.no_effect if key == semantic),
                     current_floor=dict(known_walkable=int(a.current_level().walkable.sum()),
                                        visited_known=int((a.current_level().walkable & a.current_level().was_on).sum())),
                     operations={k:v.public() for k,v in operations.items()},
@@ -66,8 +87,9 @@ class NavigationAdapter:
             self.journal(dict(event='navigation_rejected_stale', operation=operation.public(), boundary=boundary(a)))
             return dict(status='stale', native_inputs=0, traversed=False)
         before = boundary(a)
+        semantic = self.semantic_state()
         receipt = dict(event='navigation_returned', before=before, operation=operation.public(),
-                       status='interrupted', traversed=False)
+                       status='interrupted', traversed=None)
         old = getattr(a, '_haiku_item_transaction', False)
         a._haiku_item_transaction = True
         try:
@@ -79,9 +101,10 @@ class NavigationAdapter:
                                           direction=operation.direction)
                 if tuple(before['here'][-2:]) != operation.target:
                     a.go_to(*operation.target, max_steps=1)
+                    receipt['traversed'] = False if boundary(a)['here'][:2] == before['here'][:2] else None
                 else:
                     a.move(operation.direction)
-                receipt['traversed'] = boundary(a)['here'][:2] != before['here'][:2]
+                    receipt['traversed'] = boundary(a)['here'][:2] != before['here'][:2]
                 if receipt['traversed']:
                     self.pending_stair = None
             elif operation.kind == 'explore':
@@ -106,8 +129,16 @@ class NavigationAdapter:
         finally:
             a._haiku_item_transaction = old
             receipt['after'] = boundary(a)
+            receipt['public_message'] = a.message or ''
             receipt['native_inputs'] = receipt['after']['step'] - before['step']
+            if receipt['after']['here'][:2] != before['here'][:2]:
+                self.traversals = (self.traversals + [dict(kind='level_change_during_selected_route',
+                    operation=operation.public(), before=before, after=receipt['after'],
+                    status=receipt['status'], selected_stair_traversal=receipt['traversed'])])[-16:]
+                self.last_observed_level = receipt['after']['here'][:2]
             if receipt['native_inputs'] == 0:
                 self.no_input.add((operation.binding, operation.id))
+            if (receipt['after']['turn'] == before['turn'] and self.semantic_state() == semantic):
+                self.no_effect.add((semantic, operation.id))
             self.journal(receipt)
         return receipt
