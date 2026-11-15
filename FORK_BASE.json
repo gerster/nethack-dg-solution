@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "base_commit": "13860e50d62698d6dced9fe8028cf51d6374d0d4",
+  "branch": "codex/decision1-strategy",
+  "worktree": "dg_decision1",
+  "remote": "gerster",
+  "status": "SETUP_ONLY_GOAL_PAUSED",
+  "old_entrypoint": "bot.py",
+  "new_controller_implemented": false,
+  "promotion_hold": true,
+  "paid_calls": 0
+}
