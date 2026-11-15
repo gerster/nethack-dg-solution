@@ -103,7 +103,8 @@ class CalmPolicy:
 
     def prepare(self, candidates):
         a = self.agent
-        if (not self.ready() or (a.blstats.time - self.last_turn < 10
+        strategic = bool(getattr(candidates, "strategic_progression", False))
+        if (not self.ready() or (not strategic and a.blstats.time - self.last_turn < 10
                                  and not jf_config.DECISION1_FOOD_DISCOVERY)):
             return None
         available = {}
@@ -112,9 +113,9 @@ class CalmPolicy:
             for name, description, strategy in candidates:
                 if strategy.check_condition():
                     available[name] = (description, strategy)
-        if not available:
+        if not available and not (strategic and candidates.continue_strategy is not None):
             return None
-        if (a.blstats.time - self.last_turn < 10
+        if (not strategic and a.blstats.time - self.last_turn < 10
                 and not (self.food_events(available) - self.acknowledged_food_events)):
             return None
         b = a.blstats
@@ -128,6 +129,9 @@ class CalmPolicy:
                                  for i in a.inventory.items],
                       candidates={k:v[0] for k,v in available.items()},
                       last_result=self.last_result)
+        if strategic:
+            from .calm_strategic_progression import context
+            packet['strategic_progression'] = context(self.logic)
         if jf_config.DECISION1_FOOD_DISCOVERY:
             packet['food_discovery'] = dict(
                 new_underfoot_meals=len(self.food_events(available) - self.acknowledged_food_events),
@@ -156,6 +160,8 @@ class CalmPolicy:
         if getattr(candidates, 'inventory_only', False):
             packet['authority'] = 'Inventory preparation only; resume the suspended native Sokoban solver. No movement, puzzle, exploration or combat authority.'
         packet['candidates']['continue_milestone'] = (
+            'Explore this current floor for one bounded segment, then return to Decision1. No legacy training target, Sokoban search route, experience gate or automatic floor choice is delegated. Existing native exploration executes without inventory gathering; choose the explicit inventory-work option for that delegation. No guaranteed food or progress.'
+            if strategic else
             'Advance native routing toward the explicitly selected Sokoban entrance-search objective with a 12-input budget at command boundaries. Do not replace it with a local training-floor lease. Existing search abandonment, safety and emergency guards remain. No entrance or prize is assumed.'
             if getattr(candidates,'searching_sokoban',False) else
             'Explore/search only the current public floor with a 12-input budget checked at native command boundaries, then return to shared arbitration. Retain the current-floor objective between consultations; release_shared_progression explicitly restores legacy training routing. No automatic staircase traversal. Emergency guards retain priority; food and discoveries are not guaranteed.'
@@ -179,6 +185,9 @@ class CalmPolicy:
         digest = hashlib.sha256(encoded.encode()).hexdigest()
         dynamic = {k:v for k,v in packet.items() if k != 'inventory_context'}
         rules = RULES
+        if packet.get("strategic_progression") is not None:
+            from .calm_strategic_progression import RULES as strategic_rules
+            rules += "\n"+strategic_rules
         if jf_config.DECISION1_CALM_WANDS:
             from .calm_wands import RULES as wand_rules
             rules += '\n'+wand_rules
@@ -197,14 +206,22 @@ class CalmPolicy:
                            any(key.startswith('wand_') for key in packet['candidates'])))
         from .calm_objectives import groups
         question_groups = groups(packet) if objective_mode else {'intent':packet['candidates']}
-        if (len(packet['candidates']) < 2 or len(question_groups) > 255 or
+        sole_strategic = (packet.get('strategic_progression') is not None
+                          and len(packet['candidates']) == 1)
+        if ((len(packet['candidates']) < 2 and not sole_strategic) or len(question_groups) > 255 or
                 any(not 1 <= len(actions) <= 255 for actions in question_groups.values())):
             self.failed = True
             self.agent.log('CALM_POLICY failure invalid_choice_capacity_no_call')
             raise ValueError('Shared choice capacity exceeded; no action filtered')
         self.agent.log('CALM_POLICY request '+json.dumps(dict(snapshot=digest, packet=packet), sort_keys=True))
         try:
-            if objective_mode:
+            if sole_strategic:
+                # No choice exists: don't bill a one-option model request or
+                # pretend it is a model preference. Still use fresh binding.
+                value = dict(answers=dict(intent=dict(choice=next(iter(packet['candidates'])))),
+                             objective='only_available_operation')
+                self.agent.log('DECISION1_STRATEGIC only_available_operation_no_api')
+            elif objective_mode:
                 from .calm_objectives import choose
                 def still_fresh():
                     current = self.prepare(rebuild())
@@ -256,6 +273,8 @@ class CalmPolicy:
         if jf_config.DECISION1_CALM_FOUNTAIN:
             from .calm_fountain import selected
             selected(self.logic, choice)
+        before_execution = dict(turn=int(self.agent.blstats.time), step=int(self.agent.step_count),
+                                level=list(map(int, self.agent.current_level().key())))
         self.last_turn = int(self.agent.blstats.time)
         if choice == 'continue_milestone':
             if getattr(rebuilt, 'on_continue', None) is not None:
@@ -286,4 +305,7 @@ class CalmPolicy:
                                     message=self.agent.message)
         if 'objective' in value:
             self.last_result['selected_objective'] = value['objective']
+        if jf_config.DECISION1_STRATEGIC_PROGRESSION and not packet.get('authority'):
+            from .calm_strategic_progression import record
+            record(self.logic, before_execution, self.last_result)
         self.agent.log('CALM_POLICY receipt '+json.dumps(self.last_result, sort_keys=True))

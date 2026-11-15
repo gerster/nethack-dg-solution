@@ -3161,7 +3161,8 @@ class GlobalLogic:
                 self.wear_good_rings().condition(lambda: jf_config.WEAR_GOOD_RINGS or os.environ.get("JF_RINGS") == "1").every(100),
                 self.wear_unknown_amulet().condition(lambda: jf_config.WEAR_UNKNOWN_AMULETS).every(50),
                 self.unpunish().every(20),
-                self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
+                self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"
+                                                  and not self._strategic_progression_owns()),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
@@ -5735,6 +5736,11 @@ class GlobalLogic:
         except Exception:
             return False
 
+    def _strategic_progression_owns(self):
+        return (jf_config.DECISION1_STRATEGIC_PROGRESSION
+                and self.agent.current_level().dungeon_number != Level.SOKOBAN
+                and self._calm_policy_manages())
+
     def current_strategy(self):
         # hypothesis: AutoAscend's levelling tour keeps the character alive to XL 10-13 (the elite's
         # recipe); once it is strong, the depth-first dive with the Quest-portal sweep is worth more
@@ -5968,7 +5974,8 @@ class GlobalLogic:
                                                                        self.agent.blstats.x] in G.ALTAR),
                         self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
                         # (ours) the tour has its own exploration step: our hooks must be here too
-                        self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
+                        self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"
+                                                  and not self._strategic_progression_owns()),
                         self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                         self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
@@ -6152,9 +6159,13 @@ class GlobalLogic:
             from .calm_armor_expert import candidates as armor_expert_candidates
             values.extend(armor_expert_candidates(self))
         navigation = self._shared_navigation_owner()
+        if jf_config.DECISION1_STRATEGIC_PROGRESSION and not inventory_only:
+            from .calm_strategic_progression import candidates as strategic_candidates
+            values.extend(strategic_candidates(self))
         if jf_config.DECISION1_CALM_NAVIGATION and not inventory_only:
             values.extend(navigation.candidates())
-            if jf_config.DECISION1_LOCAL_CONTINUATION and jf_config.DECISION1_SOKO_SEARCH_GOAL:
+            if (jf_config.DECISION1_LOCAL_CONTINUATION and jf_config.DECISION1_SOKO_SEARCH_GOAL
+                    and not jf_config.DECISION1_STRATEGIC_PROGRESSION):
                 from .calm_milestones import candidates as milestone_candidates
                 values.extend(milestone_candidates(self))
         navigation_context = None if inventory_only else navigation.context()
@@ -6166,7 +6177,8 @@ class GlobalLogic:
                 from .calm_progression import local_exploration
                 value.continue_strategy = local_exploration(self)
                 from .calm_milestones import seeking
-                value.searching_sokoban = seeking(self)
+                value.searching_sokoban = seeking(self) and not jf_config.DECISION1_STRATEGIC_PROGRESSION
+                value.strategic_progression = jf_config.DECISION1_STRATEGIC_PROGRESSION
             return value
         advisor = self._shared_item_advisor()
         proposal = advisor.prepare()  # Respect actual timing/seen/cap/backoff; not shadow admission.
@@ -6334,11 +6346,11 @@ class GlobalLogic:
     def global_strategy(self):
         base = (
             self.current_strategy().repeat()
-            .preempt(self.agent, [self.food_excursion.strategy()])
+            .preempt(self.agent, [self.food_excursion.strategy().condition(lambda: not self._strategic_progression_owns())])
             .preempt(self.agent, [
-                self.dive.hunt_strategy(),
-                self.dive.ditch_pet_strategy().repeat(),
-                self.dive.trip_branch_strategy(),
+                self.dive.hunt_strategy().condition(lambda: not self._strategic_progression_owns()),
+                self.dive.ditch_pet_strategy().repeat().condition(lambda: not self._strategic_progression_owns()),
+                self.dive.trip_branch_strategy().condition(lambda: not self._strategic_progression_owns()),
             ])
         )
         # A selected local route replaces competing exploration objectives,
@@ -6371,8 +6383,10 @@ class GlobalLogic:
             # (ours) route hooks at the top of the chain: checked whatever the tour is doing (travel included)
             .preempt(self.agent, [self.soko_rocks().every(2)])
             .preempt(self.agent, [
-                self.go_to_sokoban().condition(lambda: os.environ.get("JF_SOKO_NAV") == "1"),
-                self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
+                self.go_to_sokoban().condition(lambda: os.environ.get("JF_SOKO_NAV") == "1"
+                                               and not self._strategic_progression_owns()),
+                self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"
+                                                  and not self._strategic_progression_owns()),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
             ])
             .preempt(self.agent, [

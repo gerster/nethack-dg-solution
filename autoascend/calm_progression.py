@@ -14,7 +14,7 @@ def local_exploration(logic):
     # Keep the current floor owned during selector cadence gaps as well as
     # during this bounded call. Explicit release restores legacy routing.
     from .calm_milestones import seeking
-    route_search = seeking(logic)
+    route_search = seeking(logic) and not jf_config.DECISION1_STRATEGIC_PROGRESSION
     if route_search:
         logic._shared_navigation_owner().floor_objective = None
     else:
@@ -41,7 +41,8 @@ def local_exploration(logic):
         strategy = logic.go_to_sokoban().repeat()
     else:
         strategy = (logic.tour_strategy() if route_search else
-                    Strategy(lambda: a.exploration.explore1().strategy()))
+                    Strategy(lambda: a.exploration.explore1(
+                        gather_items=not jf_config.DECISION1_STRATEGIC_PROGRESSION).strategy()))
     strategy.until(a, stop).run()
     a.log('CALM_PROGRESSION receipt '+json.dumps(dict(
         kind='bounded_sokoban_search' if route_search else 'bounded_local_exploration', before_turn=before,

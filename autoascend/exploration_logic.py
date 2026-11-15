@@ -365,7 +365,7 @@ class ExplorationLogic:
             self.agent.go_to(y, x, fast=True)
 
     @utils.debug_log('explore1')
-    def explore1(self, search_prio_limit=0, door_open_count=4, kick_doors=True, trap_search_offset=0, check_altar_alignment=True, fast_go_to=False):
+    def explore1(self, search_prio_limit=0, door_open_count=4, kick_doors=True, trap_search_offset=0, check_altar_alignment=True, fast_go_to=False, gather_items=True):
         # TODO: refactor entire function
 
 
@@ -611,7 +611,7 @@ class ExplorationLogic:
         return (
             open_visit_search(search_prio_limit)
             .preempt(self.agent, [
-                self.agent.inventory.gather_items(),
+                self.agent.inventory.gather_items().condition(lambda: gather_items),
                 self.untrap_traps().every(10),
             ])
             .preempt(self.agent, [
