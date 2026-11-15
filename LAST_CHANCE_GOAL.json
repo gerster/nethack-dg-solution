@@ -1,9 +1,11 @@
 {
   "schema": 1,
-  "status": "REGISTRATION_PENDING_OLD_PAUSED_GOAL",
+  "status": "ACTIVE_IMPLEMENTATION",
   "objective": "Last-chance isolated Decision1 architecture trial in dg_decision1 on codex/decision1-strategy. Build a separate purpose-driven controller with concrete public loot/acquisition/preparation/food/route opportunities, model-owned persistent purposes and explicit revision, recent outcomes, exact bounded native execution and durable records. Preserve native emergency/combat/puzzle controls, stronger inventory expert, credentials, unchanged original dev/main branches and promotion HOLD. Verify one compact connected actual native acquisition-to-equipment-to-purpose-bound-travel-to-solver lifecycle with stale/no-input/emergency controls and real first-response cases. Freeze both versions on one fork commit; predeclare four fresh matched seeds and run candidate/comparison, eight ordinary scoring games total, with the first candidate run serving as the feature-active smoke within that count. No replacement seeds, source changes midway, cherry-picking, activation hunts or automatic cohort expansion. Require at least one valid terminal engine-verified candidate Sokoban prize, actual strategic ownership and no recurring execution stalls to justify project continuation. Report paired outcomes/survival/preparation/errors/costs honestly; one prize does not prove reliability or superiority. If the bounded trial fails, stop and report the negative evidence without extending or redefining success. Documents, component tests, cached wins and discovery diagnostics cannot satisfy prize acquisition.",
   "max_scoring_games": 8,
   "matched_seeds": 4,
   "candidate_prize_required": true,
-  "trial_started": false
+  "trial_started": false,
+  "implementation_started": true,
+  "scoring_games_started": 0
 }

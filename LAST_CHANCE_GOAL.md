@@ -1,6 +1,6 @@
 # Last-chance Decision1 trial
 
-David authorized this specific new goal on November14. This replaces the old open-ended improvement program, not its outcome record. Registration is currently pending because the app refuses a new goal while the old paused goal exists. Do not mark the old goal achieved to bypass that restriction.
+David authorized this specific new goal on November14. This replaces the old open-ended improvement program, not its outcome record. David cleared the old goal; this exact new goal is registered and ACTIVE. The old goal was not marked achieved.
 
 ## Build
 
@@ -29,4 +29,4 @@ If the bounded trial fails, stop and present the negative evidence. No additiona
 
 ## Current status
 
-Goal specification saved; app registration pending old-goal clearance. Architecture implementation and scoring trial have not started. Fork setup does not count as architecture progress. No paid requests or games launched for this new goal.
+Goal registered and ACTIVE. Implementation has started with the isolated persistent-purpose reducer and its mutation/stale-selection/revision/emergency/receipt controls. This is not the connected native controller, an actual model decision, or prize success. The entrypoint remains unchanged. Scoring games used:0/8; no paid requests made for this goal.

@@ -2,7 +2,7 @@
 
 David explicitly requested a separate codebase fork on November14. For this worktree, the authorized implementation target is `dg_decision1/`, branch `codex/decision1-strategy`, private remote `gerster`. This supersedes the parent project's dg_dev-only edit location for this fork. Do not change `dg_dev/dev` or `dg_solution/main` to implement this architecture. Preserve the parent's safety, privacy, mechanics, testing and evidence rules.
 
-David authorized a new specific last-chance trial. See LAST_CHANCE_GOAL.md/.json. The app still holds the old paused goal and rejected replacement; registration is pending user clearance. Preparing this new specification is authorized. No scoring games are armed or started. Preserve the paused old goal honestly; do not mark it completed.
+David cleared the old goal and the specific last-chance goal is now ACTIVE. See LAST_CHANCE_GOAL.md/.json. Implementation and its bounded qualification are authorized. The scoring budget is eight games total across four fixed matched seeds, including the first candidate smoke. No scoring games are armed or started; do not expand/redefine this trial.
 
 Read `FORK_CHARTER.md` and the parent `QUOTA_CHECKPOINT.md` for current scope. Use a separate controller/package, not another stack of strategic feature flags in `autoascend/global_logic.py`. Reuse proven observation, command, binding, emergency/combat and puzzle skills. Keep the old controller as a comparison/reference; no claim that it is a reliable prize baseline.
 
