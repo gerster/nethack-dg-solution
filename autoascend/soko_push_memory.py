@@ -1,13 +1,18 @@
 """Share positively observed recovery pushes with BotHack's table memory.
 
 BotHack sokoban.clj:395-409 records pushes independently of solver owner.
-NetHack3.6.7 hack.c:105-143,300-325 moves a real boulder orthogonally;
-uhitm.c:150-178 instead reveals a contacted mimic. No identity from glyph alone.
+NetHack 3.6.7 hack.c:210-245 and do.c:204-227 consume the boulder when it
+fills a trap. Ordinary pushes leave a boulder on the destination square.
 """
+import re
+
 import numpy as np
 from nle import nethack as nh
 from .glyph import G
 from . import utils
+
+
+FILLED_TRAP = re.compile(r'\bboulder (?:fills a pit|(?:falls into and |triggers and )?plugs a (?:hole|trap door))\b')
 
 
 def real_boulders(glyph_b, initial, moved, landed):
@@ -30,24 +35,55 @@ def capture(agent, stance, delta):
 
 
 def confirm(logic, attempt):
-    """Publish only an exact observed displacement, never a refused push."""
-    if attempt is None:return False
-    a=logic.agent;obs=a.last_observation;key=attempt['level']
-    if (tuple(map(int,a.current_level().key()))!=key or int(a.blstats.time)<attempt['turn']
-            or int(a.step_count)<=attempt['step']
-            or (a.blstats.y,a.blstats.x)!=attempt['source'] or any(obs['misc'])
-            or int(obs['blstats'][nh.NLE_BL_CONDITION])):return False
-    before=attempt['boulders'];after=utils.isin(a.glyphs,G.BOULDER)
-    if before.shape!=after.shape:return False
-    expected=before.copy();expected[attempt['source']]=False;expected[attempt['dest']]=True
-    if not np.array_equal(after,expected):return False
-    tty=lambda p:(int(p[1]),int(p[0])+1)
-    src,dest=tty(attempt['source']),tty(attempt['dest'])
-    logic.__dict__.setdefault('_bh_moved',{}).setdefault(key,set()).add(src)
-    landed=logic.__dict__.setdefault('_bh_landed',{}).setdefault(key,set())
-    landed.discard(src);landed.add(dest)
-    pushed=logic.__dict__.setdefault('_bh_pushed',{}).setdefault(key,{})
-    pushed[tty(attempt['stance'])]=attempt['turn'];pushed[src]=attempt['turn']
-    logic._bh_just_pushed=True
-    a.log(f'SOKO confirmed recovery push {src}->{dest}: shared table memory')
+    """Record one boulder landing or one native trap fill from the bound push."""
+    if attempt is None:
+        return False
+    agent = logic.agent
+    level = agent.current_level()
+    obs = agent.last_observation
+    key = attempt['level']
+    source, destination = attempt['source'], attempt['dest']
+    if (tuple(map(int, level.key())) != key or agent.blstats.time < attempt['turn']
+            or agent.step_count <= attempt['step'] or (agent.blstats.y, agent.blstats.x) != source
+            or any(obs['misc']) or int(obs['blstats'][nh.NLE_BL_CONDITION])):
+        return False
+
+    before = attempt['boulders']
+    after = utils.isin(agent.glyphs, G.BOULDER)
+    if before.shape != after.shape:
+        return False
+    landed_boulder = after[destination]
+    expected = before.copy()
+    expected[source] = False
+    expected[destination] = landed_boulder
+    if not np.array_equal(after, expected):
+        return False
+    # The hero hides the source glyph. A disappearance without the engine's
+    # fill message could be a squeeze or an apparent boulder revealing a mimic.
+    if not landed_boulder and (agent.glyphs[destination] in G.TRAPS
+                               or not FILLED_TRAP.search(getattr(agent, 'message', '') or '')):
+        return False
+
+    def tty(position):
+        y, x = position
+        return x, y + 1
+
+    src, dest = tty(source), tty(destination)
+    logic.__dict__.setdefault('_bh_moved', {}).setdefault(key, set()).add(src)
+    landed = logic.__dict__.setdefault('_bh_landed', {}).setdefault(key, set())
+    landed.discard(src)
+    if landed_boulder:
+        landed.add(dest)
+    else:
+        landed.discard(dest)
+        if hasattr(level, 'soko_holes'):
+            level.soko_holes.discard(destination)
+        # Use the same ordering as BotHack's last fill, after the push itself.
+        logic.__dict__.setdefault('_bh_last_fill', {})[key] = agent.blstats.time + 0.5
+    pushed = logic.__dict__.setdefault('_bh_pushed', {}).setdefault(key, {})
+    pushed[tty(attempt['stance'])] = attempt['turn']
+    pushed[src] = attempt['turn']
+    logic._bh_just_pushed = True
+    result = 'shared table memory' if landed_boulder else 'shared table memory, trap filled'
+    agent.log(f'SOKO confirmed recovery push {src}->{dest}: {result}')
     return True
