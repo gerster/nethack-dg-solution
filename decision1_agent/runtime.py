@@ -15,6 +15,7 @@ import traceback
 
 from arena_adapter import AutoAscendDriver
 from .controller import PurposeController
+from .loops import LoopDetector
 from .loot import scalar
 from .purpose import PurposeBook
 
@@ -126,9 +127,27 @@ class PurposeDriver(AutoAscendDriver):
         self._purpose_journal = None
         self._purpose_game = 0
         self._last_public_resume = None
+        self._loop_detector = LoopDetector()
+
+    def act(self, observation):
+        try:
+            event = self._loop_detector.observe(observation)
+            if event is not None and self._purpose_journal is not None:
+                self._purpose_journal(event)
+        except (KeyError, OSError, ValueError):
+            # Let the existing driver handle a malformed observation or keep
+            # playing if the diagnostic journal can't be written.
+            pass
+        action = super().act(observation)
+        try:
+            self._loop_detector.action(observation, action)
+        except (KeyError, ValueError):
+            pass
+        return action
 
     def _start(self, fresh_game):
         if fresh_game:
+            self._loop_detector = LoopDetector()
             self._purpose_game += 1
             self._public_resume = None
             self._last_public_resume = None
