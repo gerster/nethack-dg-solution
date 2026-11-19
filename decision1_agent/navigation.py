@@ -3,6 +3,7 @@
 Stair admission/commands reuse CalmNavigation's public source-backed physical
 guards (NetHack3.6.7 do.c:940-946,1095-1137). No XP/training destination gate.
 """
+from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
 import hashlib
 
@@ -60,12 +61,74 @@ def repeated_return(operations, traversals, current, *, safe_frontier=False):
 def oracle_return_to_defer(operations, oracle_level):
     """While seeking the entrance, keep exploration and possible entrances."""
     # NetHack3.6.7 dat/dungeon.def:22-24, as in GlobalLogic.go_to_sokoban.
-    if not any(op.kind == 'explore' or (op.direction == '<' and
+    if not any(op.kind in ('explore', 'search_frontier') or (op.direction == '<' and
                (op.destination is None or op.destination[0] == Level.SOKOBAN))
                for op in operations.values()):
         return None
     return next((op.id for op in operations.values()
                  if op.direction == '<' and op.destination == oracle_level), None)
+
+
+def sokoban_plan(level, entrance, operations, graph):
+    """Pick the next admitted step using only observed stair links."""
+    entered = [tuple(floor['level']) for floor in graph if any(
+        stair['destination'] and stair['destination'][0] == Level.SOKOBAN for stair in floor['stairs'])]
+    if entrance is None and not entered:
+        return None
+    entrance = entrance if entrance is not None else min(entered)
+    stairs = sorted((op for op in operations.values() if op.kind == 'stair'),
+                    key=lambda op: (op.distance, op.id))
+
+    def plan(operation, verified):
+        return dict(operation=operation, entrance_level=list(entrance), verified_stair=verified)
+
+    if level == entrance:
+        branch = next((op for op in stairs if op.destination and op.destination[0] == Level.SOKOBAN), None)
+        if branch is not None:
+            return plan(branch.id, True)
+        known_oracle_return = any(stair['destination'] == [entrance[0], entrance[1] - 1]
+                                  for floor in graph if tuple(floor['level']) == entrance
+                                  for stair in floor['stairs'])
+        if known_oracle_return:
+            probe = next((op for op in stairs if op.direction == '<' and op.destination is None), None)
+            if probe is not None:
+                return plan(probe.id, False)
+        explore = next((op for op in ('explore_floor', 'search_frontier') if op in operations), None)
+        return plan(explore, False) if explore else None
+
+    # Reverse the recorded edges to price the remaining crossings. Do not
+    # route through the current floor again using a stair that failed admission.
+    predecessors = defaultdict(set)
+    for floor in graph:
+        origin = tuple(floor['level'])
+        if origin == level:
+            continue
+        for stair in floor['stairs']:
+            if stair['destination']:
+                predecessors[tuple(stair['destination'])].add(origin)
+    distances = {entrance: 0}
+    frontier = deque([entrance])
+    while frontier:
+        destination = frontier.popleft()
+        for origin in predecessors[destination]:
+            if origin not in distances:
+                distances[origin] = distances[destination] + 1
+                frontier.append(origin)
+    reachable = [op for op in stairs if op.destination in distances]
+    if reachable:
+        step = min(reachable, key=lambda op: distances[op.destination])
+        return plan(step.id, True)
+
+    # When the recorded graph is incomplete, suggest one forward stair.
+    # An unknown staircase is a probe and requires the model to select it.
+    if level[0] == entrance[0]:
+        direction = '>' if level[1] < entrance[1] else '<'
+        step = next((op for op in stairs if op.direction == direction and
+                     (op.destination is None or (op.destination[0] == entrance[0] and
+                      abs(op.destination[1] - entrance[1]) < abs(level[1] - entrance[1])))), None)
+        if step is not None:
+            return plan(step.id, step.destination is not None)
+    return None
 
 
 class NavigationAdapter:
@@ -144,6 +207,7 @@ class NavigationAdapter:
         oracle_return = None
         oracle = a.global_logic.oracle_level
         entrance_floor = None if oracle is None else (Level.DUNGEONS_OF_DOOM, int(oracle[1]) + 1)
+        safe_to_explore = False
         if not self.active_threats():
             b = a.blstats
             safe_to_explore = (b.hitpoints >= 0.6 * b.max_hitpoints and b.hunger_state < Hunger.WEAK
@@ -171,6 +235,7 @@ class NavigationAdapter:
                 destination=None if dest is None else list(map(int, dest[0])))
                 for pos, dest in sorted(level.get_stairs(all=True).items())]))
         return dict(binding=binding, stairs=stairs, known_graph=graph,
+                    sokoban_plan=sokoban_plan(tuple(level_key), entrance_floor, operations, graph) if safe_to_explore else None,
                     pending_stair=self.pending_stair,
                     deferred_immediate_return=deferred,
                     deferred_oracle_return=oracle_return,

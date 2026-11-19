@@ -188,8 +188,11 @@ class PurposeWorld:
         def routes():
             out = {}
             pending = self.navigation.pending_stair
+            branch = state['packet']['routes']['sokoban_plan']
             for oid,op in state['route_ops'].items():
                 facts = op.public()
+                if branch and branch['operation'] == oid:
+                    facts['sokoban_plan'] = branch
                 if pending is not None:
                     continuing = op.kind == 'stair' and list(op.target) == pending['target'] and op.direction == pending['direction']
                     facts['route_action'] = 'CONTINUE_SELECTED_STAIR' if continuing else 'EXPLICIT_REVISION_OR_PAUSE_OF_SELECTED_STAIR'

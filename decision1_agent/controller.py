@@ -58,8 +58,17 @@ class PurposeController:
         if not choices:
             raise AgentPanic('No admitted Decision1 action at current public boundary')
         context = self._route_context(packet, choices)
+        plan = packet['routes']['sokoban_plan']
+        branch_action = ('route', plan['operation']) if plan and plan['verified_stair'] else None
+        branch_context = self._branch_context(packet, plan) if branch_action else None
+        resources = {(key, purpose.id) for key, (purpose, _) in choices.items() if key[0] != 'route'}
         retained = previous and choices.get(previous['action'])
-        if (retained and 0 < retained[1]['value'].distance < previous['distance']
+        if (previous and branch_action in choices and previous.get('branch') == branch_context
+                and previous['here'] == packet['here'] and packet['hero']['hp'] >= previous['hp']
+                and resources <= previous['resources']):
+            action = branch_action
+            self.journal(dict(event='sokoban_route_continued', action_id=action[1], here=packet['here']))
+        elif (retained and 0 < retained[1]['value'].distance < previous['distance']
                 and previous['here'] == packet['here'] and previous['context'] == context
                 and packet['hero']['hp'] >= previous['hp']):
             action = previous['action']
@@ -77,9 +86,14 @@ class PurposeController:
         if receipt.get('status') == 'stale':
             self.blocked_actions.add(action)
             return
-        if task['kind'] == 'route' and receipt.get('advanced'):
-            self.route_review = dict(action=action, here=receipt['after']['here'],
-                                     distance=task['value'].distance, hp=packet['hero']['hp'], context=context)
+        if task['kind'] == 'route':
+            operation = task['value']
+            verified_crossing = (action == branch_action and receipt.get('traversed')
+                                 and tuple(receipt['after']['here'][:2]) == operation.destination)
+            if receipt.get('advanced') or verified_crossing:
+                self.route_review = dict(action=action, here=receipt['after']['here'], distance=operation.distance,
+                    hp=packet['hero']['hp'], context=context, resources=resources,
+                    branch=branch_context if action == branch_action else None)
         self.owner.book.operation_receipt(purpose_id=purpose.id, operation_id=action[1],
             before=receipt['before'], after=receipt['after'],
             public_effects={k:receipt[k] for k in ('status', 'public_message', 'acquired', 'equipped',
@@ -104,6 +118,11 @@ class PurposeController:
         return digest(dict(hero={k:v for k,v in packet['hero'].items() if k != 'hp'},
             threats=self.world.navigation.active_threats(), inventory=packet['inventory'],
             oracle=packet['known_oracle_level'], alternatives=alternatives, piles=piles))
+
+    def _branch_context(self, packet, plan):
+        return digest(dict(entrance=plan['entrance_level'], inventory=packet['inventory'],
+            nutrition=packet['carried_nutrition_estimate'],
+            hero={k: v for k, v in packet['hero'].items() if k != 'hp'}))
 
     @Strategy.wrap
     def _turn(self):

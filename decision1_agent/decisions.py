@@ -31,7 +31,9 @@ exact reversible gear/curse work when needed, or wait out a temporary source.
 Compare the offered concrete actions directly against the prize objective.
 Compare specific food, gear and recovery work with the actual route choices.
 A chosen stair approach continues in short steps while conditions hold.
-Review on arrival before issuing the stair command. An unfinished intent is
+Selecting the suggested Sokoban route can continue over verified stairs while
+health, hunger and available resources permit. An unknown link is a probe and
+needs a review before traversal. An unfinished intent is
 context for the choice, and a change should be grounded in current public facts.
 Repeated stair reversals or searching consume food without guaranteed progress.
 Cached loot needs arrival inspection.
