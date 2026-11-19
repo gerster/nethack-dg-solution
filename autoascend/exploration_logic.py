@@ -365,7 +365,9 @@ class ExplorationLogic:
             self.agent.go_to(y, x, fast=True)
 
     @utils.debug_log('explore1')
-    def explore1(self, search_prio_limit=0, door_open_count=4, kick_doors=True, trap_search_offset=0, check_altar_alignment=True, fast_go_to=False, gather_items=True):
+    def explore1(self, search_prio_limit=0, door_open_count=4, kick_doors=True,
+                 trap_search_offset=0, check_altar_alignment=True, fast_go_to=False,
+                 gather_items=True, *, replan_on_blocker=False):
         # TODO: refactor entire function
 
 
@@ -599,10 +601,11 @@ class ExplorationLogic:
                         self.agent._explore_decision_trace_error = True
 
                 with self.agent.env.debug_tiles(to_explore, color=(0, 0, 255, 64)):
-                    self.agent.go_to(target_y, target_x, fast=fast_go_to, debug_tiles_args=dict(
-                        color=(255 * bool(to_visit[target_y, target_x]),
-                               255, 255 * bool(to_search[target_y, target_x])),
-                        is_path=True))
+                    self.agent.go_to(target_y, target_x, fast=fast_go_to,
+                                     replan_on_blocker=replan_on_blocker, debug_tiles_args=dict(
+                                         color=(255 * bool(to_visit[target_y, target_x]),
+                                                255, 255 * bool(to_search[target_y, target_x])),
+                                         is_path=True))
                     if to_search[target_y, target_x] and not to_visit[target_y, target_x]:
                         self.agent.search(5)
 

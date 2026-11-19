@@ -85,7 +85,7 @@ class NavigationAdapter:
     def _explore(self, search_frontier=False):
         return self.agent.exploration.explore1(
             search_prio_limit=FRONTIER_SEARCH_PRIORITY if search_frontier else 0,
-            gather_items=False, check_altar_alignment=False)
+            gather_items=False, check_altar_alignment=False, replan_on_blocker=True)
 
     def active_threats(self):
         # Fixed public species mechanics, e.g. NetHack3.6.7 monst.c:1325-1331.

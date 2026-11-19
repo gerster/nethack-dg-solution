@@ -4004,7 +4004,7 @@ class Agent:
             return True
 
     def go_to(self, y, x, stop_one_before=False, max_steps=None,
-              debug_tiles_args=None, callback=lambda: False, fast=False):
+              debug_tiles_args=None, callback=lambda: False, fast=False, *, replan_on_blocker=False):
         # STATUS heartbeat: which strategy keeps walking where (stall diagnoses)
         self._hb_gotos[(y, x, sys._getframe(1).f_code.co_name)] += 1
         lv = self.current_level()
@@ -4083,6 +4083,12 @@ class Agent:
                     if not self.current_level().walkable[y, x]:
                         cont = True
                         break
+                    if (replan_on_blocker and self.monster_tracker.monster_mask[y, x]
+                            and self.bfs()[y, x] == -1):
+                        # A newly sighted blocker can invalidate the earlier path
+                        # without invalidating the destination (vision.c:703-728).
+                        cont = True
+                        break
                     moved = self.move(y, x)
                     if callback():
                         return
@@ -4095,7 +4101,7 @@ class Agent:
                         break
                 else:
                     cont = False
-                if jf_config.GOTO_TARGET_FIX:
+                if jf_config.GOTO_TARGET_FIX or replan_on_blocker:
                     if cont and (y, x) != (ty, tx):
                         self.log(f'GOTO path blocked at {(int(y), int(x))}: re-planning to {(int(ty), int(tx))}')
                         # blocked at the very first step (the BFS and the walkable/peaceful masks disagree about
