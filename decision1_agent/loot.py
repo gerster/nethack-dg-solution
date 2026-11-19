@@ -16,6 +16,7 @@ import re
 
 from autoascend.command_protocol import at_command_boundary
 from autoascend.exceptions import RouteUnavailable
+from autoascend.floor_access import floor_access_blocker
 from autoascend.item.references import ItemReference
 from autoascend.item.item import Item
 from nle import nethack as nh
@@ -110,7 +111,7 @@ class LootAdapter:
     def _inspection_key(self):
         return tuple(here(self.agent)), public_binding(self.agent)
 
-    def _pickup_block(self, item, location):
+    def _pickup_block(self, item, location, floor_block):
         a = self.agent
         level = a.current_level()
         y, x = location[-2:]
@@ -130,8 +131,8 @@ class LootAdapter:
         ordinary |= item.category == nh.SCROLL_CLASS and item.is_unambiguous() and 'scare monster' not in names
         if not ordinary:
             return 'specialized pickup not implemented for this observed class'
-        if int(a.last_observation['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV:
-            return 'cannot reach the floor while levitating'
+        if floor_block:
+            return floor_block
         if a.inventory.unreachable_items_until.get(tuple(location), -1) > a.blstats.time:
             return 'native floor-reach failure still active'
         if a.inventory.items.free_slots() <= 0:
@@ -152,6 +153,7 @@ class LootAdapter:
         if a.inventory.items_below_me:
             coords.add((int(a.blstats.y), int(a.blstats.x)))
         ready = self.ready()
+        floor_block = floor_access_blocker(a)
         for y, x in sorted(coords):
             y, x = int(y), int(x)
             location = tuple(map(int, (*level.key(), y, x)))
@@ -164,7 +166,7 @@ class LootAdapter:
                         items=[], operations=[])
             for index, item in enumerate(items):
                 ref = ItemReference.capture(str(index), item)
-                blocked = self._pickup_block(item, location)
+                blocked = self._pickup_block(item, location, floor_block)
                 pile['items'].append(dict(index=index, **item_facts(item), pickup_unavailable=blocked,
                                           binding=asdict(ref)))
                 if item.is_armor():
@@ -176,7 +178,7 @@ class LootAdapter:
                     oid = f'pickup:{y}:{x}:{index}'
                     operations[oid] = Operation(oid, 'pickup_one', location, index, ref, 1, binding)
                     pile['operations'].append(oid)
-            if ready and distance[y, x] >= 0:
+            if ready and not floor_block and distance[y, x] >= 0:
                 kind = 'inspect' if underfoot else 'approach'
                 if not (underfoot and inspected):
                     oid = f'{kind}:{y}:{x}'

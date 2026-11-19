@@ -18,6 +18,7 @@ from . import utils
 from .character import Character
 from .exceptions import AgentPanic, AgentFinished, AgentChangeStrategy, RouteUnavailable
 from .exploration_logic import ExplorationLogic
+from .floor_access import floor_access_blocker
 from .global_logic import GlobalLogic, Milestone
 from .glyph import MON, C, Hunger, G, SHOP, SS
 from .item import Item, flatten_items
@@ -3193,6 +3194,9 @@ class Agent:
             # Elbereths come out right; it also wipes the old engraving, and we can't read it back -- the
             # dig-dive's ravens (claws blind) killed 29/300 games while it re-engraved at low HP
             return False
+        if (floor_access_blocker(self)
+                and floor_access_blocker(self, engraving_wand=self._elbereth_wand() is not None)):
+            return False
         return (self.blstats.y, self.blstats.x) != self._forbidden_engrave_position
 
     def _elbereth_wand(self):
@@ -3279,6 +3283,8 @@ class Agent:
             else:
                 self.inventory.get_items_below_me()
         wand = self._elbereth_wand() if text == 'Elbereth' else None
+        if floor_access_blocker(self, engraving_wand=wand is not None):
+            return False
         if wand is not None:
             letter = self.inventory.items.get_letter(wand)
 
@@ -3316,6 +3322,9 @@ class Agent:
                 self.stats_logger.log_event('elbereth_write')
                 return ret
             # fall back to the fingers
+
+        if floor_access_blocker(self):
+            return False
 
         def gen():
             nonlocal ret
@@ -5498,7 +5507,7 @@ class Agent:
             yield False
         from .item.hunger import STAPLES
         bl = self.blstats
-        if bl.hunger_state not in (Hunger.HUNGRY, Hunger.WEAK, Hunger.FAINTING) or \
+        if floor_access_blocker(self) or bl.hunger_state not in (Hunger.HUNGRY, Hunger.WEAK, Hunger.FAINTING) or \
                 bl.hitpoints != bl.max_hitpoints or bl.prop_mask or bl.carrying_capacity >= 4 or \
                 any(self._observation['misc']) or self.character.prop.polymorph or \
                 self.hostile_near(6) or bl.time < getattr(self, '_eat_blocked_until', -1):
@@ -5685,6 +5694,8 @@ class Agent:
     @Strategy.wrap
     def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None,
                                 only_ids=None, *, _target=None, walk_only=False):
+        if floor_access_blocker(self):
+            yield False
         if _target is None and not legacy_allowed(self,'eat_corpses_from_ground'):
             yield False
         # max_dist / max_age (CLAIM_CORPSES): only fresh corpses a few steps away
