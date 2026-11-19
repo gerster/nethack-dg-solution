@@ -29,6 +29,28 @@ class RouteOperation:
         return asdict(self)
 
 
+def repeated_return(operations, traversals, current):
+    """Defer a third immediate crossing of the same stair if progress is offered."""
+    if len(traversals) < 2:
+        return None
+    outbound, inbound = traversals[-2:]
+    if not all(receipt.get('selected_stair_traversal') is True for receipt in (outbound, inbound)):
+        return None
+    arrival = inbound['after']
+    if (current['here'] != arrival['here'] or current['turn'] != arrival['turn']
+            or outbound['before']['here'][:2] != arrival['here'][:2]
+            or outbound['after']['here'] != inbound['before']['here']
+            or outbound['after']['turn'] != inbound['before']['turn']):
+        return None
+    return_level = tuple(inbound['before']['here'][:2])
+    for operation in operations.values():
+        if (operation.kind == 'stair' and operation.distance == 0 and operation.destination == return_level
+                and any(other.id != operation.id and other.kind in ('stair', 'explore')
+                        for other in operations.values())):
+            return operation.id
+    return None
+
+
 class NavigationAdapter:
     def __init__(self, agent, loot, journal):
         self.agent, self.loot, self.journal = agent, loot, journal
@@ -89,6 +111,11 @@ class NavigationAdapter:
         semantic = self.semantic_state()
         operations = {k:v for k,v in operations.items() if (binding, k) not in self.no_input
                       and (semantic, k) not in self.no_effect}
+        deferred = None
+        if not self.active_threats():
+            deferred = repeated_return(operations, self.traversals, boundary(a))
+            if deferred is not None:
+                del operations[deferred]
         graph = []
         for key, level in sorted(a.levels.items()):
             graph.append(dict(level=list(map(int, key)), stairs=[dict(position=list(map(int, pos)),
@@ -96,6 +123,7 @@ class NavigationAdapter:
                 for pos, dest in sorted(level.get_stairs(all=True).items())]))
         return dict(binding=binding, stairs=stairs, known_graph=graph,
                     pending_stair=self.pending_stair,
+                    deferred_immediate_return=deferred,
                     recent_traversals=self.traversals,
                     unavailable_no_public_effect=sorted(oid for key,oid in self.no_effect if key == semantic),
                     current_floor=dict(known_walkable=int(a.current_level().walkable.sum()),
