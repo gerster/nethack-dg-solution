@@ -167,9 +167,17 @@ class DeepSeekClient:
         self.request_info.update(request_sha256=hashlib.sha256(body).hexdigest(),
                                  request_bytes=len(body), message_count=len(messages),
                                  system_sha256=hashlib.sha256(system.encode()).hexdigest())
+        credential = _keychain_key()
+        credential_digest = hashlib.sha256(credential.encode()).digest()
+        if credential_digest == getattr(self, '_rejected_credential_digest', None):
+            # OpenRouter rejected this key earlier in this client. Re-read
+            # Keychain so a legitimately replaced key can take effect.
+            metadata = self._meta('transport_failure')
+            metadata.update(stage='credential_previously_rejected', http_status=401, attempts=[])
+            raise DeepSeekError('transport', metadata)
         request = urllib.request.Request(
             endpoint, data=body,
-            headers={'Authorization': 'Bearer ' + _keychain_key(),
+            headers={'Authorization': 'Bearer ' + credential,
                      'Content-Type': 'application/json'},
             method='POST')
         deadline = time.monotonic() + self.timeout
@@ -184,6 +192,8 @@ class DeepSeekClient:
                 break
             except urllib.error.HTTPError as error:
                 # Payment/auth/provider errors are not slow-call retries.
+                if error.code == 401:
+                    self._rejected_credential_digest = credential_digest
                 attempts.append({'status': 'http_error', 'http_status': error.code})
                 self.request_info['attempts'] = attempts
                 meta = self._meta('transport_failure')
