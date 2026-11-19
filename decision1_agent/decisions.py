@@ -52,6 +52,14 @@ from autoascend.calm_fountain import RULES as FOUNTAIN_RULES
 RULES += '\n' + FOUNTAIN_RULES
 
 
+def public_prompt(packet):
+    # The binding belongs to Python and the journal. It is unnecessary for
+    # selecting an offered action, which the response binds to this request.
+    facts = {key: value for key, value in packet.items() if key != 'binding'}
+    return RULES + '\nPUBLIC STATE\n' + json.dumps(
+        facts, sort_keys=True, separators=(',', ':'), default=scalar)
+
+
 class DecisionOwner:
     MAX_CHOICES = 255
 
@@ -67,7 +75,7 @@ class DecisionOwner:
             raise ValueError('Decision1 choice count outside provider capacity')
         self.sequence += 1
         body = dict(model='gemini-decision-1',
-                    input=[dict(type='text', text=RULES + '\nPUBLIC STATE\n' + json.dumps(packet, sort_keys=True, default=scalar))],
+                    input=[dict(type='text', text=public_prompt(packet))],
                     questions={question:dict(type='choice', instructions='Select exactly one offered ID.',
                                              criteria=criteria)})
         self.journal(dict(event='decision_request', sequence=self.sequence, question=question,
@@ -87,7 +95,7 @@ class DecisionOwner:
                            recent_outcomes=packet.get('recent_outcomes'),
                            omitted_action_count=packet.get('omitted_action_count', 0),
                            limits='HTTP400 recovery: full offered choice facts retained; surrounding context compacted.')
-            body['input'][0]['text'] = RULES + '\nPUBLIC STATE\n' + json.dumps(compact, sort_keys=True, default=scalar)
+            body['input'][0]['text'] = public_prompt(compact)
             self.journal(dict(event='decision_compact_retry', sequence=self.sequence, body=body))
             result = self.transport(body)
         self.journal(dict(event='decision_response', sequence=self.sequence, result=result,
@@ -111,9 +119,10 @@ class DecisionOwner:
             facts = {k:v for k,v in task['facts'].items() if k != 'binding'}
             criteria[key] = json.dumps(dict(action_id=action[1], task_kind=action[0],
                 operation=facts, purpose_id=purpose.id, purpose_kind=purpose.kind,
-                revises_active_intent=revise), sort_keys=True, default=scalar)
+                revises_active_intent=revise), sort_keys=True, separators=(',', ':'), default=scalar)
             names[key] = action, revise
-        packet = dict(packet, purpose=active)
+        # PurposeWorld already includes the same receipts in recent_outcomes.
+        packet = dict(packet, purpose={k: v for k, v in active.items() if k != 'recent_outcomes'})
         choice = self._choose('next_action', criteria, packet, current_binding)
         if choice is None:
             return None
