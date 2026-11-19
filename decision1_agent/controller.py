@@ -5,6 +5,7 @@ The bot.py/make_agent shim activates this controller only when the explicit
 DECISION1_PURPOSE_AGENT mode flag is true.
 """
 from autoascend import jf_config
+from autoascend.combat.monster_utils import has_active_attack
 from autoascend.exceptions import AgentPanic
 from autoascend.global_logic import Milestone
 from autoascend.glyph import Hunger
@@ -26,6 +27,7 @@ class PurposeController:
         self.blocked_actions = set()
         self.route_review = None
         self.solver_started = False
+        self._last_puzzle_threat_yield = None
 
     def _active(self):
         value = self.owner.book.public()['purpose']
@@ -161,6 +163,18 @@ class PurposeController:
         self.journal(dict(event='native_preemption', skill=name, purpose=self.owner.book.public()))
         skill.run()
 
+    def _nearby_puzzle_threats(self):
+        a = self.agent
+        bl = a.blstats
+        threats = []
+        for _, y, x, monster, _ in a.get_visible_monsters():
+            distance = max(abs(int(y) - bl.y), abs(int(x) - bl.x))
+            # A mobile hostile two squares away can be one move from melee
+            # reach (NetHack 3.6.7 mon.c:1597-1606, monmove.c:603-649).
+            if (distance <= 1 or (distance == 2 and monster.mmove > 0)) and has_active_attack(monster):
+                threats.append(dict(name=monster.mname, position=[int(y), int(x)], distance=int(distance)))
+        return threats
+
     @Strategy.wrap
     def _puzzle(self):
         a, gl = self.agent, self.agent.global_logic
@@ -182,25 +196,37 @@ class PurposeController:
         else:
             solver = gl.solve_sokoban_strategy()
 
-        # Nested native skills suspend the outer arbitration callbacks. A
-        # solver can otherwise keep searching after an ordinary monster lands
-        # a hit (NetHack 3.6.7 mhitu.c mattacku). Unwind at the next safe
-        # command boundary so the usual combat and emergency order runs.
+        # Rebid survival and combat at a safe command boundary while the
+        # solver owns the turn. The previous HP-loss trigger also covers
+        # threats we could not see coming.
         last_hp = int(a.blstats.hitpoints)
         damage = None
+        threats = []
 
-        def damage_taken():
-            nonlocal last_hp, damage
+        def safety_check():
+            nonlocal last_hp, damage, threats
             hp = int(a.blstats.hitpoints)
             if hp < last_hp:
                 damage = (last_hp, hp)
             last_hp = hp
-            return damage is not None
+            if damage is not None:
+                return True
+            turn = int(a.blstats.time)
+            if turn == self._last_puzzle_threat_yield:
+                return False
+            threats = self._nearby_puzzle_threats()
+            if threats:
+                # If no responder accepts, allow progress on this turn.
+                self._last_puzzle_threat_yield = turn
+            return bool(threats)
 
-        solver.until(a, damage_taken).run()
+        solver.until(a, safety_check).run()
         if damage is not None:
             self.journal(dict(event='native_solver_yielded_for_damage', here=here(a),
                               turn=int(a.blstats.time), hp=list(damage)))
+        elif threats:
+            self.journal(dict(event='native_solver_yielded_for_threat', here=here(a),
+                              turn=int(a.blstats.time), hp=last_hp, threats=threats))
 
     @Strategy.wrap
     def _inventory_followup(self):
