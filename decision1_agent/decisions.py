@@ -11,6 +11,8 @@ in normal NetHack 3.6.7. The objective is to acquire the Sokoban prize while ali
 Sokoban is a four-level ascending branch reached by an up staircase on the
 main-dungeon level immediately below the Oracle. A staircase with an unknown
 destination remains unknown; do not treat every up stair as the entrance.
+On the expected entrance level, the known up stair back to the Oracle only
+returns to the main dungeon. Explore for a separate up stair when safe.
 Source: NetHack3.6.7 dat/dungeon.def:24,94-101; cached wiki Sokoban.
 Valkyries gain intrinsic speed at experience level7 (attrib.c:80-83; cached
 wiki Valkyrie). This is a useful capability, not a mandatory entrance gate.

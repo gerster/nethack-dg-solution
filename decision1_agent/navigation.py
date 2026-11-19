@@ -11,6 +11,7 @@ from nle import nethack as nh
 from autoascend.calm_navigation import CalmNavigation
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.exceptions import RouteUnavailable
+from autoascend.glyph import Hunger
 from autoascend.level import Level
 from .loot import boundary, digest, public_binding
 
@@ -49,6 +50,17 @@ def repeated_return(operations, traversals, current):
                         for other in operations.values())):
             return operation.id
     return None
+
+
+def oracle_return_to_defer(operations, oracle_level):
+    """While seeking the entrance, keep exploration and possible entrances."""
+    # NetHack3.6.7 dat/dungeon.def:22-24, as in GlobalLogic.go_to_sokoban.
+    if not any(op.kind == 'explore' or (op.direction == '<' and
+               (op.destination is None or op.destination[0] == Level.SOKOBAN))
+               for op in operations.values()):
+        return None
+    return next((op.id for op in operations.values()
+                 if op.direction == '<' and op.destination == oracle_level), None)
 
 
 class NavigationAdapter:
@@ -112,10 +124,20 @@ class NavigationAdapter:
         operations = {k:v for k,v in operations.items() if (binding, k) not in self.no_input
                       and (semantic, k) not in self.no_effect}
         deferred = None
+        oracle_return = None
+        oracle = a.global_logic.oracle_level
+        entrance_floor = None if oracle is None else (Level.DUNGEONS_OF_DOOM, int(oracle[1]) + 1)
         if not self.active_threats():
             deferred = repeated_return(operations, self.traversals, boundary(a))
             if deferred is not None:
                 del operations[deferred]
+            b = a.blstats
+            if (tuple(level_key) == entrance_floor and b.hitpoints >= 0.6 * b.max_hitpoints
+                    and b.hunger_state < Hunger.WEAK
+                    and b.time - getattr(a, '_last_retreat_t', -999) >= 100):
+                oracle_return = oracle_return_to_defer(operations, tuple(oracle))
+                if oracle_return is not None:
+                    del operations[oracle_return]
         graph = []
         for key, level in sorted(a.levels.items()):
             graph.append(dict(level=list(map(int, key)), stairs=[dict(position=list(map(int, pos)),
@@ -124,6 +146,8 @@ class NavigationAdapter:
         return dict(binding=binding, stairs=stairs, known_graph=graph,
                     pending_stair=self.pending_stair,
                     deferred_immediate_return=deferred,
+                    deferred_oracle_return=oracle_return,
+                    expected_sokoban_entrance_level=entrance_floor,
                     recent_traversals=self.traversals,
                     unavailable_no_public_effect=sorted(oid for key,oid in self.no_effect if key == semantic),
                     current_floor=dict(known_walkable=int(a.current_level().walkable.sum()),
