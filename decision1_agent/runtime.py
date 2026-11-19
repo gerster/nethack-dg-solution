@@ -62,7 +62,6 @@ class PublicResume:
         self.pending_stair = deepcopy(controller.world.navigation.pending_stair)
         self.traversals = deepcopy(controller.world.navigation.traversals)
         self.last_observed_level = deepcopy(controller.world.navigation.last_observed_level)
-        self.last_operation = deepcopy(controller.last_selected_operation)
         self.solver_started = controller.solver_started
         self.milestone = a.global_logic.milestone
         self.milestone_since = deepcopy(a.global_logic._milestone_since)
@@ -102,7 +101,6 @@ class PublicResume:
         controller.world.navigation.pending_stair = deepcopy(self.pending_stair)
         controller.world.navigation.traversals = deepcopy(self.traversals)
         controller.world.navigation.last_observed_level = deepcopy(self.last_observed_level)
-        controller.last_selected_operation = deepcopy(self.last_operation)
         controller.solver_started = self.solver_started
         if self.planning is not None:
             advisor = agent.global_logic._shared_item_advisor()

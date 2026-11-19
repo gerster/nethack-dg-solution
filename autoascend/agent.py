@@ -2950,7 +2950,7 @@ class Agent:
         lv._terrain_failed_t = now
         return False
 
-    def move(self, y, x=None):
+    def move(self, y, x=None, *, allow_stair_refusal=False):
         if x is not None:
             dir = self.calc_direction(self.blstats.y, self.blstats.x, y, x)
         else:
@@ -3045,6 +3045,12 @@ class Agent:
                 pass
             with self.global_logic.dive.stair_transition(level, (expected_y, expected_x), dir), self.atom_operation():
                 self.direction(dir)
+                if allow_stair_refusal and self.current_level().key() == level.key():
+                    # do.c:1053-1056,1135-1138: a pet can refuse travel
+                    # without crossing levels. Replan only at a command boundary.
+                    from .command_protocol import at_command_boundary
+                    if not any(self.last_observation['misc']) and at_command_boundary(self):
+                        return False
                 assert self.current_level().key() != level.key(), self.message
                 self._bind_arrival_stair(level, (expected_y, expected_x), dir)
 

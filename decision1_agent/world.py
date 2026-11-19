@@ -1,10 +1,6 @@
-"""Public opportunities, persistent purpose targets and operation relationships.
-
-All utility choices belong to Decision1. Observing a new floor does not discard
-an active acquisition goal; routes remain available to return to its public
-location. Unsupported loot is visible even when it has no direct executor.
-"""
+"""Bind concrete public opportunities to native operations and completion evidence."""
 from dataclasses import asdict
+from itertools import zip_longest
 from nle import nethack as nh
 from autoascend import calm_food, calm_food_acquisition, calm_fountain
 from autoascend.calm_policy import CalmPolicy
@@ -82,18 +78,10 @@ class PurposeWorld:
         seek = Purpose('seek:sokoban', 'seek_sokoban', dict(destination_branch='Sokoban'),
                        dict(observed_branch='Sokoban'))
         purposes[seek.id] = seek
-        # NetHack3.6.7 include/global.h:349 caps ordinary experience at30.
-        if a.current_level().dungeon_number != Level.SOKOBAN and b.experience_level < 30:
-            xl = int(b.experience_level)
-            pid = f'prepare:experience:{xl+1}'
-            purposes[pid] = Purpose(pid, 'prepare_combat',
-                dict(initial_experience_level=xl, target_experience_level=xl+1,
-                     cost='Native exploration/combat/search spends food/time and may be dangerous; no guaranteed encounters.'),
-                dict(public_experience_level_at_least=xl+1))
         for pile in floor['piles']:
-            if not pile['items']:
+            if pile['operations']:
                 pid = 'inspect:' + ':'.join(map(str, pile['location']))
-                purposes[pid] = Purpose(pid, 'inspect', dict(location=pile['location'], identity='UNKNOWN'),
+                purposes[pid] = Purpose(pid, 'inspect', dict(location=pile['location']),
                                         dict(inspected_location=pile['location']))
             for row in pile['items']:
                 if row['pickup_unavailable'] is not None:
@@ -158,8 +146,40 @@ class PurposeWorld:
         state = dict(packet=packet, purposes=purposes, loot_ops=loot_ops, gear_ops=gear_ops,
                      route_ops=route_ops, meals=food, expert=expert,
                      food_acquisition=food_acquisition, fountains=fountains)
-        packet['available_work_by_purpose'] = {pid:list(self.operations(p, state)) for pid,p in purposes.items()}
         return state
+
+    def choices(self, state):
+        choices = {}
+        for purpose in state['purposes'].values():
+            for oid, task in self.operations(purpose, state).items():
+                # An approach/inspection is one physical operation for the
+                # whole pile. Item-specific intent is bound when picking up.
+                key = (task['kind'], oid)
+                choices.setdefault(key, (purpose, task))
+        return choices
+
+    def decision_menu(self, choices, max_choices):
+        if len(choices) <= max_choices:
+            return choices
+        # Provider capacity. Round-robin across operation kinds, starting with
+        # nearby targets in each kind. Log the omitted count with the request.
+        a = self.agent
+        distances = a.bfs()
+        groups = {}
+        for key, (purpose, task) in choices.items():
+            facts = task['facts']
+            square = facts.get('location') or purpose.target.get('location')
+            distance = int(distances[tuple(square[-2:])]) if square is not None else facts.get('distance')
+            groups.setdefault(key[0], []).append((distance or 0, key))
+        menu = {}
+        for row in zip_longest(*(sorted(group) for group in groups.values())):
+            for result in row:
+                if result is not None:
+                    _, key = result
+                    menu[key] = choices[key]
+                    if len(menu) == max_choices:
+                        return menu
+        return menu
 
     def operations(self, purpose, state):
         """Map exact legal operations to this purpose, never choose their value."""
@@ -175,7 +195,7 @@ class PurposeWorld:
                     facts['route_action'] = 'CONTINUE_SELECTED_STAIR' if continuing else 'EXPLICIT_REVISION_OR_PAUSE_OF_SELECTED_STAIR'
                 out[oid] = dict(kind='route', facts=facts, value=op)
             return out
-        if kind in ('seek_sokoban', 'prepare_combat'):
+        if kind == 'seek_sokoban':
             return routes()
         if kind in ('equip', 'acquire'):
             ref = item_reference(target['item'])
@@ -191,14 +211,14 @@ class PurposeWorld:
                         for oid,op in state['gear_ops'].items()
                         if op.target == selected}
             if target.get('location', here(a))[:2] != here(a)[:2]:
-                return routes()
+                return {}
             return {oid:dict(kind='loot', facts=op.public(), value=op)
                     for oid,op in state['loot_ops'].items()
-                    if list(op.location) == target.get('location') and
-                    (op.target is None or (op.target.text == ref.text and op.target.public_state == ref.public_state))}
+                    if list(op.location) == target.get('location') and op.target is not None
+                    and op.target == ref}
         if kind == 'inspect':
             if target['location'][:2] != here(a)[:2]:
-                return routes()
+                return {}
             return {oid:dict(kind='loot', facts=op.public(), value=op)
                     for oid,op in state['loot_ops'].items()
                     if list(op.location) == target['location'] and op.kind in ('inspect', 'approach')}
@@ -210,16 +230,16 @@ class PurposeWorld:
                     for index,spec in enumerate(state['food_acquisition'])}
         if kind == 'fountain':
             if target['level'] != here(a)[:2]:
-                return routes()
+                return {}
             return {f'fountain:{index}':dict(kind='fountain', facts=spec, value=spec)
                     for index,spec in enumerate(state['fountains']) if spec['kind'] != 'seek'
                     and (target['square'] is None or spec.get('target') == target['square'])}
         if kind == 'recover_owned':
             job = target['job']
             if job['level'] != here(a)[:2]:
-                return routes()
+                return {}
             skill = a.inventory.floor_recovery.strategy(job_id=job['id'])
-            return ({'recover-owned-pile':dict(kind='recover_owned', facts=job, value=job['id'])}
+            return ({f"recover-owned-pile:{job['id']}":dict(kind='recover_owned', facts=job, value=job['id'])}
                     if skill.check_condition() else {})
         if kind == 'expert' and state['expert'] is not None and state['expert']['signature'] == target['signature']:
             return {'consult_inventory_expert':dict(kind='expert', facts=state['packet']['inventory_expert'], value=state['expert'])}
@@ -229,8 +249,6 @@ class PurposeWorld:
         a = self.agent
         if purpose.kind == 'seek_sokoban' and a.current_level().dungeon_number == Level.SOKOBAN:
             return dict(observed_level=list(map(int, a.current_level().key())))
-        if purpose.kind == 'prepare_combat' and a.blstats.experience_level >= purpose.target['target_experience_level']:
-            return dict(observed_experience_level=int(a.blstats.experience_level))
         if purpose.kind in ('equip', 'acquire'):
             ref = item_reference(purpose.target['item'])
             if purpose.kind == 'equip':

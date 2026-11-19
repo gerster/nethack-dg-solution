@@ -83,16 +83,21 @@ class LootAdapter:
     def ready(self):
         return not getattr(self.agent, '_haiku_item_transaction', False) and self.physical_ready()
 
+    def command_ready(self):
+        a = self.agent
+        return (not a.in_atom_operation and a.last_observation is not None
+                and not any(a.last_observation['misc']) and at_command_boundary(a))
+
+    def oriented(self):
+        a = self.agent
+        benign = nh.BL_MASK_LEV | nh.BL_MASK_FLY
+        return (not a.character.prop.blind and not a.character.prop.hallu
+                and not a.character.prop.polymorph and not (int(a.blstats.prop_mask) & ~benign))
+
     def physical_ready(self):
         a = self.agent
-        # Reuse the stationary floor-food executor's physical threat admission:
-        # a known floating eye has no active attack. Movement keeps native vetoes.
-        benign = nh.BL_MASK_LEV | nh.BL_MASK_FLY
-        return (not a.in_atom_operation and a.inventory.items._inventory_valid
-                and a.last_observation is not None and not any(a.last_observation['misc'])
-                and at_command_boundary(a) and not a.character.prop.blind
-                and not a.character.prop.hallu and not a.character.prop.polymorph
-                and not (int(a.blstats.prop_mask) & ~benign) and a.blstats.hunger_state < 3
+        return (self.command_ready() and self.oriented() and a.inventory.items._inventory_valid
+                and a.blstats.hunger_state < 3
                 and not self.near_threat())
 
     def near_threat(self):

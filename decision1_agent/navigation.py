@@ -4,10 +4,15 @@ Stair admission/commands reuse CalmNavigation's public source-backed physical
 guards (NetHack3.6.7 do.c:940-946,1095-1137). No XP/training destination gate.
 """
 from dataclasses import asdict, dataclass
-from autoascend.calm_navigation import CalmNavigation
-from autoascend.level import Level
-from .loot import boundary, public_binding, digest
 import hashlib
+
+from nle import nethack as nh
+
+from autoascend.calm_navigation import CalmNavigation
+from autoascend.combat.monster_utils import has_active_attack
+from autoascend.exceptions import RouteUnavailable
+from autoascend.level import Level
+from .loot import boundary, digest, public_binding
 
 
 @dataclass(frozen=True)
@@ -18,6 +23,7 @@ class RouteOperation:
     direction: str | None
     destination: tuple | None
     binding: str
+    distance: int | None = None
 
     def public(self):
         return asdict(self)
@@ -33,6 +39,18 @@ class NavigationAdapter:
         self.last_observed_level = None
         self.no_effect = set()
 
+    def ready(self):
+        return (self.loot.command_ready() and self.loot.oriented()
+                and not getattr(self.agent, '_haiku_item_transaction', False))
+
+    def active_threats(self):
+        # Fixed public species mechanics, e.g. NetHack3.6.7 monst.c:1325-1331.
+        # A passive attack still matters on contact; native movement vetoes
+        # occupied tiles regardless of whether a monster can initiate combat.
+        return tuple(sorted((mon.mname, int(y), int(x))
+                            for _, y, x, mon, _ in self.agent.get_visible_monsters()
+                            if has_active_attack(mon)))
+
     def semantic_state(self):
         a = self.agent
         return digest(dict(here=boundary(a)['here'], condition=int(a.blstats.prop_mask),
@@ -47,20 +65,27 @@ class NavigationAdapter:
         if self.last_observed_level is not None and level_key != self.last_observed_level:
             self.traversals = (self.traversals + [dict(kind='observed_level_change_outside_route_receipt',
                 origin=self.last_observed_level, after=boundary(a), cause='UNKNOWN')])[-16:]
+            self.pending_stair = None
         self.last_observed_level = level_key
         binding = public_binding(a)
         stairs = self.physical.proposals()
         operations = {}
-        if self.loot.ready() and a.current_level().dungeon_number != Level.SOKOBAN:
+        if self.ready() and a.current_level().dungeon_number != Level.SOKOBAN:
             for stair in stairs:
                 y, x = stair['target']
+                # do.c:953-1001: levitation can consume '>' without travel.
+                if stair['direction'] == '>' and int(a.blstats.prop_mask) & nh.BL_MASK_LEV:
+                    continue
                 oid = f'stair:{y}:{x}:{stair["direction"]}'
                 operations[oid] = RouteOperation(oid, 'stair', tuple(stair['target']), stair['direction'],
-                    None if stair['known_destination'] is None else tuple(stair['known_destination']), binding)
+                    None if stair['known_destination'] is None else tuple(stair['known_destination']),
+                    binding, stair['distance'])
             explore = a.exploration.explore1(gather_items=False, check_altar_alignment=False)
             if explore.check_condition():
                 operations['explore_floor'] = RouteOperation('explore_floor', 'explore', None, None, None, binding)
-            operations['search_here'] = RouteOperation('search_here', 'search', None, None, None, binding)
+            if all(max(abs(y - a.blstats.y), abs(x - a.blstats.x)) > 6
+                   for _, y, x in self.active_threats()):
+                operations['search_here'] = RouteOperation('search_here', 'search', None, None, None, binding)
         semantic = self.semantic_state()
         operations = {k:v for k,v in operations.items() if (binding, k) not in self.no_input
                       and (semantic, k) not in self.no_effect}
@@ -100,29 +125,32 @@ class NavigationAdapter:
                 self.pending_stair = dict(origin=before['here'][:2], target=list(operation.target),
                                           direction=operation.direction)
                 if tuple(before['here'][-2:]) != operation.target:
+                    expected_step = a.path(*before['here'][-2:], *operation.target)[1]
                     a.go_to(*operation.target, max_steps=1)
-                    receipt['traversed'] = False if boundary(a)['here'][:2] == before['here'][:2] else None
+                    after = boundary(a)
+                    receipt['traversed'] = False if after['here'][:2] == before['here'][:2] else None
+                    receipt['advanced'] = (after['here'] == before['here'][:2] + list(expected_step))
                 else:
-                    a.move(operation.direction)
+                    a.move(operation.direction, allow_stair_refusal=True)
                     receipt['traversed'] = boundary(a)['here'][:2] != before['here'][:2]
-                if receipt['traversed']:
-                    self.pending_stair = None
             elif operation.kind == 'explore':
                 if self.pending_stair is not None:
                     self.journal(dict(event='model_revised_stair_to_exploration', previous=self.pending_stair))
                     self.pending_stair = None
                 start = a.step_count
                 origin = tuple(a.current_level().key())
-                # Readiness intentionally omits transaction ownership inside
-                # this physical skill; native emergency callbacks still preempt.
+                threats = self.active_threats()
                 stop = lambda: (a.step_count-start >= 12 or tuple(a.current_level().key()) != origin
-                                or self.loot.near_threat())
+                                or self.active_threats() != threats)
                 a.exploration.explore1(gather_items=False, check_altar_alignment=False).until(a, stop).run()
             elif operation.kind == 'search':
+                self.pending_stair = None
                 a.search(max_count=5, strategic_owned=True)
             else:
                 raise ValueError('unknown route operation')
             receipt['status'] = 'returned'
+        except RouteUnavailable:
+            receipt['status'] = 'blocked'
         except BaseException as error:
             receipt['error_type'] = type(error).__name__
             raise
@@ -132,13 +160,18 @@ class NavigationAdapter:
             receipt['public_message'] = a.message or ''
             receipt['native_inputs'] = receipt['after']['step'] - before['step']
             if receipt['after']['here'][:2] != before['here'][:2]:
+                self.pending_stair = None
                 self.traversals = (self.traversals + [dict(kind='level_change_during_selected_route',
                     operation=operation.public(), before=before, after=receipt['after'],
                     status=receipt['status'], selected_stair_traversal=receipt['traversed'])])[-16:]
                 self.last_observed_level = receipt['after']['here'][:2]
             if receipt['native_inputs'] == 0:
                 self.no_input.add((operation.binding, operation.id))
-            if (receipt['after']['turn'] == before['turn'] and self.semantic_state() == semantic):
+            if operation.kind == 'stair' and receipt['status'] == 'returned' and not (
+                    receipt['traversed'] or receipt.get('advanced')):
+                receipt['status'] = 'blocked' if receipt['after']['here'] == before['here'] else 'displaced'
+            if ((receipt['status'] == 'blocked' or receipt['after']['turn'] == before['turn'])
+                    and self.semantic_state() == semantic):
                 self.no_effect.add((semantic, operation.id))
             self.journal(receipt)
         return receipt

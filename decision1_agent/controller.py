@@ -10,9 +10,8 @@ from autoascend.global_logic import Milestone
 from autoascend.glyph import Hunger
 from autoascend.level import Level
 from autoascend.strategy import Strategy
-from autoascend.decision1_transport import Decision1TransportError
 from .decisions import DecisionOwner
-from .loot import here, public_binding
+from .loot import digest, here, public_binding
 from .purpose import Phase, Purpose
 from .world import PurposeWorld
 
@@ -22,8 +21,9 @@ class PurposeController:
         self.agent, self.journal = agent, journal
         self.owner = DecisionOwner(agent, journal, transport=transport, book=book)
         self.world = PurposeWorld(agent, journal)
-        self.blocked = set()
-        self.last_selected_operation = None
+        self.blocked_binding = None
+        self.blocked_actions = set()
+        self.route_review = None
         self.solver_started = False
 
     def _active(self):
@@ -43,55 +43,67 @@ class PurposeController:
     def tick(self):
         a = self.agent
         self.assess()
-        if not self.world.loot.ready():
-            raise AgentPanic('Purpose controller requires a calm native command boundary')
+        if not self.world.loot.command_ready():
+            raise AgentPanic('Decision1 requires a native command boundary')
         self.owner.book.resume_at_safe_boundary()
         with a.disallow_step_calling():
             state = self.world.observe(self.owner.book)
+            choices = self.world.choices(state)
         packet = state['packet']
-        offered = {pid:p for pid,p in state['purposes'].items()
-                   if packet['available_work_by_purpose'][pid] and (packet['binding'], pid) not in self.blocked}
-        if not offered:
-            raise AgentPanic('No physically executable purpose at current public boundary')
-        recovery = False
-        try:
-            pid = self.owner.purpose(offered, packet, lambda:public_binding(a))
-        except Decision1TransportError:
-            # Continue only the exact last model-selected work, in the same
-            # purpose and origin floor, if it is freshly physically available.
-            # This cannot choose a new route/target or silently restore training.
-            last, purpose = self.last_selected_operation, self._active()
-            if (last is None or purpose is None or last['purpose_id'] != purpose.id
-                    or last['origin'] != here(a)[:2] or purpose.id not in offered):
-                raise
-            pid, recovery = purpose.id, True
-            self.journal(dict(event='provider_error_retained_exact_continuation', previous=last))
-        if pid is None:
-            return
-        purpose = self._active()
-        with a.disallow_step_calling():
-            current = self.world.observe(self.owner.book)
-            tasks = self.world.operations(purpose, current)
-        if recovery:
-            oid = self.last_selected_operation['operation_id']
-            if oid not in tasks:
-                raise AgentPanic('Retained model operation unavailable after provider error')
+        if self.blocked_binding != packet['binding']:
+            self.blocked_binding = packet['binding']
+            self.blocked_actions.clear()
+        choices = {key:value for key,value in choices.items() if key not in self.blocked_actions}
+        previous, self.route_review = self.route_review, None
+        if not choices:
+            raise AgentPanic('No admitted Decision1 action at current public boundary')
+        context = self._route_context(packet, choices)
+        retained = previous and choices.get(previous['action'])
+        if (retained and 0 < retained[1]['value'].distance < previous['distance']
+                and previous['here'] == packet['here'] and previous['context'] == context
+                and packet['hero']['hp'] >= previous['hp']):
+            action = previous['action']
+            self.journal(dict(event='model_route_continued', action_id=action[1], here=packet['here']))
         else:
-            oid = self.owner.operation({k:t['facts'] for k,t in tasks.items()}, current['packet'], lambda:public_binding(a))
-        if oid is None:
-            return
-        self.last_selected_operation = dict(purpose_id=pid, operation_id=oid, origin=here(a)[:2])
-        receipt = self.world.execute(purpose, tasks[oid])
+            menu = self.world.decision_menu(choices, self.owner.MAX_CHOICES)
+            packet['omitted_action_count'] = len(choices) - len(menu)
+            action = self.owner.next_action(menu, packet, lambda:public_binding(a))
+            if action is None:
+                raise AgentPanic('Decision1 did not select a current offered action')
+        purpose, task = choices[action]
+        if task['kind'] != 'route':
+            self.world.navigation.pending_stair = None
+        receipt = self.world.execute(purpose, task)
         if receipt.get('status') == 'stale':
-            self.blocked.add((current['packet']['binding'], pid))
+            self.blocked_actions.add(action)
             return
-        self.owner.book.operation_receipt(purpose_id=pid, operation_id=oid,
+        if task['kind'] == 'route' and receipt.get('advanced'):
+            self.route_review = dict(action=action, here=receipt['after']['here'],
+                                     distance=task['value'].distance, hp=packet['hero']['hp'], context=context)
+        self.owner.book.operation_receipt(purpose_id=purpose.id, operation_id=action[1],
             before=receipt['before'], after=receipt['after'],
-            public_effects={k:receipt[k] for k in ('status', 'public_message', 'acquired', 'equipped', 'traversed', 'observed_hunger', 'response_available') if k in receipt})
+            public_effects={k:receipt[k] for k in ('status', 'public_message', 'acquired', 'equipped',
+                'advanced', 'traversed', 'observed_hunger', 'response_available') if k in receipt})
         if receipt['native_inputs'] == 0 and not receipt.get('response_available'):
-            self.blocked.add((current['packet']['binding'], pid))
+            self.blocked_actions.add(action)
         self.assess()
         self.journal(dict(event='controller_boundary', purpose=self.owner.book.public()))
+
+    def _route_context(self, packet, choices):
+        # Normal movement changes coordinates, view and route distances. Review
+        # on a change in danger, resources or concrete alternatives.
+        alternatives = []
+        for key, (_, task) in sorted(choices.items()):
+            if task['kind'] == 'route':
+                if task['value'].kind == 'stair':
+                    alternatives.append((key, task['value'].destination))
+            elif task['kind'] != 'expert':
+                alternatives.append((key, {k:v for k,v in task['facts'].items() if k != 'binding'}))
+        piles = [(pile['location'], pile['items']) for pile in packet['floor_loot']['piles']
+                 if pile['operations']]
+        return digest(dict(hero={k:v for k,v in packet['hero'].items() if k != 'hp'},
+            threats=self.world.navigation.active_threats(), inventory=packet['inventory'],
+            oracle=packet['known_oracle_level'], alternatives=alternatives, piles=piles))
 
     @Strategy.wrap
     def _turn(self):
@@ -103,6 +115,7 @@ class PurposeController:
         if not skill.check_condition():
             yield False
         yield True
+        self.route_review = None
         self.owner.book.suspend_for_native_emergency(name)
         self.journal(dict(event='native_preemption', skill=name, purpose=self.owner.book.public()))
         skill.run()
@@ -113,6 +126,7 @@ class PurposeController:
         if a.current_level().dungeon_number != Level.SOKOBAN:
             yield False
         yield True
+        self.route_review = None
         self.assess()
         if self.solver_started and gl.milestone > Milestone.SOLVE_SOKOBAN:
             gl._stop_after_soko()
@@ -138,6 +152,7 @@ class PurposeController:
         if not skill.check_condition():
             yield False
         yield True
+        self.route_review = None
         self.owner.book.suspend_for_native_emergency('complete_existing_inventory_advisor_handoff')
         self.journal(dict(event='native_inventory_followup', purpose=self.owner.book.public()))
         skill.run()
@@ -147,6 +162,7 @@ class PurposeController:
         if not self.world.equipment.restoration_candidates():
             yield False
         yield True
+        self.route_review = None
         self.world.equipment.restore_pending()
 
     def strategy(self):

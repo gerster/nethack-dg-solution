@@ -22,11 +22,15 @@ def _public_active_attacks():
         return {}
 
 
+def has_active_attack(monster):
+    return _public_active_attacks().get(monster.mname, True)
+
+
 def close_active_slow_threat(agent, monster):
     _, y, x, mon, _ = monster
     return (mon.mname in ONLY_RANGED_SLOW_MONSTERS
             and max(abs(int(y) - int(agent.blstats.y)), abs(int(x) - int(agent.blstats.x))) <= 3
-            and _public_active_attacks().get(mon.mname, True))
+            and has_active_attack(mon))
 
 # the Oracle: passive magic missiles on every melee hit (a hallucinating XL9 angered, hit and died to her)
 ONLY_RANGED_SLOW_MONSTERS = ['floating eye', 'blue jelly', 'brown mold', 'gas spore', 'acid blob', 'Oracle']
