@@ -138,6 +138,16 @@ class NavigationAdapter:
                 oracle_return = oracle_return_to_defer(operations, tuple(oracle))
                 if oracle_return is not None:
                     del operations[oracle_return]
+        y, x = int(a.blstats.y), int(a.blstats.x)
+        requested_searches = int(a.current_level().search_count[y, x])
+        # Search can uncover adjacent secret terrain (detect.c:1696-1750).
+        # Preserve a short first look. Further deliberate search at a tried
+        # square should give way to a nearby usable descent. Native exploration
+        # and recovery keep their separate search admission.
+        search_deferred = (requested_searches >= 15 and 'search_here' in operations
+                           and any(op.direction == '>' and op.distance <= 1 for op in operations.values()))
+        if search_deferred:
+            del operations['search_here']
         graph = []
         for key, level in sorted(a.levels.items()):
             graph.append(dict(level=list(map(int, key)), stairs=[dict(position=list(map(int, pos)),
@@ -147,6 +157,8 @@ class NavigationAdapter:
                     pending_stair=self.pending_stair,
                     deferred_immediate_return=deferred,
                     deferred_oracle_return=oracle_return,
+                    requested_searches_here=requested_searches,
+                    deferred_repeated_search=search_deferred,
                     expected_sokoban_entrance_level=entrance_floor,
                     recent_traversals=self.traversals,
                     unavailable_no_public_effect=sorted(oid for key,oid in self.no_effect if key == semantic),
