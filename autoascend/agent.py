@@ -4569,7 +4569,7 @@ class Agent:
 
     @utils.debug_log('feye_blocker')
     @Strategy.wrap
-    def feye_blocker(self):
+    def feye_blocker(self, *, allow_boxed_escape=False):
         """Try ranged clearance of an eye blocker; never permit melee."""
         if not jf_config.FEYE_BLOCKER or self.character.prop.blind or self.character.prop.polymorph:
             yield False
@@ -4586,11 +4586,20 @@ class Agent:
         if st is None or st[0] != here:
             self._feye_block_since = (here, bl.time)
             st = self._feye_block_since
-            if not forced:
+            if not forced and not allow_boxed_escape:
                 yield False
-        if (bl.time - st[1] < 300 and not forced) or bl.hitpoints < bl.max_hitpoints / 2:
+        early_boxed = not forced and bl.time - st[1] < 300
+        if bl.hitpoints < bl.max_hitpoints / 2 or (early_boxed and (
+                not allow_boxed_escape or self.character.prop.hallu
+                or bl.time < getattr(self, '_feye_boxed_retry_until', -1))):
             yield False
         mons = self.get_visible_monsters()
+        if early_boxed:
+            # Monst.c:308-311 and uhitm.c:2875-2909. With only visible eyes and
+            # no reachable move, a reserved missile can open an escape route.
+            if not mons or not all(self._is_floating_eye_at(m[1], m[2]) for m in mons) or \
+                    np.count_nonzero(self.bfs() >= 0) != 1:
+                yield False
         if forced:
             g = self.glyphs[blk[2], blk[3]]
             eye = MON.is_monster(g) and MON.permonst(g).mname == 'floating eye'
@@ -4620,8 +4629,11 @@ class Agent:
         for m in mons:
             if m[3].mname == 'floating eye':
                 seen[(key, int(m[1]), int(m[2]))] = bl.time
-        eyes = [(None, y, x, None, None) for (k, y, x), t in seen.items()
-                if k == key and bl.time - t <= 50 and utils.adjacent((bl.y, bl.x), (y, x))]
+        if early_boxed:
+            eyes = [m for m in mons if utils.adjacent((bl.y, bl.x), (m[1], m[2]))]
+        else:
+            eyes = [(None, y, x, None, None) for (k, y, x), t in seen.items()
+                    if k == key and bl.time - t <= 50 and utils.adjacent((bl.y, bl.x), (y, x))]
         # (only mobile hostiles within 3 count: disc6 s10093 never fired -- Sokoban's monsters behind boulders are 'near')
         # only hostiles that can reach us veto it: disc9 trace of s10093 -- a 1-wide dead-end corridor, the eye below us and a
         # queue of monsters (x v i d i) stuck behind it, all 'within 3' -- the bot waited there until it starved
@@ -4683,6 +4695,8 @@ class Agent:
             yield False
         yield True
         self._feye_block_since = (here, bl.time - 290)
+        if early_boxed:
+            self._feye_boxed_retry_until = bl.time + 10
         self.log(f'FEYE_BLOCKER pinned {bl.time - st[1]} turns next to the floating eye at {(y, x)}: ranged attack')
         if safe_ranged and self._feye_safe_attack(y, x):
             return

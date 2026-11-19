@@ -168,6 +168,11 @@ class PurposeController:
     def strategy(self):
         """Explicit priorities from the native survival substrate, not its tour."""
         a, gl = self.agent, self.agent.global_logic
+        eye_blocker = a.feye_blocker(allow_boxed_escape=True)
+        # A running fight drops the outer arbitration callbacks until it returns.
+        # Let the existing ranged escape recheck admission inside that fight.
+        fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker')],
+                                   continue_after_preemption=False)
         skills = [
             ('critical_healing', a.critical_healing()),
             ('blind_combat_escape', a.blind_combat_escape()),
@@ -178,7 +183,7 @@ class PurposeController:
             ('fight_or_flight', a.fight_or_flight()),
             ('conflict_recovery', gl.conflict_ring_off()),
             ('combat_items', gl.combat_items()),
-            ('passive_eye_blocker', a.feye_blocker()),
+            ('passive_eye_blocker', eye_blocker),
             ('engulfed_fight', a.engulfed_fight()),
             ('meal_equipment_recovery', a.inventory.meal_equipment.strategy()),
             ('were_unload', a.were_unload().condition(lambda: jf_config.LYCAN_FIXES)),
@@ -199,7 +204,7 @@ class PurposeController:
             ('urgent_carried_food', a.eat_from_inventory().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_floor_food', a.eat_staple_from_ground().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
-            ('fight', a.fight2()),
+            ('fight', fight),
             ('bear_trap_escape', a.escape_bear_trap()),
             ('follow_guard', gl.follow_guard()),
             ('unsqueeze', a.unsqueeze()),
