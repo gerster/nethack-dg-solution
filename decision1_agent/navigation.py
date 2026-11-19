@@ -16,6 +16,10 @@ from autoascend.level import Level
 from .loot import boundary, digest, public_binding
 
 
+# Native search weights include -1 - 2 * requested_searches**2 on ordinary walls.
+FRONTIER_SEARCH_PRIORITY = -450
+
+
 @dataclass(frozen=True)
 class RouteOperation:
     id: str
@@ -30,7 +34,7 @@ class RouteOperation:
         return asdict(self)
 
 
-def repeated_return(operations, traversals, current):
+def repeated_return(operations, traversals, current, *, safe_frontier=False):
     """Defer a third immediate crossing of the same stair if progress is offered."""
     if len(traversals) < 2:
         return None
@@ -44,9 +48,10 @@ def repeated_return(operations, traversals, current):
             or outbound['after']['turn'] != inbound['before']['turn']):
         return None
     return_level = tuple(inbound['before']['here'][:2])
+    alternatives = ('stair', 'explore', 'search_frontier') if safe_frontier else ('stair', 'explore')
     for operation in operations.values():
         if (operation.kind == 'stair' and operation.distance == 0 and operation.destination == return_level
-                and any(other.id != operation.id and other.kind in ('stair', 'explore')
+                and any(other.id != operation.id and other.kind in alternatives
                         for other in operations.values())):
             return operation.id
     return None
@@ -76,6 +81,11 @@ class NavigationAdapter:
     def ready(self):
         return (self.loot.command_ready() and self.loot.oriented()
                 and not getattr(self.agent, '_haiku_item_transaction', False))
+
+    def _explore(self, search_frontier=False):
+        return self.agent.exploration.explore1(
+            search_prio_limit=FRONTIER_SEARCH_PRIORITY if search_frontier else 0,
+            gather_items=False, check_altar_alignment=False)
 
     def active_threats(self):
         # Fixed public species mechanics, e.g. NetHack3.6.7 monst.c:1325-1331.
@@ -114,12 +124,19 @@ class NavigationAdapter:
                 operations[oid] = RouteOperation(oid, 'stair', tuple(stair['target']), stair['direction'],
                     None if stair['known_destination'] is None else tuple(stair['known_destination']),
                     binding, stair['distance'])
-            explore = a.exploration.explore1(gather_items=False, check_altar_alignment=False)
-            if explore.check_condition():
+            has_frontier = self._explore().check_condition()
+            if has_frontier:
                 operations['explore_floor'] = RouteOperation('explore_floor', 'explore', None, None, None, binding)
             if all(max(abs(y - a.blstats.y), abs(x - a.blstats.x)) > 6
                    for _, y, x in self.active_threats()):
-                operations['search_here'] = RouteOperation('search_here', 'search', None, None, None, binding)
+                # Explicit search checks only adjacent squares (detect.c:1720-1748).
+                # Reuse the native wall/dead-end search priorities so a sealed
+                # room can be searched from other reachable positions.
+                if not has_frontier and self._explore(search_frontier=True).check_condition():
+                    operations['search_frontier'] = RouteOperation(
+                        'search_frontier', 'search_frontier', None, None, None, binding)
+                else:
+                    operations['search_here'] = RouteOperation('search_here', 'search', None, None, None, binding)
         semantic = self.semantic_state()
         operations = {k:v for k,v in operations.items() if (binding, k) not in self.no_input
                       and (semantic, k) not in self.no_effect}
@@ -128,13 +145,13 @@ class NavigationAdapter:
         oracle = a.global_logic.oracle_level
         entrance_floor = None if oracle is None else (Level.DUNGEONS_OF_DOOM, int(oracle[1]) + 1)
         if not self.active_threats():
-            deferred = repeated_return(operations, self.traversals, boundary(a))
+            b = a.blstats
+            safe_to_explore = (b.hitpoints >= 0.6 * b.max_hitpoints and b.hunger_state < Hunger.WEAK
+                               and b.time - getattr(a, '_last_retreat_t', -999) >= 100)
+            deferred = repeated_return(operations, self.traversals, boundary(a), safe_frontier=safe_to_explore)
             if deferred is not None:
                 del operations[deferred]
-            b = a.blstats
-            if (tuple(level_key) == entrance_floor and b.hitpoints >= 0.6 * b.max_hitpoints
-                    and b.hunger_state < Hunger.WEAK
-                    and b.time - getattr(a, '_last_retreat_t', -999) >= 100):
+            if tuple(level_key) == entrance_floor and safe_to_explore:
                 oracle_return = oracle_return_to_defer(operations, tuple(oracle))
                 if oracle_return is not None:
                     del operations[oracle_return]
@@ -166,6 +183,7 @@ class NavigationAdapter:
                                        visited_known=int((a.current_level().walkable & a.current_level().was_on).sum())),
                     operations={k:v.public() for k,v in operations.items()},
                     limits='Explore is a bounded native frontier/door skill with gathering and altar work disabled. '
+                           'Search frontier moves to reachable positions beside walls or stone and searches there using previous search counts. '
                            'Search spends up to five turns here, with no guaranteed discovery/encounter. '
                            'Known graph contains observed destinations only.'), operations
 
@@ -197,7 +215,7 @@ class NavigationAdapter:
                 else:
                     a.move(operation.direction, allow_stair_refusal=True)
                     receipt['traversed'] = boundary(a)['here'][:2] != before['here'][:2]
-            elif operation.kind == 'explore':
+            elif operation.kind in ('explore', 'search_frontier'):
                 if self.pending_stair is not None:
                     self.journal(dict(event='model_revised_stair_to_exploration', previous=self.pending_stair))
                     self.pending_stair = None
@@ -206,7 +224,7 @@ class NavigationAdapter:
                 threats = self.active_threats()
                 stop = lambda: (a.step_count-start >= 12 or tuple(a.current_level().key()) != origin
                                 or self.active_threats() != threats)
-                a.exploration.explore1(gather_items=False, check_altar_alignment=False).until(a, stop).run()
+                self._explore(search_frontier=operation.kind == 'search_frontier').until(a, stop).run()
             elif operation.kind == 'search':
                 self.pending_stair = None
                 a.search(max_count=5, strategic_owned=True)
