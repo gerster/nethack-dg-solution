@@ -64,7 +64,28 @@ class PurposeController:
         branch_context = self._branch_context(packet, plan) if branch_action else None
         resources = {(key, purpose.id) for key, (purpose, _) in choices.items() if key[0] != 'route'}
         retained = previous and choices.get(previous['action'])
-        if (previous and branch_action in choices and previous.get('branch') == branch_context
+        recovery_action = ('route', packet['routes']['search_recovery'])
+        recovery_still_safe = (previous and previous.get('search_recovery')
+                               and previous['here'] == packet['here'] and packet['routes']['safe_to_explore']
+                               and packet['hero']['hp'] >= previous['hp'] and resources <= previous['resources'])
+        recovery_continued = (recovery_still_safe and retained and retained[1]['value'].kind == 'stair'
+                              and retained[1]['value'].distance < previous['distance'])
+        if recovery_still_safe and not retained and recovery_action not in choices:
+            # A newly seen blocker can close the path to the selected stair.
+            # Keep the recovery moving through another admitted frontier.
+            recovery_action = next((('route', option) for option in ('explore_floor', 'search_frontier')
+                                    if ('route', option) in choices), None)
+        recovering = recovery_action in choices or recovery_continued
+        if recovering:
+            if recovery_action in choices:
+                action = self.owner.next_action({recovery_action: choices[recovery_action]}, packet,
+                                                lambda: public_binding(a))
+                if action is None:
+                    return
+            else:
+                action = previous['action']
+            self.journal(dict(event='stationary_search_recovery', action_id=action[1], here=packet['here']))
+        elif (previous and branch_action in choices and previous.get('branch') == branch_context
                 and previous['here'] == packet['here'] and packet['hero']['hp'] >= previous['hp']
                 and resources <= previous['resources']):
             action = branch_action
@@ -94,7 +115,7 @@ class PurposeController:
             if receipt.get('advanced') or verified_crossing:
                 self.route_review = dict(action=action, here=receipt['after']['here'], distance=operation.distance,
                     hp=packet['hero']['hp'], context=context, resources=resources,
-                    branch=branch_context if action == branch_action else None)
+                    branch=branch_context if action == branch_action else None, search_recovery=bool(recovering))
         self.owner.book.operation_receipt(purpose_id=purpose.id, operation_id=action[1],
             before=receipt['before'], after=receipt['after'],
             public_effects={k:receipt[k] for k in ('status', 'public_message', 'acquired', 'equipped',
@@ -157,9 +178,29 @@ class PurposeController:
             return
         self.journal(dict(event='native_solver_handoff', here=here(a), purpose=self.owner.book.public()))
         if jf_config.SOKO_PRIZE_OWNER and gl.soko_prize_priority().check_condition():
-            gl.soko_prize_priority().run()
+            solver = gl.soko_prize_priority()
         else:
-            gl.solve_sokoban_strategy().run()
+            solver = gl.solve_sokoban_strategy()
+
+        # Nested native skills suspend the outer arbitration callbacks. A
+        # solver can otherwise keep searching after an ordinary monster lands
+        # a hit (NetHack 3.6.7 mhitu.c mattacku). Unwind at the next safe
+        # command boundary so the usual combat and emergency order runs.
+        last_hp = int(a.blstats.hitpoints)
+        damage = None
+
+        def damage_taken():
+            nonlocal last_hp, damage
+            hp = int(a.blstats.hitpoints)
+            if hp < last_hp:
+                damage = (last_hp, hp)
+            last_hp = hp
+            return damage is not None
+
+        solver.until(a, damage_taken).run()
+        if damage is not None:
+            self.journal(dict(event='native_solver_yielded_for_damage', here=here(a),
+                              turn=int(a.blstats.time), hp=list(damage)))
 
     @Strategy.wrap
     def _inventory_followup(self):

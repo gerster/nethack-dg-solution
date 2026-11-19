@@ -12,13 +12,14 @@ from nle import nethack as nh
 from autoascend.calm_navigation import CalmNavigation
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.exceptions import RouteUnavailable
-from autoascend.glyph import Hunger
+from autoascend.glyph import G, Hunger
 from autoascend.level import Level
 from .loot import boundary, digest, public_binding
 
 
 # Native search weights include -1 - 2 * requested_searches**2 on ordinary walls.
 FRONTIER_SEARCH_PRIORITY = -450
+SEARCH_RECOVERY_REQUESTS = 40
 
 
 @dataclass(frozen=True)
@@ -166,6 +167,31 @@ class NavigationAdapter:
             public_map=hashlib.sha256(a.glyphs.tobytes() + a.current_level().objects.tobytes()
                                       + a.current_level().seen.tobytes()).hexdigest()))
 
+    def _search_recovery(self, operations, binding, semantic):
+        stairs = [op for op in operations.values() if op.kind == 'stair']
+        if stairs:
+            return min(stairs, key=lambda op: (op.direction != '>', op.distance, op.id)).id
+        if 'explore_floor' in operations:
+            return 'explore_floor'
+
+        a = self.agent
+        y, x = int(a.blstats.y), int(a.blstats.x)
+        level = a.current_level()
+        dis = a.walking_bfs()
+        # NetHack 3.6.7 detect.c:1723-1738: a different stance searches a
+        # different neighborhood. Use an admitted step and avoid known traps.
+        choices = []
+        for ty, tx in a.neighbors(y, x, shuffle=False):
+            oid = f'search_elsewhere:{ty}:{tx}'
+            if (dis[ty, tx] == 1 and level.objects[ty, tx] not in G.TRAPS
+                    and (binding, oid) not in self.no_input and (semantic, oid) not in self.no_effect):
+                choices.append((int(level.search_count[ty, tx]), (int(ty), int(tx)), oid))
+        if not choices:
+            return None
+        _, target, oid = min(choices)
+        operations[oid] = RouteOperation(oid, 'search_elsewhere', target, None, None, binding, 1)
+        return oid
+
     def observe(self):
         a = self.agent
         level_key = list(map(int, a.current_level().key()))
@@ -200,6 +226,7 @@ class NavigationAdapter:
                         'search_frontier', 'search_frontier', None, None, None, binding)
                 else:
                     operations['search_here'] = RouteOperation('search_here', 'search', None, None, None, binding)
+        stationary_search = 'search_here' in operations
         semantic = self.semantic_state()
         operations = {k:v for k,v in operations.items() if (binding, k) not in self.no_input
                       and (semantic, k) not in self.no_effect}
@@ -229,6 +256,12 @@ class NavigationAdapter:
                            and any(op.direction == '>' and op.distance <= 1 for op in operations.values()))
         if search_deferred:
             del operations['search_here']
+        recovery = None
+        if (stationary_search and not search_deferred and safe_to_explore
+                and requested_searches >= SEARCH_RECOVERY_REQUESTS):
+            recovery = self._search_recovery(operations, binding, semantic)
+            if recovery is not None:
+                operations.pop('search_here', None)
         graph = []
         for key, level in sorted(a.levels.items()):
             graph.append(dict(level=list(map(int, key)), stairs=[dict(position=list(map(int, pos)),
@@ -241,6 +274,7 @@ class NavigationAdapter:
                     deferred_oracle_return=oracle_return,
                     requested_searches_here=requested_searches,
                     deferred_repeated_search=search_deferred,
+                    search_recovery=recovery, safe_to_explore=safe_to_explore,
                     expected_sokoban_entrance_level=entrance_floor,
                     recent_traversals=self.traversals,
                     unavailable_no_public_effect=sorted(oid for key,oid in self.no_effect if key == semantic),
@@ -280,6 +314,10 @@ class NavigationAdapter:
                 else:
                     a.move(operation.direction, allow_stair_refusal=True)
                     receipt['traversed'] = boundary(a)['here'][:2] != before['here'][:2]
+            elif operation.kind == 'search_elsewhere':
+                self.pending_stair = None
+                a.go_to(*operation.target, max_steps=1, replan_on_blocker=True)
+                receipt['advanced'] = boundary(a)['here'] == before['here'][:2] + list(operation.target)
             elif operation.kind in ('explore', 'search_frontier'):
                 if self.pending_stair is not None:
                     self.journal(dict(event='model_revised_stair_to_exploration', previous=self.pending_stair))
@@ -314,7 +352,7 @@ class NavigationAdapter:
                 self.last_observed_level = receipt['after']['here'][:2]
             if receipt['native_inputs'] == 0:
                 self.no_input.add((operation.binding, operation.id))
-            if operation.kind == 'stair' and receipt['status'] == 'returned' and not (
+            if operation.kind in ('stair', 'search_elsewhere') and receipt['status'] == 'returned' and not (
                     receipt['traversed'] or receipt.get('advanced')):
                 receipt['status'] = 'blocked' if receipt['after']['here'] == before['here'] else 'displaced'
             if ((receipt['status'] == 'blocked' or receipt['after']['turn'] == before['turn'])
