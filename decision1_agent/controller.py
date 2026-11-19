@@ -203,7 +203,7 @@ class PurposeController:
             ('owned_floor_recovery', a.inventory.floor_recovery.strategy()),
             ('urgent_carried_food', a.eat_from_inventory().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_floor_food', a.eat_staple_from_ground().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
-            ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
+            ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False, walk_only=True).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('fight', fight),
             ('bear_trap_escape', a.escape_bear_trap()),
             ('follow_guard', gl.follow_guard()),

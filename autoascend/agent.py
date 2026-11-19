@@ -3523,6 +3523,41 @@ class Agent:
 
         return dis.copy()
 
+    def walking_bfs(self, y=None, x=None):
+        """Distances for walking to a destination, without engaging monsters."""
+        distances, _ = self._walking_graph(y, x)
+        return distances.copy()
+
+    def _walking_graph(self, y=None, x=None):
+        y = int(self.blstats.y if y is None else y)
+        x = int(self.blstats.x if x is None else x)
+        # Reuse the ordinary graph's observed terrain, doors and hazards. The
+        # combat graph can route to a monster. Travel never enters its tile.
+        self.bfs(y, x)
+        level = self.current_level()
+        occupied = self.monster_tracker.monster_mask
+        current = (y, x) == (self.blstats.y, self.blstats.x)
+        signature = (self._last_bfs_signature, occupied.tobytes(), level.seen.tobytes()) if current else None
+        cached = getattr(self, '_walking_graph_cache', None)
+        if signature is not None and cached is not None and cached[0] == signature:
+            return cached[1:]
+
+        walkable = self._bfs_walkable & ~occupied
+        diagonal = self._bfs_walkable_diagonally & ~occupied
+        # hack.c:659-698,839-858. A monster or a known trap beside a
+        # diagonal is not a rock corner. Boulders are rock in Sokoban.
+        corner_clear = level.seen & ~utils.isin(level.objects, G.WALL, G.STONE, (SS.S_tree,))
+        sokoban = level.dungeon_number == Level.SOKOBAN
+        if sokoban:
+            corner_clear &= ~self.global_logic.soko_boulders()
+        can_squeeze = not sokoban and self.inventory.items.total_weight <= 600
+        distances = utils.bfs(y, x, walkable=walkable, walkable_diagonally=diagonal,
+                              can_squeeze=can_squeeze, corner_clear=corner_clear)
+        masks = (corner_clear, diagonal, can_squeeze)
+        if current:
+            self._walking_graph_cache = signature, distances, masks
+        return distances, masks
+
     UNSAFE_TRAPS = frozenset({SS.S_polymorph_trap, SS.S_fire_trap, SS.S_sleeping_gas_trap, SS.S_magic_trap,
                               SS.S_anti_magic_trap, SS.S_rust_trap})
     LEVEL_EXIT_TRAPS = frozenset({SS.S_trap_door, SS.S_hole, SS.S_level_teleporter})
@@ -3533,11 +3568,16 @@ class Agent:
         return bool(walkable_diagonally[ty, tx] and walkable_diagonally[y, x] and
                     (can_squeeze or walkable[ty, x] or walkable[y, tx]))
 
-    def path(self, from_y, from_x, to_y, to_x, dis=None):
+    def path(self, from_y, from_x, to_y, to_x, dis=None, *, walk_only=False):
         if from_y == to_y and from_x == to_x:
             return [(to_y, to_x)]
 
-        if dis is None or dis[from_y, from_x] != 0:
+        walking_masks = None
+        if walk_only:
+            dis, walking_masks = self._walking_graph(from_y, from_x)
+            if dis[to_y, to_x] < 0:
+                raise RouteUnavailable('walking destination is not accessible')
+        elif dis is None or dis[from_y, from_x] != 0:
             # (bug fix 2026-09-29) a distance map from another origin (a stale BFS cache after a displacement) made
             # the walk back find no neighbour one step closer: 'assert chosen is not None' 45 times in disc12
             if dis is not None:
@@ -3571,11 +3611,19 @@ class Agent:
                 # refusal, so waiting for a message cannot establish legality.
                 masks = (bw, bwd, can_sq)
 
+        if walking_masks is not None:
+            masks = walking_masks
+
         cur_y, cur_x = to_y, to_x
         path_rev = [(cur_y, cur_x)]
         while cur_y != from_y or cur_x != from_x:
             chosen = None
-            for y, x in self.neighbors(cur_y, cur_x):
+            neighbors = self.neighbors(cur_y, cur_x, shuffle=not walk_only)
+            if walk_only:
+                # As in findtravelpath (hack.c:989-999), try cardinal steps
+                # first. Independent reviews of the same route agree.
+                neighbors.sort(key=lambda p: p[0] != cur_y and p[1] != cur_x)
+            for y, x in neighbors:
                 if dis[y, x] == dis[cur_y, cur_x] - 1 and dis[y, x] >= 0:
                     if masks is None or y == cur_y or x == cur_x or \
                             self._diagonal_step_ok(masks, y, x, cur_y, cur_x):
@@ -4017,8 +4065,9 @@ class Agent:
         assert not stop_one_before or (self.blstats.y != y or self.blstats.x != x)
         assert max_steps is None or not fast
 
-        if stop_one_before and self.bfs()[y, x] == -1:
-            dis = self.bfs()
+        distances = self.walking_bfs if replan_on_blocker else self.bfs
+        dis = distances()
+        if stop_one_before and dis[y, x] == -1:
             best_p = None
             for ny, nx in self.neighbors(y, x):
                 if dis[ny, nx] != -1 and (best_p is None or dis[best_p] > dis[ny, nx]):
@@ -4028,7 +4077,9 @@ class Agent:
             y, x = best_p
             stop_one_before = False
 
-        assert self.bfs()[y, x] != -1
+        if replan_on_blocker and dis[y, x] == -1:
+            raise RouteUnavailable('walking destination is not accessible')
+        assert dis[y, x] != -1
 
         if callback():
             return
@@ -4036,7 +4087,7 @@ class Agent:
         stuck_replans = 0   # GOTO_TARGET_FIX re-plans that took no step (see below)
         cont = True
         while cont and (self.blstats.y, self.blstats.x) != (y, x):
-            dis = self.bfs()
+            dis = distances()
             if dis[y, x] == -1:
                 if os.environ.get('JF_PATH_FAILURE_TRACE') == '1':
                     count = self.__dict__.get('_path_failure_trace_count', 0) + 1
@@ -4056,13 +4107,13 @@ class Agent:
                                  f'peaceful={bool(self.monster_tracker.peaceful_monster_mask[y, x])} '
                                  f'caller={"/".join(getattr(self.env, "dbg_stack", [])[-6:])}')
                 raise RouteUnavailable('end point is no longer accessible')
-            path = self.path(self.blstats.y, self.blstats.x, y, x)
+            path = self.path(self.blstats.y, self.blstats.x, y, x, walk_only=replan_on_blocker)
             orig_path = path
             path = path[1:]
             if stop_one_before:
                 path = path[:-1]
 
-            if fast and len(path) > 2:
+            if fast and len(path) > 2 and not replan_on_blocker:
                 my_y, my_x = self.blstats.y, self.blstats.x
                 self._fast_go_to(*path[-1])
                 if (my_y, my_x) != (self.blstats.y, self.blstats.x):
@@ -4083,8 +4134,7 @@ class Agent:
                     if not self.current_level().walkable[y, x]:
                         cont = True
                         break
-                    if (replan_on_blocker and self.monster_tracker.monster_mask[y, x]
-                            and self.bfs()[y, x] == -1):
+                    if replan_on_blocker and self.monster_tracker.monster_mask[y, x]:
                         # A newly sighted blocker can invalidate the earlier path
                         # without invalidating the destination (vision.c:703-728).
                         cont = True
@@ -5633,7 +5683,8 @@ class Agent:
 
     @utils.debug_log('eat_corpses_from_ground')
     @Strategy.wrap
-    def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None, only_ids=None, *, _target=None):
+    def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None,
+                                only_ids=None, *, _target=None, walk_only=False):
         if _target is None and not legacy_allowed(self,'eat_corpses_from_ground'):
             yield False
         # max_dist / max_age (CLAIM_CORPSES): only fresh corpses a few steps away
@@ -5700,7 +5751,7 @@ class Agent:
         if not to_eat:
             yield False
 
-        dis = self.bfs()
+        dis = self.walking_bfs() if walk_only else self.bfs()
         # (ours) JF_EAT_OLDEST: after a pack kill the nearest-first order let the rest pass CORPSE_MAX_AGE while we ate
         # the first (a hill orc takes ~18 turns, eat.c reqtime 3 + cwt/64): 69% of the real, near, allowed corpses
         # that aged out did so while we ate another. Among corpses within 8 steps, eat the oldest first
@@ -5723,10 +5774,13 @@ class Agent:
                 yielded = True
                 yield True
             try:
-                self.go_to(target_y, target_x, debug_tiles_args=dict(color=(255, 255, 0), is_path=True))
+                self.go_to(target_y, target_x, replan_on_blocker=walk_only,
+                           debug_tiles_args=dict(color=(255, 255, 0), is_path=True))
             except AgentPanic as e:
                 if trace:
                     self.log(f'EATTRACE go_to ({target_y},{target_x}) interrupted: {str(e)[:80]}')
+                if walk_only and isinstance(e, RouteUnavailable):
+                    return
                 raise
 
         # TODO: checking level.corpses_to_eat again (moving to non-existing corpses often)

@@ -31,15 +31,15 @@ def corpse_profiles(logic):
     return out
 
 
-def skill(logic,spec):
+def skill(logic,spec, *, walk_only=False):
     a=logic.agent
     if spec['kind']=='carried':return a.eat_from_inventory(_meal_ref=spec['ref'])
     if spec['kind']=='staple':return a.eat_staple_from_ground(_floor_index=spec['index'])
     target=(tuple(spec['level']),spec['y'],spec['x'],spec['species'],spec['recorded_origin_turn'])
-    return a.eat_corpses_from_ground(**spec['profile'],_target=target)
+    return a.eat_corpses_from_ground(**spec['profile'],_target=target,walk_only=walk_only)
 
 
-def options(logic):
+def options(logic, *, walk_only=False):
     a=logic.agent
     if not recovery_ready(a):return []
     out=[];level=list(map(int,a.current_level().key()))
@@ -57,7 +57,7 @@ def options(logic):
         for species,born in list(mapping.items()):
             for profile in profiles:
                 target=(tuple(level),int(y),int(x),int(species),int(born))
-                if not a.eat_corpses_from_ground(**profile,_target=target).check_condition():continue
+                if not a.eat_corpses_from_ground(**profile,_target=target,walk_only=walk_only).check_condition():continue
                 public_profile={k:(sorted(map(int,v)) if k=='only_ids' else v) for k,v in profile.items()}
                 out.append(dict(kind='corpse',level=level,y=int(y),x=int(x),species=int(species),
                     name=MON.permonst(species+nh.GLYPH_MON_OFF).mname,
@@ -74,10 +74,10 @@ def options(logic):
 
 
 @Strategy.wrap
-def execute(logic,spec):
-    if spec not in options(logic):yield False
+def execute(logic,spec, *, walk_only=False):
+    if spec not in options(logic,walk_only=walk_only):yield False
     yield True
-    if spec not in options(logic):return
+    if spec not in options(logic,walk_only=walk_only):return
     a=logic.agent
     from .item.consultation import inventory_snapshot,record_bot_receipt
     before=inventory_snapshot(a);prior=getattr(a,'_haiku_item_transaction',False)
@@ -86,7 +86,7 @@ def execute(logic,spec):
                          spec['kind']=='corpse' and i.monster_id==spec['species'])
     followthrough = 'not_needed_or_not_bound'
     try:
-        skill(logic,spec).run()
+        skill(logic,spec,walk_only=walk_only).run()
         if spec['kind']=='corpse' and carried_before==0:
             arrival_message=a.single_message or ''
             a.inventory.items.update(force=True)

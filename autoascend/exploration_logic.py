@@ -369,7 +369,7 @@ class ExplorationLogic:
                  trap_search_offset=0, check_altar_alignment=True, fast_go_to=False,
                  gather_items=True, *, replan_on_blocker=False):
         # TODO: refactor entire function
-
+        distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
         @Strategy.wrap
         def open_neighbor_doors():
@@ -447,7 +447,7 @@ class ExplorationLogic:
 
         def to_search_func(prio_limit=0, return_prio=False):
             level = self.agent.current_level()
-            dis = self.agent.bfs()
+            dis = distances()
 
             prio = np.zeros((C.SIZE_Y, C.SIZE_X), np.float32)
             prio[:] = -1
@@ -532,7 +532,7 @@ class ExplorationLogic:
                             to_visit[y, x] = True
 
                 # consider exploring tile only when there is a path to it
-                dis = self.agent.bfs()
+                dis = distances()
                 to_explore = (to_visit | to_search) & (dis != -1)
 
                 dynamic_search_fallback = False

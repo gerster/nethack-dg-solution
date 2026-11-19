@@ -112,7 +112,7 @@ class NavigationAdapter:
             self.pending_stair = None
         self.last_observed_level = level_key
         binding = public_binding(a)
-        stairs = self.physical.proposals()
+        stairs = self.physical.proposals(walk_only=True)
         operations = {}
         if self.ready() and a.current_level().dungeon_number != Level.SOKOBAN:
             for stair in stairs:
@@ -207,8 +207,8 @@ class NavigationAdapter:
                 self.pending_stair = dict(origin=before['here'][:2], target=list(operation.target),
                                           direction=operation.direction)
                 if tuple(before['here'][-2:]) != operation.target:
-                    expected_step = a.path(*before['here'][-2:], *operation.target)[1]
-                    a.go_to(*operation.target, max_steps=1)
+                    expected_step = a.path(*before['here'][-2:], *operation.target, walk_only=True)[1]
+                    a.go_to(*operation.target, max_steps=1, replan_on_blocker=True)
                     after = boundary(a)
                     receipt['traversed'] = False if after['here'][:2] == before['here'][:2] else None
                     receipt['advanced'] = (after['here'] == before['here'][:2] + list(expected_step))

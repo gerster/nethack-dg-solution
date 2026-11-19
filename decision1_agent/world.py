@@ -43,7 +43,7 @@ class PurposeWorld:
         gear, gear_ops = self.equipment.observe()
         routes, route_ops = self.navigation.observe()
         food = []
-        for spec in calm_food.options(a.global_logic):
+        for spec in calm_food.options(a.global_logic, walk_only=True):
             if spec['kind'] == 'corpse':
                 # A kill/age record is not proof that a corpse still exists.
                 pile = a.current_level().items[spec['y'], spec['x']] or []
@@ -300,10 +300,10 @@ class PurposeWorld:
         receipt = dict(event=kind+'_returned', before=boundary(a), status='interrupted')
         try:
             if kind == 'meal':
-                if value not in calm_food.options(a.global_logic):
+                if value not in calm_food.options(a.global_logic, walk_only=True):
                     receipt['status'] = 'stale'
                     return receipt
-                calm_food.execute(a.global_logic, value).run()
+                calm_food.execute(a.global_logic, value, walk_only=True).run()
                 receipt['observed_hunger'] = int(a.blstats.hunger_state)
             elif kind in ('food_acquisition', 'fountain'):
                 provider = calm_food_acquisition if kind == 'food_acquisition' else calm_fountain

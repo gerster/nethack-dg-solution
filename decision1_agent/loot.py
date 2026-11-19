@@ -15,6 +15,7 @@ import json
 import re
 
 from autoascend.command_protocol import at_command_boundary
+from autoascend.exceptions import RouteUnavailable
 from autoascend.item.references import ItemReference
 from autoascend.item.item import Item
 from nle import nethack as nh
@@ -143,7 +144,7 @@ class LootAdapter:
         """All cached floor piles on this floor; no commands and no utility sort."""
         a = self.agent
         level = a.current_level()
-        distance = a.bfs()
+        distance = a.walking_bfs()
         binding = public_binding(a)
         operations, piles = {}, []
         inspected = self.inspected == self._inspection_key()
@@ -207,7 +208,7 @@ class LootAdapter:
         a._haiku_item_transaction = True
         try:
             if operation.kind == 'approach':
-                a.go_to(*operation.location[-2:], max_steps=1)
+                a.go_to(*operation.location[-2:], max_steps=1, replan_on_blocker=True)
             elif operation.kind == 'inspect':
                 a.inventory.get_items_below_me()
                 if a.step_count > before['step'] and tuple(here(a)) == operation.location:
@@ -225,6 +226,8 @@ class LootAdapter:
             else:
                 raise ValueError('unknown loot operation')
             receipt['status'] = 'returned'
+        except RouteUnavailable:
+            receipt['status'] = 'blocked'
         except BaseException as error:
             receipt['error_type'] = type(error).__name__
             raise

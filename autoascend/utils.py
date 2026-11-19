@@ -10,8 +10,13 @@ import toolz
 from .strategy import Strategy
 
 
+def bfs(y, x, *, walkable, walkable_diagonally, can_squeeze, corner_clear=None):
+    return _bfs(y, x, walkable, walkable_diagonally, can_squeeze,
+                walkable if corner_clear is None else corner_clear)
+
+
 @nb.njit(cache=True)
-def bfs(y, x, *, walkable, walkable_diagonally, can_squeeze):
+def _bfs(y, x, walkable, walkable_diagonally, can_squeeze, corner_clear):
     dis = np.zeros(walkable.shape, dtype=np.int32)
     dis[:] = -1
     dis[y, x] = 0
@@ -31,7 +36,7 @@ def bfs(y, x, *, walkable, walkable_diagonally, can_squeeze):
                     if (walkable[py, px] and
                             (abs(dy) + abs(dx) <= 1 or
                              (walkable_diagonally[py, px] and walkable_diagonally[y, x] and
-                              (can_squeeze or walkable[py, x] or walkable[y, px])))):
+                              (can_squeeze or corner_clear[py, x] or corner_clear[y, px])))):
                         if dis[py, px] == -1:
                             dis[py, px] = dis[y, x] + 1
                             buf[size] = (py, px)
