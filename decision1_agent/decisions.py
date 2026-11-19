@@ -97,7 +97,11 @@ class DecisionOwner:
                            limits='HTTP400 recovery: full offered choice facts retained; surrounding context compacted.')
             body['input'][0]['text'] = public_prompt(compact)
             self.journal(dict(event='decision_compact_retry', sequence=self.sequence, body=body))
-            result = self.transport(body)
+            try:
+                result = self.transport(body)
+            except Decision1TransportError as retry_error:
+                self.journal(dict(event='decision_error', sequence=self.sequence, metadata=retry_error.metadata))
+                raise
         self.journal(dict(event='decision_response', sequence=self.sequence, result=result,
                           http_attempts=getattr(self.transport, 'last_attempts', None), actual_invoice='UNKNOWN'))
         if packet['binding'] != current_binding():
@@ -123,13 +127,26 @@ class DecisionOwner:
             names[key] = action, revise
         # PurposeWorld already includes the same receipts in recent_outcomes.
         packet = dict(packet, purpose={k: v for k, v in active.items() if k != 'recent_outcomes'})
-        choice = self._choose('next_action', criteria, packet, current_binding)
-        if choice is None:
-            return None
+        if len(names) == 1:
+            # The live endpoint rejects a choice question with one criterion.
+            # A fresh sole action requires no model ranking.
+            if packet['binding'] != current_binding():
+                self.journal(dict(event='decision_rejected_stale', sequence=None))
+                return None
+            choice = next(iter(names))
+            (task_kind, action_id), _ = names[choice]
+            self.journal(dict(event='sole_admitted_action', action_id=action_id,
+                              task_kind=task_kind, binding=packet['binding']))
+            sequence = None
+        else:
+            choice = self._choose('next_action', criteria, packet, current_binding)
+            if choice is None:
+                return None
+            sequence = self.sequence
         action, revise = names[choice]
         purpose, _ = offered[action]
         self.book.select(purpose.id, {purpose.id:purpose}, expected_binding=packet['binding'],
                          current_binding=current_binding(), revise=revise)
-        self.journal(dict(event='purpose_selected', sequence=self.sequence, action_id=action[1],
+        self.journal(dict(event='purpose_selected', sequence=sequence, action_id=action[1],
                           task_kind=action[0], book=self.book.public()))
         return action
