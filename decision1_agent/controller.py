@@ -214,7 +214,8 @@ class PurposeController:
             ('gas_escape', a.gas_escape()),
             ('blindfold_recovery', a.unstick_blindfold()),
             ('cure_disease', a.cure_disease()),
-            ('unexpected_status', gl.wait_out_unexpected_state_strategy()),
+            # Recheck damage and emergency resources after each status wait.
+            ('unexpected_status', gl.wait_out_unexpected_state_strategy(once=True)),
             ('sokoban_food', gl.soko_food().condition(lambda: jf_config.SOKO_GATHER
                 and a.current_level().dungeon_number == Level.SOKOBAN and not a.hostile_near(5))),
             ('sokoban_rock_reserve', gl.soko_rocks()),

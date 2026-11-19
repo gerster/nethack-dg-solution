@@ -1075,7 +1075,7 @@ class GlobalLogic:
             raise AgentPanic('sokomap unsolvable')
 
     @Strategy.wrap
-    def wait_out_unexpected_state_strategy(self):
+    def wait_out_unexpected_state_strategy(self, *, once=False):
         yielded = False
         # CASTLE_POLY: on the castle a polymorph is the way over the moat (castle_power): keep acting in the form
         castle_poly = lambda: jf_config.CASTLE_POLY and self.dive.castle.active()
@@ -1090,6 +1090,8 @@ class GlobalLogic:
                 yielded = True
 
             self.agent.direction('.')
+            if once:
+                return
 
         if not yielded:
             yield False
