@@ -1,6 +1,6 @@
 """Concrete public floor observations and bounded physical acquisition skills.
 
-This module does not rank items or choose a preparation policy. Cached piles
+This module does not rank pickups. Cached piles
 remain observations even when a pickup is unsupported. Inspection, approach and
 pickup are separate operations; arrival is never reported as acquisition.
 
@@ -19,11 +19,15 @@ from autoascend.exceptions import RouteUnavailable
 from autoascend.floor_access import floor_access_blocker
 from autoascend.item.references import ItemReference
 from autoascend.item.item import Item
+from autoascend.strategy import Strategy
 from nle import nethack as nh
 import numpy as np
 from .artifact_names import ARTIFACT_NAMES
 
 _ARTIFACT_NAME = re.compile(r'(?<!\w)(?:' + '|'.join(re.escape(n.removeprefix('The ')) for n in ARTIFACT_NAMES) + r')(?!\w)', re.I)
+# objects.c:111-130, 155-181, 776-781. Limit full-pack attempts to ordinary stacks.
+_STACKABLE = frozenset(('dagger', 'elven dagger', 'orcish dagger', 'silver dagger',
+    'knife', 'dart', 'shuriken', 'food ration', 'cram ration', 'lembas wafer', 'pancake', 'K-ration', 'C-ration'))
 
 
 def scalar(value):
@@ -82,6 +86,9 @@ class LootAdapter:
         self.agent, self.journal = agent, journal
         self.inspected = None
         self.no_input = set()
+        self.refused_merges = set()
+        self.discarded_empty_wands = set()
+        self.refused_wand_drop = None
 
     def ready(self):
         return not getattr(self.agent, '_haiku_item_transaction', False) and self.physical_ready()
@@ -111,6 +118,66 @@ class LootAdapter:
     def _inspection_key(self):
         return tuple(here(self.agent)), public_binding(self.agent)
 
+    @Strategy.wrap
+    def shed_empty_wand(self):
+        """Recover the first burden tier using one already exhausted combat wand."""
+        a = self.agent
+        level = a.current_level()
+        y, x = a.blstats.y, a.blstats.x
+        if (a.blstats.carrying_capacity != 1 or not self.ready() or floor_access_blocker(a)
+                or level.shop[y, x] or level.shop_interior[y, x]):
+            yield False
+            return
+        # hack.c:3023-3113 sets the unburdened threshold. zap.c:2134-2142
+        # grants an empty wand only a rare wrest, with no reliable normal use.
+        excess = a.inventory.items.total_weight - a.character.carrying_capacity
+        items = a.inventory.items
+        location = tuple(here(a))
+        eligible = []
+        for item in items:
+            if (item.category != nh.WAND_CLASS or not item.is_unambiguous()
+                    or item.object.name not in ('cold', 'fire', 'magic missile', 'lightning', 'striking')
+                    or item.equipped or item.shop_status != Item.NOT_SHOP or not a.inventory._droppable(item)
+                    or not 0 < excess <= item.weight() or not a.inventory.is_known_empty(item)):
+                continue
+            ref = ItemReference.capture(items.get_letter(item), item)
+            if (location, ref, excess) != self.refused_wand_drop and not any(
+                    ref.same_stack_kind(floor_item) for floor_item in (a.inventory.items_below_me or ())):
+                eligible.append((item, ref))
+        if not eligible:
+            yield False
+            return
+        yield True
+        item, ref = min(eligible, key=lambda pair: (pair[0].weight(), pair[1].address))
+        old = getattr(a, '_haiku_item_transaction', False)
+        a._haiku_item_transaction = True
+        try:
+            a.inventory.drop(item, smart=False)
+        finally:
+            a._haiku_item_transaction = old
+        dropped = not any(ref.matches(carried) for carried in items)
+        if not dropped:
+            self.refused_wand_drop = location, ref, excess
+        elif location == tuple(here(a)):
+            for floor_item in a.inventory.items_below_me or ():
+                if ref.same_stack_kind(floor_item):
+                    self.discarded_empty_wands.add((location, ItemReference.capture('', floor_item)))
+        self.journal(dict(event='empty_combat_wand_drop', item=ref.text,
+                          dropped=dropped, burden_after=int(a.blstats.carrying_capacity), boundary=boundary(a)))
+
+    def _merge_key(self, item, location):
+        # pickup.c:1419-1441 and invent.c:3635-3677. Equal public fields
+        # justify one attempt; the engine still decides whether a stack merges.
+        if not item.is_unambiguous() or not (item.object.name in _STACKABLE or item.is_fired_projectile()):
+            return None
+        target = ItemReference.capture('', item)
+        items = self.agent.inventory.items
+        compatible = tuple(ItemReference.capture(items.get_letter(i), i) for i in items
+                           if i.is_unambiguous() and i.object == item.object and target.same_stack_kind(i))
+        if compatible:
+            return location, target, compatible
+        return None
+
     def _pickup_block(self, item, location, floor_block):
         a = self.agent
         level = a.current_level()
@@ -133,10 +200,16 @@ class LootAdapter:
             return 'specialized pickup not implemented for this observed class'
         if floor_block:
             return floor_block
+        if (location, ItemReference.capture('', item)) in self.discarded_empty_wands:
+            return 'known-empty wand discarded here'
         if a.inventory.unreachable_items_until.get(tuple(location), -1) > a.blstats.time:
             return 'native floor-reach failure still active'
         if a.inventory.items.free_slots() <= 0:
-            return 'no free inventory slot (conservative even if a merge may fit)'
+            merge = self._merge_key(item, location)
+            if merge is None:
+                return 'no free inventory slot or compatible public stack'
+            if merge in self.refused_merges:
+                return 'native full-pack merge already refused for these stacks'
         if a.inventory.items.total_weight + item.unit_weight() > a.character.carrying_capacity:
             return 'one-unit public weight upper bound exceeds unburdened capacity'
         return None
@@ -217,6 +290,7 @@ class LootAdapter:
                     self.inspected = self._inspection_key()
             elif operation.kind == 'pickup_one':
                 item = a.inventory.items_below_me[operation.item_index]
+                merge = self._merge_key(item, operation.location) if a.inventory.items.free_slots() <= 0 else None
                 a.inventory.pickup([item], [1])
                 a.inventory.items.update(force=True)
                 after_count = sum(i.count for i in a.inventory.items if operation.target.same_stack_kind(i))
@@ -225,9 +299,13 @@ class LootAdapter:
                                new_public_stacks=[asdict(ItemReference.capture(a.inventory.items.get_letter(i), i))
                                    for i in a.inventory.items if operation.target.same_stack_kind(i)
                                    and a.inventory.items.get_letter(i) not in prior_addresses])
+                if merge is not None and not receipt['acquired']:
+                    self.refused_merges.add(merge)
+                    receipt['status'] = 'blocked'
             else:
                 raise ValueError('unknown loot operation')
-            receipt['status'] = 'returned'
+            if receipt['status'] == 'interrupted':
+                receipt['status'] = 'returned'
         except RouteUnavailable:
             receipt['status'] = 'blocked'
         except BaseException as error:

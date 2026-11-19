@@ -13,6 +13,7 @@ from autoascend.strategy import Strategy
 from .decisions import DecisionOwner
 from .loot import digest, here, public_binding
 from .purpose import Phase, Purpose
+from .theft import avoid_nymph_contact
 from .world import PurposeWorld
 
 
@@ -188,9 +189,11 @@ class PurposeController:
         """Explicit priorities from the native survival substrate, not its tour."""
         a, gl = self.agent, self.agent.global_logic
         eye_blocker = a.feye_blocker(allow_boxed_escape=True)
+        theft_avoidance = avoid_nymph_contact(a)
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
-        fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker')],
+        fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
+                                       self._native(theft_avoidance, 'avoid_nymph_contact')],
                                    continue_after_preemption=False)
         skills = [
             ('critical_healing', a.critical_healing()),
@@ -223,7 +226,9 @@ class PurposeController:
             ('urgent_carried_food', a.eat_from_inventory().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_floor_food', a.eat_staple_from_ground().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False, walk_only=True).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
+            ('avoid_nymph_contact', theft_avoidance),
             ('fight', fight),
+            ('shed_empty_wand', self.world.loot.shed_empty_wand()),
             ('bear_trap_escape', a.escape_bear_trap()),
             ('follow_guard', gl.follow_guard()),
             ('unsqueeze', a.unsqueeze()),
