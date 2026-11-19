@@ -42,6 +42,9 @@ Unknown BUC is not safe. A glove/helmet can offer physical protection even
 without a large AC change. Item effects are partial public facts. Removing
 layers leaves mandatory restoration obligations. Ordinary floor acquisition
 here is one unit; pickup does not authorize eating, quaffing, reading or wearing.
+Lichen and lizard corpses are nonrotting reserves (eat.c:52-53,1606-1611).
+Lizard can also cure petrification (eat.c:708-711). Food value and
+the value of carrying a cure are separate.
 No useful body armor is guaranteed to exist. Unknown piles are not known food.
 Static mechanics precede the dynamic public packet. Select only offered IDs.'''
 

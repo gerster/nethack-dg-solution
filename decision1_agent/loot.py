@@ -4,9 +4,10 @@ This module does not rank items or choose a preparation policy. Cached piles
 remain observations even when a pickup is unsupported. Inspection, approach and
 pickup are separate operations; arrival is never reported as acquisition.
 
-NetHack3.6.7 pickup.c:258-275,1510-1525: touching corpses/artifacts and
-re-picking scare-monster scrolls has effects beyond ordinary lifting. Those
-classes require specialized executors. artilist.h:210 is the artifact helmet.
+NetHack3.6.7 pickup.c:258-275,1510-1525: some corpses, artifacts and
+scare-monster scrolls have effects beyond ordinary lifting. Only the native
+lichen/lizard reserve species use this executor. artilist.h:210 is the
+artifact helmet.
 """
 from dataclasses import asdict, dataclass
 import hashlib
@@ -123,6 +124,8 @@ class LootAdapter:
         ordinary |= item.category == nh.TOOL_CLASS and not item.is_possible_container()
         ordinary |= bool(item.is_armor() and 'helm of brilliance' not in names)
         ordinary |= bool(item.is_food() and not item.is_corpse() and not any(n.startswith('glob of ') for n in names))
+        ordinary |= bool(item.is_corpse() and item.is_unambiguous()
+                         and item.monster_id in a.RESERVE_CORPSE_IDS)
         ordinary |= item.category == nh.SCROLL_CLASS and item.is_unambiguous() and 'scare monster' not in names
         if not ordinary:
             return 'specialized pickup not implemented for this observed class'
