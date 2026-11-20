@@ -183,7 +183,7 @@ def missiles_risk_the_watch(agent):
     return utils.any_in(agent.glyphs, WATCH_GLYPHS)
 
 
-def permitted_ranged_set(agent):
+def permitted_ranged_set(agent, *, use_reserved_ammunition=False):
     """Current equipment/policy permission, not a clear shot or future command.
 
     Movement and combat admission must not pursue a shot that this same
@@ -197,7 +197,7 @@ def permitted_ranged_set(agent):
     launcher, ammo = agent.inventory.get_best_ranged_set()
     if ammo is None:
         return None, None
-    if jf_config.SOKO_AMMO_RESERVE and launcher is None and _soko_reserve_holds(agent):
+    if jf_config.SOKO_AMMO_RESERVE and not use_reserved_ammunition and launcher is None and _soko_reserve_holds(agent):
         return None, None
     return launcher, ammo
 
@@ -229,8 +229,8 @@ def ranged_planning_available(agent):
     return permitted if value else bool(nominal)
 
 
-def ranged_priority(agent, dy, dx, monsters):
-    launcher, ammo = permitted_ranged_set(agent)
+def ranged_priority(agent, dy, dx, monsters, *, use_reserved_ammunition=False):
+    launcher, ammo = permitted_ranged_set(agent, use_reserved_ammunition=use_reserved_ammunition)
     if ammo is None:
         return None
     ret = 11
