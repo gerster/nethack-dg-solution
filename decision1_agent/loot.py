@@ -20,6 +20,7 @@ from autoascend.exceptions import RouteUnavailable
 from autoascend.floor_access import floor_access_blocker
 from autoascend.item.references import ItemReference
 from autoascend.item.item import Item
+from autoascend.level import Level
 from autoascend.strategy import Strategy
 from nle import nethack as nh
 import numpy as np
@@ -90,6 +91,7 @@ class LootAdapter:
         self.refused_merges = set()
         self.discarded_empty_wands = set()
         self.refused_wand_drop = None
+        self.refused_projectile_pickups = set()
 
     def ready(self, *, allow_stationary_passive=False):
         return (not getattr(self.agent, '_haiku_item_transaction', False)
@@ -121,6 +123,42 @@ class LootAdapter:
 
     def _inspection_key(self):
         return tuple(here(self.agent)), public_binding(self.agent)
+
+    @Strategy.wrap
+    def first_spare_projectile(self):
+        a = self.agent
+        inventory = a.inventory
+        from autoascend.global_logic import Milestone
+
+        if (a.current_level().dungeon_number == Level.SOKOBAN
+                or a.global_logic.milestone > Milestone.SOLVE_SOKOBAN
+                or not inventory.items_below_me or a.blstats.carrying_capacity or not self.ready()
+                or inventory.items.main_hand is None or inventory.get_ranged_combinations()):
+            yield False
+
+        location = tuple(here(a))
+        floor_block = floor_access_blocker(a)
+        # dothrow.c:1062-1069: a dagger or dart needs no launcher. Preserve
+        # the ordinary combat reserve and do not treat a melee upgrade as spare.
+        for index, item in enumerate(inventory.items_below_me or ()):
+            if (not item.is_thrown_projectile() or item.status == Item.CURSED
+                    or inventory.dropped_here(item) or self._pickup_block(item, location, floor_block)
+                    or inventory.get_best_melee_weapon([*inventory.items, item]) is item):
+                continue
+            ref = ItemReference.capture(str(index), item)
+            attempt = (location, ref, inventory.items.total_weight)
+            if attempt in self.refused_projectile_pickups:
+                continue
+            y, x = location[-2:]
+            _, operations = self.observe()
+            operation = operations.get(f'pickup:{y}:{x}:{index}') or operations.get(f'inspect:{y}:{x}')
+            if operation is not None:
+                yield True
+                receipt = self.execute(operation)
+                if operation.kind == 'pickup_one' and not receipt['acquired']:
+                    self.refused_projectile_pickups.add(attempt)
+                return
+        yield False
 
     @Strategy.wrap
     def shed_empty_wand(self):

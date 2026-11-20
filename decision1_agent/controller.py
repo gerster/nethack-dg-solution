@@ -423,6 +423,8 @@ class PurposeController:
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
             ('fight', self._fight_with_handoffs(fight)),
             ('hungry_floor_meal', self._hungry_floor_meal().condition(lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL)),
+            ('first_spare_projectile', self.world.loot.first_spare_projectile().condition(
+                lambda: jf_config.DECISION1_FIRST_PROJECTILE)),
             ('shed_empty_wand', self.world.loot.shed_empty_wand()),
             ('bear_trap_escape', a.escape_bear_trap()),
             ('follow_guard', gl.follow_guard()),
