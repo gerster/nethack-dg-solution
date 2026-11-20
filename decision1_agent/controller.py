@@ -8,11 +8,13 @@ from nle import nethack as nh
 
 from autoascend import jf_config
 from autoascend.combat.monster_utils import has_active_attack
+from autoascend.door_reach import zoo_entry_state
 from autoascend.exceptions import AgentPanic
 from autoascend.global_logic import Milestone
 from autoascend.glyph import G, MON, Hunger
 from autoascend.item.item import Item
 from autoascend.level import Level
+from autoascend.prize_approach import PrizeApproach
 from autoascend.strategy import Strategy
 from escalation import has_ranged_attack
 from .decisions import DecisionOwner
@@ -35,6 +37,8 @@ class PurposeController:
         self.solver_started = False
         self._last_puzzle_threat_yield = None
         self._last_puzzle_hold = None
+        self._puzzle_contact = (None, 0)
+        self._zoo_corridor_aligned = False
         self._sokoban_retreat = SokobanRetreat(agent, journal)
 
     def _active(self):
@@ -318,6 +322,38 @@ class PurposeController:
         a.search()
 
     @Strategy.wrap
+    def _align_zoo_corridor(self):
+        a = self.agent
+        bl = a.blstats
+        level = a.current_level()
+        _, repeats = self._puzzle_contact
+        if (not jf_config.SOKO_ZOO_CORRIDOR_ALIGN or level.key() != (Level.SOKOBAN, 1) or repeats < 3
+                or self._last_puzzle_threat_yield != bl.time or self._zoo_corridor_aligned
+                or bl.prop_mask or bl.carrying_capacity or bl.hunger_state >= Hunger.WEAK
+                or a._hurt_recently(3)):
+            yield False
+        tag = getattr(a.global_logic, '_bh_tags', {}).get(level.key())
+        door = PrizeApproach.ENTRIES.get(tag)
+        if door is None or a.glyphs[door] not in G.DOOR_OPENED:
+            yield False
+        target = (door[0], door[1] + 1)
+        if (bl.x != target[1] or abs(bl.y - target[0]) != 1 or a.walking_bfs()[target] != 1
+                or level.objects[target] in G.TRAPS):
+            yield False
+        ready = zoo_entry_state(a, door)
+        if not ready or not ready['ready'] or ready['hp'] < 0.95 * ready['hpmax']:
+            yield False
+        if any(max(abs(y - target[0]), abs(x - target[1])) <= 1 or has_ranged_attack(mon.mname)
+               for _, y, x, mon, _ in a.get_visible_monsters()):
+            yield False
+        yield True
+        # Stay outside the doorway. An intact door requires cardinal entry
+        # for heroes and monsters (hack.c:818-833, mon.c:1402-1413).
+        self._zoo_corridor_aligned = True
+        self.journal(dict(event='zoo_corridor_aligned', here=here(a), turn=int(bl.time), target=list(target)))
+        a.move(*target)
+
+    @Strategy.wrap
     def _puzzle(self):
         a, gl = self.agent, self.agent.global_logic
         if a.current_level().dungeon_number != Level.SOKOBAN:
@@ -370,6 +406,8 @@ class PurposeController:
             return bool(threats)
 
         solver.until(a, safety_check).run()
+        if damage is not None or weak:
+            self._puzzle_contact = (None, 0)
         if damage is not None:
             self.journal(dict(event='native_solver_yielded_for_damage', here=here(a),
                               turn=int(a.blstats.time), hp=list(damage)))
@@ -377,6 +415,10 @@ class PurposeController:
             self.journal(dict(event='native_solver_yielded_for_hunger', here=here(a),
                               turn=int(a.blstats.time), hunger=int(a.blstats.hunger_state)))
         elif threats:
+            if jf_config.SOKO_ZOO_CORRIDOR_ALIGN and a.current_level().key() == (Level.SOKOBAN, 1):
+                contact = (tuple(here(a)), tuple((m['name'], *m['position']) for m in threats))
+                previous, count = self._puzzle_contact
+                self._puzzle_contact = contact, count + 1 if contact == previous else 1
             self.journal(dict(event='native_solver_yielded_for_threat', here=here(a),
                               turn=int(a.blstats.time), hp=last_hp, threats=threats))
 
@@ -452,6 +494,7 @@ class PurposeController:
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False, walk_only=True).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('avoid_nymph_contact', theft_avoidance),
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
+            ('align_zoo_corridor', self._align_zoo_corridor()),
             ('fight', self._fight_with_handoffs(fight)),
             ('hungry_floor_meal', self._hungry_floor_meal().condition(lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL)),
             ('first_spare_projectile', self.world.loot.first_spare_projectile().condition(

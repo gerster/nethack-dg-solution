@@ -894,6 +894,7 @@ SOKO_SHARED_PUSH_MEMORY = False  # Native recovery push/table-memory qualificati
 SOKO_DIAGONAL_DOORS = False  # Explicit diagonal prize-door access; native/full-game gate pending.
 SOKO_FIXED_ITEM_INFERENCE = False  # Source-bound first-visit knowledge; native/full-game gates pending.
 SOKO_PRIZE_OWNER = False  # Bounded solved-top approach; native/full-game qualification pending.
+SOKO_ZOO_CORRIDOR_ALIGN = False  # Experimental one-tile alignment after repeated solved-top threat yields.
 SOKO_PRIZE_HANDOFF = False  # Qualify solved-top scheduler handoff before default enablement.
 SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.
 ELBERETH_LAWFUL_MINIONS = True
