@@ -35,6 +35,7 @@ BLStats = namedtuple('BLStats',
 
 class Agent:
     def __init__(self, env, seed=0, verbose=False, panic_on_errors=False):
+        self.allow_blind_engraving = True
         self.env = env
         self.verbose = verbose
         # (ours) JF_BOT_SEED: a different bot RNG on the same game seeds -- an A/A' that diverges like a real change
@@ -3180,6 +3181,9 @@ class Agent:
             return False
         return self.is_safe_to_pray(jf_config.WELD_PRAY_GAP)
 
+    def avoids_blind_engraving(self):
+        return self.character.prop.blind and not self.allow_blind_engraving
+
     def can_engrave(self):
         # engrave.c:574-577: any implement on an altar invokes altar_wrath
         # instead of writing; no protective engraving is made.
@@ -3189,7 +3193,8 @@ class Agent:
             return False  # TODO: only for handless monsters (which cannot write)
         if self.hands_welded():
             return False
-        if self.character.prop.blind and os.environ.get("JF_BLIND_NO_ELBERETH") == "1":
+        if (self.avoids_blind_engraving()
+                or self.character.prop.blind and os.environ.get('JF_BLIND_NO_ELBERETH') == '1'):
             # (ours) engrave.c: blind, each letter garbles 1 in 11 (plus dust's 1 in 25), so only ~1/3 of
             # Elbereths come out right; it also wipes the old engraving, and we can't read it back -- the
             # dig-dive's ravens (claws blind) killed 29/300 games while it re-engraved at low HP
@@ -3222,6 +3227,8 @@ class Agent:
         return None
 
     def engrave(self, text):
+        if text == 'Elbereth' and self.avoids_blind_engraving():
+            return False
         if not jf_config.SUSTENANCE_PLAN:
             return self._engrave_with_retries(text)
         from .sustenance_plan import get

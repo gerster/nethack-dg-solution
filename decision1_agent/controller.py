@@ -23,6 +23,7 @@ from .world import PurposeWorld
 class PurposeController:
     def __init__(self, agent, journal, *, transport=None, book=None):
         self.agent, self.journal = agent, journal
+        agent.allow_blind_engraving = False
         self.owner = DecisionOwner(agent, journal, transport=transport, book=book)
         self.world = PurposeWorld(agent, journal)
         self.blocked_binding = None
@@ -166,6 +167,42 @@ class PurposeController:
         self.owner.book.suspend_for_native_emergency(name)
         self.journal(dict(event='native_preemption', skill=name, purpose=self.owner.book.public()))
         skill.run()
+
+    @staticmethod
+    def _fight_handoff_reason(before, after):
+        position, blind, ward = before
+        current, now_blind, now_ward = after
+        if now_blind and not blind:
+            return 'new_blindness'
+        if position == current and ward and not now_ward:
+            return 'ward_lost'
+        return None
+
+    @Strategy.wrap
+    def _fight_with_handoffs(self, fight):
+        a = self.agent
+        if not fight.check_condition():
+            yield False
+        yield True
+
+        def observation():
+            return (here(a), bool(a.character.prop.blind),
+                    (a.inventory.engraving_below_me or '').lower() == 'elbereth')
+
+        previous = observation()
+        reason = None
+
+        def needs_survival_review():
+            nonlocal previous, reason
+            current = observation()
+            reason = reason or self._fight_handoff_reason(previous, current)
+            previous = current
+            return reason is not None
+
+        fight.until(a, needs_survival_review).run()
+        if reason is not None:
+            self.journal(dict(event='fight_yielded_to_survival', reason=reason, here=here(a),
+                              turn=int(a.blstats.time), hp=int(a.blstats.hitpoints)))
 
     def _nearby_puzzle_threats(self):
         a = self.agent
@@ -351,7 +388,7 @@ class PurposeController:
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False, walk_only=True).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('avoid_nymph_contact', theft_avoidance),
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
-            ('fight', fight),
+            ('fight', self._fight_with_handoffs(fight)),
             ('shed_empty_wand', self.world.loot.shed_empty_wand()),
             ('bear_trap_escape', a.escape_bear_trap()),
             ('follow_guard', gl.follow_guard()),

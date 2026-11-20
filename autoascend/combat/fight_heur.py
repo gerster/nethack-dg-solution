@@ -521,6 +521,8 @@ def in_gehennom(agent):
 
 
 def elbereth_action(agent, monsters):
+    if agent.avoids_blind_engraving():
+        return []
     if agent.inventory.engraving_below_me.lower() == 'elbereth':
         return []
     if in_gehennom(agent):
