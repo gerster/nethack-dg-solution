@@ -3181,8 +3181,11 @@ class Agent:
             return False
         return self.is_safe_to_pray(jf_config.WELD_PRAY_GAP)
 
-    def avoids_blind_engraving(self):
-        return self.character.prop.blind and not self.allow_blind_engraving
+    def avoids_elbereth_writing(self):
+        # NetHack 3.6.7 engrave.c:1050-1059 can garble every character
+        # while hallucinating, including when a wand burns the letters.
+        return (self.character.prop.hallu or
+                (self.character.prop.blind and not self.allow_blind_engraving))
 
     def can_engrave(self):
         # engrave.c:574-577: any implement on an altar invokes altar_wrath
@@ -3193,8 +3196,9 @@ class Agent:
             return False  # TODO: only for handless monsters (which cannot write)
         if self.hands_welded():
             return False
-        if (self.avoids_blind_engraving()
-                or self.character.prop.blind and os.environ.get('JF_BLIND_NO_ELBERETH') == '1'):
+        if self.avoids_elbereth_writing():
+            return False
+        if self.character.prop.blind and os.environ.get('JF_BLIND_NO_ELBERETH') == '1':
             # (ours) engrave.c: blind, each letter garbles 1 in 11 (plus dust's 1 in 25), so only ~1/3 of
             # Elbereths come out right; it also wipes the old engraving, and we can't read it back -- the
             # dig-dive's ravens (claws blind) killed 29/300 games while it re-engraved at low HP
@@ -3227,7 +3231,7 @@ class Agent:
         return None
 
     def engrave(self, text):
-        if text == 'Elbereth' and self.avoids_blind_engraving():
+        if text.lower() == 'elbereth' and self.avoids_elbereth_writing():
             return False
         if not jf_config.SUSTENANCE_PLAN:
             return self._engrave_with_retries(text)
