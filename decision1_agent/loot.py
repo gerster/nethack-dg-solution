@@ -15,6 +15,7 @@ import json
 import re
 
 from autoascend.command_protocol import at_command_boundary
+from autoascend.combat.monster_utils import has_active_attack
 from autoascend.exceptions import RouteUnavailable
 from autoascend.floor_access import floor_access_blocker
 from autoascend.item.references import ItemReference
@@ -90,8 +91,9 @@ class LootAdapter:
         self.discarded_empty_wands = set()
         self.refused_wand_drop = None
 
-    def ready(self):
-        return not getattr(self.agent, '_haiku_item_transaction', False) and self.physical_ready()
+    def ready(self, *, allow_stationary_passive=False):
+        return (not getattr(self.agent, '_haiku_item_transaction', False)
+                and self.physical_ready(allow_stationary_passive=allow_stationary_passive))
 
     def command_ready(self):
         a = self.agent
@@ -104,16 +106,18 @@ class LootAdapter:
         return (not a.character.prop.blind and not a.character.prop.hallu
                 and not a.character.prop.polymorph and not (int(a.blstats.prop_mask) & ~benign))
 
-    def physical_ready(self):
+    def physical_ready(self, *, allow_stationary_passive=False):
         a = self.agent
         return (self.command_ready() and self.oriented() and a.inventory.items._inventory_valid
                 and a.blstats.hunger_state < 3
-                and not self.near_threat())
+                and not self.near_threat(allow_stationary_passive=allow_stationary_passive))
 
-    def near_threat(self):
+    def near_threat(self, *, allow_stationary_passive=False):
         a = self.agent
-        return any(max(abs(m[1]-a.blstats.y), abs(m[2]-a.blstats.x)) <= 6
-                   and m[3].mname != 'floating eye' for m in a.get_visible_monsters())
+        return any(max(abs(y - a.blstats.y), abs(x - a.blstats.x)) <= 6
+                   and mon.mname != 'floating eye'
+                   and not (allow_stationary_passive and mon.mmove == 0 and not has_active_attack(mon))
+                   for _, y, x, mon, _ in a.get_visible_monsters())
 
     def _inspection_key(self):
         return tuple(here(self.agent)), public_binding(self.agent)
@@ -225,7 +229,9 @@ class LootAdapter:
         coords = set(zip(*((level.item_count > 0).nonzero())))
         if a.inventory.items_below_me:
             coords.add((int(a.blstats.y), int(a.blstats.x)))
-        ready = self.ready()
+        # Stationary contact defenses (monst.c:1325-1331) leave floor work
+        # available. The walking graph still excludes occupied tiles.
+        ready = self.ready(allow_stationary_passive=True)
         floor_block = floor_access_blocker(a)
         for y, x in sorted(coords):
             y, x = int(y), int(x)
