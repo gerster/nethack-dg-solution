@@ -321,16 +321,23 @@ class PurposeController:
         # solver owns the turn. The previous HP-loss trigger also covers
         # threats we could not see coming.
         last_hp = int(a.blstats.hitpoints)
+        last_hunger = a.blstats.hunger_state
         damage = None
+        weak = False
         threats = []
 
         def safety_check():
-            nonlocal last_hp, damage, threats
+            nonlocal last_hp, last_hunger, damage, weak, threats
             hp = int(a.blstats.hitpoints)
             if hp < last_hp:
                 damage = (last_hp, hp)
             last_hp = hp
-            if damage is not None:
+            hunger = a.blstats.hunger_state
+            # eat.c:newuhs stops travel at Weak, before the first possible faint.
+            # Give the existing food and prayer strategies that boundary once.
+            weak = weak or last_hunger < Hunger.WEAK <= hunger
+            last_hunger = hunger
+            if damage is not None or weak:
                 return True
             turn = int(a.blstats.time)
             if turn == self._last_puzzle_threat_yield:
@@ -345,6 +352,9 @@ class PurposeController:
         if damage is not None:
             self.journal(dict(event='native_solver_yielded_for_damage', here=here(a),
                               turn=int(a.blstats.time), hp=list(damage)))
+        elif weak:
+            self.journal(dict(event='native_solver_yielded_for_hunger', here=here(a),
+                              turn=int(a.blstats.time), hunger=int(a.blstats.hunger_state)))
         elif threats:
             self.journal(dict(event='native_solver_yielded_for_threat', here=here(a),
                               turn=int(a.blstats.time), hp=last_hp, threats=threats))
