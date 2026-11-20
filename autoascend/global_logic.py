@@ -687,7 +687,7 @@ class GlobalLogic:
 
     @utils.debug_log('solving sokoban')
     @Strategy.wrap
-    def solve_sokoban_strategy(self):
+    def solve_sokoban_strategy(self, *, approach_via=None):
         # TODO: refactor
         agent = self.agent
         from .soko_earth_preparation import pending_here
@@ -864,7 +864,7 @@ class GlobalLogic:
                 if jf_config.SOKO_PRIZE_OWNER:
                     self._soko_prize_owner_step()
                 else:
-                    self._soko_bothack_step()
+                    self._soko_bothack_step(approach_via=approach_via)
                 return
             yield False
         yield True
@@ -957,7 +957,7 @@ class GlobalLogic:
                 self.__dict__.setdefault('_bt_failed', set()).add(lv_key)
                 self._soko_drop('breakthrough failed')
             if os.environ.get("JF_SOKO_BOTHACK") == "1":
-                r = self._soko_bothack_step()
+                r = self._soko_bothack_step(approach_via=approach_via)
                 if r is True:
                     return
                 if r is False:
@@ -4219,7 +4219,7 @@ class GlobalLogic:
         self.agent.log(f'SOKO PRIZE owner {status} target={owner.target}')
         return status
 
-    def _soko_bothack_step(self):
+    def _soko_bothack_step(self, *, approach_via=None):
         """(ours) JF_SOKO_BOTHACK: one action of BotHack's Sokoban solver. Its solutions are keyed by the number of
         boulders left: a list of straight player walks (src -> dest) that each push one boulder ahead. A walk is
         done when a boulder stands just past its dest, or when both its ends were pushed through, in order, after
@@ -4511,7 +4511,7 @@ class GlobalLogic:
                 self._bh_side_fight = None
             if me != (ax, ay):
                 try:
-                    agent.go_to(ay - 1, ax)
+                    agent.go_to(ay - 1, ax, step_via=approach_via)
                 except (AgentPanic, AssertionError):
                     agent.search()
                 self._bh_fail = 0
@@ -6327,7 +6327,7 @@ class GlobalLogic:
                 and not self._soko_over_budget())
 
     @Strategy.wrap
-    def soko_prize_priority(self):
+    def soko_prize_priority(self, *, approach_via=None):
         if not self._soko_prize_priority_ready():
             yield False
             return
@@ -6337,7 +6337,7 @@ class GlobalLogic:
         self._soko_learn_scare(level)
         if self._soko_prize_below(level):
             # Reuse the existing bound native pickup and failure bookkeeping.
-            self.solve_sokoban_strategy().run()
+            self.solve_sokoban_strategy(approach_via=approach_via).run()
         else:
             status = self._soko_prize_owner_step()
             if (self.agent.step_count == before
@@ -6345,7 +6345,7 @@ class GlobalLogic:
                     and self._soko_prize_priority_ready()):
                 # Keep legacy blocker/sleeper handling when bounded navigation
                 # cannot issue an operation, not ahead of a viable prize route.
-                self.solve_sokoban_strategy().run()
+                self.solve_sokoban_strategy(approach_via=approach_via).run()
         # A blocked route is a wait, not permission for a competing exploration
         # goal to undo the previous step. Higher survival/combat callbacks still
         # preempt this ordinary SEARCH. No repeated zero-input strategy spin.

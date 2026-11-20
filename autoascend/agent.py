@@ -4061,7 +4061,8 @@ class Agent:
             return True
 
     def go_to(self, y, x, stop_one_before=False, max_steps=None,
-              debug_tiles_args=None, callback=lambda: False, fast=False, *, replan_on_blocker=False):
+              debug_tiles_args=None, callback=lambda: False, fast=False, *, replan_on_blocker=False,
+              step_via=None):
         # STATUS heartbeat: which strategy keeps walking where (stall diagnoses)
         self._hb_gotos[(y, x, sys._getframe(1).f_code.co_name)] += 1
         lv = self.current_level()
@@ -4122,7 +4123,7 @@ class Agent:
             if stop_one_before:
                 path = path[:-1]
 
-            if fast and len(path) > 2 and not replan_on_blocker:
+            if fast and len(path) > 2 and not replan_on_blocker and step_via is None:
                 my_y, my_x = self.blstats.y, self.blstats.x
                 self._fast_go_to(*path[-1])
                 if (my_y, my_x) != (self.blstats.y, self.blstats.x):
@@ -4137,6 +4138,9 @@ class Agent:
                 ty, tx = y, x
                 steps_before = steps_taken
                 for y, x in path:
+                    via = step_via((y, x)) if step_via is not None else None
+                    if via is not None:
+                        y, x = via
                     if self.monster_tracker.peaceful_monster_mask[y, x]:
                         cont = True
                         break
@@ -4155,12 +4159,16 @@ class Agent:
                     if max_steps is not None and steps_taken >= max_steps:
                         cont = False
                         break
+                    if via is not None and moved is not False:
+                        y, x = ty, tx
+                        cont = True
+                        break
                     if moved is False:
                         cont = True
                         break
                 else:
                     cont = False
-                if jf_config.GOTO_TARGET_FIX or replan_on_blocker:
+                if jf_config.GOTO_TARGET_FIX or replan_on_blocker or step_via is not None:
                     if cont and (y, x) != (ty, tx):
                         self.log(f'GOTO path blocked at {(int(y), int(x))}: re-planning to {(int(ty), int(tx))}')
                         # blocked at the very first step (the BFS and the walkable/peaceful masks disagree about

@@ -8,14 +8,18 @@ from autoascend import jf_config
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.exceptions import AgentPanic
 from autoascend.global_logic import Milestone
-from autoascend.glyph import Hunger
+from autoascend.glyph import G, Hunger
 from autoascend.level import Level
 from autoascend.strategy import Strategy
+from escalation import has_ranged_attack
 from .decisions import DecisionOwner
 from .loot import digest, here, public_binding
 from .purpose import Phase, Purpose
 from .theft import avoid_nymph_contact
 from .world import PurposeWorld
+
+
+NORMAL_SPEED = 12  # NetHack 3.6.7 permonst.h:71, mon.c:639-672, 774-779.
 
 
 class PurposeController:
@@ -28,6 +32,7 @@ class PurposeController:
         self.route_review = None
         self.solver_started = False
         self._last_puzzle_threat_yield = None
+        self._last_puzzle_hold = None
 
     def _active(self):
         value = self.owner.book.public()['purpose']
@@ -169,11 +174,59 @@ class PurposeController:
         threats = []
         for _, y, x, monster, _ in a.get_visible_monsters():
             distance = max(abs(int(y) - bl.y), abs(int(x) - bl.x))
-            # A mobile hostile two squares away can be one move from melee
-            # reach (NetHack 3.6.7 mon.c:1597-1606, monmove.c:603-649).
-            if (distance <= 1 or (distance == 2 and monster.mmove > 0)) and has_active_attack(monster):
+            # Base speed can buy more than one move between hero actions.
+            moves = (monster.mmove + NORMAL_SPEED - 1) // NORMAL_SPEED
+            if distance <= 1 + moves and has_active_attack(monster):
                 threats.append(dict(name=monster.mname, position=[int(y), int(x)], distance=int(distance)))
         return threats
+
+    def _puzzle_approach_via(self, target):
+        a = self.agent
+        y, x = int(a.blstats.y), int(a.blstats.x)
+        ty, tx = map(int, target)
+        dy, dx = ty - y, tx - x
+        if not (abs(dy) == abs(dx) == 1):
+            return None
+        level = a.current_level()
+        height, width = level.walkable.shape
+        # A wall can conceal a monster on the far side of a one-tile gap
+        # (NetHack 3.6.7 vision.c:703-728). Approach in line with the gap
+        # before crossing it, so the safety check sees each command boundary.
+        for via, across, walls in (
+                ((y, tx), (ty + dy, tx), ((ty, x), (ty, tx + dx))),
+                ((ty, x), (ty, tx + dx), ((y, tx), (ty + dy, tx)))):
+            if not all(0 <= row < height and 0 <= col < width for row, col in (across, *walls)):
+                continue
+            if (all(level.objects[pos] in G.WALL for pos in walls) and level.seen[across]
+                    and level.walkable[across] and level.objects[via] not in G.TRAPS
+                    and a.walking_bfs()[via] == 1):
+                self.journal(dict(event='native_solver_aligned_approach', here=here(a),
+                                  turn=int(a.blstats.time), via=list(via), target=[ty, tx]))
+                return via
+        return None
+
+    @Strategy.wrap
+    def _hold_fast_puzzle_contact(self):
+        a = self.agent
+        bl = a.blstats
+        if (self._last_puzzle_threat_yield != bl.time or bl.carrying_capacity
+                or a.character.prop.blind or a.character.prop.hallu):
+            yield False
+        threats = [m for m in a.get_visible_monsters() if has_active_attack(m[3])]
+        if len(threats) != 1:
+            yield False
+        _, y, x, monster, _ = threats[0]
+        if (not NORMAL_SPEED < monster.mmove <= 2 * NORMAL_SPEED or has_ranged_attack(monster.mname)
+                or max(abs(y - bl.y), abs(x - bl.x)) != 3):
+            yield False
+        contact = (tuple(here(a)), int(y), int(x), monster.mname)
+        if contact == self._last_puzzle_hold:
+            yield False
+        yield True
+        self._last_puzzle_hold = contact
+        # Moving closer gives a fast melee monster room to move and attack
+        # in one hero turn. Hold once, then reassess (monmove.c:603-649).
+        a.search()
 
     @Strategy.wrap
     def _puzzle(self):
@@ -192,9 +245,9 @@ class PurposeController:
             return
         self.journal(dict(event='native_solver_handoff', here=here(a), purpose=self.owner.book.public()))
         if jf_config.SOKO_PRIZE_OWNER and gl.soko_prize_priority().check_condition():
-            solver = gl.soko_prize_priority()
+            solver = gl.soko_prize_priority(approach_via=self._puzzle_approach_via)
         else:
-            solver = gl.solve_sokoban_strategy()
+            solver = gl.solve_sokoban_strategy(approach_via=self._puzzle_approach_via)
 
         # Rebid survival and combat at a safe command boundary while the
         # solver owns the turn. The previous HP-loss trigger also covers
@@ -294,6 +347,7 @@ class PurposeController:
             ('urgent_floor_food', a.eat_staple_from_ground().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False, walk_only=True).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('avoid_nymph_contact', theft_avoidance),
+            ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
             ('fight', fight),
             ('shed_empty_wand', self.world.loot.shed_empty_wand()),
             ('bear_trap_escape', a.escape_bear_trap()),
