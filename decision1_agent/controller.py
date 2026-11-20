@@ -203,12 +203,14 @@ class PurposeController:
 
     @staticmethod
     def _fight_handoff_reason(before, after):
-        position, blind, ward = before
-        current, now_blind, now_ward = after
+        position, blind, ward, hunger_review = before
+        current, now_blind, now_ward, now_hunger_review = after
         if now_blind and not blind:
             return 'new_blindness'
         if position == current and ward and not now_ward:
             return 'ward_lost'
+        if now_hunger_review and not hunger_review:
+            return 'weak_hunger'
         return None
 
     @Strategy.wrap
@@ -217,10 +219,18 @@ class PurposeController:
         if not fight.check_condition():
             yield False
         yield True
+        fight_started = a.blstats.time
 
         def observation():
+            # An ongoing fight can keep arbitration busy past Weak. Reuse
+            # the combat stall timer so a brief exchange can finish first.
+            # NetHack 3.6.7 eat.c:2977-2993 can faint on the next transition.
+            stall = a._fight_stall
+            hunger_review = (a.blstats.hunger_state >= Hunger.WEAK and stall is not None
+                             and a.blstats.time - max(fight_started, stall[0]) >= jf_config.FIGHT_STALL_MOVES
+                             and not a._hurt_recently(3))
             return (here(a), bool(a.character.prop.blind),
-                    (a.inventory.engraving_below_me or '').lower() == 'elbereth')
+                    (a.inventory.engraving_below_me or '').lower() == 'elbereth', hunger_review)
 
         previous = observation()
         reason = None
