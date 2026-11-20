@@ -15,11 +15,9 @@ from escalation import has_ranged_attack
 from .decisions import DecisionOwner
 from .loot import digest, here, public_binding
 from .purpose import Phase, Purpose
+from .sokoban_retreat import NORMAL_SPEED, SokobanRetreat, melee_reach
 from .theft import avoid_nymph_contact
 from .world import PurposeWorld
-
-
-NORMAL_SPEED = 12  # NetHack 3.6.7 permonst.h:71, mon.c:639-672, 774-779.
 
 
 class PurposeController:
@@ -33,6 +31,7 @@ class PurposeController:
         self.solver_started = False
         self._last_puzzle_threat_yield = None
         self._last_puzzle_hold = None
+        self._sokoban_retreat = SokobanRetreat(agent, journal)
 
     def _active(self):
         value = self.owner.book.public()['purpose']
@@ -175,8 +174,7 @@ class PurposeController:
         for _, y, x, monster, _ in a.get_visible_monsters():
             distance = max(abs(int(y) - bl.y), abs(int(x) - bl.x))
             # Base speed can buy more than one move between hero actions.
-            moves = (monster.mmove + NORMAL_SPEED - 1) // NORMAL_SPEED
-            if distance <= 1 + moves and has_active_attack(monster):
+            if distance <= melee_reach(monster) and has_active_attack(monster):
                 threats.append(dict(name=monster.mname, position=[int(y), int(x)], distance=int(distance)))
         return threats
 
@@ -310,6 +308,10 @@ class PurposeController:
         a, gl = self.agent, self.agent.global_logic
         eye_blocker = a.feye_blocker(allow_boxed_escape=True)
         theft_avoidance = avoid_nymph_contact(a)
+        # Give the existing approach hold its first action. The retreat can
+        # then start on a fresh observation and retain ownership on its own.
+        retreat = self._sokoban_retreat.strategy(lambda: self._last_puzzle_threat_yield is not None
+                                                and 0 < a.blstats.time - self._last_puzzle_threat_yield <= 2)
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
@@ -332,6 +334,7 @@ class PurposeController:
             ('unload_to_eat', a.unload_to_eat()),
             ('faint_shelter', gl.dive.faint_shelter()),
             ('faint_guard', gl.dive.faint_guard().condition(lambda: jf_config.FAINT_GUARD)),
+            ('sokoban_retreat', retreat),
             ('retreat_and_heal', gl.dive.elbereth_rest().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('retreat_upstairs', gl.dive.retreat_upstairs().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('sokoban_top_retreat', gl.soko_top_retreat()),
