@@ -3412,6 +3412,23 @@ class GlobalLogic:
     _SOKO_MELEE_OK = frozenset({'acid blob', 'yellow mold', 'green mold', 'red mold', 'brown mold', 'blue jelly',
                                 'spotted jelly', 'lichen'})
 
+    def _soko_clear_prize_blocker(self, prize):
+        """Clear the open closet's outside approach after walking found no route."""
+        agent = self.agent
+        y, x = prize
+        doorway = (y, x + 1)
+        blocker = (y, x + 2)
+        # Both top layouts have east-facing closets (sokoban.des:525-529,
+        # 626-630). An intact doorway bars diagonal entry (hack.c:820-832).
+        if agent.character.prop.hallu or agent.current_level().objects[doorway] not in G.DOOR_OPENED:
+            return False
+        if not utils.adjacent(blocker, (agent.blstats.y, agent.blstats.x)):
+            return False
+        for _, my, mx, monster, _ in agent.get_visible_monsters():
+            if (my, mx) == blocker and monster.mmove == 0 and monster.mname in self._SOKO_MELEE_OK:
+                return self._soko_clear_blocker(blocker, known=monster.mname)
+        return False
+
     def _soko_clear_blocker(self, target, known=None):
         """A melee-safe slow monster keeps us from the plan's next square `target`: walk next to it and force-fight it
         (at >= 60% HP; else wait a turn). `known`: its name from the sessile memory when it sits out of sight (behind a
@@ -4284,6 +4301,8 @@ class GlobalLogic:
                             agent.go_to(py - 1, px, replan_on_blocker=True)
                         except (AgentPanic, AssertionError):
                             agent.search()
+                    elif self._soko_clear_prize_blocker((py - 1, px)):
+                        return False
                     else:
                         # (2026-10-10, docs/soko_zoo.md #2) SOKO_ZOO_READY: open the zoo only rested (>= 95% HP) and with
                         # the HP prayer available -- 9 of 11 zoo deaths had only prayer left and died ~30 turns later
