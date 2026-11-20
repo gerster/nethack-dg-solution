@@ -4,11 +4,14 @@ Native survival, combat, recovery and puzzle skills are composed explicitly.
 The bot.py/make_agent shim activates this controller only when the explicit
 DECISION1_PURPOSE_AGENT mode flag is true.
 """
+from nle import nethack as nh
+
 from autoascend import jf_config
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.exceptions import AgentPanic
 from autoascend.global_logic import Milestone
-from autoascend.glyph import G, Hunger
+from autoascend.glyph import G, MON, Hunger
+from autoascend.item.item import Item
 from autoascend.level import Level
 from autoascend.strategy import Strategy
 from escalation import has_ranged_attack
@@ -167,6 +170,36 @@ class PurposeController:
         self.owner.book.suspend_for_native_emergency(name)
         self.journal(dict(event='native_preemption', skill=name, purpose=self.owner.book.public()))
         skill.run()
+
+    @Strategy.wrap
+    def _hungry_floor_meal(self):
+        a = self.agent
+        if (a.blstats.hunger_state != Hunger.HUNGRY or not self.world.loot.ready()
+                or self.world.navigation.active_threats() or a.edible_carried_food()):
+            yield False
+
+        dnum, dlevel, y, x = here(a)
+        ages = a.current_level().corpses_to_eat.get((y, x), {})
+        for item in a.inventory.items_below_me or []:
+            if (not item.is_corpse() or item.count != 1 or item.shop_status != Item.NOT_SHOP
+                    or item.status == Item.CURSED or 'partly eaten' in item.text
+                    or item.monster_id in a.RESERVE_CORPSE_IDS):
+                continue
+            born = ages.get(item.monster_id)
+            # NetHack 3.6.7 eat.c:1606-1613,1659-1668. A recorded age
+            # below 20 keeps age-based rot below the illness threshold, even with a curse.
+            if born is None or not 0 <= a.blstats.time - born < 20:
+                continue
+            mon = MON.permonst(item.monster_id + nh.GLYPH_MON_OFF)
+            if mon.cnutrit <= a._nutrition_rate() * (3 + (mon.cwt >> 6)):
+                continue
+            target = ((dnum, dlevel), y, x, item.monster_id, born)
+            meal = a.eat_corpses_from_ground(_target=target, walk_only=True)
+            if meal.check_condition():
+                yield True
+                meal.run()
+                return
+        yield False
 
     @staticmethod
     def _fight_handoff_reason(before, after):
@@ -389,6 +422,7 @@ class PurposeController:
             ('avoid_nymph_contact', theft_avoidance),
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
             ('fight', self._fight_with_handoffs(fight)),
+            ('hungry_floor_meal', self._hungry_floor_meal().condition(lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL)),
             ('shed_empty_wand', self.world.loot.shed_empty_wand()),
             ('bear_trap_escape', a.escape_bear_trap()),
             ('follow_guard', gl.follow_guard()),

@@ -999,6 +999,7 @@ TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off
 # One entrypoint mode selector for the isolated controller, not a legacy-policy
 # feature stack. Default keeps the comparison unchanged; manifest not switched.
 DECISION1_PURPOSE_AGENT = False
+DECISION1_HUNGRY_FLOOR_MEAL = False  # bounded early meal experiment in the purpose controller
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
