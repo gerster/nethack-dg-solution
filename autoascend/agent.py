@@ -571,6 +571,7 @@ class Agent:
             raise AgentFinished()
 
         self.update(observation, additional_action_iterator)
+        return action
 
     _EV_KILL = re.compile(r'You (?:kill|destroy) (?:the |an? |poor )?([^!.]+)[!.]')
     _EV_MEAL = re.compile(r"(This [^.!]*? tastes [^.!]*[.!]|You finish eating [^.!]*[.!]|You're finally finished\.|"
@@ -2905,6 +2906,7 @@ class Agent:
             self.log(f'STAIR displaced arrival: landing {landing}, public stair {endpoint}')
 
     def direction(self, y, x=None):
+        """Send a direction, returning False if a safety guard searched instead."""
         if x is not None:
             dir = self.calc_direction(self.blstats.y, self.blstats.x, y, x)
         else:
@@ -2919,8 +2921,7 @@ class Agent:
             '.': A.MiscDirection.WAIT,
         }[dir]
 
-        self.step(action)
-        return True
+        return self.step(action) != A.Command.SEARCH
 
     def _soko_terrain_refresh(self, lv, push_boundary=False):
         """Reconcile public known holes, never hidden object state.
@@ -3066,7 +3067,13 @@ class Agent:
                            'condition': int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]),
                            'target_glyph': int(self.glyphs[expected_y, expected_x]),
                            'teleportitis': bool(self.character.teleportitis)}
-            self.direction(dir)
+            sent_direction = self.direction(dir)
+            if sent_direction is False and self.current_level().key() == lv.key() and (
+                    self.blstats.y, self.blstats.x) == (from_y, from_x):
+                # The guard deliberately searched to avoid a random attack on
+                # a peaceful monster (hack.c:1443-1454, uhitm.c:212-226).
+                self.log('MOVE guarded search: re-plan from current square')
+                return False
 
             # hack.c:1227-1233: climbing consumes movement without displacement,
             # including the successful climb. The route must retry from this square.
