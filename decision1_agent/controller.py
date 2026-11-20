@@ -67,6 +67,8 @@ class PurposeController:
         choices = {key:value for key,value in choices.items() if key not in self.blocked_actions}
         previous, self.route_review = self.route_review, None
         if not choices:
+            if self._wait_for_hearing(packet):
+                return
             raise AgentPanic('No admitted Decision1 action at current public boundary')
         context = self._route_context(packet, choices)
         plan = packet['routes']['sokoban_plan']
@@ -134,6 +136,15 @@ class PurposeController:
             self.blocked_actions.add(action)
         self.assess()
         self.journal(dict(event='controller_boundary', purpose=self.owner.book.public()))
+
+    def _wait_for_hearing(self, packet):
+        if packet['hero']['condition'] != nh.BL_MASK_DEAF:
+            return False
+        # eat.c:1533-1541,2987-2995 and timeout.c:617-623 leave a
+        # temporary deaf counter after waking. Give it one native turn.
+        self.journal(dict(event='no_route_wait_for_hearing', here=packet['here'], turn=packet['turn']))
+        self.agent.step(nh.Command.SEARCH)
+        return True
 
     def _route_context(self, packet, choices):
         # Normal movement changes coordinates, view and route distances. Review
