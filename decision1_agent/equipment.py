@@ -11,6 +11,7 @@ from autoascend.item import Item
 from autoascend.item.references import ItemReference
 from autoascend.item_id_armor_context import transition
 from autoascend.known_item_actions import references, reserve_restoration, restoration_context
+from autoascend.power import LEV_BOOTS
 from .loot import boundary, item_facts, public_binding
 
 
@@ -49,6 +50,10 @@ class EquipmentAdapter:
         blocked = None
         if item.equipped:
             blocked = 'already equipped'
+        elif LEV_BOOTS in item.objs:
+            # mkobj.c:992-999 and do.c:954-1001. The purpose controller
+            # has no bound removal action for a boot that prevents descent.
+            blocked = 'possible levitation boots can block descent without reliable removal'
         elif any(i.status == Item.CURSED for i in layers):
             blocked = 'a required removal is publicly cursed'
         elif slot == O.ARM_SHIELD and main is not None and getattr(main.objs[0], 'bi', False):
