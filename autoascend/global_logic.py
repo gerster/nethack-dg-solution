@@ -16,7 +16,7 @@ from . import castle_power
 from .character import Character
 from .dive_logic import DiveLogic
 from .food_excursion import FoodExcursion
-from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
+from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic, RouteUnavailable
 from .glyph import Hunger, G, MON, SS
 from .item import Item, flatten_items
 from .item.enchantment import armor_enchantment_targets
@@ -588,7 +588,7 @@ class GlobalLogic:
         agent = self.agent
         lv = agent.current_level()
         tries = self.__dict__.setdefault('_soko_food_tries', {})
-        dis = agent.bfs()
+        dis = agent.walking_bfs()
         here = (int(agent.blstats.y), int(agent.blstats.x))
         holes = set(getattr(lv, 'soko_holes', ()) or ())
         cand = []
@@ -610,7 +610,10 @@ class GlobalLogic:
         q = min(cand, key=lambda c: dis[c])
         tries[(lv.key(), q)] = tries.get((lv.key(), q), 0) + 1
         if q != here:
-            agent.go_to(*q)
+            try:
+                agent.go_to(*q, replan_on_blocker=True)
+            except RouteUnavailable:
+                return
         if (int(agent.blstats.y), int(agent.blstats.x)) == q:
             food = [i for i in agent.inventory.items_below_me if i.category == nh.FOOD_CLASS and i.objs and
                     not i.is_glob() and 'corpse' not in i.objs[0].name]
@@ -855,7 +858,7 @@ class GlobalLogic:
                     agent.log(f'SOKO_GO_UP up stairs {ups} unreachable by BFS from {(agent.blstats.y, agent.blstats.x)}')
             if (jf_config.SOKO_PRIZE_HANDOFF and lv.key() == (Level.SOKOBAN, 1)
                     and os.environ.get('JF_SOKO_BOTHACK') == '1'
-                    and self.__dict__.get('_bh_tags', {}).get(lv.key()) in ('soko-4a', 'soko-4b')):
+                    and self._bh_tag() in ('soko-4a', 'soko-4b')):
                 # The solved-puzzle admission used to return False here, making
                 # the existing BotHack prize walk below unreachable. Keep door,
                 # sleeper, underfoot pickup and outer survival/combat precedence.
@@ -4275,10 +4278,10 @@ class GlobalLogic:
                         walked.add(left[0])   # give up on that square
                         return False
                     px, py = left[0]
-                    if agent.bfs()[py - 1, px] != -1:
+                    if agent.walking_bfs()[py - 1, px] != -1:
                         agent.log(f'SOKO BOTHACK prize square {left[0]}') if tries[left[0]] == 1 else None
                         try:
-                            agent.go_to(py - 1, px)
+                            agent.go_to(py - 1, px, replan_on_blocker=True)
                         except (AgentPanic, AssertionError):
                             agent.search()
                     else:
@@ -4295,7 +4298,16 @@ class GlobalLogic:
                                           f'prayer safe {agent.is_safe_to_pray(1000)}')
                             agent.search(20)
                         else:
-                            agent.exploration.explore1(None).run()   # the zoo's doors: exploring opens them
+                            # Keep the prize route on the walking graph. The
+                            # generic gatherer can route through occupied tiles.
+                            before = agent.step_count
+                            try:
+                                agent.exploration.explore1(None, gather_items=False,
+                                                           replan_on_blocker=True).run()
+                            except RouteUnavailable:
+                                agent.log('SOKO prize approach blocked: reconsidering route')
+                            if agent.step_count == before:
+                                agent.search()
                     return False
                 self._soko_bh_done = True
                 agent.log('SOKO BOTHACK top level solved and prize squares walked')
