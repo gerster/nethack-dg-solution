@@ -895,6 +895,7 @@ SOKO_DIAGONAL_DOORS = False  # Explicit diagonal prize-door access; native/full-
 SOKO_FIXED_ITEM_INFERENCE = False  # Source-bound first-visit knowledge; native/full-game gates pending.
 SOKO_PRIZE_OWNER = False  # Bounded solved-top approach; native/full-game qualification pending.
 SOKO_WALK_TO_ZOO_GATE = False  # Approach the known gate before waiting for entry readiness.
+SOKO_OPEN_GATE_PRIZE_ROUTE = False  # Use the bounded prize route after the observed gate opens.
 SOKO_CLEAR_ZOO_NYMPH = False  # Resolve one repeated, stationary thief contact in the solved gate corridor.
 SOKO_ZOO_CORRIDOR_ALIGN = False  # Experimental one-tile alignment after repeated solved-top threat yields.
 SOKO_PRIZE_HANDOFF = False  # Qualify solved-top scheduler handoff before default enablement.

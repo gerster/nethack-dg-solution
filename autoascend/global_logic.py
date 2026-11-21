@@ -4615,6 +4615,22 @@ class GlobalLogic:
         done when a boulder stands just past its dest, or when both its ends were pushed through, in order, after
         the last hole was plugged. A monster ('I' or seen) just past the boulder: search. True: solved; False:
         acted; True also returns control when preparation is suspended; None: level not recognised."""
+        if jf_config.SOKO_OPEN_GATE_PRIZE_ROUTE and not jf_config.SOKO_PRIZE_OWNER:
+            from .prize_approach import PrizeApproach
+
+            a = self.agent
+            level = a.current_level()
+            holes = getattr(level, 'soko_holes', None)
+            tag = getattr(self, '_bh_tags', {}).get(level.key())
+            gate = PrizeApproach.ENTRIES.get(tag)
+            if (level.key() == (Level.SOKOBAN, 1) and holes is not None and not holes
+                    and gate is not None and level.objects[gate] in G.DOOR_OPENED | {SS.S_ndoor}):
+                # dat/sokoban.des:525-536,626-637. Once the entrance is
+                # open, give the mapped closets priority over generic search.
+                before = a.step_count
+                self._soko_prize_owner_step()
+                if a.step_count > before:
+                    return False
         if jf_config.DECISION1_SOKO_INVENTORY:
             from .soko_inventory import strategy as inventory_strategy
             # Synchronous checkpoint: Agent.preempt unwinds/restarts callers.
