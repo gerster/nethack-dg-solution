@@ -1281,12 +1281,47 @@ class GlobalLogic:
             # The return can fail if a monster enters the vacated stance.
             # Preserve the native receipt while the hero glyph hides the rock.
             self._soko_squeeze_underfoot = (agent.current_level().key(), boulder)
+        if jf_config.SOKO_JELLY_RETRY_DELAY:
+            self._soko_note_exposed_jelly(stance, boulder)
         agent.direction(agent.calc_direction(*boulder, *stance))
         if (agent.blstats.y, agent.blstats.x) != stance or agent.glyphs[boulder] not in G.BOULDER:
             raise AgentPanic('Sokoban squeeze rollback not publicly verified')
         if jf_config.SOKO_KEEP_OBSERVED_PIT:
             self._soko_squeeze_underfoot = None
         agent.log(f'SOKO squeeze rollback verified: boulder {boulder} remains; stance {stance}')
+        return True
+
+    def _soko_note_exposed_jelly(self, stance, boulder):
+        a = self.agent
+        level = a.current_level().key()
+        if level != (Level.SOKOBAN, 1) or a.character.prop.hallu or a.character.prop.blind:
+            return
+        target = (2 * boulder[0] - stance[0], 2 * boulder[1] - stance[1])
+        height, width = a.glyphs.shape
+        if not (0 <= target[0] < height and 0 <= target[1] < width):
+            return
+        glyph = int(a.glyphs[target])
+        # monst.c:522-528: ochre jelly is slow but can engulf from the
+        # far side. The boulder obscures it again after rollback.
+        if (MON.is_monster(glyph) and not nh.glyph_is_pet(glyph)
+                and not a.monster_tracker.peaceful_monster_mask[target]
+                and MON.permonst(glyph).mname == 'ochre jelly'):
+            until = a.blstats.time + 12
+            self.__dict__.setdefault('_soko_jelly_retry', {})[level, stance, boulder] = until
+            a.log(f'SOKO squeeze exposed ochre jelly at {target}; delay retry of {boulder} until T{until}')
+
+    def _soko_hold_jelly_push(self, stance, boulder):
+        a = self.agent
+        retries = getattr(self, '_soko_jelly_retry', None)
+        key = a.current_level().key(), stance, boulder
+        if not retries or key not in retries:
+            return False
+        if a.blstats.time >= retries[key] or a.glyphs[boulder] not in G.BOULDER:
+            del retries[key]
+            return False
+        # Spend one input at the safe stance and reassess survival normally.
+        # mon.c:642-672,774-777: a delay gives the slow blocker chances to move.
+        a.search(strategic_owned=True)
         return True
 
     def _soko_pinned_ray(self):
@@ -3931,6 +3966,8 @@ class GlobalLogic:
                         return False
                     agent.go_to(py, px)
                     return False
+                if jf_config.SOKO_JELLY_RETRY_DELAY and self._soko_hold_jelly_push((py, px), (py + dy, px + dx)):
+                    return False
                 t0 = agent.blstats.time
                 shared_push = None
                 if jf_config.SOKO_SHARED_PUSH_MEMORY:
@@ -4795,6 +4832,8 @@ class GlobalLogic:
                 agent.search()   # BotHack: 'soko blocked by monster'
                 return False
             had = boulder(bx, by)
+            if jf_config.SOKO_JELLY_RETRY_DELAY and had and self._soko_hold_jelly_push((ay - 1, ax), (by - 1, bx)):
+                return False
             self._bh_last_move = True
             self._bh_just_pushed = True
             if had:
