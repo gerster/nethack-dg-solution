@@ -1,6 +1,7 @@
 """Clear a native-confirmed top-floor pin while keeping the wielded weapon."""
 from nle import nethack as nh
 
+from . import jf_config, utils
 from .command_protocol import at_command_boundary
 from .glyph import G, Hunger, MON
 from .item import Item
@@ -19,11 +20,11 @@ def _condition(a):
     return int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
 
 
-def _target(a, position):
+def _target(a, position, targets=TARGETS):
     glyph = int(a.glyphs[position])
     return (MON.is_monster(glyph) and not nh.glyph_is_pet(glyph)
             and not a.monster_tracker.peaceful_monster_mask[position]
-            and MON.permonst(glyph).mname in TARGETS)
+            and MON.permonst(glyph).mname in targets)
 
 
 def clear(logic, stance, front, target, history_start):
@@ -71,24 +72,49 @@ def clear(logic, stance, front, target, history_start):
     if any(item.shop_status != Item.NOT_SHOP for item in (*fixed, *loose)):
         return False
     fixed_weight = sum(item.weight() for item in fixed)
-    remove_shield = fixed_weight > allowance
-    if remove_shield and (shield is None or shield.status == Item.CURSED
-                          or fixed_weight - shield.weight() > allowance):
-        return False
+    temporary_slots = ()
+    seen = lv.sessile.get(target)
+    known_mold = bool(seen and len(seen) > 2 and seen[2] == 'yellow mold' and b.time - seen[0] <= seen[1])
+    if fixed_weight > allowance:
+        if shield is not None and shield.status != Item.CURSED and fixed_weight - shield.weight() <= allowance:
+            temporary_slots = ('off_hand',)
+        else:
+            suit = inv.items.suit
+            # Only one official hole remains. Keep the shield and budget
+            # health and food for the known acid/engulf risk (monst.c:522-528).
+            if (not jf_config.SOKO_FED_MAIL_SQUEEZE or len(board) != 1
+                    or not board.issubset(logic._soko_official_match(lv)[3] or ())
+                    or (a.nutrition() or 0) < 400 or b.hunger_state > Hunger.NOT_HUNGRY
+                    or (not known_mold and b.hitpoints * 10 < b.max_hitpoints * 9)
+                    or inv.items.cloak is not None or shield is None
+                    or suit is None or suit.status == Item.CURSED):
+                return False
+            temporary_slots = ('suit',)
+            if fixed_weight - suit.weight() > allowance:
+                # A stationary mold was seen at this exact destination.
+                # Retain the shield for unclassified or engulfing blockers.
+                if (not known_mold or shield.status == Item.CURSED
+                        or fixed_weight - suit.weight() - shield.weight() > allowance):
+                    return False
+                temporary_slots += ('off_hand',)
+    remove_mail = 'suit' in temporary_slots
     drop_loose = inv.items.total_weight > allowance
     if drop_loose and any(item.category != nh.FOOD_CLASS or not item.can_be_dropped_from_inventory()
                           for item in loose):
         return False
     attempted.add(attempt)
     weapon_id = identity(weapon)
-    shield_text = shield.text.removesuffix(' (being worn)') if remove_shield else None
+    armor_names = [getattr(inv.items, slot).text.removesuffix(' (being worn)') for slot in temporary_slots]
     job = None
     a.log(f'SOKO armed squeeze attempt {front}->{target} pack allowance={allowance} '
-          f'shield removed={remove_shield} refused for {b.time - first} turns')
+          f'shield removed={"off_hand" in temporary_slots} refused for {b.time - first} turns')
+    if remove_mail:
+        a.log(f'SOKO fed clearance temporarily removes {armor_names!r}')
     with a.inventory_transaction(), a.atom_operation(allow_update=True):
         try:
-            if remove_shield:
-                if not inv.takeoff(shield):
+            for slot in temporary_slots:
+                armor = getattr(inv.items, slot)
+                if armor is None or not inv.takeoff(armor):
                     return True
                 inv.items.update(force=True)
             cache = [item for item in inv.items if not item.equipped] if drop_loose else []
@@ -106,6 +132,7 @@ def clear(logic, stance, front, target, history_start):
                     or _condition(a) or a.hostile_near(3) or a.blstats.hitpoints < 48):
                 return True
             history = len(a._message_history)
+            direction = a.calc_direction(*front, *target)
             try:
                 a.direction(*front)
             finally:
@@ -125,9 +152,22 @@ def clear(logic, stance, front, target, history_start):
                     if 0 <= front[0] + dy * i < height and 0 <= front[1] + dx * i < width]
             # monst.c lists these attack/passive types. The boulder is the
             # fighting position, and no direction is sent into unseen space.
+            targets = TARGETS
+            if remove_mail:
+                targets = {'yellow mold'} if known_mold else TARGETS | {'ochre jelly'}
+            following = targets - {'yellow mold'} if remove_mail else targets
             for _ in range(32):
                 b = a.blstats
                 condition = _condition(a)
+                if remove_mail and utils.any_in(a.glyphs, G.SWALLOW):
+                    # A native engulf receipt identifies the monster even
+                    # when the normal target glyph is obscured (mhitu.c:1785-1838).
+                    if (b.hitpoints < 28 or 'ochre jelly' not in targets
+                            or not any('The ochre jelly engulfs you' in msg
+                                                   for msg in a._message_history[history:])):
+                        break
+                    a.direction(direction)
+                    continue
                 if (a.current_level() is not lv or _position(a) != front
                         or b.hitpoints < max(40, b.max_hitpoints * 0.55)
                         or b.hunger_state >= Hunger.WEAK or condition & ~nh.BL_MASK_STUN
@@ -135,15 +175,16 @@ def clear(logic, stance, front, target, history_start):
                                for _, y, x, _, _ in a.get_visible_monsters())):
                     break
                 glyph = int(a.glyphs[target])
-                if not condition and _target(a, target):
+                if not condition and _target(a, target, targets):
                     a.direction(*target)
                 elif condition or (glyph not in G.INVISIBLE_MON and not MON.is_monster(glyph)
-                                   and any(_target(a, tile) for tile in lane[1:])):
+                                   and any(_target(a, tile, following) for tile in lane[1:])):
                     a.search()
                 else:
                     break
         finally:
-            if a.current_level() is lv and _position(a) == front:
+            if (a.current_level() is lv and _position(a) == front
+                    and (not remove_mail or not utils.any_in(a.glyphs, G.SWALLOW))):
                 a.direction(*stance)
                 if _position(a) == stance and a.glyphs[front] in G.BOULDER:
                     logic._soko_squeeze_underfoot = None
@@ -151,9 +192,9 @@ def clear(logic, stance, front, target, history_start):
                 if job is not None and inv.floor_recovery.pending(job):
                     inv.floor_recovery.recover_here(job)
                     inv.items.update(force=True)
-                if remove_shield:
+                for armor_text in reversed(armor_names):
                     restored = next((item for item in inv.items if item.is_armor()
-                                     and item.text.removesuffix(' (being worn)') == shield_text), None)
+                                     and item.text.removesuffix(' (being worn)') == armor_text), None)
                     if restored is not None and not restored.equipped:
                         inv.wear(restored, smart=False)
                         inv.items.update(force=True)
@@ -162,4 +203,7 @@ def clear(logic, stance, front, target, history_start):
                 a.log(f'SOKO armed squeeze returned to {stance} '
                       f'weapon={wielded is not None and identity(wielded) == weapon_id} '
                       f'shield={worn is not None and worn.equipped} cache={job["phase"] if job else "none"}')
+                if remove_mail:
+                    a.log(f'SOKO fed clearance restored mail={inv.items.suit is not None} '
+                          f'current weapon={wielded.text if wielded else None!r}')
     return True
