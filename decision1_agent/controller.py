@@ -771,6 +771,7 @@ class PurposeController:
         eye_blocker = a.feye_blocker(allow_boxed_escape=True)
         theft_avoidance = avoid_nymph_contact(a)
         hallucination_retreat = self._sokoban_retreat.while_hallucinating()
+        cockatrice_ward = self._sokoban_retreat.ward_against_cockatrice()
         # Give the existing approach hold its first action. The retreat can
         # then start on a fresh observation and retain ownership on its own.
         retreat = self._sokoban_retreat.strategy(lambda: self._last_puzzle_threat_yield is not None
@@ -781,6 +782,7 @@ class PurposeController:
         # Let the existing ranged escape recheck admission inside that fight.
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(hallucination_retreat, 'sokoban_hallucination_retreat'),
+                                       self._native(cockatrice_ward, 'sokoban_cockatrice_ward'),
                                        self._native(theft_avoidance, 'avoid_nymph_contact'),
                                        self._native(self._zoo_prize_refuge(), 'sokoban_zoo_prize_refuge'),
                                        self._native(self._door_refuge.strategy(), 'defensive_door_refuge'),
@@ -826,6 +828,7 @@ class PurposeController:
             ('urgent_floor_food', a.eat_staple_from_ground().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False, walk_only=True).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('avoid_nymph_contact', theft_avoidance),
+            ('sokoban_cockatrice_ward', cockatrice_ward),
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
             ('align_zoo_corridor', self._align_zoo_corridor()),
             ('sokoban_zoo_gate_hold', self._hold_zoo_gate()),

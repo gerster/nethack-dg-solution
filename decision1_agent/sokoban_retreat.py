@@ -5,10 +5,11 @@ from nle import nethack as nh
 
 from autoascend import jf_config, utils
 from autoascend.command_protocol import at_command_boundary
+from autoascend.combat.fight_heur import permitted_ranged_set
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.dive_logic import ELBERETH_REST_BELOW
 from autoascend.exceptions import RouteUnavailable
-from autoascend.glyph import G, Hunger
+from autoascend.glyph import G, MON, Hunger
 from autoascend.level import Level
 from autoascend.strategy import Strategy
 from escalation import has_ranged_attack, their_dpt
@@ -18,6 +19,7 @@ from .loot import here
 NORMAL_SPEED = 12  # NetHack 3.6.7 permonst.h:71, mon.c:639-672,774-779.
 RECOVERY_HP = 0.60
 NO_HEAL_TURNS = 32  # Allow two ordinary low-level healing intervals (allmain.c:492-515).
+PETRIFYING_BIRDS = frozenset(('cockatrice', 'chickatrice'))
 
 
 def melee_reach(monster):
@@ -162,6 +164,44 @@ class SokobanRetreat:
         self.last_started_turn = None
         self.hallucination_target = None
         self.last_hallucination_step = None
+        self.cockatrice_ward_sites = set()
+
+    @Strategy.wrap
+    def ward_against_cockatrice(self):
+        a = self.agent
+        b, level = a.blstats, a.current_level()
+        if (not jf_config.SOKO_COCKATRICE_WARD or level.key() != (Level.SOKOBAN, 1)
+                or int(b.prop_mask) or b.hunger_state >= Hunger.WEAK or a.in_atom_operation
+                or not at_command_boundary(a) or a.global_logic.dive.shot_recently()):
+            yield False
+        threats = [(max(abs(y - b.y), abs(x - b.x)), mon)
+                   for _, y, x, mon, _ in a.get_visible_monsters() if has_active_attack(mon)]
+        petrifiers = [d for d, mon in threats if d <= 2 and mon.mname in PETRIFYING_BIRDS]
+        if not petrifiers or any(
+                (d <= 6 and has_ranged_attack(mon.mname))
+                or (d <= 2 and a.global_logic.dive._ignores_elbereth(mon)) for d, mon in threats):
+            yield False
+        # mhitu.c:1241-1265 starts stoning on the cockatrice's own touch.
+        # A wielded weapon only addresses contact with its passive attack.
+        lizard = MON.id_from_name('lizard')
+        if (any(i.is_corpse() and i.monster_id == lizard for i in a.inventory.items.all_items)
+                or permitted_ranged_set(a, use_reserved_ammunition=True)[1] is not None):
+            yield False
+        if (a.inventory.engraving_below_me or '').lower() == 'elbereth':
+            if a._hurt_recently(2):
+                yield False
+            yield True
+            a.search(strategic_owned=True)
+            return
+        pos = tuple(here(a))
+        if (pos in self.cockatrice_ward_sites or any(d <= 1 for d, _ in threats)
+                or not a.can_engrave() or a.elbereth_blocked()):
+            yield False
+        yield True
+        self.cockatrice_ward_sites.add(pos)
+        a.engrave('Elbereth', retry=False)
+        self.journal(dict(event='sokoban_cockatrice_ward', here=here(a), turn=int(a.blstats.time),
+                          ward=a.inventory.engraving_below_me))
 
     @Strategy.wrap
     def while_hallucinating(self):

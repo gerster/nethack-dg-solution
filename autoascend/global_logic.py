@@ -938,6 +938,16 @@ class GlobalLogic:
                 self.agent.exploration.explore1(None).run()
 
         while 1:
+            resurveying = getattr(self, '_soko_resurveying', None)
+            if resurveying == self.agent.current_level().key():
+                if self._soko_resurvey_boulders():
+                    continue
+                self._soko_resurveying = None
+                if not getattr(self, '_soko_hallu_boulder_checks', None):
+                    # The observed board may no longer fit the table's
+                    # stage. Plan all remaining holes before another push.
+                    self.__dict__.setdefault('_soko_recover_mode', set()).add(resurveying)
+                    self.agent.log('SOKO resurvey complete: switching to the whole-board solver')
             squeeze_exit = self._soko_squeeze_exit()
             if squeeze_exit is not None:
                 self._soko_leave_squeezed_boulder(squeeze_exit)
@@ -3426,6 +3436,13 @@ class GlobalLogic:
         hidden[agent.blstats.y, agent.blstats.x] = True
         memo = self.__dict__.setdefault('_soko_known_b', {})
         known = memo.get(key)
+        if (jf_config.SOKO_RESURVEY_AFTER_HALLUCINATION and key == (Level.SOKOBAN, 1)
+                and agent.character.prop.hallu and known is not None):
+            # display.h:316-327 and display.c:241-268 store randomized
+            # object glyphs in NetHack's map memory while hallucinating.
+            pending = self.__dict__.setdefault('_soko_hallu_boulder_checks', set())
+            pending.update((int(y), int(x)) for y, x in zip(*known.nonzero()))
+            return known
         known = b.copy() if known is None else np.where(hidden, known, b)
         here = (int(agent.blstats.y), int(agent.blstats.x))
         underfoot = jf_config.SOKO_KEEP_OBSERVED_PIT and getattr(
@@ -3435,6 +3452,40 @@ class GlobalLogic:
             self._soko_squeeze_underfoot = None
         memo[key] = known
         return known
+
+    def _soko_resurvey_boulders(self):
+        """Walk to a view of a formerly seen boulder before trusting its absence."""
+        a = self.agent
+        lv = a.current_level()
+        pending = getattr(self, '_soko_hallu_boulder_checks', None)
+        if (not pending or lv.key() != (Level.SOKOBAN, 1) or a.blstats.prop_mask
+                or utils.any_in(a.glyphs, G.SWALLOW)):
+            return False
+        observed = self.soko_boulders()
+        pos = (int(a.blstats.y), int(a.blstats.x))
+        rediscovered = {p for p in pending if observed[p]}
+        if rediscovered and getattr(self, '_soko_resurveying', None) == lv.key():
+            a.log(f'SOKO boulders seen again after hallucination: {sorted(rediscovered)}')
+        # A cardinal neighbour can see the adjacent lit floor on this map.
+        pending.difference_update(rediscovered)
+        pending.difference_update(p for p in tuple(pending) if (
+            abs(pos[0] - p[0]) + abs(pos[1] - p[1]) == 1 and a.glyphs[p] in G.FLOOR))
+        walking = a.walking_bfs()
+        stances = []
+        for target in pending:
+            for p in a.neighbors(*target, shuffle=False):
+                if (abs(p[0] - target[0]) + abs(p[1] - target[1]) == 1
+                        and walking[p] > 0 and p not in pending and lv.objects[p] not in G.TRAPS):
+                    stances.append((int(walking[p]), p, target))
+        for _, stance, target in sorted(stances):
+            path = a.path(*pos, *stance, walk_only=True)
+            if not pending.isdisjoint(path[1:]) or any(lv.objects[p] in G.TRAPS for p in path[1:]):
+                continue
+            a.log(f'SOKO resurvey after hallucination: {pos} -> {path[1]} to see {target}')
+            self._soko_resurveying = lv.key()
+            a.move(*path[1])
+            return True
+        return False
 
     # ---- BotHack's Sokoban solver (krajj7/BotHack src/bothack/sokoban.clj soko-move, GPL-2), ported ----
     _BH_PLUG = re.compile(r'The boulder triggers and plugs|You no longer feel the boulder|The boulder fills a pit|'
@@ -3889,6 +3940,9 @@ class GlobalLogic:
                 agent.log(f'SOKO RECOVER canonical board: ignoring covered hole memory {sorted(overlap)}')
         if not holes0 and exit_to is None:
             return None
+        if (jf_config.SOKO_RESURVEY_AFTER_HALLUCINATION and exit_to is None and len(B0) < len(holes0)
+                and getattr(self, '_soko_hallu_boulder_checks', None) and self._soko_resurvey_boulders()):
+            return False
         stairs = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP | G.STAIR_DOWN).nonzero()))
         fail_key = (lv.key(), B0, holes0, (int(agent.blstats.y), int(agent.blstats.x)))
         # (bug fix 2026-09-29) follow a found plan push by push instead of re-searching before every push (a 25-push plan
