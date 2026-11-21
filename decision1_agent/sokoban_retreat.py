@@ -1,6 +1,10 @@
 """Keep a wounded Sokoban retreat bound to its refuge across turns."""
 from dataclasses import dataclass
 
+from nle import nethack as nh
+
+from autoascend import jf_config, utils
+from autoascend.command_protocol import at_command_boundary
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.dive_logic import ELBERETH_REST_BELOW
 from autoascend.exceptions import RouteUnavailable
@@ -156,6 +160,50 @@ class SokobanRetreat:
         self.journal = journal
         self.refuge = None
         self.last_started_turn = None
+        self.hallucination_target = None
+        self.last_hallucination_step = None
+
+    @Strategy.wrap
+    def while_hallucinating(self):
+        a = self.agent
+        b, level = a.blstats, a.current_level()
+        # hack.c:1444-1454 randomizes directions from stun or confusion.
+        # Hallucination alone leaves movement and remembered stairs usable.
+        if (not jf_config.SOKO_HALLUCINATION_RETREAT or level.key() != (Level.SOKOBAN, 1)
+                or int(b.prop_mask) != nh.BL_MASK_HALLU):
+            self.hallucination_target = None
+            yield False
+        if (a.in_atom_operation or not at_command_boundary(a) or a.in_pit()
+                or utils.any_in(a.glyphs, G.SWALLOW) or b.hunger_state >= Hunger.WEAK):
+            yield False
+        boundary = (int(b.time), int(b.y), int(b.x))
+        if boundary == self.last_hallucination_step:
+            yield False
+        target = self.hallucination_target
+        if target is None and b.hitpoints >= 0.55 * b.max_hitpoints:
+            yield False
+        walking = a.walking_bfs()
+        if target is None:
+            targets = [p for p, destination in level.get_stairs(all=True).items()
+                       if destination is not None and tuple(destination[0]) == (Level.SOKOBAN, 2)
+                       and level.objects[p] in G.STAIR_DOWN and walking[p] >= 0]
+            target = min(targets, key=lambda p: (walking[p], p), default=None)
+        if target is None or walking[target] < 0:
+            yield False
+        yield True
+        self.hallucination_target = target
+        self.last_hallucination_step = boundary
+        before = here(a)
+        if walking[target] == 0:
+            # do.c:942-1052 still owns stair admission and descent.
+            a.move('>', allow_stair_refusal=True)
+        else:
+            try:
+                a.go_to(*target, max_steps=1, replan_on_blocker=True)
+            except RouteUnavailable:
+                return
+        self.journal(dict(event='sokoban_hallucination_retreat', before=before, after=here(a),
+                          target=list(map(int, target)), turn=int(a.blstats.time)))
 
     def _finish(self, reason):
         a = self.agent

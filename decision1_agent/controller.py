@@ -265,8 +265,10 @@ class PurposeController:
 
     @staticmethod
     def _fight_handoff_reason(before, after):
-        position, blind, ward, hunger_review = before
-        current, now_blind, now_ward, now_hunger_review = after
+        position, blind, ward, hunger_review, stoning = before
+        current, now_blind, now_ward, now_hunger_review, now_stoning = after
+        if now_stoning and not stoning:
+            return 'new_stoning'
         if now_blind and not blind:
             return 'new_blindness'
         if position == current and ward and not now_ward:
@@ -314,8 +316,11 @@ class PurposeController:
             hunger_review = (a.blstats.hunger_state >= Hunger.WEAK and stall is not None
                              and a.blstats.time - max(fight_started, stall[0]) >= jf_config.FIGHT_STALL_MOVES
                              and not a._hurt_recently(3))
+            # mhitu.c:1252-1265 and timeout.c:101-128. The first public
+            # stoning boundary may leave only a few turns to use a cure.
+            stoning = bool(int(a.blstats.prop_mask) & nh.BL_MASK_STONE)
             return (here(a), bool(a.character.prop.blind),
-                    (a.inventory.engraving_below_me or '').lower() == 'elbereth', hunger_review)
+                    (a.inventory.engraving_below_me or '').lower() == 'elbereth', hunger_review, stoning)
 
         previous = observation()
         reason = None
@@ -765,6 +770,7 @@ class PurposeController:
         a, gl = self.agent, self.agent.global_logic
         eye_blocker = a.feye_blocker(allow_boxed_escape=True)
         theft_avoidance = avoid_nymph_contact(a)
+        hallucination_retreat = self._sokoban_retreat.while_hallucinating()
         # Give the existing approach hold its first action. The retreat can
         # then start on a fresh observation and retain ownership on its own.
         retreat = self._sokoban_retreat.strategy(lambda: self._last_puzzle_threat_yield is not None
@@ -774,6 +780,7 @@ class PurposeController:
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
+                                       self._native(hallucination_retreat, 'sokoban_hallucination_retreat'),
                                        self._native(theft_avoidance, 'avoid_nymph_contact'),
                                        self._native(self._zoo_prize_refuge(), 'sokoban_zoo_prize_refuge'),
                                        self._native(self._door_refuge.strategy(), 'defensive_door_refuge'),
@@ -803,6 +810,7 @@ class PurposeController:
             ('sokoban_zoo_prize_refuge', self._zoo_prize_refuge()),
             ('defensive_door_refuge', self._door_refuge.strategy()),
             ('sokoban_retreat', retreat),
+            ('sokoban_hallucination_retreat', hallucination_retreat),
             ('retreat_and_heal', gl.dive.elbereth_rest().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('retreat_upstairs', gl.dive.retreat_upstairs().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('sokoban_top_retreat', gl.soko_top_retreat()),

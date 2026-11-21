@@ -1028,6 +1028,7 @@ DECISION1_FOOD_RESERVE = False  # collect one admitted underfoot meal before con
 DECISION1_SEARCH_ON_RELOCATION = False  # search once the recovery route reaches its chosen stance
 DECISION1_RETAIN_MINES_EXIT = False  # keep a safe recovery exit and continue on the main dungeon floor
 SOKO_KEEP_NYMPH_RETREAT = False  # take one more separating or sideways step after the thief leaves view
+SOKO_HALLUCINATION_RETREAT = False  # take the known stairs down if wounded and hallucinating on the top floor
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
