@@ -489,6 +489,11 @@ class Agent:
                           if getattr(self.env, 'native_interface_enabled', False) else None)
         command_input = (native_request['kind'] == 'command' if native_request is not None
                          else self._observation is not None and not any(self._observation['misc']))
+        if (jf_config.DECISION1_FAST_WARD_EXIT and command_input and not self.in_atom_operation
+                and isinstance(action, A.CompassDirection) and hasattr(self, 'blstats')):
+            from .movement_admission import hold_fast_ward_exit
+            if hold_fast_ward_exit(self, action.name):
+                action = A.Command.SEARCH
         if action in (A.Command.FIGHT, A.Command.KICK) and command_input:
             self._eye_attack_command = True
         elif getattr(self, '_eye_attack_command', False):
@@ -3098,8 +3103,8 @@ class Agent:
             sent_direction = self.direction(dir)
             if sent_direction is False and self.current_level().key() == lv.key() and (
                     self.blstats.y, self.blstats.x) == (from_y, from_x):
-                # The guard deliberately searched to avoid a random attack on
-                # a peaceful monster (hack.c:1443-1454, uhitm.c:212-226).
+                # A direction guard can use the turn without moving. Replan
+                # from the actual square and fresh observation.
                 self.log('MOVE guarded search: re-plan from current square')
                 return False
 

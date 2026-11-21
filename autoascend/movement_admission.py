@@ -1,8 +1,4 @@
-"""Read-only existing native movement vetoes, shared with intent admission.
-
-RETREAT_REST is a bot recovery policy, not an engine rule or new threshold.
-Only public HP, observed retreat history and known stair destinations are used.
-"""
+"""Movement admission from public observations and observed action history."""
 from . import jf_config
 
 
@@ -27,6 +23,54 @@ def retreat_rest_blocks(agent,direction,y,x):
         agent.blstats.hitpoints<.95*agent.blstats.max_hitpoints and not agent.hostile_near(3) and
         (agent.current_level().stair_destination.get((y,x)) or (None,))[0]==
         getattr(agent,'_last_retreat_lv',None))
+
+
+def hold_fast_ward_exit(agent, direction):
+    """Use one protected search when a requested step exposes the hero to fast melee."""
+    from .combat.monster_utils import has_active_attack
+    from .glyph import Hunger
+    from .level import Level
+    from escalation import has_ranged_attack
+
+    bl, dive = agent.blstats, agent.global_logic.dive
+    if (bl.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES, Level.SOKOBAN)
+            or (bl.dungeon_number != Level.SOKOBAN and bl.depth > 7)
+            or bl.prop_mask or bl.carrying_capacity or agent.character.prop.polymorph
+            or bl.hunger_state >= Hunger.WEAK or dive.shot_recently() or agent._hurt_recently(1)
+            or (agent.inventory.engraving_below_me or '').lower() != 'elbereth'):
+        return False
+    position = int(bl.y), int(bl.x)
+    target = position[0] + int('S' in direction) - int('N' in direction), \
+        position[1] + int('E' in direction) - int('W' in direction)
+    site = (*agent.current_level().key(), *position)
+    now = int(bl.time)
+    previous = getattr(agent, '_fast_ward_hold', None)
+    same_hold = previous is not None and previous[0] == site and now - previous[1] <= 12
+    used, last_danger = previous[2:] if same_hold else (0, -1)
+    if used >= 12:
+        agent._fast_ward_hold = site, now, used, last_danger
+        return False
+    threats = [(int(y), int(x), mon) for _, y, x, mon, _ in agent.get_visible_monsters()
+               if has_active_attack(mon)]
+    # onscary() only protects the occupied square (monmove.c:164-181).
+    # mon.c:639-672 rounds monster speed into actions of 12 movement each.
+    # Include the case where a mon moves on all its actions and ends
+    # adjacent. That leaves the hero without the ward on the next command
+    # even when the first step did not draw an attack (monmove.c:603-649).
+    if any((max(abs(y - position[0]), abs(x - position[1])) <= 2 and dive._ignores_elbereth(mon))
+           or (max(abs(y - position[0]), abs(x - position[1])) <= 6 and has_ranged_attack(mon.mname))
+           for y, x, mon in threats):
+        return False
+    danger = [mon.mname for y, x, mon in threats if mon.mmove > 12
+              and getattr(mon, 'mlevel', 0) >= 3
+              and max(abs(y - target[0]), abs(x - target[1])) <= 1 + (mon.mmove + 11) // 12]
+    # A brief loss of sight does not clear the previous approach. Let the
+    # ward cover two further observation turns before leaving the corner.
+    if not danger and (not same_hold or now - last_danger > 2):
+        return False
+    agent._fast_ward_hold = site, now, used + 1, now if danger else last_danger
+    agent.log(f'WARD exit held: {position} -> {target}, danger={danger}, search={used + 1}/12')
+    return True
 
 
 def public_involuntary_displacement(before, after, command_boundary):
