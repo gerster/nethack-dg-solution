@@ -1004,6 +1004,7 @@ DECISION1_HUNGRY_FLOOR_MEAL = False  # bounded early meal experiment in the purp
 DECISION1_FIRST_PROJECTILE = False  # collect a first usable spare projectile underfoot before Sokoban
 DECISION1_DISTANT_NYMPH_EXPLORE = False  # continue a repeated frontier walk past distant, unaligned nymphs
 DECISION1_BOXED_EYE_WARD = False  # try a dust ward when a lone eye seals the passage and ammunition is gone
+SOKO_RECHECK_PETRIFYING_STANCE = False  # revisit an adjacent view of a corpse-blocked table stance
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

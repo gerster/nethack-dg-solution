@@ -4239,6 +4239,39 @@ class GlobalLogic:
         self.agent.log(f'SOKO PRIZE owner {status} target={owner.target}')
         return status
 
+    def _soko_recheck_petrifying_stance(self, stance, approach_via):
+        """Refresh a blocked stance from walking distance of the corpse."""
+        a = self.agent
+        level = a.current_level()
+        b = a.blstats
+        if (level.petrify_until[stance] <= b.time or a.inventory.items.gloves is not None
+                or b.prop_mask or not level.walkable[stance]):
+            return False
+        here = int(b.y), int(b.x)
+        neighbors = a.neighbors(*stance, shuffle=False, diagonal=False)
+        if here in neighbors:
+            # display.c:759-827 refreshes physically seen tiles. An ordinary
+            # adjacent view of bare floor is stronger than a remembered corpse.
+            # An object can still cover a corpse and never clears this warning.
+            if a.glyphs[stance] in G.FLOOR:
+                level.petrify_until[stance] = 0
+                a.log(f'SOKO stance {stance}: adjacent view confirms bare floor')
+            return False
+        dis = a.walking_bfs()
+        candidates = [position for position in neighbors if dis[position] >= 0]
+        if not candidates:
+            return False
+        target = min(candidates, key=lambda position: dis[position])
+        start = a.step_count
+        try:
+            a.go_to(*target, step_via=approach_via, replan_on_blocker=True)
+        except (AgentPanic, AssertionError):
+            pass
+        if a.step_count == start:
+            return False
+        a.log(f'SOKO stance {stance}: walked toward a fresh view from {target}')
+        return True
+
     def _soko_bothack_step(self, *, approach_via=None):
         """(ours) JF_SOKO_BOTHACK: one action of BotHack's Sokoban solver. Its solutions are keyed by the number of
         boulders left: a list of straight player walks (src -> dest) that each push one boulder ahead. A walk is
@@ -4541,6 +4574,9 @@ class GlobalLogic:
                           f'({"gone" if not present else "80 turns"})')
                 self._bh_side_fight = None
             if me != (ax, ay):
+                if (jf_config.SOKO_RECHECK_PETRIFYING_STANCE
+                        and self._soko_recheck_petrifying_stance((ay - 1, ax), approach_via)):
+                    return False
                 try:
                     agent.go_to(ay - 1, ax, step_via=approach_via)
                 except (AgentPanic, AssertionError):
