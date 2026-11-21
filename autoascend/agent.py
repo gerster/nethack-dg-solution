@@ -2462,6 +2462,7 @@ class Agent:
                       A.CompassDirection.NE: (-1, 1), A.CompassDirection.NW: (-1, -1),
                       A.CompassDirection.SE: (1, 1), A.CompassDirection.SW: (1, -1)}
         if (getattr(self, '_farlook_cursor_active', False)
+                or getattr(self, '_travel_cursor_active', False)
                 or action not in directions or getattr(self, 'blstats', None) is None):
             return None
         obs = getattr(self, '_observation', None)
@@ -2481,6 +2482,7 @@ class Agent:
     def _disoriented_move_reason(self, action):
         """A requested safe direction can still attack a different adjacent tile."""
         if (not jf_config.DISORIENTED_PEACEFUL_GUARD or not isinstance(action, A.CompassDirection)
+                or getattr(self, '_travel_cursor_active', False)
                 or getattr(self, 'blstats', None) is None or self.last_observation is None
                 or any(w in (self.single_message or '') + ' '.join(self.single_popup or [])
                        for w in ('direction', 'Where do you want', 'Pick ', 'instructions', 'pick '))
@@ -4042,6 +4044,8 @@ class Agent:
         always closes the prompt: _fast_go_to's cursor assert left 'Where do you want to travel to?' open when it
         failed, every later key went into it ('Can't find dungeon feature', 'Unknown direction') and 5 dev45 games
         ended on the inactivity guard. True: we stand at (y, x)."""
+        if jf_config.SOKO_BOUND_TRAVEL_CURSOR:
+            return self._soko_travel_bound(y, x)
         top = lambda: bytes(self.last_observation['tty_chars'][0]).decode('latin1')
         with self.atom_operation():
             self.step(A.Command.TRAVEL)
@@ -4064,6 +4068,51 @@ class Agent:
                     self.direction('.')
             finally:
                 if not ok or 'travel to' in top():
+                    self.step(A.Command.ESC)
+        return (self.blstats.y, self.blstats.x) == (y, x)
+
+    def _soko_travel_bound(self, y, x):
+        """Move the travel cursor only while its native key request still owns input."""
+        from .command_protocol import at_command_boundary
+
+        if not getattr(self.env, 'native_interface_enabled', False) or not at_command_boundary(self):
+            return False
+
+        def awaiting_cursor():
+            return self.env.native_request()['kind'] == 'key'
+
+        with self.atom_operation():
+            self.step(A.Command.TRAVEL)
+            try:
+                top = bytes(self.last_observation['tty_chars'][0]).decode('latin1')
+                if 'travel to' not in top and 'travel to' not in self.message:
+                    return False
+                # cmd.c:5985-5994 opens getpos. do_name.c:952-978 can
+                # reject a key and close the mode before a later input.
+                for _ in range(120):
+                    if not awaiting_cursor():
+                        return False
+                    py, px = map(int, self.cursor_pos)
+                    if (py, px) == (y, x):
+                        # Native travel may attempt its first move before
+                        # allmain.c:414 checks the next running boundary.
+                        # Let the walking fallback keep the strict eye veto.
+                        if self.character.prop.blind or any(
+                                self._is_floating_eye_at(yy, xx)
+                                for yy, xx in self.neighbors(self.blstats.y, self.blstats.x, shuffle=False)):
+                            return False
+                        self.direction('.')
+                        break
+                    target = py + int(np.sign(y - py)), px + int(np.sign(x - px))
+                    self._travel_cursor_active = True
+                    try:
+                        self.direction(self.calc_direction(py, px, *target))
+                    finally:
+                        self._travel_cursor_active = False
+                    if self.cursor_pos != target:
+                        return False
+            finally:
+                if awaiting_cursor():
                     self.step(A.Command.ESC)
         return (self.blstats.y, self.blstats.x) == (y, x)
 

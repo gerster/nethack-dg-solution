@@ -1006,6 +1006,7 @@ DECISION1_DISTANT_NYMPH_EXPLORE = False  # continue a repeated frontier walk pas
 DECISION1_BOXED_EYE_WARD = False  # try a dust ward when a lone eye seals the passage and ammunition is gone
 SOKO_RECHECK_PETRIFYING_STANCE = False  # revisit an adjacent view of a corpse-blocked table stance
 SOKO_PINNED_SQUEEZE = False  # one reversible light-pack approach after a sustained blocked push
+SOKO_BOUND_TRAVEL_CURSOR = False  # stop Sokoban travel cursor input at the native command boundary
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
