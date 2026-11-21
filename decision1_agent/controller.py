@@ -12,7 +12,7 @@ from autoascend.command_protocol import at_command_boundary
 from autoascend.door_reach import fed_zoo_ready, zoo_entry_state
 from autoascend.exceptions import AgentPanic
 from autoascend.global_logic import Milestone
-from autoascend.glyph import G, MON, Hunger
+from autoascend.glyph import G, MON, SS, Hunger
 from autoascend.item.item import Item
 from autoascend.level import Level
 from autoascend.prize_approach import PrizeApproach
@@ -41,6 +41,7 @@ class PurposeController:
         self._puzzle_contact = (None, 0)
         self._zoo_corridor_aligned = False
         self._fed_zoo_contact_steps = set()
+        self._last_zoo_gate_hold = None
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
 
@@ -416,6 +417,67 @@ class PurposeController:
                           step=step, blocker=blocker, species=name))
         a.move(*step)
 
+    def _zoo_gate_danger(self):
+        a = self.agent
+        b = a.blstats
+        level = a.current_level()
+        gate = PrizeApproach.ENTRIES.get(getattr(a.global_logic, '_bh_tags', {}).get(level.key()))
+        if (not jf_config.SOKO_ZOO_GATE_HOLD or level.key() != (Level.SOKOBAN, 1)
+                or gate is None or b.x != gate[1] + 1 or abs(b.y - gate[0]) > 1
+                or not at_command_boundary(a) or b.prop_mask
+                or b.hitpoints * 4 < b.max_hitpoints * 3 or b.hunger_state >= Hunger.WEAK
+                or getattr(level, 'soko_holes', ())
+                or level.objects[gate] not in G.DOOR_OPENED | {SS.S_ndoor}):
+            return None
+        threats = []
+        for y in range(gate[0] - 2, gate[0] + 3):
+            for x in range(gate[1] - 2, gate[1] + 1):
+                glyph = int(a.glyphs[y, x])
+                if (not MON.is_monster(glyph) or nh.glyph_is_pet(glyph)
+                        or a.monster_tracker.peaceful_monster_mask[y, x]):
+                    continue
+                monster = MON.permonst(glyph)
+                # mon.c:642-672 and monst.c:120-125,701-706. A fast
+                # monster can close another square on the entry turn.
+                reach = 2 if monster.mmove > NORMAL_SPEED else 1
+                if has_active_attack(monster) and max(abs(y - gate[0]), abs(x - gate[1])) <= reach:
+                    threats.append((y, x, monster.mname))
+        # monst.c:522-528. The attack-and-engulf combination makes allowing
+        # two contacts at the door different from an ordinary orc queue.
+        if len(threats) >= 2 and any(name == 'ochre jelly' for _, _, name in threats):
+            if any(threat['position'][1] > gate[1] for threat in self._nearby_puzzle_threats()):
+                return None
+            blocker = next((name for y, x, name in threats if (y, x) == gate), None)
+            if blocker in ('soldier ant', 'leocrotta', 'Uruk-hai', 'Mordor orc', 'ogre', 'wolf',
+                           'large dog', 'garter snake'):
+                return gate, threats, blocker
+            # Give an empty doorway one action for monsters to approach.
+            # Combat or retreat owns a live contact we cannot attack here.
+            if (not MON.is_monster(int(a.glyphs[gate])) and not a._hurt_recently(2)
+                    and self._last_zoo_gate_hold != (tuple(here(a)), tuple(threats))):
+                return gate, threats, None
+        return None
+
+    @Strategy.wrap
+    def _hold_zoo_gate(self):
+        danger = self._zoo_gate_danger()
+        if danger is None:
+            yield False
+        yield True
+        a = self.agent
+        gate, threats, blocker = danger
+        signature = (tuple(here(a)), tuple(threats))
+        if signature != self._last_zoo_gate_hold:
+            self._last_zoo_gate_hold = signature
+            self.journal(dict(event='native_zoo_gate_hold', turn=int(a.blstats.time), here=here(a),
+                              threats=threats, blocker=blocker, hp=int(a.blstats.hitpoints)))
+        # hack.c:1588-1629 resolves a confirmed monster attack before
+        # movement. Never spend the attack step on an empty opening.
+        if blocker is not None:
+            a.melee_attack(*gate)
+        else:
+            a.search(strategic_owned=True)
+
     @Strategy.wrap
     def _puzzle(self):
         a, gl = self.agent, self.agent.global_logic
@@ -459,6 +521,8 @@ class PurposeController:
             weak = weak or last_hunger < Hunger.WEAK <= hunger
             last_hunger = hunger
             if damage is not None or weak:
+                return True
+            if jf_config.SOKO_ZOO_GATE_HOLD and self._zoo_gate_danger() is not None:
                 return True
             turn = int(a.blstats.time)
             prayer_due = getattr(gl, '_soko_squeeze_prayer_due', None)
@@ -531,6 +595,7 @@ class PurposeController:
         # Let the existing ranged escape recheck admission inside that fight.
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(theft_avoidance, 'avoid_nymph_contact'),
+                                       self._native(self._hold_zoo_gate(), 'sokoban_zoo_gate_hold'),
                                        self._native(self._close_fed_zoo_contact(), 'fed_zoo_corridor_contact')],
                                    continue_after_preemption=False)
         skills = [
@@ -569,6 +634,7 @@ class PurposeController:
             ('avoid_nymph_contact', theft_avoidance),
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
             ('align_zoo_corridor', self._align_zoo_corridor()),
+            ('sokoban_zoo_gate_hold', self._hold_zoo_gate()),
             ('fed_zoo_corridor_contact', self._close_fed_zoo_contact()),
             ('fight', self._fight_with_handoffs(fight)),
             ('hungry_floor_meal', self._hungry_floor_meal().condition(lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL)),

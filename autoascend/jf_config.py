@@ -1020,6 +1020,7 @@ SOKO_TRACK_SQUEEZE_LUCK = False  # remember native guilt when an ordinary push s
 SOKO_FED_MAIL_SQUEEZE = False  # one remaining hole permits a fed armed clearance with temporary body-armor removal
 SOKO_FED_ZOO_READY = False  # use the remaining food window to approach the zoo while healthy and armored
 SOKO_FED_ZOO_CONTACT = False  # close a repeatedly yielded slow-orc contact in the solved zoo corridor
+SOKO_ZOO_GATE_HOLD = False  # fight the visible gate occupant from outside when entering would expose multiple threats
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
