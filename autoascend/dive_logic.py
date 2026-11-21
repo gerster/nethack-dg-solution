@@ -2798,7 +2798,7 @@ class DiveLogic:
         return None
 
     @Strategy.wrap
-    def retreat_upstairs(self):
+    def retreat_upstairs(self, *, armed_pursuit=False):
         """Low or fast-falling HP (or a crowded arrival): take the up stairs if they are close."""
         agent = self.agent
         bl = agent.blstats
@@ -2822,13 +2822,15 @@ class DiveLogic:
         escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and bl.time < getattr(agent, '_escape_until', 0) and \
             any(m[3].mname in getattr(agent, '_escape_threats', ()) for m in self._near_hostiles(radius=3))
         in_trouble = in_trouble or escape
-        pending = getattr(self, '_retreat_commit', None) if jf_config.RETREAT_COMMIT else None
+        commitment = '_armed_retreat_commit' if armed_pursuit else '_retreat_commit'
+        pending = getattr(self, commitment, None) if armed_pursuit or jf_config.RETREAT_COMMIT else None
         if pending is not None:
             key, target, until = pending
             if key != agent.current_level().key() or bl.time > until or \
-                    bl.hitpoints >= rb * bl.max_hitpoints or \
+                    (not armed_pursuit and bl.hitpoints >= rb * bl.max_hitpoints) or \
                     agent.current_level().objects[target] not in G.STAIR_UP:
-                self._retreat_commit = pending = None
+                setattr(self, commitment, None)
+                pending = None
         if crowd is None and pending is None:
             # Preserve short-circuit evaluation and native behavior; expose why a
             # recently active retreat releases ownership before reaching stairs.
@@ -2851,10 +2853,10 @@ class DiveLogic:
         level = agent.current_level()
         if level.dungeon_number == Level.SOKOBAN or bl.depth <= 1:
             yield False
-        dis = agent.bfs()
+        dis = agent.walking_bfs() if armed_pursuit else agent.bfs()
         # fleeing across the level from a faster monster only hands it free hits: on fast HP loss
         # (without low HP) take the stairs only if they are a step or two away
-        reach = RETREAT_MAX_DISTANCE if (crowd is not None or escape or
+        reach = RETREAT_MAX_DISTANCE if (armed_pursuit or crowd is not None or escape or
                                          bl.hitpoints < RETREAT_BELOW * bl.max_hitpoints) else 2
         if ARRIVAL_FIX and crowd is not None and bl.hitpoints >= RETREAT_BELOW * bl.max_hitpoints:
             # a crowd retreat only from (or next to) the '<' we came down: walking back to it through the
@@ -2871,15 +2873,15 @@ class DiveLogic:
             if 0 <= dis[pending[1]] <= RETREAT_MAX_DISTANCE:
                 ups = [pending[1]]
             else:
-                self._retreat_commit = None
+                setattr(self, commitment, None)
                 yield False
         if not ups:
             yield False
         yield True
         y, x = min(ups, key=lambda p: dis[p])
-        if jf_config.RETREAT_COMMIT and bl.hitpoints < rb * bl.max_hitpoints:
+        if armed_pursuit or (jf_config.RETREAT_COMMIT and bl.hitpoints < rb * bl.max_hitpoints):
             until = pending[2] if pending is not None else bl.time + 2 * int(dis[y, x]) + 4
-            self._retreat_commit = (level.key(), (y, x), until)
+            setattr(self, commitment, (level.key(), (y, x), until))
             agent.log(f'RETREAT committed: target={(int(y), int(x))} distance={int(dis[y,x])} until={until}')
         agent.log(f'RETREAT upstairs at hp {bl.hitpoints}/{bl.max_hitpoints}' + (' (post-prayer escape)' if escape else ''))
         agent._last_retreat_t = bl.time
@@ -2890,15 +2892,15 @@ class DiveLogic:
         start = (bl.y, bl.x, level.key())
         try:
             if (bl.y, bl.x) != (y, x):
-                agent.go_to(y, x, max_steps=1)
+                agent.go_to(y, x, max_steps=1, replan_on_blocker=armed_pursuit)
             if (agent.blstats.y, agent.blstats.x) == (y, x):
                 agent.move('<')
         finally:
             if (agent.blstats.y, agent.blstats.x, agent.current_level().key()) == start:
                 self._retreat_blocked_until = agent.blstats.time + 15
-                self._retreat_commit = None
+                setattr(self, commitment, None)
             elif agent.current_level().key() != start[2]:
-                self._retreat_commit = None
+                setattr(self, commitment, None)
 
     # ---------------------------------------------------------------- mines
 

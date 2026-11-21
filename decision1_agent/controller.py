@@ -837,11 +837,53 @@ class PurposeController:
                           step=step, target=target, hp=int(b.hitpoints)))
         a.move(*step)
 
+    @Strategy.wrap
+    def _armed_were_retreat(self):
+        a = self.agent
+        b, dive = a.blstats, a.global_logic.dive
+        if (not jf_config.DECISION1_ARMED_WERE_RETREAT or b.depth > 6 or b.depth <= 1
+                or b.dungeon_number != Level.DUNGEONS_OF_DOOM or b.prop_mask or b.carrying_capacity
+                or a.character.prop.polymorph or a.in_atom_operation or not at_command_boundary(a)):
+            yield False
+        level = a.current_level()
+        pending = getattr(dive, '_armed_retreat_commit', None)
+        pursuing = pending is not None and pending[0] == level.key() and b.time <= pending[2]
+        if not pursuing and (b.hitpoints * 2 > b.max_hitpoints or not a._hurt_recently(1)):
+            yield False
+        hostiles = [m for m in a.get_visible_monsters()
+                    if distance((b.y, b.x), m[1:3]) <= 2 and has_active_attack(m[3])]
+        # monst.c:2121-2140, mhitu.c:991-1006. The human forms use the
+        # observed weapon in addition to their innate damage. Their flags
+        # lack M2_STALK, so mondata.c:930-945 leaves them on this level.
+        if any(mon.mname not in ('wererat', 'werejackal', 'werewolf') or mon.mmove > NORMAL_SPEED
+               for _, _, _, mon, _ in hostiles) or len(hostiles) > 1:
+            dive._armed_retreat_commit = None
+            yield False
+        if not pursuing:
+            if not hostiles:
+                yield False
+            _, y, x, mon, _ = hostiles[0]
+            if (ord(mon.mlet) != MON.S_HUMAN or distance((b.y, b.x), (y, x)) != 1
+                    or f'The {mon.mname} swings ' not in (a.message or '')):
+                yield False
+        retreat = dive.retreat_upstairs(armed_pursuit=True)
+        if not retreat.check_condition():
+            yield False
+        yield True
+        if not pursuing:
+            self.journal(dict(event='armed_were_retreat_started', here=here(a), turn=int(b.time),
+                              hp=int(b.hitpoints), threat=mon.mname, message=a.message))
+        retreat.run()
+        if a.current_level().key() != level.key():
+            self.journal(dict(event='armed_were_retreat_escaped', here=here(a),
+                              turn=int(a.blstats.time), hp=int(a.blstats.hitpoints)))
+
     def strategy(self):
         """Explicit priorities from the native survival substrate, not its tour."""
         a, gl = self.agent, self.agent.global_logic
         eye_blocker = a.feye_blocker(allow_boxed_escape=True)
         theft_avoidance = avoid_nymph_contact(a)
+        armed_were_retreat = self._armed_were_retreat()
         clear_zoo_nymph = self._clear_zoo_nymph()
         hallucination_retreat = self._sokoban_retreat.while_hallucinating()
         cockatrice_ward = self._sokoban_retreat.ward_against_cockatrice()
@@ -855,6 +897,7 @@ class PurposeController:
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
+                                       self._native(armed_were_retreat, 'armed_were_retreat'),
                                        self._native(hallucination_retreat, 'sokoban_hallucination_retreat'),
                                        self._native(cockatrice_ward, 'sokoban_cockatrice_ward'),
                                        self._native(clear_zoo_nymph, 'clear_zoo_nymph'),
@@ -889,6 +932,7 @@ class PurposeController:
             ('defensive_door_refuge', self._door_refuge.strategy()),
             ('sokoban_retreat', retreat),
             ('sokoban_hallucination_retreat', hallucination_retreat),
+            ('armed_were_retreat', armed_were_retreat),
             ('retreat_and_heal', gl.dive.elbereth_rest().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('retreat_upstairs', gl.dive.retreat_upstairs().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('sokoban_top_retreat', gl.soko_top_retreat()),
