@@ -822,6 +822,9 @@ class Agent:
             from .ranged_knowledge import observe as observe_zaps
             observe_zaps(self, observation)
         done = self.update_message_and_popup(observation)
+        shield_recovery = getattr(self, '_stolen_shield_recovery', None)
+        if shield_recovery is not None:
+            shield_recovery.observe(observation)
         from .soko_prize import observe
         observe(self, observation)
         # (port 2026-09-29) pray.c dosacrifice(): 'You have a feeling of reconciliation' = the prayer timeout just hit 0

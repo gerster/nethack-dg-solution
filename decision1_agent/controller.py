@@ -25,7 +25,7 @@ from .door_refuge import DoorRefuge
 from .loot import digest, here, public_binding
 from .purpose import Phase, Purpose
 from .sokoban_retreat import BlockedPushRefuge, NORMAL_SPEED, SokobanRetreat, melee_reach
-from .theft import NYMPHS, avoid_nymph_contact, distance
+from .theft import NYMPHS, StolenShieldRecovery, avoid_nymph_contact, distance
 from .world import PurposeWorld
 
 
@@ -52,6 +52,8 @@ class PurposeController:
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
         self._door_refuge = DoorRefuge(agent, journal)
+        if jf_config.SOKO_RECOVER_STOLEN_SHIELD:
+            agent._stolen_shield_recovery = StolenShieldRecovery(agent, journal)
 
     def _active(self):
         value = self.owner.book.public()['purpose']
@@ -735,6 +737,12 @@ class PurposeController:
 
     @Strategy.wrap
     def _restore_armor(self):
+        recovery = getattr(self.agent, '_stolen_shield_recovery', None)
+        if recovery is not None and recovery.strategy().check_condition():
+            yield True
+            self.route_review = None
+            recovery.strategy().run()
+            return
         if not self.world.equipment.restoration_candidates():
             yield False
         yield True

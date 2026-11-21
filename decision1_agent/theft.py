@@ -1,11 +1,17 @@
-"""Keep visible item thieves outside contact range when a safe step exists."""
+"""Avoid item thieves and recover the shield after a confirmed theft."""
+from dataclasses import dataclass
+import re
+
 from nle import nethack as nh
 
 from autoascend import jf_config
 from autoascend.command_protocol import at_command_boundary
 from autoascend.combat.fight_heur import permitted_ranged_set, ranged_priority
 from autoascend.exceptions import RouteUnavailable
-from autoascend.glyph import G
+from autoascend.floor_access import floor_access_blocker
+from autoascend.glyph import G, MON
+from autoascend.item import Item
+from autoascend.item.references import ItemReference
 from autoascend.level import Level
 from autoascend.strategy import Strategy
 from escalation import has_ranged_attack
@@ -13,6 +19,108 @@ from escalation import has_ranged_attack
 
 # NetHack 3.6.7 monst.c:594-608 (AD_SITM/AD_SEDU), mhitu.c:1336-1377.
 NYMPHS = frozenset(('wood nymph', 'water nymph', 'mountain nymph'))
+_SHIELD_CHARM = re.compile(r'The ((?:wood|water|mountain) nymph) charms you\.  You gladly hand over your shield\.')
+_THEFT = re.compile(r'(?:She|The (?:wood|water|mountain) nymph) stole ([^.]+)\.')
+_NYMPH_KILL = re.compile(r'You kill the ((?:wood|water|mountain) nymph)!')
+
+
+@dataclass
+class ShieldTheft:
+    level: tuple
+    species: str
+    turn: int
+    shield: ItemReference
+    stolen: bool = False
+    pile: tuple | None = None
+
+
+class StolenShieldRecovery:
+    def __init__(self, agent, journal):
+        self.agent = agent
+        self.journal = journal
+        self.job = None
+
+    def observe(self, observation):
+        b = observation['blstats']
+        level = int(b[nh.NLE_BL_DNUM]), int(b[nh.NLE_BL_DLEVEL])
+        if level[0] != Level.SOKOBAN:
+            return
+        a = self.agent
+        turn = int(b[nh.NLE_BL_TIME])
+        message = bytes(observation['message']).split(b'\0', 1)[0].decode(errors='replace')
+        charm = _SHIELD_CHARM.search(message)
+        shield = a.inventory.items.off_hand
+        if charm and shield is not None and shield.status in (Item.UNCURSED, Item.BLESSED):
+            ref = ItemReference.capture(a.inventory.items.get_letter(shield), shield)
+            self.job = ShieldTheft(level, charm[1], turn, ref)
+        job = self.job
+        if job is None or job.level != level:
+            return
+        theft = _THEFT.search(message)
+        if not job.stolen and theft and turn - job.turn <= 3 and theft[1] == job.shield.text:
+            job.stolen = True
+        kill = _NYMPH_KILL.search(message)
+        attack = getattr(a, '_attack_ctx', None)
+        if not (job.stolen and job.pile is None and kill and kill[1] == job.species
+                and attack is not None and 0 <= turn - attack[0] <= 2 and attack[1] is not None):
+            return
+        # mon.c:1822-1838 and steal.c:732-752. The kill locates a
+        # candidate pile. Only a fresh inspection can bind the shield.
+        target = tuple(map(int, attack[1]))
+        if attack[4][target] == MON.from_name(job.species):
+            job.pile = target
+            self.journal(dict(event='native_stolen_shield_pile_bound', turn=turn, pile=target))
+
+    @Strategy.wrap
+    def strategy(self):
+        job = self.job
+        a = self.agent
+        b, level, inv = a.blstats, a.current_level(), a.inventory
+        if (job is None or job.pile is None or job.level != level.key() or b.prop_mask
+                or a.character.prop.polymorph or a.in_atom_operation
+                or getattr(a, '_haiku_item_transaction', False) or not at_command_boundary(a)
+                or a.hostile_near(2) or floor_access_blocker(a)):
+            yield False
+        if inv.items.off_hand is not None:
+            self.job = None
+            yield False
+        main = inv.items.main_hand
+        if main is not None and any(getattr(obj, 'bi', False) for obj in main.objs):
+            yield False
+        carried = next((item for item in inv.items.all_items if job.shield.matches(item)), None)
+        if carried is not None:
+            yield True
+            with a.inventory_transaction():
+                inv.wear(carried, smart=False)
+            self.job = None
+            self.journal(dict(event='native_stolen_shield_wear', turn=int(a.blstats.time),
+                              worn=job.shield.matches(inv.items.off_hand), ac=int(a.blstats.armor_class)))
+            return
+        pos = int(b.y), int(b.x)
+        if pos != job.pile:
+            if not 0 < a.walking_bfs()[job.pile] <= 4:
+                yield False
+            yield True
+            try:
+                a.go_to(*job.pile, max_steps=1, replan_on_blocker=True)
+            except RouteUnavailable:
+                self.job = None
+            return
+        yield True
+        with a.inventory_transaction():
+            pile = inv.get_items_below_me()
+            shield = next((item for item in pile if job.shield.matches(item)), None)
+            if shield is None:
+                self.job = None
+                return
+            if a.hostile_near(2):
+                return
+            inv.pickup(shield)
+        if any(job.shield.matches(item) for item in inv.items.all_items):
+            self.journal(dict(event='native_stolen_shield_recovered', turn=int(a.blstats.time),
+                              pile=job.pile, item=job.shield.text))
+        else:
+            self.job = None
 
 
 def distance(first, second):
