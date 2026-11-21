@@ -23,7 +23,8 @@ def _public_active_attacks():
 
 
 def has_active_attack(monster):
-    return _public_active_attacks().get(monster.mname, True)
+    name = monster if isinstance(monster, str) else monster.mname
+    return _public_active_attacks().get(name, True)
 
 
 def close_active_slow_threat(agent, monster):

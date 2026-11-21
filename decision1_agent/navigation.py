@@ -313,8 +313,10 @@ class NavigationAdapter:
                     receipt['traversed'] = False if after['here'][:2] == before['here'][:2] else None
                     receipt['advanced'] = (after['here'] == before['here'][:2] + list(expected_step))
                 else:
-                    a.move(operation.direction, allow_stair_refusal=True)
-                    receipt['traversed'] = boundary(a)['here'][:2] != before['here'][:2]
+                    a.move(operation.direction, allow_stair_refusal=True,
+                           on_stair_crossing=lambda: receipt.update(traversed=True))
+                    if receipt['traversed'] is None:
+                        receipt['traversed'] = False
             elif operation.kind == 'search_elsewhere':
                 self.pending_stair = None
                 a.go_to(*operation.target, max_steps=1, replan_on_blocker=True)
