@@ -94,7 +94,13 @@ class PurposeController:
         recovery_action = ('route', packet['routes']['search_recovery'])
         recovery_still_safe = (previous and previous.get('search_recovery')
                                and previous['here'] == packet['here'] and packet['routes']['safe_to_explore']
-                               and packet['hero']['hp'] >= previous['hp'] and resources <= previous['resources'])
+                               and packet['hero']['hp'] >= previous['hp'])
+        deferred_approaches = ()
+        if recovery_still_safe:
+            added = resources - previous['resources']
+            if added and self._defer_mines_exit_approaches(packet, retained, choices, added):
+                deferred_approaches = tuple(sorted(key[1] for key, _ in added))
+            recovery_still_safe = not added or bool(deferred_approaches)
         recovery_continued = (recovery_still_safe and retained and retained[1]['value'].kind == 'stair'
                               and retained[1]['value'].distance < previous['distance'])
         if recovery_still_safe and not retained and recovery_action not in choices:
@@ -111,6 +117,9 @@ class PurposeController:
                     return
             else:
                 action = previous['action']
+                if deferred_approaches:
+                    self.journal(dict(event='mines_exit_retained', turn=packet['turn'], here=packet['here'],
+                                      action_id=action[1], deferred_approaches=deferred_approaches))
             self.journal(dict(event='stationary_search_recovery', action_id=action[1], here=packet['here']))
         elif (previous and branch_action in choices and previous.get('branch') == branch_context
                 and previous['here'] == packet['here'] and packet['hero']['hp'] >= previous['hp']
@@ -151,6 +160,18 @@ class PurposeController:
             self.blocked_actions.add(action)
         self.assess()
         self.journal(dict(event='controller_boundary', purpose=self.owner.book.public()))
+
+    def _defer_mines_exit_approaches(self, packet, retained, choices, added):
+        if (not jf_config.DECISION1_RETAIN_MINES_EXIT or not retained
+                or packet['here'][0] != Level.GNOMISH_MINES or packet['hero']['hunger'] > Hunger.NOT_HUNGRY):
+            return False
+        purpose, task = retained
+        stair = task['value']
+        # do.c:1095-1141. Retain the admitted route to a known upstairs.
+        # The walking graph and the native climb still decide the outcome.
+        return (purpose.kind == 'seek_sokoban' and stair.kind == 'stair' and stair.direction == '<'
+                and stair.destination is not None and stair.destination[0] == Level.DUNGEONS_OF_DOOM
+                and all(key[0] == 'loot' and choices[key][1]['value'].kind == 'approach' for key, _ in added))
 
     def _wait_for_hearing(self, packet):
         if packet['hero']['condition'] != nh.BL_MASK_DEAF:

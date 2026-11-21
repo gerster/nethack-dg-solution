@@ -168,6 +168,27 @@ class NavigationAdapter:
         return (b.hitpoints >= 0.6 * b.max_hitpoints and b.hunger_state < Hunger.WEAK
                 and b.time - getattr(a, '_last_retreat_t', -999) >= 100)
 
+    def _mines_return_to_defer(self, operations, level_key):
+        if (not jf_config.DECISION1_RETAIN_MINES_EXIT or not self.traversals
+                or level_key[0] != Level.DUNGEONS_OF_DOOM
+                or self.agent.blstats.hunger_state > Hunger.NOT_HUNGRY):
+            return None
+        exit_receipt = self.traversals[-1]
+        if (exit_receipt.get('selected_stair_traversal') is not True
+                or exit_receipt['operation']['direction'] != '<'
+                or exit_receipt['before']['here'][0] != Level.GNOMISH_MINES
+                or exit_receipt['after']['here'][:2] != level_key):
+            return None
+        origin = tuple(exit_receipt['before']['here'][:2])
+        returning = next((op for op in operations.values()
+                          if op.kind == 'stair' and op.direction == '>' and op.destination == origin), None)
+        if returning is None:
+            return None
+        if any(op is not returning and op.kind in ('stair', 'explore', 'search_frontier')
+               for op in operations.values()):
+            return returning.id
+        return None
+
     def semantic_state(self):
         a = self.agent
         return digest(dict(here=boundary(a)['here'], condition=int(a.blstats.prop_mask),
@@ -247,6 +268,10 @@ class NavigationAdapter:
         if not self.active_threats():
             safe_to_explore = self._healthy_for_exploration()
             deferred = repeated_return(operations, self.traversals, boundary(a), safe_frontier=safe_to_explore)
+            if deferred is None and safe_to_explore:
+                # do.c:1085-1141. A completed branch crossing already
+                # changed floors. Keep an admitted main dungeon alternative.
+                deferred = self._mines_return_to_defer(operations, level_key)
             if deferred is not None:
                 del operations[deferred]
             if tuple(level_key) == entrance_floor and safe_to_explore:

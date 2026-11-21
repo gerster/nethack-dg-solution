@@ -1026,6 +1026,7 @@ SOKO_ZOO_PRIZE_REFUGE = False  # favor a safe route to the visible prize square 
 SOKO_DEFENSIVE_DOORS = False  # keep the zoo gate usable and secure a known single-exit refuge
 DECISION1_FOOD_RESERVE = False  # collect one admitted underfoot meal before continuing with an empty pack
 DECISION1_SEARCH_ON_RELOCATION = False  # search once the recovery route reaches its chosen stance
+DECISION1_RETAIN_MINES_EXIT = False  # keep a safe recovery exit and continue on the main dungeon floor
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
