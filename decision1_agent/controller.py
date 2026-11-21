@@ -8,7 +8,7 @@ import os
 
 from nle import nethack as nh
 
-from autoascend import jf_config
+from autoascend import jf_config, utils
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.command_protocol import at_command_boundary
 from autoascend.door_reach import fed_zoo_ready, zoo_entry_state
@@ -592,10 +592,17 @@ class PurposeController:
         last_hunger = a.blstats.hunger_state
         damage = None
         weak = False
+        engulfed = False
         threats = []
 
         def safety_check():
-            nonlocal last_hp, last_hunger, damage, weak, threats
+            nonlocal last_hp, last_hunger, damage, weak, engulfed, threats
+            # display.c:1116-1171 replaces the ordinary map with the
+            # swallower's interior. Combat owns this observation even if
+            # resistance prevented damage on the turn we were engulfed.
+            if utils.any_in(a.glyphs, G.SWALLOW):
+                engulfed = True
+                return True
             hp = int(a.blstats.hitpoints)
             if hp < last_hp:
                 damage = (last_hp, hp)
@@ -627,9 +634,12 @@ class PurposeController:
             return bool(threats)
 
         solver.until(a, safety_check).run()
-        if damage is not None or weak:
+        if engulfed or damage is not None or weak:
             self._puzzle_contact = (None, 0)
-        if damage is not None:
+        if engulfed:
+            self.journal(dict(event='native_solver_yielded_while_engulfed', here=here(a),
+                              turn=int(a.blstats.time), hp=int(a.blstats.hitpoints)))
+        elif damage is not None:
             self.journal(dict(event='native_solver_yielded_for_damage', here=here(a),
                               turn=int(a.blstats.time), hp=list(damage)))
         elif weak:
