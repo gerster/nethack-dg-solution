@@ -938,6 +938,10 @@ class GlobalLogic:
                 self.agent.exploration.explore1(None).run()
 
         while 1:
+            squeeze_exit = self._soko_squeeze_exit()
+            if squeeze_exit is not None:
+                self._soko_leave_squeezed_boulder(squeeze_exit)
+                continue
             if getattr(self, '_soko_pit_walk', None) is not None:
                 if self._soko_pit_walk != self.agent.current_level().key():
                     self._soko_pit_walk = None      # up (or back down): the normal tour takes over
@@ -1228,7 +1232,38 @@ class GlobalLogic:
             agent.search()
         return False
 
-    def _soko_back_out_squeeze(self, stance, boulder):
+    def _soko_squeeze_exit(self):
+        if not jf_config.SOKO_KEEP_OBSERVED_PIT:
+            return None
+        agent = self.agent
+        b = agent.blstats
+        lv = agent.current_level()
+        here = (int(b.y), int(b.x))
+        if getattr(self, '_soko_squeeze_underfoot', None) != (lv.key(), here):
+            return None
+        if int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]):
+            return None
+        dis = agent.walking_bfs()
+        return next((q for q in agent.neighbors(*here, shuffle=False, diagonal=False)
+                     if dis[q] == 1 and lv.objects[q] not in G.TRAPS), None)
+
+    def _soko_leave_squeezed_boulder(self, dest):
+        a = self.agent
+        key = a.current_level().key()
+        try:
+            a.move(*dest)
+        finally:
+            if (a.current_level().key(), a.blstats.y, a.blstats.x) == (key, *dest):
+                # The same boulders can separate the hero from a formerly
+                # reachable stance. Replan even if combat took over mid-move.
+                for exit_plan in (False, True):
+                    self.__dict__.get('_endgame_plan', {}).pop((key, exit_plan), None)
+                tried = self.__dict__.get('_recover_fail', set())
+                self._recover_fail = {row for row in tried if row[0] != key}
+                self._soko_squeeze_underfoot = None
+                a.log(f'SOKO left the squeezed boulder at {dest}; replan from the new side')
+
+    def _soko_back_out_squeeze(self, stance, boulder, history_start=None):
         """A native squeeze enters an occupied boulder tile; it is not a push.
 
         hack.c:366-375 permits this with a light pack and charges Sokoban guilt.
@@ -1236,12 +1271,21 @@ class GlobalLogic:
         ordinary blocked-push logic can run instead of losing it under '@'.
         """
         agent = self.agent
-        if (agent.blstats.y, agent.blstats.x) != boulder or \
-                'squeeze yourself into a small opening' not in (agent.message or ''):
+        squeezed = 'squeeze yourself into a small opening'
+        messages = [agent.message or '']
+        if jf_config.SOKO_KEEP_OBSERVED_PIT and history_start is not None:
+            messages.extend(agent._message_history[history_start:])
+        if (agent.blstats.y, agent.blstats.x) != boulder or not any(squeezed in line for line in messages):
             return False
+        if jf_config.SOKO_KEEP_OBSERVED_PIT:
+            # The return can fail if a monster enters the vacated stance.
+            # Preserve the native receipt while the hero glyph hides the rock.
+            self._soko_squeeze_underfoot = (agent.current_level().key(), boulder)
         agent.direction(agent.calc_direction(*boulder, *stance))
         if (agent.blstats.y, agent.blstats.x) != stance or agent.glyphs[boulder] not in G.BOULDER:
             raise AgentPanic('Sokoban squeeze rollback not publicly verified')
+        if jf_config.SOKO_KEEP_OBSERVED_PIT:
+            self._soko_squeeze_underfoot = None
         agent.log(f'SOKO squeeze rollback verified: boulder {boulder} remains; stance {stance}')
         return True
 
@@ -3336,7 +3380,12 @@ class GlobalLogic:
         memo = self.__dict__.setdefault('_soko_known_b', {})
         known = memo.get(key)
         known = b.copy() if known is None else np.where(hidden, known, b)
-        known[agent.blstats.y, agent.blstats.x] = False   # we stand here, so no boulder
+        here = (int(agent.blstats.y), int(agent.blstats.x))
+        underfoot = jf_config.SOKO_KEEP_OBSERVED_PIT and getattr(
+            self, '_soko_squeeze_underfoot', None) == (key, here)
+        known[here] = underfoot
+        if jf_config.SOKO_KEEP_OBSERVED_PIT and not underfoot:
+            self._soko_squeeze_underfoot = None
         memo[key] = known
         return known
 
@@ -3478,6 +3527,12 @@ class GlobalLogic:
         if oholes is None:
             return bool(traps.any())
         is_open = any(traps[q] for q in oholes) or bool(set(getattr(lv, 'soko_holes', ())) & oholes)
+        if jf_config.SOKO_KEEP_OBSERVED_PIT and is_open:
+            # hack.c:212-225 consumes the boulder at native pit fill.
+            # A count discrepancy cannot erase an open native pit.
+            if any(agent.glyphs[q] in G.TRAPS for q in oholes) or \
+                    getattr(lv, '_terrain_holes_t', None) == agent.blstats.time:
+                return True
         if is_open and jf_config.SOKO_HOLE_CHECK:
             # (2026-09-30) the boulder invariant says no hole can be left (every filled hole took a boulder): the rest of
             # the memory is stale -- the level is solved. A mimic counted as a boulder only raises the estimate.
@@ -3827,11 +3882,12 @@ class GlobalLogic:
                 if jf_config.SOKO_SHARED_PUSH_MEMORY:
                     from .soko_push_memory import capture
                     shared_push = capture(agent, (py, px), (dy, dx))
+                history_start = len(agent._message_history)
                 try:
                     with agent.atom_operation():
                         agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
                 finally:
-                    squeezed = self._soko_back_out_squeeze((py, px), (py + dy, px + dx))
+                    squeezed = self._soko_back_out_squeeze((py, px), (py + dy, px + dx), history_start)
                     if shared_push is not None and not squeezed:
                         from .soko_push_memory import confirm
                         confirm(self, shared_push)
@@ -4680,11 +4736,12 @@ class GlobalLogic:
             if had:
                 self._bh_pending = (key, (ax, ay), (bx, by), t, holes_now)   # before the move: it may raise
             t_push = agent.blstats.time
+            history_start = len(agent._message_history)
             try:
                 with agent.atom_operation():
                     agent.direction(agent.calc_direction(ay - 1, ax, by - 1, bx))
             finally:
-                if had and self._soko_back_out_squeeze((ay - 1, ax), (by - 1, bx)):
+                if had and self._soko_back_out_squeeze((ay - 1, ax), (by - 1, bx), history_start):
                     self.__dict__.pop('_bh_pending', None)
                     self._bh_just_pushed = False
                     self._bh_last_move = False

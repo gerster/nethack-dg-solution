@@ -1007,6 +1007,7 @@ DECISION1_BOXED_EYE_WARD = False  # try a dust ward when a lone eye seals the pa
 SOKO_RECHECK_PETRIFYING_STANCE = False  # revisit an adjacent view of a corpse-blocked table stance
 SOKO_PINNED_SQUEEZE = False  # one reversible light-pack approach after a sustained blocked push
 SOKO_BOUND_TRAVEL_CURSOR = False  # stop Sokoban travel cursor input at the native command boundary
+SOKO_KEEP_OBSERVED_PIT = False  # preserve observed pits and boulders obscured by a native squeeze
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
