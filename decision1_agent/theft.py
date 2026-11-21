@@ -1,10 +1,12 @@
 """Keep visible item thieves outside contact range when a safe step exists."""
 from nle import nethack as nh
 
+from autoascend import jf_config
 from autoascend.command_protocol import at_command_boundary
 from autoascend.combat.fight_heur import permitted_ranged_set, ranged_priority
 from autoascend.exceptions import RouteUnavailable
 from autoascend.glyph import G
+from autoascend.level import Level
 from autoascend.strategy import Strategy
 from escalation import has_ranged_attack
 
@@ -77,6 +79,14 @@ def avoid_nymph_contact(agent):
         agent.log(f'NYMPH disoriented: holding at {here} instead of requesting an unreliable direction')
         agent.step(nh.Command.SEARCH)
         return
+    # monst.c:594-608 and mhitu.c:673-689. A nymph just lost to view
+    # still threatens the corner that broke sight. A visible melee
+    # follower farther away need not end that withdrawal.
+    around_corner = (jf_config.SOKO_KEEP_NYMPH_RETREAT and level.dungeon_number == Level.SOKOBAN
+                     and pending is not None and pending[0] == boundary
+                     and distance(here, pending[1]) > 1
+                     and all(m[3].mname not in NYMPHS and distance(here, m[1:3]) > 1
+                             and not has_ranged_attack(m[3].mname) for m in near))
     if thief is not None:
         threat = tuple(thief[1:3])
         previous = getattr(agent, '_last_nymph_retreat', None)
@@ -92,7 +102,7 @@ def avoid_nymph_contact(agent):
             agent.log(f'NYMPH repeated contact: shooting from {here} at {threat}')
             agent.fire(ammo, agent.calc_direction(*here, *threat, allow_nonunit_distance=True))
             return
-    elif not near and pending and pending[0] == boundary:
+    elif around_corner or (not near and pending and pending[0] == boundary):
         # Take one more safe step around the corner so ordinary exploration
         # cannot immediately reverse into the square the nymph just reached.
         threat = pending[1]
@@ -101,10 +111,13 @@ def avoid_nymph_contact(agent):
         return
     others = [m[1:3] for m in near if m is not thief]
     reach = agent.walking_bfs()
-    choices = [p for p in agent.neighbors(*here, shuffle=False) if reach[p] == 1
-               and distance(p, threat) > distance(here, threat)
-               and all(distance(p, other) > distance(here, other) for other in others)
-               and level.objects[p] not in G.TRAPS and not (level.shop[p] or level.shop_interior[p])]
+    legal_steps = [p for p in agent.neighbors(*here, shuffle=False) if reach[p] == 1
+                   and level.objects[p] not in G.TRAPS and not (level.shop[p] or level.shop_interior[p])]
+    choices = [p for p in legal_steps if distance(p, threat) > distance(here, threat)
+               and all(distance(p, other) > distance(here, other) for other in others)]
+    if around_corner and not choices:
+        choices = [p for p in legal_steps if distance(p, threat) >= distance(here, threat)
+                   and all(distance(p, other) >= distance(here, other) for other in others)]
     if not choices:
         yield False
         return
@@ -119,4 +132,6 @@ def avoid_nymph_contact(agent):
         if thief is not None:
             agent._nymph_withdrawal = ((level.key(), agent.blstats.time, target), threat)
             agent._last_nymph_retreat = (contact, b.time)
+        if around_corner:
+            agent.log(f'NYMPH corner withdrawal: {here} -> {target}, last seen at {threat}')
         agent.log(f'NYMPH contact avoided: {here} -> {target}, last seen at {threat}')
