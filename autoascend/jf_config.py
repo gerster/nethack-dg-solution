@@ -1033,6 +1033,7 @@ DECISION1_RETAIN_MINES_EXIT = False  # keep a safe recovery exit and continue on
 SOKO_KEEP_NYMPH_RETREAT = False  # take one more separating or sideways step after the thief leaves view
 SOKO_RECOVER_STOLEN_SHIELD = False  # reclaim a worn shield at the confirmed kill square of its thief
 SOKO_RECOVER_MONKEY_SHIELD = False  # bind the direct worn-shield theft receipt from a monkey
+DECISION1_EARLY_SHIELD_RECOVERY = False  # recover a known worn shield after a confirmed early monkey kill
 SOKO_HALLUCINATION_RETREAT = False  # take the known stairs down if wounded and hallucinating on the top floor
 SOKO_COCKATRICE_WARD = False  # verify Elbereth before unprotected cockatrice contact on the top floor
 SOKO_OWLBEAR_WARD = False  # verify Elbereth before the owlbear closes to hugging range

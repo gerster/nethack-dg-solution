@@ -40,23 +40,46 @@ class StolenShieldRecovery:
         self.agent = agent
         self.journal = journal
         self.job = None
+        self.recent_worn = None
 
     def observe(self, observation):
         b = observation['blstats']
         level = int(b[nh.NLE_BL_DNUM]), int(b[nh.NLE_BL_DLEVEL])
-        if level[0] != Level.SOKOBAN:
+        sokoban = level[0] == Level.SOKOBAN and jf_config.SOKO_RECOVER_STOLEN_SHIELD
+        early = (jf_config.DECISION1_EARLY_SHIELD_RECOVERY
+                 and level[0] in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+                 and int(b[nh.NLE_BL_DEPTH]) <= 5)
+        if not (sokoban or early):
+            self.recent_worn = None
             return
         a = self.agent
         turn = int(b[nh.NLE_BL_TIME])
         message = bytes(observation['message']).split(b'\0', 1)[0].decode(errors='replace')
-        charm = _SHIELD_CHARM.search(message)
-        monkey = _MONKEY_THEFT.search(message) if jf_config.SOKO_RECOVER_MONKEY_SHIELD else None
+        charm = _SHIELD_CHARM.search(message) if sokoban else None
+        monkey = _MONKEY_THEFT.search(message) if early or jf_config.SOKO_RECOVER_MONKEY_SHIELD else None
         shield = a.inventory.items.off_hand
-        if (charm or monkey) and shield is not None and shield.status in (Item.UNCURSED, Item.BLESSED):
-            ref = ItemReference.capture(a.inventory.items.get_letter(shield), shield)
+        ref = None
+        if (early or charm or monkey) and shield is not None and shield.status in (Item.UNCURSED, Item.BLESSED):
+            address = a.inventory.items.get_letter(shield)
+            ref = ItemReference.capture(address, shield)
+        if early:
+            site = (*level, int(b[nh.NLE_BL_Y]), int(b[nh.NLE_BL_X]))
+            # steal.c:382-401 removes the armor before the theft receipt can
+            # arrive on the next More page. Use the last public worn state.
+            if ref is not None and any(bytes(line).split(b'\0', 1)[0].decode(errors='replace')
+                                       == f'{ref.text} (being worn)' for line in observation['inv_strs'] if line[0]):
+                self.recent_worn = site, turn, ref
+            if self.recent_worn is not None:
+                worn_site, worn_turn, worn_ref = self.recent_worn
+                if worn_site != site or not 0 <= turn - worn_turn <= 1:
+                    self.recent_worn = None
+                elif monkey and monkey[1] == worn_ref.text:
+                    ref = worn_ref
+                    self.recent_worn = None
+        if ref is not None:
             if charm:
                 self.job = ShieldTheft(level, charm[1], turn, ref)
-            elif monkey[1] == ref.text:
+            elif monkey and monkey[1] == ref.text:
                 # steal.c:382-401. A monkey may remove worn armor directly,
                 # so it has no intermediate charm message to bind.
                 self.job = ShieldTheft(level, 'monkey', turn, ref, stolen=True)
