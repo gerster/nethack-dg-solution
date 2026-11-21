@@ -4,6 +4,8 @@ Native survival, combat, recovery and puzzle skills are composed explicitly.
 The bot.py/make_agent shim activates this controller only when the explicit
 DECISION1_PURPOSE_AGENT mode flag is true.
 """
+import os
+
 from nle import nethack as nh
 
 from autoascend import jf_config
@@ -45,6 +47,7 @@ class PurposeController:
         self._last_zoo_gate_hold = None
         self._zoo_prize_refuge_target = None
         self._zoo_prize_refuge_looked = None
+        self._prize_quit_attempted = False
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
         self._door_refuge = DoorRefuge(agent, journal)
@@ -483,6 +486,48 @@ class PurposeController:
             a.search(strategic_owned=True)
 
     @Strategy.wrap
+    def _finish_sokoban_trial(self):
+        a = self.agent
+        if (os.environ.get('JF_STOP_AFTER_SOKO') != '1' or not getattr(a, '_soko_prize_logged', False)
+                or self._prize_quit_attempted or a.in_atom_operation
+                or not getattr(a.env, 'native_interface_enabled', False) or not at_command_boundary(a)):
+            yield False
+        yield True
+        self._prize_quit_attempted = True
+        self.journal(dict(event='sokoban_prize_quit', here=here(a), turn=int(a.blstats.time),
+                          hp=int(a.blstats.hitpoints)))
+
+        def answers():
+            confirmed = False
+            for _ in range(12):
+                req = a.env.native_request()
+                prompt, choices = req['prompt'], req['choices']
+                if req['kind'] == 'more':
+                    yield nh.TextCharacters.SPACE
+                elif (not confirmed and req['kind'] == 'question' and prompt == 'Really quit?' and 'y' in choices):
+                    # end.c:335-355. Bind quit confirmation while the engine
+                    # still owns the request, before the generic input handler.
+                    confirmed = True
+                    yield 'y'
+                elif (not confirmed and req['kind'] == 'text' and prompt.startswith('Really quit? ')):
+                    # cmd.c:6043-6084. paranoid_confirm:quit uses a text prompt.
+                    for char in 'yes\r':
+                        if a.env.native_request()['kind'] != 'text':
+                            return
+                        yield char
+                    confirmed = True
+                elif (confirmed and req['kind'] == 'question' and 'q' in choices
+                      and (prompt.startswith('Do you want to see ') or prompt == 'Do you want your possessions identified?')):
+                    # end.c:801-835. Quit disclosure without requesting a dump.
+                    yield 'q'
+                else:
+                    return
+
+        with a.atom_operation():
+            a.step(nh.Command.QUIT, answers())
+        self.journal(dict(event='sokoban_prize_quit_returned', here=here(a), turn=int(a.blstats.time)))
+
+    @Strategy.wrap
     def _puzzle(self):
         a, gl = self.agent, self.agent.global_logic
         if a.current_level().dungeon_number != Level.SOKOBAN:
@@ -691,6 +736,7 @@ class PurposeController:
                                        self._native(self._close_fed_zoo_contact(), 'fed_zoo_corridor_contact')],
                                    continue_after_preemption=False)
         skills = [
+            ('finish_sokoban_trial', self._finish_sokoban_trial()),
             ('critical_healing', a.critical_healing()),
             ('blind_combat_escape', a.blind_combat_escape()),
             ('unihorn', a.unihorn()),
