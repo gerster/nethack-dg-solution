@@ -4681,8 +4681,28 @@ class Agent:
         if st is None or st[0] != here:
             self._feye_block_since = (here, bl.time)
             st = self._feye_block_since
+            self._boxed_eye_ward_at = None
             if not forced and not allow_boxed_escape:
                 yield False
+        if (jf_config.DECISION1_BOXED_EYE_WARD and allow_boxed_escape and not forced
+                and self.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM
+                and not bl.prop_mask and not self.character.prop.hallu
+                and bl.hitpoints >= 0.75 * bl.max_hitpoints and bl.hunger_state < Hunger.WEAK
+                and self._boxed_eye_ward_at != here and self.can_engrave()
+                and (self.inventory.engraving_below_me or '').lower() != 'elbereth'
+                and self.inventory.get_best_ranged_set()[1] is None and self._feye_junk() is None):
+            escape_blockers = self.get_visible_monsters()
+            if len(escape_blockers) == 1:
+                _, y, x, _, _ = escape_blockers[0]
+                # monmove.c:175-181,341-346: a sighted adjacent eye may flee
+                # from a ward on the hero's square. Keep the melee veto.
+                if (utils.adjacent((bl.y, bl.x), (y, x)) and self._is_floating_eye_at(y, x)
+                        and np.count_nonzero(self.walking_bfs() >= 0) == 1):
+                    yield True
+                    self._boxed_eye_ward_at = here
+                    self.log(f'FEYE boxed with no spare shot at {(bl.y, bl.x)}: trying Elbereth')
+                    self.engrave('Elbereth')
+                    return
         early_boxed = not forced and bl.time - st[1] < 300
         if bl.hitpoints < bl.max_hitpoints / 2 or (early_boxed and (
                 not allow_boxed_escape or self.character.prop.hallu
