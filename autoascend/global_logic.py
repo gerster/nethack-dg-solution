@@ -3952,6 +3952,10 @@ class GlobalLogic:
                 if (squeezed or agent.blstats.time == t0) and (agent.blstats.y, agent.blstats.x) == (py, px):
                     beyond = (py + 2 * dy, px + 2 * dx)
                     gb = agent.glyphs[beyond] if 0 <= beyond[0] < H and 0 <= beyond[1] < W else None
+                    if jf_config.SOKO_ARMED_SQUEEZE and exit_to is None and gb is not None and not squeezed:
+                        from .soko_armed_squeeze import clear
+                        if clear(self, (py, px), (py + dy, px + dx), beyond, history_start):
+                            return False
                     ses = getattr(lv, 'sessile', {}).get(beyond)
                     known = ses[2] if ses and len(ses) > 2 and ses[2] in self._SOKO_MELEE_OK else None
                     if (gb is not None and MON.is_monster(gb) and MON.permonst(gb).mname in self._SOKO_MELEE_OK) or known:
@@ -4812,6 +4816,13 @@ class GlobalLogic:
                             for message in agent._message_history[history_start:])
                     and blocked_push((ay - 1, ax), (by - 1, bx), (gy, gx))):
                 return True  # The controller's refuge now owns the next native action.
+            if jf_config.SOKO_ARMED_SQUEEZE and had and g is not None:
+                from .soko_armed_squeeze import clear
+                if clear(self, (ay - 1, ax), (by - 1, bx), (gy, gx), history_start):
+                    self.__dict__.pop('_bh_pending', None)
+                    self._bh_just_pushed = False
+                    self._bh_last_move = False
+                    return False
             if (agent.blstats.x, agent.blstats.y + 1) != (bx, by) and agent.blstats.time == t_push:
                 # (bug fix 2026-09-30) a refused push takes no game time; retried every step it tripped the turn-inactivity
                 # guard (dev131 s10281: 'You try to move the boulder, but in vain.' 11k steps in 50 turns, panic walks)

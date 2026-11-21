@@ -1013,6 +1013,7 @@ SOKO_WARD_BEFORE_PICKUP = False  # defer optional combat loot for an early ward 
 SOKO_BIND_RECOVERY_BLOCK = False  # apply fresh native occupancy after the recovery board refresh
 SOKO_BLOCKED_PUSH_REFUGE = False  # heal outside a blocked lane before exposing its side view
 SOKO_WARDED_FIGHT_MEAL = False  # use a protected combat wait to eat before fainting
+SOKO_ARMED_SQUEEZE = False  # expose a confirmed top-floor blocker while carrying the wielded weapon
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
