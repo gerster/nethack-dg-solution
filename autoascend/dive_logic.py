@@ -2797,9 +2797,12 @@ class DiveLogic:
             return above               # (ours) JF_SCOUT: the blindfold look found something we don't fight here
         return None
 
+    def retreat_upstairs(self):
+        return self.retreat_by_stairs()
+
     @Strategy.wrap
-    def retreat_upstairs(self, *, armed_pursuit=False):
-        """Low or fast-falling HP (or a crowded arrival): take the up stairs if they are close."""
+    def retreat_by_stairs(self, *, armed_pursuit=False, allow_down=False):
+        """Withdraw to a nearby staircase and maintain an admitted route."""
         agent = self.agent
         bl = agent.blstats
         # a retreat that can't move (a Grey-elf in the way) must not keep pre-empting the fight: an
@@ -2822,19 +2825,21 @@ class DiveLogic:
         escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and bl.time < getattr(agent, '_escape_until', 0) and \
             any(m[3].mname in getattr(agent, '_escape_threats', ()) for m in self._near_hostiles(radius=3))
         in_trouble = in_trouble or escape
+        level = agent.current_level()
+        stairs = G.STAIR_UP | G.STAIR_DOWN if allow_down else G.STAIR_UP
         commitment = '_armed_retreat_commit' if armed_pursuit else '_retreat_commit'
         pending = getattr(self, commitment, None) if armed_pursuit or jf_config.RETREAT_COMMIT else None
         if pending is not None:
             key, target, until = pending
             if key != agent.current_level().key() or bl.time > until or \
                     (not armed_pursuit and bl.hitpoints >= rb * bl.max_hitpoints) or \
-                    agent.current_level().objects[target] not in G.STAIR_UP:
+                    level.objects[target] not in stairs:
                 setattr(self, commitment, None)
                 pending = None
         if crowd is None and pending is None:
             # Preserve short-circuit evaluation and native behavior; expose why a
             # recently active retreat releases ownership before reaching stairs.
-            trigger = rb > 0 and in_trouble
+            trigger = allow_down or (rb > 0 and in_trouble)
             nearby = self._near_hostiles(radius=3) if trigger else []
             if not trigger or not nearby:
                 if bl.time - getattr(agent, '_last_retreat_t', -999) <= 20:
@@ -2850,7 +2855,6 @@ class DiveLogic:
             self._crowd_retreats[crowd] = self._crowd_retreats.get(crowd, 0) + 1
             self._arrived = None
             agent.log(f'RETREAT crowded arrival: {[m[3].mname for m in self._near_hostiles(CROWD_RADIUS)]}')
-        level = agent.current_level()
         if level.dungeon_number == Level.SOKOBAN or bl.depth <= 1:
             yield False
         dis = agent.walking_bfs() if armed_pursuit else agent.bfs()
@@ -2862,28 +2866,30 @@ class DiveLogic:
             # a crowd retreat only from (or next to) the '<' we came down: walking back to it through the
             # crowd is what kills (dive-safety, Medusa-3 harness: walking among the ravens)
             reach = 1
-        ups = [p for p in zip(*utils.isin(level.objects, G.STAIR_UP).nonzero())
-               if 0 <= dis[p] <= reach]
+        targets = [p for p in zip(*utils.isin(level.objects, stairs).nonzero())
+                   if 0 <= dis[p] <= reach]
         if ARRIVAL_FIX and self._arrival_square is not None and self._arrival_square[0] == level.key():
             # the '<' we came down onto: the map shows us there, not the stairs (see ARRIVAL_FIX)
             p = self._arrival_square[1]
-            if 0 <= dis[p] <= reach and p not in ups:
-                ups.append(p)
+            if 0 <= dis[p] <= reach and p not in targets:
+                targets.append(p)
         if pending is not None:
             if 0 <= dis[pending[1]] <= RETREAT_MAX_DISTANCE:
-                ups = [pending[1]]
+                targets = [pending[1]]
             else:
                 setattr(self, commitment, None)
                 yield False
-        if not ups:
+        if not targets:
             yield False
         yield True
-        y, x = min(ups, key=lambda p: dis[p])
+        y, x = min(targets, key=lambda p: (dis[p], level.objects[p] in G.STAIR_DOWN))
+        direction = '>' if allow_down and level.objects[y, x] in G.STAIR_DOWN else '<'
         if armed_pursuit or (jf_config.RETREAT_COMMIT and bl.hitpoints < rb * bl.max_hitpoints):
             until = pending[2] if pending is not None else bl.time + 2 * int(dis[y, x]) + 4
             setattr(self, commitment, (level.key(), (y, x), until))
             agent.log(f'RETREAT committed: target={(int(y), int(x))} distance={int(dis[y,x])} until={until}')
-        agent.log(f'RETREAT upstairs at hp {bl.hitpoints}/{bl.max_hitpoints}' + (' (post-prayer escape)' if escape else ''))
+        agent.log(f'RETREAT {"downstairs" if direction == ">" else "upstairs"} at hp {bl.hitpoints}/{bl.max_hitpoints}'
+                  + (' (post-prayer escape)' if escape else ''))
         agent._last_retreat_t = bl.time
         agent._last_retreat_lv = level.key()
         # don't come straight back down the same staircase into the same fight
@@ -2894,7 +2900,7 @@ class DiveLogic:
             if (bl.y, bl.x) != (y, x):
                 agent.go_to(y, x, max_steps=1, replan_on_blocker=armed_pursuit)
             if (agent.blstats.y, agent.blstats.x) == (y, x):
-                agent.move('<')
+                agent.move(direction)
         finally:
             if (agent.blstats.y, agent.blstats.x, agent.current_level().key()) == start:
                 self._retreat_blocked_until = agent.blstats.time + 15
