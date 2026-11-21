@@ -141,6 +141,7 @@ class NavigationAdapter:
         self.traversals = []
         self.last_observed_level = None
         self.no_effect = set()
+        self.exploring = False
 
     def ready(self):
         return (self.loot.command_ready() and self.loot.oriented()
@@ -319,6 +320,7 @@ class NavigationAdapter:
                 a.go_to(*operation.target, max_steps=1, replan_on_blocker=True)
                 receipt['advanced'] = boundary(a)['here'] == before['here'][:2] + list(operation.target)
             elif operation.kind in ('explore', 'search_frontier'):
+                self.exploring = True
                 if self.pending_stair is not None:
                     self.journal(dict(event='model_revised_stair_to_exploration', previous=self.pending_stair))
                     self.pending_stair = None
@@ -340,6 +342,7 @@ class NavigationAdapter:
             receipt['error_type'] = type(error).__name__
             raise
         finally:
+            self.exploring = False
             a._haiku_item_transaction = old
             receipt['after'] = boundary(a)
             receipt['public_message'] = a.message or ''

@@ -21,7 +21,7 @@ from .decisions import DecisionOwner
 from .loot import digest, here, public_binding
 from .purpose import Phase, Purpose
 from .sokoban_retreat import NORMAL_SPEED, SokobanRetreat, melee_reach
-from .theft import avoid_nymph_contact
+from .theft import NYMPHS, avoid_nymph_contact, distance
 from .world import PurposeWorld
 
 
@@ -228,10 +228,33 @@ class PurposeController:
             return 'weak_hunger'
         return None
 
+    def _defer_repeated_distant_nymph_fight(self):
+        if not (jf_config.DECISION1_DISTANT_NYMPH_EXPLORE and self.world.navigation.exploring):
+            return False
+        a = self.agent
+        b = a.blstats
+        moves = a._fight_moves
+        if (len(moves) < 2 or moves[-2][1:] != moves[-1][1:]
+                or b.time - moves[-2][0] > 12):
+            return False
+        _, level, retreat = moves[-1]
+        if (a.current_level().key() != level or level[0] != Level.DUNGEONS_OF_DOOM
+                or distance((b.y, b.x), retreat) != 1 or b.prop_mask
+                or not self.world.loot.command_ready() or not self.world.loot.oriented()
+                or b.hitpoints < 0.75 * b.max_hitpoints or a._hurt_recently(3)
+                or a._last_turn - a._allow_attack_all_turn < 3):
+            return False
+        # Nymph theft requires melee contact (monst.c:594-608, mhitu.c:673-689).
+        # Preserve combat for visible potential item-use lines (muse.c:1090-1105).
+        threats = [(abs(y - b.y), abs(x - b.x), mon.mname)
+                   for _, y, x, mon, _ in a.get_visible_monsters() if has_active_attack(mon)]
+        return bool(threats) and all(name in NYMPHS and max(dy, dx) > 6 and dy and dx and dy != dx
+                                     for dy, dx, name in threats)
+
     @Strategy.wrap
     def _fight_with_handoffs(self, fight):
         a = self.agent
-        if not fight.check_condition():
+        if self._defer_repeated_distant_nymph_fight() or not fight.check_condition():
             yield False
         yield True
         fight_started = a.blstats.time
