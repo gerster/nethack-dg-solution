@@ -1258,6 +1258,88 @@ class GlobalLogic:
                 self.agent.log('SOKO clearance: skipped non-damaging sleep wand for pinned blocker')
         return next((i for i in rays if i.object.name != 'sleep'), None)
 
+    def _soko_pinned_squeeze(self, stance, front, target, waited):
+        """After exhausted clearance options, expose a blocker from its boulder."""
+        from .meal_equipment import identity
+        from .soko_resource_preparation import safe
+
+        a = self.agent
+        b = a.blstats
+        inv = a.inventory
+        lv = a.current_level()
+        key = lv.key()
+        # hack.c:366-375 permits a boulder-square squeeze with an empty pack.
+        # Restrict the cache to a single accessible weapon and owned food.
+        if (waited < 80 or b.gold or b.experience_level < 8 or b.max_hitpoints < 70
+                or b.hitpoints * 10 < b.max_hitpoints * 9
+                or b.time < getattr(a, '_luck_penalty_until', -1)
+                or a.glyphs[front] not in G.BOULDER or a.glyphs[target] not in G.INVISIBLE_MON
+                or key in getattr(self, '_soko_squeeze_attempted', ())
+                or not safe(a, observed_supply=True)):
+            return False
+        weapon = inv.items.main_hand
+        pack = list(inv.items)
+        if (weapon is None or weapon.category != nh.WEAPON_CLASS
+                or any(i.shop_status != Item.NOT_SHOP or not i.can_be_dropped_from_inventory()
+                       or i is not weapon and i.category != nh.FOOD_CLASS for i in pack)):
+            return False
+        self.__dict__.setdefault('_soko_squeeze_attempted', set()).add(key)
+        weapon_identity = identity(weapon)
+        # Keep the cache and bounded tactical inputs together. Rebid survival
+        # after retreat and gear recovery, with ordinary state updates on.
+        with a.inventory_transaction(), a.atom_operation(allow_update=True):
+            job = None
+            try:
+                try:
+                    inv.drop(pack, smart=False, recovery_kind='sokoban_squeeze')
+                finally:
+                    job = inv.last_drop_recovery
+                inv.items.update(force=True)
+                if (not list(inv.items) and a.current_level().key() == key
+                        and (a.blstats.y, a.blstats.x) == stance
+                        and a.blstats.hitpoints * 10 >= a.blstats.max_hitpoints * 9
+                        and not int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
+                        and not a.hostile_near(3)):
+                    history_start = len(a._message_history)
+                    try:
+                        a.direction(*front)
+                    finally:
+                        # An underfoot LOOK may replace the native move's message.
+                        squeezed = any('squeeze yourself into a small opening' in message
+                                       for message in a._message_history[history_start:])
+                        if squeezed:
+                            a.add_bad_luck(1, 'Sokoban squeeze')
+                    if squeezed and (a.blstats.y, a.blstats.x) == front:
+                        a.log(f'SOKO squeeze exposed blocker beyond {front}')
+                        # monst.c:560-564: a hostile leprechaun's lone gold
+                        # attack deals 1d2. muse.c:469-477,836-858: an injured
+                        # monster can leave through the puzzle's next hole.
+                        for _ in range(18):
+                            glyph = int(a.glyphs[target])
+                            if ((a.blstats.y, a.blstats.x) != front or not MON.is_monster(glyph)
+                                    or nh.glyph_is_pet(glyph) or MON.permonst(glyph).mname != 'leprechaun'
+                                    or a.monster_tracker.peaceful_monster_mask[target]
+                                    or a.blstats.hitpoints * 4 < a.blstats.max_hitpoints * 3
+                                    or a.blstats.hunger_state >= Hunger.WEAK
+                                    or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
+                                    or any((y, x) != target and max(abs(y - front[0]), abs(x - front[1])) <= 3
+                                           for _, y, x, _, _ in a.get_visible_monsters())):
+                                break
+                            a.direction(*target)
+            finally:
+                if a.current_level().key() == key:
+                    for current, previous in ((target, front), (front, stance)):
+                        if (a.blstats.y, a.blstats.x) == current:
+                            a.direction(*previous)
+                    if job is not None and inv.floor_recovery.pending(job):
+                        inv.floor_recovery.recover_here(job)
+                    recovered = next((i for i in inv.items if identity(i) == weapon_identity), None)
+                    if recovered is not None:
+                        inv.wield(recovered, smart=False)
+                if job is not None:
+                    a.log(f'SOKO squeeze cache recovery={job["phase"]}')
+        return True
+
     def _ray_safe(self, dy, dx):
         """A ray (magic missile, fire, cold, lightning, sleep) travels rn1(7,7) squares and bounces off walls (zap.c
         buzz): only zap when the first wall along the line is >= 7 squares away, so the bounce can't come back."""
@@ -4815,6 +4897,10 @@ class GlobalLogic:
                     r = self._soko_dig_break(ax, ay, bx, by, tag)
                     if r is not None:
                         return r
+                if (jf_config.SOKO_PINNED_SQUEEZE
+                        and self._soko_pinned_squeeze((ay - 1, ax), (by - 1, bx),
+                                                     (gy, gx), t - since)):
+                    return False
                 if t - since > 300 and not (getattr(self, '_dig_waiting', False) and t - since < 1000) and \
                         t >= getattr(self, '_gem_wait_until', -1):
                     if jf_config.SOKO_RECOVER:
