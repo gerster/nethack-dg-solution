@@ -268,10 +268,12 @@ class PurposeController:
 
     @staticmethod
     def _fight_handoff_reason(before, after):
-        position, blind, ward, hunger_review, stoning = before
-        current, now_blind, now_ward, now_hunger_review, now_stoning = after
+        position, blind, ward, hunger_review, stoning, engulfed = before
+        current, now_blind, now_ward, now_hunger_review, now_stoning, now_engulfed = after
         if now_stoning and not stoning:
             return 'new_stoning'
+        if now_engulfed and not engulfed:
+            return 'new_engulfment'
         if now_blind and not blind:
             return 'new_blindness'
         if position == current and ward and not now_ward:
@@ -322,8 +324,11 @@ class PurposeController:
             # mhitu.c:1252-1265 and timeout.c:101-128. The first public
             # stoning boundary may leave only a few turns to use a cure.
             stoning = bool(int(a.blstats.prop_mask) & nh.BL_MASK_STONE)
+            # display.c:1116-1171 replaces the normal view with the
+            # interior. Ordinary fight's empty-monster wait no longer applies.
+            engulfed = jf_config.DECISION1_FIGHT_ENGULF_HANDOFF and utils.any_in(a.glyphs, G.SWALLOW)
             return (here(a), bool(a.character.prop.blind),
-                    (a.inventory.engraving_below_me or '').lower() == 'elbereth', hunger_review, stoning)
+                    (a.inventory.engraving_below_me or '').lower() == 'elbereth', hunger_review, stoning, engulfed)
 
         previous = observation()
         reason = None
