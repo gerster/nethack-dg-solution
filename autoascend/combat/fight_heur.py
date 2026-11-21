@@ -7,9 +7,10 @@ from scipy import signal
 from ..glyph import G, MON, Hunger
 from .. import jf_config, utils
 from ..item import Item
+from ..level import Level
 from ..utils import adjacent
 from .monster_utils import is_monster_faster, is_dangerous_monster, \
-    ONLY_RANGED_SLOW_MONSTERS, EXPLODING_MONSTERS, WEAK_MONSTERS, consider_melee_only_ranged_if_hp_full
+    ONLY_RANGED_SLOW_MONSTERS, EXPLODING_MONSTERS, WEAK_MONSTERS, consider_melee_only_ranged_if_hp_full, has_active_attack
 from .movement_priority import draw_monster_priority_positive, draw_monster_priority_negative
 from .utils import wielding_ranged_weapon, line_dis_from, inside
 
@@ -617,6 +618,32 @@ def wait_action(agent, monsters):
     return []
 
 
+def should_ward_before_soko_pickup(agent, monsters):
+    """Spend the optional pickup turn on cover when fast melee is closing."""
+    import escalation
+
+    bl, prop = agent.blstats, agent.character.prop
+    if (agent.current_level().dungeon_number != Level.SOKOBAN or 2 * bl.hitpoints >= bl.max_hitpoints
+            or bl.carrying_capacity or bl.hunger_state >= Hunger.WEAK or prop.blind or prop.hallu
+            or prop.confusion or prop.stun or prop.polymorph or not agent._hurt_recently(8)):
+        return False
+    dive = agent.global_logic.dive
+    if dive.shot_recently():
+        return False
+    threats = [(max(abs(bl.y - y), abs(bl.x - x)), mon) for _, y, x, mon, _ in monsters
+               if has_active_attack(mon)]
+    threats = [(distance, mon) for distance, mon in threats if distance <= 7]
+    if any(dive._ignores_elbereth(mon) or escalation.has_ranged_attack(mon.mname) for _, mon in threats):
+        return False
+    # allmain.c:115-144, mon.c:774-779: a fast monster can move twice
+    # between hero actions. onscary (monmove.c:164-184) can repel it.
+    if not any(distance <= 2 and mon.mmove > 12 for distance, mon in threats):
+        return False
+    return ((agent.inventory.engraving_below_me or '').lower() != 'elbereth'
+            and all(distance > 1 for distance, _ in threats) and agent.can_engrave()
+            and not agent.elbereth_blocked())
+
+
 def get_available_actions(agent, monsters):
     actions = []
 
@@ -661,7 +688,11 @@ def get_available_actions(agent, monsters):
 
             actions.extend(get_potential_wand_usages(agent, monsters, dy, dx))
 
-    to_pickup = decide_what_to_pickup(agent)
+    # hack.c:2659-2675, pickup.c:685-711: an attempted pickup can spend the action.
+    # Keep that action available for defense after damage at critical HP.
+    critical_contact = (jf_config.SOKO_WARD_BEFORE_PICKUP and agent.current_level().dungeon_number == Level.SOKOBAN
+                        and agent._critically_low_hp() and agent._hurt_recently(2))
+    to_pickup = [] if critical_contact else decide_what_to_pickup(agent)
     if to_pickup:
         actions.append((15, ('pickup', to_pickup)))
 

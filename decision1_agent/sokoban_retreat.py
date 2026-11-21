@@ -26,6 +26,7 @@ class Refuge:
     last_heal: int
     engraving_attempts: int = 0
     verified: bool = False
+    from_combat_pickup: bool = False
 
 
 class SokobanRetreat:
@@ -47,13 +48,22 @@ class SokobanRetreat:
         bl, level = a.blstats, a.current_level()
         now, hp = int(bl.time), int(bl.hitpoints)
         refuge = self.refuge
-        if refuge is None and (level.dungeon_number != Level.SOKOBAN or not recent_handoff()
-                                or now == self.last_started_turn or hp >= ELBERETH_REST_BELOW * bl.max_hitpoints
-                                or bl.carrying_capacity):
+        pickup_ward = getattr(a, '_soko_pickup_ward', None)
+        if refuge is None and pickup_ward is None and (
+                level.dungeon_number != Level.SOKOBAN or not recent_handoff() or now == self.last_started_turn
+                or hp >= ELBERETH_REST_BELOW * bl.max_hitpoints or bl.carrying_capacity):
             yield False
+        intact = (a.inventory.engraving_below_me or '').lower() == 'elbereth'
+        if pickup_ward is not None and (pickup_ward[0] != tuple(here(a)) or hp < pickup_ward[1] or not intact
+                                       or bl.carrying_capacity or hp >= RECOVERY_HP * bl.max_hitpoints):
+            a._soko_pickup_ward = pickup_ward = None
+            if refuge is None:
+                yield False
         if a.character.prop.blind or a.character.prop.hallu or a.character.prop.polymorph or bl.hunger_state >= Hunger.WEAK:
             if refuge is not None:
                 self._finish('survival_priority_changed')
+            if pickup_ward is not None:
+                a._soko_pickup_ward = None
             yield False
 
         nearby = [(int(y), int(x), mon) for distance, y, x, mon, _ in a.get_visible_monsters()
@@ -61,10 +71,24 @@ class SokobanRetreat:
         y, x = int(bl.y), int(bl.x)
         immediate = [(my, mx, mon) for my, mx, mon in nearby
                      if max(abs(y - my), abs(x - mx)) <= melee_reach(mon)]
+        early_cover = pickup_ward is not None or (refuge is not None and refuge.from_combat_pickup)
+        # An unseen contact marker can appear on a sound ward. Loss of HP
+        # or a projectile still invalidates this refuge on the next turn.
         cover_unsafe = any(has_ranged_attack(mon.mname) or a.global_logic.dive._ignores_elbereth(mon)
-                           for _, _, mon in nearby)
+                           for _, _, mon in nearby if not early_cover or mon.mname != 'unknown')
 
         if refuge is None:
+            if pickup_ward is not None:
+                if cover_unsafe or a.global_logic.dive.shot_recently():
+                    a._soko_pickup_ward = None
+                    yield False
+                yield True
+                a._soko_pickup_ward = None
+                self.refuge = Refuge(pickup_ward[0], hp, now, verified=True, from_combat_pickup=True)
+                self.journal(dict(event='sokoban_retreat_started', here=here(a), turn=now, hp=hp,
+                                  reason='combat_pickup_ward'))
+                a.search(strategic_owned=True)
+                return
             # Only start from an observed fast melee threat and a legal
             # one-step refuge outside the observed attack envelopes.
             if cover_unsafe or not any(mon.mmove > NORMAL_SPEED for _, _, mon in immediate):
@@ -94,7 +118,7 @@ class SokobanRetreat:
             yield False
         if hp > refuge.hp:
             refuge.hp, refuge.last_heal = hp, now
-        if hp >= RECOVERY_HP * bl.max_hitpoints and not nearby:
+        if hp >= RECOVERY_HP * bl.max_hitpoints and (refuge.from_combat_pickup or not nearby):
             self._finish('recovered')
             yield False
         if now - refuge.last_heal >= NO_HEAL_TURNS:
@@ -103,8 +127,10 @@ class SokobanRetreat:
 
         # monmove.c:164-184. Elbereth applies on the occupied square and can
         # be rubbed out. Re-read the native engraving throughout recovery.
-        intact = (a.inventory.engraving_below_me or '').lower() == 'elbereth'
         if not intact:
+            if refuge.from_combat_pickup:
+                self._finish('no_protective_engraving')
+                yield False
             # One more write can repair established cover after two typos.
             # The usual backoff applies unless both failures came from this
             # recovery and the observed melee pressure is still tolerable.
@@ -118,14 +144,16 @@ class SokobanRetreat:
                 self._finish('no_protective_engraving')
                 yield False
         yield True
+        before = a.step_count
         if intact:
             refuge.verified = True
             refuge.engraving_attempts = 0
-            a.search()
+            a.search(strategic_owned=refuge.from_combat_pickup)
         else:
             refuge.engraving_attempts += 1
             a.engrave('Elbereth')
             self.journal(dict(event='sokoban_retreat_engraving', here=here(a), turn=int(a.blstats.time),
                               engraving=a.inventory.engraving_below_me, visible_threat=bool(nearby)))
-        if a.blstats.time == now:
+        # Fast heroes can take a native action without advancing blstats.time.
+        if a.step_count == before or (a.blstats.time == now and not refuge.from_combat_pickup):
             self._finish('no_native_turn')

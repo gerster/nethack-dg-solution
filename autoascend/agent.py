@@ -4653,6 +4653,21 @@ class Agent:
                 continue
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
+            if (jf_config.SOKO_WARD_BEFORE_PICKUP and best_action[0] == 'pickup'
+                    and combat.fight_heur.should_ward_before_soko_pickup(self, monsters)):
+                bl = self.blstats
+                position = (*self.current_level().key(), int(bl.y), int(bl.x))
+                last = getattr(self, '_soko_pickup_ward_attempt', None)
+                if last is None or last[0] != position or bl.time - last[1] >= 8:
+                    self._soko_pickup_ward_attempt = position, bl.time
+                    self.log(f'SOKO combat pickup deferred for Elbereth at {bl.hitpoints} HP')
+                    self.engrave('Elbereth', retry=False)
+                    if ((self.inventory.engraving_below_me or '').lower() == 'elbereth'
+                            and self.blstats.hitpoints >= bl.hitpoints):
+                        self._soko_pickup_ward = position, int(self.blstats.hitpoints)
+                        return
+                    wait_counter = 0
+                    continue
             if jf_config.SLOW_MONSTER_PREPARATION and best_action[0] in ('move', 'go_to', 'wait'):
                 from .combat.slow_preparation import SlowPreparation
                 owner=getattr(self,'_slow_preparation',None)

@@ -1009,6 +1009,7 @@ SOKO_PINNED_SQUEEZE = False  # one reversible light-pack approach after a sustai
 SOKO_BOUND_TRAVEL_CURSOR = False  # stop Sokoban travel cursor input at the native command boundary
 SOKO_KEEP_OBSERVED_PIT = False  # preserve observed pits and boulders obscured by a native squeeze
 SOKO_STANCE_EYE_WARD = False  # ward a visible adjacent eye that seals a required push stance
+SOKO_WARD_BEFORE_PICKUP = False  # defer optional combat loot for an early ward or after critical damage
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
