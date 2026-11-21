@@ -1333,6 +1333,9 @@ class GlobalLogic:
                             a.direction(*previous)
                     if job is not None and inv.floor_recovery.pending(job):
                         inv.floor_recovery.recover_here(job)
+                        # Pickup's native counts are current before the pack
+                        # parser refreshes inside the outer atomic operation.
+                        inv.items.update(force=True)
                     recovered = next((i for i in inv.items if identity(i) == weapon_identity), None)
                     if recovered is not None:
                         inv.wield(recovered, smart=False)
