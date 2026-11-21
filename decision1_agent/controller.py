@@ -19,6 +19,7 @@ from autoascend.prize_approach import PrizeApproach
 from autoascend.strategy import Strategy
 from escalation import has_ranged_attack
 from .decisions import DecisionOwner
+from .door_refuge import DoorRefuge
 from .loot import digest, here, public_binding
 from .purpose import Phase, Purpose
 from .sokoban_retreat import BlockedPushRefuge, NORMAL_SPEED, SokobanRetreat, melee_reach
@@ -46,6 +47,7 @@ class PurposeController:
         self._zoo_prize_refuge_looked = None
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
+        self._door_refuge = DoorRefuge(agent, journal)
 
     def _active(self):
         value = self.owner.book.public()['purpose']
@@ -683,6 +685,7 @@ class PurposeController:
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(theft_avoidance, 'avoid_nymph_contact'),
                                        self._native(self._zoo_prize_refuge(), 'sokoban_zoo_prize_refuge'),
+                                       self._native(self._door_refuge.strategy(), 'defensive_door_refuge'),
                                        self._native(zoo_retreat, 'sokoban_zoo_retreat'),
                                        self._native(self._hold_zoo_gate(), 'sokoban_zoo_gate_hold'),
                                        self._native(self._close_fed_zoo_contact(), 'fed_zoo_corridor_contact')],
@@ -706,6 +709,7 @@ class PurposeController:
             ('faint_guard', gl.dive.faint_guard().condition(lambda: jf_config.FAINT_GUARD)),
             ('blocked_push_refuge', self._blocked_push_refuge.strategy()),
             ('sokoban_zoo_prize_refuge', self._zoo_prize_refuge()),
+            ('defensive_door_refuge', self._door_refuge.strategy()),
             ('sokoban_retreat', retreat),
             ('retreat_and_heal', gl.dive.elbereth_rest().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('retreat_upstairs', gl.dive.retreat_upstairs().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),

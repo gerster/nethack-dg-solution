@@ -2731,6 +2731,25 @@ class Agent:
             lv.forbidden_until[y, x] = self.blstats.time + 100000
             self.log(f'SHOP closed for inventory: not kicking the door at {(y, x)}; the door is off limits')
             raise AgentPanic('closed shop door')
+        if jf_config.SOKO_DEFENSIVE_DOORS and x is not None and self.glyphs[y, x] in G.DOOR_CLOSED:
+            from . import door_tools
+            from .door_reach import zoo_entry_state
+
+            door = (y, x)
+            if zoo_entry_state(self, door) is not None:
+                manual = door_tools.known_tool(self, door_tools.UNLOCK_TOOLS)
+                wand = door_tools.known_tool(self, ('opening',))
+                if manual is not None or wand is not None:
+                    # lock.c:660-714. Distinguish a real lock from an
+                    # ordinary resisting door before spending a tool use.
+                    if not self.open_door(*door, explicit=True) and (self.message or '').strip() == 'This door is locked.':
+                        if manual is not None:
+                            door_tools.change_manual_lock(self, door, lock=False)
+                        else:
+                            door_tools.change_wand_lock(self, door, lock=False)
+                    return  # Keep a reusable gate when we can use its lock.
+                if door_tools.strike_through_door(self, door):
+                    return
         # (2026-10-10, docs/soko_zoo.md #2) QUIET_UNLOCK: a kick wakes everything nearby (dokick.c wake_nearby) -- the
         # Sokoban zoo woke at once, a pyrolisk took 92 -> 25 HP; a key / lock pick / credit card opens the door
         # silently (lock.c pick_lock, a few turns). Locked doors are only kicked when we carry none.

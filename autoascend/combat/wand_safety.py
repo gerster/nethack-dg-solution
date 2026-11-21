@@ -1,13 +1,14 @@
 """Conservative mapped paths for immediate striking bolts in Sokoban."""
-from ..glyph import G
+from ..glyph import G, MON
 
 
-def safe_striking_path(agent, dy, dx):
+def safe_striking_path(agent, dy, dx, *, through_door=None, inspected_hostiles=()):
     """Check the full maximum bolt range, not just the adjacent target.
 
     NetHack 3.6.7 zap.c:3047 uses rn1(8,6), at most thirteen squares.
     bhit can continue beyond a monster and bhito at zap.c:1950-1960 breaks
-    boulders/statues. Closed doors can also break; never assume they stop it.
+    boulders/statues. Only a caller that selected an exact closed door can
+    permit breaking it. The rest of the maximum bolt path still must be safe.
     Unknown cells fail closed. This is public map knowledge, not engine truth.
     """
     if (dy, dx) == (0, 0) or dy not in (-1, 0, 1) or dx not in (-1, 0, 1):
@@ -24,21 +25,27 @@ def safe_striking_path(agent, dy, dx):
         if remembered in G.BOULDER or displayed in G.BOULDER or \
                 remembered in G.STATUES or displayed in G.STATUES:
             return False
-        if remembered in G.DOOR_CLOSED or displayed in G.DOOR_CLOSED or \
-                remembered in G.BARS or displayed in G.BARS:
+        point = (y, x)
+        breaking_door = point == through_door and displayed in G.DOOR_CLOSED
+        if ((remembered in G.DOOR_CLOSED or displayed in G.DOOR_CLOSED) and not breaking_door
+                or remembered in G.BARS or displayed in G.BARS):
             return False
         if level.shop[y, x] or level.shop_interior[y, x] or \
                 agent.monster_tracker.peaceful_monster_mask[y, x] or displayed in G.PETS:
             return False
-        if remembered in G.WALL:
+        if remembered in G.WALL and not breaking_door:
             return True
-        if remembered < 0 or remembered in G.STONE or displayed in G.INVISIBLE_MON or not level.walkable[y, x]:
+        if (not breaking_door and (remembered < 0 or remembered in G.STONE
+                                  or displayed in G.INVISIBLE_MON or not level.walkable[y, x])):
             return False
         if any(any(g in G.BOULDER or g in G.STATUES for g in item.display_glyphs())
                for item in level.items[y, x]):
             return False
+        if through_door is not None and displayed in G.MONS and MON.permonst(displayed).mname == 'gas spore':
+            return False
         # Do not shoot through an unclassified displayed monster.
-        if displayed in G.MONS and not any(m[1] == y and m[2] == x for m in agent.get_visible_monsters()):
+        if (displayed in G.MONS and point not in inspected_hostiles
+                and not any(m[1] == y and m[2] == x for m in agent.get_visible_monsters())):
             return False
     return True
 
