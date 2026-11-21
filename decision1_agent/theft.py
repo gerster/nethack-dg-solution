@@ -1,9 +1,12 @@
 """Keep visible item thieves outside contact range when a safe step exists."""
+from nle import nethack as nh
+
 from autoascend.command_protocol import at_command_boundary
 from autoascend.combat.fight_heur import permitted_ranged_set, ranged_priority
 from autoascend.exceptions import RouteUnavailable
 from autoascend.glyph import G
 from autoascend.strategy import Strategy
+from escalation import has_ranged_attack
 
 
 # NetHack 3.6.7 monst.c:594-608 (AD_SITM/AD_SEDU), mhitu.c:1336-1377.
@@ -27,10 +30,32 @@ def _repeat_contact_ammunition(agent, here, threat, monsters):
     return ammo if shot is not None and shot[1:3] == threat else None
 
 
+def _visible_thief(here, near):
+    thieves = [m for m in near if m[3].mname in NYMPHS]
+    if len(thieves) != 1:
+        return None
+    thief, = thieves
+    if len(near) == 1:
+        return thief
+    # At contact the nymph can remove worn armor (steal.c:376-453).
+    # Other nearby threats can rule out a retreat, even at full HP.
+    if distance(here, thief[1:3]) == 1 and not any(has_ranged_attack(m[3].mname) for m in near):
+        return thief
+    return None
+
+
+def _hold_while_disoriented(agent, here, near):
+    # hack.c:1443-1455 redirects movement and cmd.c:5095-5096 redirects
+    # aimed commands. Hold only while the lone thief is outside contact.
+    return (len(near) == 1 and near[0][3].mname in NYMPHS
+            and distance(here, near[0][1:3]) > 1 and not agent._hurt_recently(3))
+
+
 @Strategy.wrap
 def avoid_nymph_contact(agent):
     b = agent.blstats
-    if (b.prop_mask or not at_command_boundary(agent) or agent.in_pit()
+    condition = int(b.prop_mask)
+    if (condition & ~(nh.BL_MASK_STUN | nh.BL_MASK_CONF) or not at_command_boundary(agent) or agent.in_pit()
             or getattr(agent, '_beartrap_at', None) is not None):
         yield False
         return
@@ -40,12 +65,20 @@ def avoid_nymph_contact(agent):
     level = agent.current_level()
     boundary = level.key(), b.time, here
     pending = getattr(agent, '_nymph_withdrawal', None)
-    visible_thief = len(near) == 1 and near[0][3].mname in NYMPHS
+    thief = _visible_thief(here, near)
     if not agent.inventory.items.all_items:
         yield False
         return
-    if visible_thief:
-        threat = tuple(near[0][1:3])
+    if condition:
+        if not _hold_while_disoriented(agent, here, near):
+            yield False
+            return
+        yield True
+        agent.log(f'NYMPH disoriented: holding at {here} instead of requesting an unreliable direction')
+        agent.step(nh.Command.SEARCH)
+        return
+    if thief is not None:
+        threat = tuple(thief[1:3])
         previous = getattr(agent, '_last_nymph_retreat', None)
         contact = (level.key(), here, threat)
         repeated = previous is not None and previous[0] == contact and b.time - previous[1] <= 6
@@ -66,9 +99,11 @@ def avoid_nymph_contact(agent):
     else:
         yield False
         return
+    others = [m[1:3] for m in near if m is not thief]
     reach = agent.walking_bfs()
     choices = [p for p in agent.neighbors(*here, shuffle=False) if reach[p] == 1
                and distance(p, threat) > distance(here, threat)
+               and all(distance(p, other) > distance(here, other) for other in others)
                and level.objects[p] not in G.TRAPS and not (level.shop[p] or level.shop_interior[p])]
     if not choices:
         yield False
@@ -81,7 +116,7 @@ def avoid_nymph_contact(agent):
     except RouteUnavailable:
         return
     if (agent.blstats.y, agent.blstats.x) == target and agent.current_level().key() == level.key():
-        if visible_thief:
+        if thief is not None:
             agent._nymph_withdrawal = ((level.key(), agent.blstats.time, target), threat)
             agent._last_nymph_retreat = (contact, b.time)
         agent.log(f'NYMPH contact avoided: {here} -> {target}, last seen at {threat}')
