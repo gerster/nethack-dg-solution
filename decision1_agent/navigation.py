@@ -142,6 +142,7 @@ class NavigationAdapter:
         self.last_observed_level = None
         self.no_effect = set()
         self.exploring = False
+        self.owns_route_transaction = False
 
     def ready(self):
         return (self.loot.command_ready() and self.loot.oriented()
@@ -299,6 +300,7 @@ class NavigationAdapter:
                        status='interrupted', traversed=None)
         old = getattr(a, '_haiku_item_transaction', False)
         a._haiku_item_transaction = True
+        self.owns_route_transaction = not old
         try:
             if operation.kind == 'stair':
                 if self.pending_stair is not None and self.pending_stair['target'] != list(operation.target):
@@ -345,6 +347,7 @@ class NavigationAdapter:
             raise
         finally:
             self.exploring = False
+            self.owns_route_transaction = False
             a._haiku_item_transaction = old
             receipt['after'] = boundary(a)
             receipt['public_message'] = a.message or ''

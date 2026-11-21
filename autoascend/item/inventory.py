@@ -2341,13 +2341,13 @@ class Inventory:
             return True
         return False
 
-    def _calm_underfoot_food(self, *, _index=None):
-        """Public, stationary collection; no eating or navigation authority."""
-        if _index is None and not legacy_allowed(self.agent,'collect_calm_underfoot_food'):
+    def _calm_underfoot_food(self, *, _index=None, owned_reserve=False, route_probe=False):
+        """Check stationary collection. The route probe issues no inputs."""
+        if _index is None and not owned_reserve and not legacy_allowed(self.agent,'collect_calm_underfoot_food'):
             return None
         a, b = self.agent, self.agent.blstats
         if (jf_config.CALM_FOOD_PICKUP is not True or a.in_atom_operation
-                or getattr(a, '_haiku_item_transaction', False)
+                or (getattr(a, '_haiku_item_transaction', False) and not route_probe)
                 or any(a.last_observation['misc']) or not self.items._inventory_valid
                 or self.items_below_me is None or self.letters_below_me is None
                 or a.character.prop.polymorph or a.character.prop.blind or a.character.prop.hallu
@@ -2367,7 +2367,7 @@ class Inventory:
                and m[3].mname != 'floating eye' for m in a.get_visible_monsters()):
             return None
         from .hunger import STAPLES
-        meals = STAPLES | {'tripe ration'}
+        meals = STAPLES if owned_reserve else STAPLES | {'tripe ration'}
         candidates = [i for index,i in enumerate(self.items_below_me)
                       if (_index is None or index==_index) and i.category == nh.FOOD_CLASS and i.is_unambiguous()
                       and i.object.name in meals and i.status != Item.CURSED
@@ -2384,12 +2384,12 @@ class Inventory:
         return item, token
 
     @Strategy.wrap
-    def collect_calm_underfoot_food(self, *, _index=None):
-        proposal = self._calm_underfoot_food(_index=_index)
+    def collect_calm_underfoot_food(self, *, _index=None, owned_reserve=False):
+        proposal = self._calm_underfoot_food(_index=_index, owned_reserve=owned_reserve)
         if proposal is None:
             yield False
         yield True
-        if self._calm_underfoot_food(_index=_index) != proposal:
+        if self._calm_underfoot_food(_index=_index, owned_reserve=owned_reserve) != proposal:
             return
         item, token = proposal
         self.__dict__.setdefault('_calm_food_attempts', set()).add(token)

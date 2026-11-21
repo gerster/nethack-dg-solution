@@ -198,6 +198,21 @@ class PurposeController:
         skill.run()
 
     @Strategy.wrap
+    def _collect_food_reserve(self):
+        a = self.agent
+        if (not jf_config.DECISION1_FOOD_RESERVE or a.current_level().dungeon_number == Level.SOKOBAN
+                or a.global_logic.milestone > Milestone.SOLVE_SOKOBAN):
+            yield False
+        inventory = a.inventory
+        if inventory._calm_underfoot_food(
+                owned_reserve=True, route_probe=self.world.navigation.owns_route_transaction) is None:
+            yield False
+        # The preemption unwinds the route. The collector then rechecks its
+        # normal transaction and item guards before issuing native PICKUP.
+        yield True
+        inventory.collect_calm_underfoot_food(owned_reserve=True).run()
+
+    @Strategy.wrap
     def _hungry_floor_meal(self):
         a = self.agent
         if (a.blstats.hunger_state != Hunger.HUNGRY or not self.world.loot.ready()
@@ -778,6 +793,7 @@ class PurposeController:
             ('fed_zoo_corridor_contact', self._close_fed_zoo_contact()),
             ('fight', self._fight_with_handoffs(fight)),
             ('hungry_floor_meal', self._hungry_floor_meal().condition(lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL)),
+            ('collect_food_reserve', self._collect_food_reserve()),
             ('first_spare_projectile', self.world.loot.first_spare_projectile().condition(
                 lambda: jf_config.DECISION1_FIRST_PROJECTILE)),
             ('shed_empty_wand', self.world.loot.shed_empty_wand()),
