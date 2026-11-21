@@ -1018,6 +1018,8 @@ SOKO_JELLY_RETRY_DELAY = False  # defer an identical push after a squeeze expose
 SOKO_PUSH_ARMOR = False  # wear available body armor when a known engulfing threat makes light pushes unsafe
 SOKO_TRACK_SQUEEZE_LUCK = False  # remember native guilt when an ordinary push squeezes onto a boulder
 SOKO_FED_MAIL_SQUEEZE = False  # one remaining hole permits a fed armed clearance with temporary body-armor removal
+SOKO_FED_ZOO_READY = False  # use the remaining food window to approach the zoo while healthy and armored
+SOKO_FED_ZOO_CONTACT = False  # close a repeatedly yielded slow-orc contact in the solved zoo corridor
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

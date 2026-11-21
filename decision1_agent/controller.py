@@ -9,7 +9,7 @@ from nle import nethack as nh
 from autoascend import jf_config
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.command_protocol import at_command_boundary
-from autoascend.door_reach import zoo_entry_state
+from autoascend.door_reach import fed_zoo_ready, zoo_entry_state
 from autoascend.exceptions import AgentPanic
 from autoascend.global_logic import Milestone
 from autoascend.glyph import G, MON, Hunger
@@ -40,6 +40,7 @@ class PurposeController:
         self._last_puzzle_hold = None
         self._puzzle_contact = (None, 0)
         self._zoo_corridor_aligned = False
+        self._fed_zoo_contact_steps = set()
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
 
@@ -379,6 +380,43 @@ class PurposeController:
         a.move(*target)
 
     @Strategy.wrap
+    def _close_fed_zoo_contact(self):
+        a = self.agent
+        b = a.blstats
+        lv = a.current_level()
+        tag = getattr(a.global_logic, '_bh_tags', {}).get(lv.key())
+        entry = PrizeApproach.ENTRIES.get(tag)
+        if (not jf_config.SOKO_FED_ZOO_CONTACT or lv.key() != (Level.SOKOBAN, 1)
+                or entry is None or b.x != entry[1] + 1 or b.y + 2 > entry[0]
+                or (self._last_puzzle_threat_yield != b.time and not self._fed_zoo_contact_steps)
+                or not at_command_boundary(a) or not fed_zoo_ready(a)
+                or bool(getattr(lv, 'soko_holes', ())) or a.glyphs[entry] not in G.DOOR_CLOSED):
+            yield False
+        step = (int(b.y + 1), int(b.x))
+        blocker = (step[0] + 1, step[1])
+        if (step in self._fed_zoo_contact_steps
+                or lv.objects[step] in G.TRAPS or a.walking_bfs()[step] != 1
+                or lv.objects[step[0], step[1] - 1] not in G.WALL
+                or lv.objects[step[0], step[1] + 1] not in G.WALL):
+            yield False
+        contacts = [m for _, y, x, m, _ in a.get_visible_monsters()
+                    if max(abs(y - b.y), abs(x - b.x)) <= 2 and has_active_attack(m)]
+        glyph = int(a.glyphs[blocker])
+        if (len(contacts) != 1 or not MON.is_monster(glyph) or nh.glyph_is_pet(glyph)
+                or a.monster_tracker.peaceful_monster_mask[blocker]):
+            yield False
+        name = MON.permonst(glyph).mname
+        # monst.c:632-649 gives these slow orcs one weapon attack.
+        # Take one step in the narrow hall, then return to native combat.
+        if name not in ('hill orc', 'Mordor orc', 'Uruk-hai') or contacts[0].mname != name:
+            yield False
+        yield True
+        self._fed_zoo_contact_steps.add(step)
+        self.journal(dict(event='fed_zoo_corridor_contact', here=here(a), turn=int(b.time),
+                          step=step, blocker=blocker, species=name))
+        a.move(*step)
+
+    @Strategy.wrap
     def _puzzle(self):
         a, gl = self.agent, self.agent.global_logic
         if a.current_level().dungeon_number != Level.SOKOBAN:
@@ -492,7 +530,8 @@ class PurposeController:
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
-                                       self._native(theft_avoidance, 'avoid_nymph_contact')],
+                                       self._native(theft_avoidance, 'avoid_nymph_contact'),
+                                       self._native(self._close_fed_zoo_contact(), 'fed_zoo_corridor_contact')],
                                    continue_after_preemption=False)
         skills = [
             ('critical_healing', a.critical_healing()),
@@ -530,6 +569,7 @@ class PurposeController:
             ('avoid_nymph_contact', theft_avoidance),
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
             ('align_zoo_corridor', self._align_zoo_corridor()),
+            ('fed_zoo_corridor_contact', self._close_fed_zoo_contact()),
             ('fight', self._fight_with_handoffs(fight)),
             ('hungry_floor_meal', self._hungry_floor_meal().condition(lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL)),
             ('first_spare_projectile', self.world.loot.first_spare_projectile().condition(

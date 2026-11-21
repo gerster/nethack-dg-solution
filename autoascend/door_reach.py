@@ -10,6 +10,19 @@ from . import jf_config,utils
 from .glyph import G,Hunger
 
 
+def fed_zoo_ready(agent):
+    """A healthy, armored hero can spend the current food window on entry."""
+    if not jf_config.SOKO_FED_ZOO_READY:
+        return False
+    bl = agent.blstats
+    items = agent.inventory.items
+    return (bl.hitpoints * 20 >= bl.max_hitpoints * 19 and bl.armor_class <= 4
+            and bl.hunger_state <= Hunger.NOT_HUNGRY and (agent.nutrition() or 0) >= 400
+            and not bl.prop_mask and not agent.character.prop.polymorph
+            and items.main_hand is not None and items.off_hand is not None and items.suit is not None
+            and not agent._hurt_recently(3))
+
+
 def zoo_entry_state(agent,door):
     """Fresh existing readiness conditions, only entering the known zoo gate.
 
@@ -28,10 +41,12 @@ def zoo_entry_state(agent,door):
     prayer=bool(agent.is_safe_to_pray(1000))
     health=bl.hitpoints>=0.95*bl.max_hitpoints
     exception=int(bl.hunger_state)>=Hunger.WEAK or waited>=1500
-    return dict(ready=bool((health and prayer)or exception),turn=int(bl.time),
+    fed=fed_zoo_ready(agent)
+    return dict(ready=bool((health and prayer)or exception or fed),turn=int(bl.time),
                 hero=[int(bl.y),int(bl.x)],door=list(entry),hp=int(bl.hitpoints),
                 hpmax=int(bl.max_hitpoints),prayer_safe=prayer,
                 hunger=int(bl.hunger_state),wait_budget_used=waited,
+                **({'fed_ready': fed} if jf_config.SOKO_FED_ZOO_READY else {}),
                 original_exception=bool(exception))
 
 

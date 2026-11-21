@@ -4597,9 +4597,11 @@ class GlobalLogic:
                     else:
                         # (2026-10-10, docs/soko_zoo.md #2) SOKO_ZOO_READY: open the zoo only rested (>= 95% HP) and with
                         # the HP prayer available -- 9 of 11 zoo deaths had only prayer left and died ~30 turns later
+                        from .door_reach import fed_zoo_ready
                         bl_ = agent.blstats
                         if jf_config.SOKO_ZOO_READY and not agent.get_visible_monsters() and \
                                 (bl_.hitpoints < 0.95 * bl_.max_hitpoints or not agent.is_safe_to_pray(1000)) and \
+                                not fed_zoo_ready(agent) and \
                                 bl_.hunger_state < Hunger.WEAK and \
                                 self.__dict__.setdefault('_zoo_wait', 0) < 1500:
                             self._zoo_wait += 20
