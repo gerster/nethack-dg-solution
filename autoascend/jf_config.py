@@ -1022,6 +1022,7 @@ SOKO_FED_ZOO_READY = False  # use the remaining food window to approach the zoo 
 SOKO_FED_ZOO_CONTACT = False  # close a repeatedly yielded slow-orc contact in the solved zoo corridor
 SOKO_ZOO_GATE_HOLD = False  # fight the visible gate occupant from outside when entering would expose multiple threats
 SOKO_ZOO_LOW_HP_RETREAT = False  # yield combat to a nearby refuge against a fast attacker inside the solved zoo
+SOKO_ZOO_PRIZE_REFUGE = False  # favor a safe route to the visible prize square and its burned ward
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

@@ -42,6 +42,8 @@ class PurposeController:
         self._zoo_corridor_aligned = False
         self._fed_zoo_contact_steps = set()
         self._last_zoo_gate_hold = None
+        self._zoo_prize_refuge_target = None
+        self._zoo_prize_refuge_looked = None
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
 
@@ -582,9 +584,7 @@ class PurposeController:
         self.route_review = None
         self.world.equipment.restore_pending()
 
-    def _zoo_retreat_door(self):
-        if not jf_config.SOKO_ZOO_LOW_HP_RETREAT:
-            return None
+    def _solved_zoo_layout(self):
         a = self.agent
         b = a.blstats
         level = a.current_level()
@@ -596,8 +596,76 @@ class PurposeController:
         if door is not None:
             ymin, ymax = PrizeApproach.REWARD_ROWS[tag]
             if ymin <= b.y <= ymax and 42 <= b.x < door[1]:
-                return door
+                return tag
         return None
+
+    def _zoo_retreat_door(self):
+        if jf_config.SOKO_ZOO_LOW_HP_RETREAT:
+            return PrizeApproach.ENTRIES.get(self._solved_zoo_layout())
+        return None
+
+    @Strategy.wrap
+    def _zoo_prize_refuge(self):
+        if not jf_config.SOKO_ZOO_PRIZE_REFUGE:
+            yield False
+        a = self.agent
+        b, gl = a.blstats, a.global_logic
+        tag = self._solved_zoo_layout()
+        if tag is None or getattr(a, '_soko_prize_logged', False) or b.hunger_state >= Hunger.WEAK:
+            yield False
+        pos = (int(b.y), int(b.x))
+        if pos == self._zoo_prize_refuge_target:
+            # sokoban.des:631-637. Use the native floor pickup only after
+            # observing the permanent ward, and leave the scare scroll down.
+            prize = gl._soko_prize_below(a.current_level())
+            if pos in getattr(a, '_soko_reward_marks', ()) and prize:
+                yield True
+                self._zoo_prize_refuge_target = None
+                a.inventory.pickup(prize)
+            elif self._zoo_prize_refuge_looked != pos:
+                yield True
+                self._zoo_prize_refuge_looked = pos
+                a.inventory.get_items_below_me()
+            else:
+                yield False
+            return
+        if (4 * b.hitpoints >= 3 * b.max_hitpoints or gl.dive.shot_recently()
+                or (a.inventory.engraving_below_me or '').lower() == 'elbereth'):
+            yield False
+        # mon.c:642-672 and monmove.c:603-649. A fast melee contact can
+        # close and strike in one turn. Use only unoccupied walking edges
+        # that stay outside the public melee envelope until reaching cover.
+        hostiles = [(int(y), int(x), mon) for _, y, x, mon, _ in a.get_visible_monsters()
+                    if has_active_attack(mon) and max(abs(y - b.y), abs(x - b.x)) <= 6]
+        fast = [(y, x, mon) for y, x, mon in hostiles if mon.mmove > NORMAL_SPEED]
+        if not fast or any(has_ranged_attack(mon.mname) for _, _, mon in hostiles):
+            yield False
+        walking = a.walking_bfs()
+        chars = a.last_observation['chars']
+        prizes = [p for p in PrizeApproach.TARGETS[tag] if walking[p] > 0 and
+                  (p == self._zoo_prize_refuge_target or
+                   (int(chars[p]) in (ord('('), ord('"')) and nh.glyph_is_object(int(a.glyphs[p]))))]
+        if not prizes:
+            yield False
+        target = min(prizes, key=lambda p: (int(walking[p]), p))
+        reverse = a.walking_bfs(*target)
+        options = []
+        for step in a.neighbors(*pos, shuffle=False):
+            if (walking[step] != 1 or reverse[step] != walking[target] - 1
+                    or a.current_level().objects[step] in G.TRAPS):
+                continue
+            if any(max(abs(step[0] - y), abs(step[1] - x)) < melee_reach(mon) for y, x, mon in hostiles):
+                continue
+            clearance = min(max(abs(step[0] - y), abs(step[1] - x)) for y, x, _ in fast)
+            options.append((clearance, step))
+        if not options:
+            yield False
+        yield True
+        _, step = max(options)
+        self._zoo_prize_refuge_target = target
+        self.journal(dict(event='native_zoo_prize_refuge_step', here=here(a), turn=int(b.time),
+                          step=step, target=target, hp=int(b.hitpoints)))
+        a.move(*step)
 
     def strategy(self):
         """Explicit priorities from the native survival substrate, not its tour."""
@@ -614,6 +682,7 @@ class PurposeController:
         # Let the existing ranged escape recheck admission inside that fight.
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(theft_avoidance, 'avoid_nymph_contact'),
+                                       self._native(self._zoo_prize_refuge(), 'sokoban_zoo_prize_refuge'),
                                        self._native(zoo_retreat, 'sokoban_zoo_retreat'),
                                        self._native(self._hold_zoo_gate(), 'sokoban_zoo_gate_hold'),
                                        self._native(self._close_fed_zoo_contact(), 'fed_zoo_corridor_contact')],
@@ -636,6 +705,7 @@ class PurposeController:
             ('faint_shelter', gl.dive.faint_shelter()),
             ('faint_guard', gl.dive.faint_guard().condition(lambda: jf_config.FAINT_GUARD)),
             ('blocked_push_refuge', self._blocked_push_refuge.strategy()),
+            ('sokoban_zoo_prize_refuge', self._zoo_prize_refuge()),
             ('sokoban_retreat', retreat),
             ('retreat_and_heal', gl.dive.elbereth_rest().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('retreat_upstairs', gl.dive.retreat_upstairs().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
