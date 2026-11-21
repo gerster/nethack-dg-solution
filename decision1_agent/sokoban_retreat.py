@@ -28,6 +28,7 @@ class Refuge:
     engraving_attempts: int = 0
     verified: bool = False
     from_combat_pickup: bool = False
+    from_zoo: bool = False
 
 
 class BlockedPushRefuge:
@@ -163,14 +164,16 @@ class SokobanRetreat:
                           turn=int(a.blstats.time), hp=int(a.blstats.hitpoints)))
 
     @Strategy.wrap
-    def strategy(self, recent_handoff):
+    def strategy(self, recent_handoff, zoo_door=lambda: None):
         a = self.agent
         bl, level = a.blstats, a.current_level()
         now, hp = int(bl.time), int(bl.hitpoints)
         refuge = self.refuge
         pickup_ward = getattr(a, '_soko_pickup_ward', None)
+        door = zoo_door()
         if refuge is None and pickup_ward is None and (
-                level.dungeon_number != Level.SOKOBAN or not recent_handoff() or now == self.last_started_turn
+                level.dungeon_number != Level.SOKOBAN or (door is None and not recent_handoff())
+                or now == self.last_started_turn
                 or hp >= ELBERETH_REST_BELOW * bl.max_hitpoints or bl.carrying_capacity):
             yield False
         intact = (a.inventory.engraving_below_me or '').lower() == 'elbereth'
@@ -213,23 +216,35 @@ class SokobanRetreat:
             # one-step refuge outside the observed attack envelopes.
             if cover_unsafe or not any(mon.mmove > NORMAL_SPEED for _, _, mon in immediate):
                 yield False
+            # mon.c:642-672 and monmove.c:603-649. A melee-only monster
+            # must reserve one of its movement allotments for attacking.
+            # At a command boundary in the zoo, take a step beyond that
+            # reach before the next combat action spends the hero's turn.
+            if door is not None and (intact or a.global_logic.dive.shot_recently() or not any(
+                    mon.mmove > NORMAL_SPEED and max(abs(y - my), abs(x - mx)) < melee_reach(mon)
+                    for my, mx, mon in immediate)):
+                yield False
             dis = a.walking_bfs()
             exits = []
             for ty, tx in a.neighbors(y, x, shuffle=False):
                 if dis[ty, tx] != 1 or level.objects[ty, tx] in G.TRAPS:
                     continue
-                clearance = min(max(abs(ty - my), abs(tx - mx)) - melee_reach(mon)
+                if door is not None and level.objects[ty, tx] not in G.FLOOR:
+                    continue
+                clearance = min(max(abs(ty - my), abs(tx - mx)) - melee_reach(mon) + (door is not None)
                                 for my, mx, mon in nearby)
                 if clearance > 0:
-                    exits.append((clearance, (int(ty), int(tx))))
+                    door_distance = abs(ty - door[0]) + abs(tx - door[1]) if door is not None else 0
+                    exits.append((clearance, -door_distance, (int(ty), int(tx))))
             if not exits:
                 yield False
-            _, target = max(exits)
+            _, _, target = max(exits)
             yield True
             self.last_started_turn = now
-            self.refuge = Refuge(tuple(here(a)[:2]) + target, hp, now)
+            self.refuge = Refuge(tuple(here(a)[:2]) + target, hp, now, from_zoo=door is not None)
             self.journal(dict(event='sokoban_retreat_started', here=here(a), target=list(target),
-                              turn=now, hp=hp, threats=[mon.mname for _, _, mon in immediate]))
+                              turn=now, hp=hp, threats=[mon.mname for _, _, mon in immediate],
+                              from_zoo=door is not None))
             a.move(*target)
             return
 
@@ -238,7 +253,7 @@ class SokobanRetreat:
             yield False
         if hp > refuge.hp:
             refuge.hp, refuge.last_heal = hp, now
-        if hp >= RECOVERY_HP * bl.max_hitpoints and (refuge.from_combat_pickup or not nearby):
+        if hp >= RECOVERY_HP * bl.max_hitpoints and (refuge.from_combat_pickup or refuge.from_zoo or not nearby):
             self._finish('recovered')
             yield False
         if now - refuge.last_heal >= NO_HEAL_TURNS:
@@ -258,7 +273,8 @@ class SokobanRetreat:
                                      and 2 * sum(their_dpt(mon.mname, bl.armor_class)
                                                  for _, _, mon in immediate) < hp)
             retry_after_backoff = refuge.engraving_attempts == 2 and repair_under_pressure
-            if ((immediate and not repair_under_pressure) or not a.can_engrave()
+            first_zoo_ward = refuge.from_zoo and not refuge.verified and not refuge.engraving_attempts
+            if ((immediate and not repair_under_pressure and not first_zoo_ward) or not a.can_engrave()
                     or (a.elbereth_blocked() and not retry_after_backoff)
                     or refuge.engraving_attempts >= (3 if refuge.verified else 2)):
                 self._finish('no_protective_engraving')
@@ -268,12 +284,12 @@ class SokobanRetreat:
         if intact:
             refuge.verified = True
             refuge.engraving_attempts = 0
-            a.search(strategic_owned=refuge.from_combat_pickup)
+            a.search(strategic_owned=refuge.from_combat_pickup or refuge.from_zoo)
         else:
             refuge.engraving_attempts += 1
-            a.engrave('Elbereth')
+            a.engrave('Elbereth', retry=not refuge.from_zoo)
             self.journal(dict(event='sokoban_retreat_engraving', here=here(a), turn=int(a.blstats.time),
                               engraving=a.inventory.engraving_below_me, visible_threat=bool(nearby)))
         # Fast heroes can take a native action without advancing blstats.time.
-        if a.step_count == before or (a.blstats.time == now and not refuge.from_combat_pickup):
+        if a.step_count == before or (a.blstats.time == now and not (refuge.from_combat_pickup or refuge.from_zoo)):
             self._finish('no_native_turn')

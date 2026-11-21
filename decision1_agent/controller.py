@@ -582,6 +582,23 @@ class PurposeController:
         self.route_review = None
         self.world.equipment.restore_pending()
 
+    def _zoo_retreat_door(self):
+        if not jf_config.SOKO_ZOO_LOW_HP_RETREAT:
+            return None
+        a = self.agent
+        b = a.blstats
+        level = a.current_level()
+        if (level.key() != (Level.SOKOBAN, 1) or b.prop_mask or getattr(level, 'soko_holes', ())
+                or not at_command_boundary(a)):
+            return None
+        tag = getattr(a.global_logic, '_bh_tags', {}).get(level.key())
+        door = PrizeApproach.ENTRIES.get(tag)
+        if door is not None:
+            ymin, ymax = PrizeApproach.REWARD_ROWS[tag]
+            if ymin <= b.y <= ymax and 42 <= b.x < door[1]:
+                return door
+        return None
+
     def strategy(self):
         """Explicit priorities from the native survival substrate, not its tour."""
         a, gl = self.agent, self.agent.global_logic
@@ -590,11 +607,14 @@ class PurposeController:
         # Give the existing approach hold its first action. The retreat can
         # then start on a fresh observation and retain ownership on its own.
         retreat = self._sokoban_retreat.strategy(lambda: self._last_puzzle_threat_yield is not None
-                                                and 0 < a.blstats.time - self._last_puzzle_threat_yield <= 2)
+                                                and 0 < a.blstats.time - self._last_puzzle_threat_yield <= 2,
+                                                self._zoo_retreat_door)
+        zoo_retreat = retreat.condition(lambda: self._zoo_retreat_door() is not None)
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(theft_avoidance, 'avoid_nymph_contact'),
+                                       self._native(zoo_retreat, 'sokoban_zoo_retreat'),
                                        self._native(self._hold_zoo_gate(), 'sokoban_zoo_gate_hold'),
                                        self._native(self._close_fed_zoo_contact(), 'fed_zoo_corridor_contact')],
                                    continue_after_preemption=False)
