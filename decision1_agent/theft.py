@@ -21,7 +21,8 @@ from escalation import has_ranged_attack
 NYMPHS = frozenset(('wood nymph', 'water nymph', 'mountain nymph'))
 _SHIELD_CHARM = re.compile(r'The ((?:wood|water|mountain) nymph) charms you\.  You gladly hand over your shield\.')
 _THEFT = re.compile(r'(?:She|The (?:wood|water|mountain) nymph) stole ([^.]+)\.')
-_NYMPH_KILL = re.compile(r'You kill the ((?:wood|water|mountain) nymph)!')
+_MONKEY_THEFT = re.compile(r'The monkey stole ([^.]+)\.')
+_THIEF_KILL = re.compile(r'You kill the ((?:wood|water|mountain) nymph|monkey)!')
 
 
 @dataclass
@@ -49,17 +50,23 @@ class StolenShieldRecovery:
         turn = int(b[nh.NLE_BL_TIME])
         message = bytes(observation['message']).split(b'\0', 1)[0].decode(errors='replace')
         charm = _SHIELD_CHARM.search(message)
+        monkey = _MONKEY_THEFT.search(message) if jf_config.SOKO_RECOVER_MONKEY_SHIELD else None
         shield = a.inventory.items.off_hand
-        if charm and shield is not None and shield.status in (Item.UNCURSED, Item.BLESSED):
+        if (charm or monkey) and shield is not None and shield.status in (Item.UNCURSED, Item.BLESSED):
             ref = ItemReference.capture(a.inventory.items.get_letter(shield), shield)
-            self.job = ShieldTheft(level, charm[1], turn, ref)
+            if charm:
+                self.job = ShieldTheft(level, charm[1], turn, ref)
+            elif monkey[1] == ref.text:
+                # steal.c:382-401. A monkey may remove worn armor directly,
+                # so it has no intermediate charm message to bind.
+                self.job = ShieldTheft(level, 'monkey', turn, ref, stolen=True)
         job = self.job
         if job is None or job.level != level:
             return
         theft = _THEFT.search(message)
         if not job.stolen and theft and turn - job.turn <= 3 and theft[1] == job.shield.text:
             job.stolen = True
-        kill = _NYMPH_KILL.search(message)
+        kill = _THIEF_KILL.search(message)
         attack = getattr(a, '_attack_ctx', None)
         if not (job.stolen and job.pile is None and kill and kill[1] == job.species
                 and attack is not None and 0 <= turn - attack[0] <= 2 and attack[1] is not None):
@@ -69,7 +76,7 @@ class StolenShieldRecovery:
         target = tuple(map(int, attack[1]))
         if attack[4][target] == MON.from_name(job.species):
             job.pile = target
-            self.journal(dict(event='native_stolen_shield_pile_bound', turn=turn, pile=target))
+            self.journal(dict(event='native_stolen_shield_pile_bound', turn=turn, pile=target, thief=job.species))
 
     @Strategy.wrap
     def strategy(self):
@@ -94,7 +101,8 @@ class StolenShieldRecovery:
                 inv.wear(carried, smart=False)
             self.job = None
             self.journal(dict(event='native_stolen_shield_wear', turn=int(a.blstats.time),
-                              worn=job.shield.matches(inv.items.off_hand), ac=int(a.blstats.armor_class)))
+                              worn=job.shield.matches(inv.items.off_hand), ac=int(a.blstats.armor_class),
+                              thief=job.species))
             return
         pos = int(b.y), int(b.x)
         if pos != job.pile:
@@ -118,7 +126,7 @@ class StolenShieldRecovery:
             inv.pickup(shield)
         if any(job.shield.matches(item) for item in inv.items.all_items):
             self.journal(dict(event='native_stolen_shield_recovered', turn=int(a.blstats.time),
-                              pile=job.pile, item=job.shield.text))
+                              pile=job.pile, item=job.shield.text, thief=job.species))
         else:
             self.job = None
 
