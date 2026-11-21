@@ -16,11 +16,11 @@ def fed_zoo_ready(agent):
         return False
     bl = agent.blstats
     items = agent.inventory.items
-    return (bl.hitpoints * 20 >= bl.max_hitpoints * 19 and bl.armor_class <= 4
-            and bl.hunger_state <= Hunger.NOT_HUNGRY and (agent.nutrition() or 0) >= 400
-            and not bl.prop_mask and not agent.character.prop.polymorph
-            and items.main_hand is not None and items.off_hand is not None and items.suit is not None
-            and not agent._hurt_recently(3))
+    return bool(bl.hitpoints * 20 >= bl.max_hitpoints * 19 and bl.armor_class <= 4
+                and bl.hunger_state <= Hunger.NOT_HUNGRY and (agent.nutrition() or 0) >= 400
+                and not bl.prop_mask and not agent.character.prop.polymorph
+                and items.main_hand is not None and items.off_hand is not None and items.suit is not None
+                and not agent._hurt_recently(3))
 
 
 def zoo_entry_state(agent,door):

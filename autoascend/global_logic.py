@@ -4551,6 +4551,31 @@ class GlobalLogic:
         self.agent.log(f'SOKO PRIZE owner {status} target={owner.target}')
         return status
 
+    def _soko_walk_to_zoo_gate(self, *, approach_via=None):
+        from .command_protocol import at_command_boundary
+        from .prize_approach import PrizeApproach
+
+        a = self.agent
+        b = a.blstats
+        tag = getattr(self, '_bh_tags', {}).get(a.current_level().key())
+        entry = PrizeApproach.ENTRIES.get(tag)
+        if entry is None or b.prop_mask or not at_command_boundary(a) or a.glyphs[entry] not in G.DOOR_CLOSED:
+            return False
+        ymin, ymax = PrizeApproach.REWARD_ROWS[tag]
+        if ymin <= b.y <= ymax and 42 <= b.x <= entry[1]:
+            return False
+        # The known map has an east-side standing square at both locked
+        # entrances (NetHack 3.6.7 dat/sokoban.des:525-529,626-630).
+        stance = (entry[0], entry[1] + 1)
+        if a.walking_bfs()[stance] <= 0:
+            return False
+        before = a.step_count
+        try:
+            a.go_to(*stance, max_steps=1, replan_on_blocker=True, step_via=approach_via)
+        except RouteUnavailable:
+            pass
+        return a.step_count != before
+
     def _soko_recheck_petrifying_stance(self, stance, approach_via):
         """Refresh a blocked stance from walking distance of the corpse."""
         a = self.agent
@@ -4647,6 +4672,8 @@ class GlobalLogic:
                         except (AgentPanic, AssertionError):
                             agent.search()
                     elif self._soko_clear_prize_blocker((py - 1, px)):
+                        return False
+                    elif jf_config.SOKO_WALK_TO_ZOO_GATE and self._soko_walk_to_zoo_gate(approach_via=approach_via):
                         return False
                     else:
                         # (2026-10-10, docs/soko_zoo.md #2) SOKO_ZOO_READY: open the zoo only rested (>= 95% HP) and with

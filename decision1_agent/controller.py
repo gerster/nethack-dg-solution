@@ -42,6 +42,7 @@ class PurposeController:
         self._last_puzzle_threat_yield = None
         self._last_puzzle_hold = None
         self._puzzle_contact = (None, 0)
+        self._zoo_nymph_contact = None
         self._zoo_corridor_aligned = False
         self._fed_zoo_contact_steps = set()
         self._last_zoo_gate_hold = None
@@ -465,6 +466,63 @@ class PurposeController:
                           step=step, blocker=blocker, species=name))
         a.move(*step)
 
+    @Strategy.wrap
+    def _clear_zoo_nymph(self):
+        a = self.agent
+        b = a.blstats
+        level = a.current_level()
+        tag = getattr(a.global_logic, '_bh_tags', {}).get(level.key())
+        gate = PrizeApproach.ENTRIES.get(tag)
+        if (not jf_config.SOKO_CLEAR_ZOO_NYMPH or level.key() != (Level.SOKOBAN, 1)
+                or gate is None or b.y >= gate[0] - 1 or a.glyphs[gate] not in G.DOOR_CLOSED
+                or getattr(level, 'soko_holes', ()) or not at_command_boundary(a)
+                or b.prop_mask or b.carrying_capacity or b.hunger_state >= Hunger.WEAK
+                or b.hitpoints * 4 < 3 * b.max_hitpoints or a._hurt_recently(3)
+                or a.inventory.items.main_hand is None):
+            yield False
+        hall_x = gate[1] + 1
+        monsters = [m for m in a.get_visible_monsters() if has_active_attack(m[3])]
+        thieves = [m for m in monsters if m[3].mname in NYMPHS]
+        if len(thieves) != 1:
+            yield False
+        thief, = thieves
+        _, y, x, mon, _ = thief
+        target = (int(y), int(x))
+        position = (int(b.y), int(b.x))
+        align, stance = (target[0] - 2, hall_x), (target[0] - 1, hall_x)
+        if (target[1] != hall_x or not 2 <= target[0] < gate[0]
+                or any(level.objects[stance[0], hall_x + dx] not in G.WALL for dx in (-1, 1))
+                or any(mx != hall_x or my <= y or other.mmove > NORMAL_SPEED or has_ranged_attack(other.mname)
+                       for _, my, mx, other, _ in monsters if other.mname not in NYMPHS)
+                or self._last_puzzle_threat_yield is None or b.time - self._last_puzzle_threat_yield > 8):
+            yield False
+
+        binding = (tag, target)
+        previous, repeats = self._puzzle_contact
+        settled = (repeats >= 3 and previous == (tuple(here(a)), ((mon.mname, *target),))
+                   and (self._zoo_nymph_contact is None or self._zoo_nymph_contact[0] != binding))
+        if position == stance and self._zoo_nymph_contact == (binding, 'approach'):
+            phase, step = 'melee', None
+        elif position == align and (settled or self._zoo_nymph_contact == (binding, 'align')):
+            phase, step = 'approach', stance
+        elif position == (align[0], hall_x - 1) and settled:
+            phase, step = 'align', align
+        else:
+            yield False
+        if step is not None and (a.walking_bfs()[step] != 1 or level.objects[step] in G.TRAPS):
+            yield False
+        yield True
+        # Nymphs often stay asleep (monmove.c:209-234). No sleep status is
+        # assumed here: bind to repeated public contact and one armed attack.
+        # Ordinary thief avoidance resumes after that attack or any changed target.
+        self._zoo_nymph_contact = (binding, phase)
+        self.journal(dict(event='native_zoo_nymph_contact', here=here(a), turn=int(b.time),
+                          phase=phase, target=target, step=step))
+        if step is None:
+            a.melee_attack(*target)
+        else:
+            a.move(*step)
+
     def _zoo_gate_danger(self):
         a = self.agent
         b = a.blstats
@@ -651,7 +709,8 @@ class PurposeController:
             self.journal(dict(event='native_solver_yielded_for_hunger', here=here(a),
                               turn=int(a.blstats.time), hunger=int(a.blstats.hunger_state)))
         elif threats:
-            if jf_config.SOKO_ZOO_CORRIDOR_ALIGN and a.current_level().key() == (Level.SOKOBAN, 1):
+            if (jf_config.SOKO_ZOO_CORRIDOR_ALIGN or jf_config.SOKO_CLEAR_ZOO_NYMPH) \
+                    and a.current_level().key() == (Level.SOKOBAN, 1):
                 contact = (tuple(here(a)), tuple((m['name'], *m['position']) for m in threats))
                 previous, count = self._puzzle_contact
                 self._puzzle_contact = contact, count + 1 if contact == previous else 1
@@ -770,6 +829,7 @@ class PurposeController:
         a, gl = self.agent, self.agent.global_logic
         eye_blocker = a.feye_blocker(allow_boxed_escape=True)
         theft_avoidance = avoid_nymph_contact(a)
+        clear_zoo_nymph = self._clear_zoo_nymph()
         hallucination_retreat = self._sokoban_retreat.while_hallucinating()
         cockatrice_ward = self._sokoban_retreat.ward_against_cockatrice()
         # Give the existing approach hold its first action. The retreat can
@@ -783,6 +843,7 @@ class PurposeController:
         fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(hallucination_retreat, 'sokoban_hallucination_retreat'),
                                        self._native(cockatrice_ward, 'sokoban_cockatrice_ward'),
+                                       self._native(clear_zoo_nymph, 'clear_zoo_nymph'),
                                        self._native(theft_avoidance, 'avoid_nymph_contact'),
                                        self._native(self._zoo_prize_refuge(), 'sokoban_zoo_prize_refuge'),
                                        self._native(self._door_refuge.strategy(), 'defensive_door_refuge'),
@@ -827,6 +888,7 @@ class PurposeController:
             ('urgent_carried_food', a.eat_from_inventory().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_floor_food', a.eat_staple_from_ground().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False, walk_only=True).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
+            ('clear_zoo_nymph', clear_zoo_nymph),
             ('avoid_nymph_contact', theft_avoidance),
             ('sokoban_cockatrice_ward', cockatrice_ward),
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
