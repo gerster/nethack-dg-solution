@@ -1281,7 +1281,7 @@ class GlobalLogic:
             # The return can fail if a monster enters the vacated stance.
             # Preserve the native receipt while the hero glyph hides the rock.
             self._soko_squeeze_underfoot = (agent.current_level().key(), boulder)
-        if jf_config.SOKO_JELLY_RETRY_DELAY:
+        if jf_config.SOKO_JELLY_RETRY_DELAY or jf_config.SOKO_PUSH_ARMOR:
             self._soko_note_exposed_jelly(stance, boulder)
         agent.direction(agent.calc_direction(*boulder, *stance))
         if (agent.blstats.y, agent.blstats.x) != stance or agent.glyphs[boulder] not in G.BOULDER:
@@ -1306,9 +1306,13 @@ class GlobalLogic:
         if (MON.is_monster(glyph) and not nh.glyph_is_pet(glyph)
                 and not a.monster_tracker.peaceful_monster_mask[target]
                 and MON.permonst(glyph).mname == 'ochre jelly'):
-            until = a.blstats.time + 12
-            self.__dict__.setdefault('_soko_jelly_retry', {})[level, stance, boulder] = until
-            a.log(f'SOKO squeeze exposed ochre jelly at {target}; delay retry of {boulder} until T{until}')
+            if jf_config.SOKO_JELLY_RETRY_DELAY:
+                until = a.blstats.time + 12
+                self.__dict__.setdefault('_soko_jelly_retry', {})[level, stance, boulder] = until
+                a.log(f'SOKO squeeze exposed ochre jelly at {target}; delay retry of {boulder} until T{until}')
+            if jf_config.SOKO_PUSH_ARMOR:
+                direction = boulder[0] - stance[0], boulder[1] - stance[1]
+                self._soko_jelly_lane = level, stance, direction, a.blstats.time + 100, set()
 
     def _soko_hold_jelly_push(self, stance, boulder):
         a = self.agent
@@ -3966,6 +3970,10 @@ class GlobalLogic:
                         return False
                     agent.go_to(py, px)
                     return False
+                if jf_config.SOKO_PUSH_ARMOR:
+                    from .soko_push_armor import prepare
+                    if prepare(self, (py, px), (py + dy, px + dx)):
+                        return False
                 if jf_config.SOKO_JELLY_RETRY_DELAY and self._soko_hold_jelly_push((py, px), (py + dy, px + dx)):
                     return False
                 t0 = agent.blstats.time
@@ -4832,6 +4840,10 @@ class GlobalLogic:
                 agent.search()   # BotHack: 'soko blocked by monster'
                 return False
             had = boulder(bx, by)
+            if jf_config.SOKO_PUSH_ARMOR and had:
+                from .soko_push_armor import prepare
+                if prepare(self, (ay - 1, ax), (by - 1, bx)):
+                    return False
             if jf_config.SOKO_JELLY_RETRY_DELAY and had and self._soko_hold_jelly_push((ay - 1, ax), (by - 1, bx)):
                 return False
             self._bh_last_move = True
