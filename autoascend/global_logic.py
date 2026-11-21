@@ -690,7 +690,7 @@ class GlobalLogic:
 
     @utils.debug_log('solving sokoban')
     @Strategy.wrap
-    def solve_sokoban_strategy(self, *, approach_via=None):
+    def solve_sokoban_strategy(self, *, approach_via=None, blocked_push=None):
         # TODO: refactor
         agent = self.agent
         from .soko_earth_preparation import pending_here
@@ -964,7 +964,7 @@ class GlobalLogic:
                 self.__dict__.setdefault('_bt_failed', set()).add(lv_key)
                 self._soko_drop('breakthrough failed')
             if os.environ.get("JF_SOKO_BOTHACK") == "1":
-                r = self._soko_bothack_step(approach_via=approach_via)
+                r = self._soko_bothack_step(approach_via=approach_via, blocked_push=blocked_push)
                 if r is True:
                     return
                 if r is False:
@@ -4473,7 +4473,7 @@ class GlobalLogic:
         a.log(f'SOKO stance {stance}: walked toward a fresh view from {target}')
         return True
 
-    def _soko_bothack_step(self, *, approach_via=None):
+    def _soko_bothack_step(self, *, approach_via=None, blocked_push=None):
         """(ours) JF_SOKO_BOTHACK: one action of BotHack's Sokoban solver. Its solutions are keyed by the number of
         boulders left: a list of straight player walks (src -> dest) that each push one boulder ahead. A walk is
         done when a boulder stands just past its dest, or when both its ends were pushed through, in order, after
@@ -4805,6 +4805,13 @@ class GlobalLogic:
                     self.__dict__.pop('_bh_pending', None)
                     self._bh_just_pushed = False
                     self._bh_last_move = False
+            if (blocked_push is not None and had and g is not None
+                    and agent.current_level() is lv
+                    and (agent.blstats.y, agent.blstats.x) == (ay - 1, ax)
+                    and any('a monster behind the boulder' in message
+                            for message in agent._message_history[history_start:])
+                    and blocked_push((ay - 1, ax), (by - 1, bx), (gy, gx))):
+                return True  # The controller's refuge now owns the next native action.
             if (agent.blstats.x, agent.blstats.y + 1) != (bx, by) and agent.blstats.time == t_push:
                 # (bug fix 2026-09-30) a refused push takes no game time; retried every step it tripped the turn-inactivity
                 # guard (dev131 s10281: 'You try to move the boulder, but in vain.' 11k steps in 50 turns, panic walks)

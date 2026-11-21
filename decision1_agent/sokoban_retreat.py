@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.dive_logic import ELBERETH_REST_BELOW
+from autoascend.exceptions import RouteUnavailable
 from autoascend.glyph import G, Hunger
 from autoascend.level import Level
 from autoascend.strategy import Strategy
@@ -27,6 +28,125 @@ class Refuge:
     engraving_attempts: int = 0
     verified: bool = False
     from_combat_pickup: bool = False
+
+
+class BlockedPushRefuge:
+    """Yield a critically wounded push onto a reachable refuge beside the lane."""
+
+    def __init__(self, agent, journal):
+        self.agent = agent
+        self.journal = journal
+        self.refuge = None
+        self.attempted = set()
+
+    def _record(self, event, **detail):
+        a = self.agent
+        self.journal(dict(event=event, here=here(a), turn=int(a.blstats.time),
+                          hp=int(a.blstats.hitpoints), **detail))
+
+    def offer(self, stance, front, target):
+        a = self.agent
+        bl, level = a.blstats, a.current_level()
+        key = (level.key(), front, target)
+        if (key in self.attempted or self.refuge is not None or not a._critically_low_hp()
+                or bl.prop_mask or bl.carrying_capacity or bl.hunger_state >= Hunger.WEAK
+                or a.character.prop.polymorph or a.global_logic.dive.shot_recently()
+                or a.hostile_near(1) or a.glyphs[front] not in G.BOULDER
+                or a.glyphs[target] not in G.INVISIBLE_MON):
+            return False
+        dy, dx = front[0] - stance[0], front[1] - stance[1]
+        if abs(dy) + abs(dx) != 1:
+            return False
+        sides = ((-dx, dy), (dx, -dy))
+        height, width = level.walkable.shape
+        walls = [(target[0] + sy, target[1] + sx) for sy, sx in sides]
+        if not all(0 <= y < height and 0 <= x < width and level.objects[y, x] in G.WALL
+                   for y, x in walls):
+            return False
+        walking = a.walking_bfs()
+        for sy, sx in sides:
+            corner = stance[0] + sy, stance[1] + sx
+            view = front[0] + sy, front[1] + sx
+            rest = corner[0] - dy, corner[1] - dx
+            # Walk to the side opposite the blocker before exposing the view.
+            # Sokoban tight diagonals are refused (hack.c:834-851).
+            if (all(0 <= y < height and 0 <= x < width and level.objects[y, x] in G.FLOOR
+                    and walking[y, x] >= 0 for y, x in (corner, view, rest))
+                    and walking[corner] == walking[view] == 1):
+                self.attempted.add(key)
+                self.route = (stance, corner, rest)
+                self.view = view
+                self.refuge = Refuge(tuple(here(a)[:2]) + rest, int(bl.hitpoints), int(bl.time))
+                self._record('sokoban_blocked_refuge_started', blocker=target, refuge=rest, view=view)
+                return True
+        return False
+
+    def _finish(self, reason):
+        self.refuge = None
+        self._record('sokoban_blocked_refuge_finished', reason=reason)
+
+    @Strategy.wrap
+    def strategy(self):
+        a, refuge = self.agent, self.refuge
+        if refuge is None:
+            yield False
+        bl = a.blstats
+        position = tuple(here(a))
+        hp, now = int(bl.hitpoints), int(bl.time)
+        if (position[:2] != refuge.position[:2] or hp < refuge.hp or bl.prop_mask
+                or bl.carrying_capacity or bl.hunger_state >= Hunger.WEAK or a.character.prop.polymorph
+                or a.global_logic.dive.shot_recently()):
+            self._finish('survival_priority_changed')
+            yield False
+        if hp > refuge.hp:
+            refuge.hp, refuge.last_heal = hp, now
+        if hp * 5 >= bl.max_hitpoints * 4:
+            # A new nearby enemy now belongs to the ordinary combat controller.
+            if a.hostile_near(3) or a.walking_bfs()[self.view] <= 0:
+                self._finish('recovered')
+                yield False
+            yield True
+            self._finish('recovered')
+            try:
+                a.go_to(*self.view, max_steps=6, replan_on_blocker=True,
+                        callback=lambda: a.hostile_near(3) or a.blstats.hitpoints < hp
+                        or a.blstats.hunger_state >= Hunger.WEAK or bool(a.blstats.prop_mask))
+            except RouteUnavailable:
+                pass  # Ordinary arbitration owns the next observation.
+            return
+        if position != refuge.position:
+            if position[2:] not in self.route[:-1]:
+                self._finish('displaced')
+                yield False
+            destination = self.route[self.route.index(position[2:]) + 1]
+            if a.walking_bfs()[destination] != 1:
+                self._finish('refuge_unreachable')
+                yield False
+            yield True
+            a.move(*destination)
+            return
+        if now - refuge.last_heal >= NO_HEAL_TURNS or any(
+                has_active_attack(mon) and mon.mname != 'unknown'
+                and max(abs(y - bl.y), abs(x - bl.x)) <= 3
+                and (has_ranged_attack(mon.mname) or a.global_logic.dive._ignores_elbereth(mon))
+                for _, y, x, mon, _ in a.get_visible_monsters()):
+            self._finish('cover_unsafe_or_stalled')
+            yield False
+        intact = (a.inventory.engraving_below_me or '').lower() == 'elbereth'
+        if not intact and (not a.can_engrave() or a.elbereth_blocked() or refuge.engraving_attempts >= 2):
+            self._finish('no_protective_engraving')
+            yield False
+        yield True
+        before = a.step_count
+        if intact:
+            refuge.engraving_attempts = 0
+            a.search(strategic_owned=True)
+        else:
+            refuge.engraving_attempts += 1
+            a.engrave('Elbereth', retry=False)
+            self._record('sokoban_blocked_refuge_engraving', engraving=a.inventory.engraving_below_me)
+        if a.step_count == before:
+            self._finish('no_native_input')
 
 
 class SokobanRetreat:

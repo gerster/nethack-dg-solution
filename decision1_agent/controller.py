@@ -20,7 +20,7 @@ from escalation import has_ranged_attack
 from .decisions import DecisionOwner
 from .loot import digest, here, public_binding
 from .purpose import Phase, Purpose
-from .sokoban_retreat import NORMAL_SPEED, SokobanRetreat, melee_reach
+from .sokoban_retreat import BlockedPushRefuge, NORMAL_SPEED, SokobanRetreat, melee_reach
 from .theft import NYMPHS, avoid_nymph_contact, distance
 from .world import PurposeWorld
 
@@ -40,6 +40,7 @@ class PurposeController:
         self._puzzle_contact = (None, 0)
         self._zoo_corridor_aligned = False
         self._sokoban_retreat = SokobanRetreat(agent, journal)
+        self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
 
     def _active(self):
         value = self.owner.book.public()['purpose']
@@ -395,7 +396,8 @@ class PurposeController:
         if jf_config.SOKO_PRIZE_OWNER and gl.soko_prize_priority().check_condition():
             solver = gl.soko_prize_priority(approach_via=self._puzzle_approach_via)
         else:
-            solver = gl.solve_sokoban_strategy(approach_via=self._puzzle_approach_via)
+            blocked_push = self._blocked_push_refuge.offer if jf_config.SOKO_BLOCKED_PUSH_REFUGE else None
+            solver = gl.solve_sokoban_strategy(approach_via=self._puzzle_approach_via, blocked_push=blocked_push)
 
         # Rebid survival and combat at a safe command boundary while the
         # solver owns the turn. The previous HP-loss trigger also covers
@@ -500,6 +502,7 @@ class PurposeController:
             ('unload_to_eat', a.unload_to_eat()),
             ('faint_shelter', gl.dive.faint_shelter()),
             ('faint_guard', gl.dive.faint_guard().condition(lambda: jf_config.FAINT_GUARD)),
+            ('blocked_push_refuge', self._blocked_push_refuge.strategy()),
             ('sokoban_retreat', retreat),
             ('retreat_and_heal', gl.dive.elbereth_rest().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('retreat_upstairs', gl.dive.retreat_upstairs().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
