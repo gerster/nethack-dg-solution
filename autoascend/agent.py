@@ -3243,19 +3243,19 @@ class Agent:
                     return i
         return None
 
-    def engrave(self, text):
+    def engrave(self, text, *, retry=True):
         if text.lower() == 'elbereth' and self.avoids_elbereth_writing():
             return False
         if not jf_config.SUSTENANCE_PLAN:
-            return self._engrave_with_retries(text)
+            return self._engrave_with_retries(text, retry=retry)
         from .sustenance_plan import get
         before = (self.current_level().key(), int(self.blstats.y), int(self.blstats.x), int(self.blstats.hitpoints))
         try:
-            return self._engrave_with_retries(text)
+            return self._engrave_with_retries(text, retry=retry)
         finally:
             if text == 'Elbereth':get(self).note_ward(before)
 
-    def _engrave_with_retries(self, text):
+    def _engrave_with_retries(self, text, *, retry=True):
         """(2026-09-30) wrapper: an Elbereth that doesn't come out right under attack is not retried forever -- Luna
         autopsies q18esc s10289/10294/10296/10300: re-engraving next to attacking monsters (gargoyle, shark, fire
         ants), each try garbled ('El??'), a free turn of hits every time, dead."""
@@ -3263,7 +3263,7 @@ class Agent:
         # (2026-10-09) engrave.c:1055 -- each dust character has a 1/25 typo chance: (24/25)^8 = 72% come out right
         # ('El<ereth', 'ElberPth' in the disc83 Sokoban deaths, then the bot meleed from the useless square). When the
         # fight is predicted lost (losing_fight), rewrite at once, up to 3 tries in all (~98%).
-        if text == 'Elbereth' and jf_config.ELBERETH_RETRY_LOSING:
+        if retry and text == 'Elbereth' and jf_config.ELBERETH_RETRY_LOSING:
             for k in range(2):
                 if (self.inventory.engraving_below_me or '').lower() == 'elbereth' or not self.losing_fight() or \
                         self.character.prop.blind:
@@ -3560,6 +3560,24 @@ class Agent:
         """Distances for walking to a destination, without engaging monsters."""
         distances, _ = self._walking_graph(y, x)
         return distances.copy()
+
+    def soko_route_if_eye_moves(self, target, eye):
+        """Test one observed obstruction on a copy of the walking graph."""
+        level = self.current_level()
+        distances, (corner_clear, diagonal, _) = self._walking_graph()
+        if (distances[target] >= 0 or not self._is_floating_eye_at(*eye)
+                or self.monster_tracker.peaceful_monster_mask[eye]
+                or level.objects[eye] not in G.FLOOR or not level.walkable[eye]
+                or not corner_clear[eye] or level.intact_doors[eye]
+                or level.forbidden[eye] or level.forbidden_until[eye] > self.blstats.time
+                or level.petrify_until[eye] > self.blstats.time):
+            return False
+        walkable = self._bfs_walkable & ~self.monster_tracker.monster_mask
+        diagonal = diagonal.copy()
+        walkable[eye] = diagonal[eye] = True
+        return utils.bfs(int(self.blstats.y), int(self.blstats.x), walkable=walkable,
+                         walkable_diagonally=diagonal, can_squeeze=False,
+                         corner_clear=corner_clear)[target] >= 0
 
     def _walking_graph(self, y=None, x=None):
         y = int(self.blstats.y if y is None else y)

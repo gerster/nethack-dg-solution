@@ -3619,6 +3619,55 @@ class GlobalLogic:
             agent.search()
         return True
 
+    def _soko_stance_eye_ward(self, target):
+        """Try a read-back ward when one adjacent eye seals the next stance."""
+        from .combat.monster_utils import has_active_attack
+        from .command_protocol import at_command_boundary
+
+        a = self.agent
+        b = a.blstats
+        here = (int(b.y), int(b.x))
+        binding = (a.current_level().key(), here, target)
+        job = getattr(self, '_soko_eye_ward_job', None)
+        if job is not None and job['binding'] != binding:
+            self._soko_eye_ward_job = job = None
+        if not at_command_boundary(a) or b.prop_mask or a.character.prop.polymorph \
+                or b.hitpoints * 4 < b.max_hitpoints * 3 or b.hunger_state >= Hunger.WEAK \
+                or any(max(abs(int(y) - here[0]), abs(int(x) - here[1])) <= 3 and has_active_attack(mon)
+                       for _, y, x, mon, _ in a.get_visible_monsters()):
+            self._soko_eye_ward_job = None
+            return False
+        if job is not None and a.walking_bfs()[target] >= 0:
+            self._soko_eye_ward_job = None
+            a.log(f'SOKO eye ward found a walking route to {target}')
+            a.go_to(*target, replan_on_blocker=True)
+            return True
+        if job is None:
+            tried = self.__dict__.setdefault('_soko_eye_ward_tried', set())
+            if binding in tried or not a.can_engrave() or a.elbereth_blocked():
+                return False
+            eyes = [q for q in a.neighbors(*here, shuffle=False, diagonal=False)
+                    if a._is_floating_eye_at(*q) and a.soko_route_if_eye_moves(target, q)]
+            if len(eyes) != 1:
+                return False
+            tried.add(binding)
+            self._soko_eye_ward_job = job = dict(binding=binding, eye=eyes[0], until=int(b.time) + 16, writes=0)
+        if b.time >= job['until'] or not a._is_floating_eye_at(*job['eye']):
+            self._soko_eye_ward_job = None
+            return False
+        if (a.inventory.engraving_below_me or '').lower() == 'elbereth':
+            # monmove.c:175-181,341-346. Keep the hero on the verified
+            # engraving until the native observation admits a real walk.
+            a.search(strategic_owned=True)
+            return True
+        if job['writes'] >= 2 or not a.can_engrave() or a.elbereth_blocked():
+            self._soko_eye_ward_job = None
+            return False
+        job['writes'] += 1
+        a.engrave('Elbereth', retry=False)
+        a.log(f'SOKO eye ward at {here} for {target}: read {a.inventory.engraving_below_me!r}')
+        return True
+
     def _soko_expected_holes(self, lv, n_boulders):
         """Sokoban invariant (David): every filled hole consumes exactly one boulder, so holes left = official holes -
         official boulders + boulders now + boulders destroyed. None when the official map isn't placed or the counts
@@ -3803,6 +3852,9 @@ class GlobalLogic:
             (py, px), (dy, dx) = cached
             try:
                 if (agent.blstats.y, agent.blstats.x) != (py, px):
+                    if (jf_config.SOKO_STANCE_EYE_WARD and exit_to is None
+                            and self._soko_stance_eye_ward((py, px))):
+                        return False
                     if jf_config.SOKO_NETHACK_MEMORY:
                         # NetHack's own pathing ('_' travel: findtravelpath/test_move -- never through a Sokoban
                         # boulder, round known traps): it decides what is reachable, not our BFS
