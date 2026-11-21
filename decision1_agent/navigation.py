@@ -9,6 +9,7 @@ import hashlib
 
 from nle import nethack as nh
 
+from autoascend import jf_config
 from autoascend.calm_navigation import CalmNavigation
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.exceptions import RouteUnavailable
@@ -161,6 +162,12 @@ class NavigationAdapter:
                             for _, y, x, mon, _ in self.agent.get_visible_monsters()
                             if has_active_attack(mon)))
 
+    def _healthy_for_exploration(self):
+        a = self.agent
+        b = a.blstats
+        return (b.hitpoints >= 0.6 * b.max_hitpoints and b.hunger_state < Hunger.WEAK
+                and b.time - getattr(a, '_last_retreat_t', -999) >= 100)
+
     def semantic_state(self):
         a = self.agent
         return digest(dict(here=boundary(a)['here'], condition=int(a.blstats.prop_mask),
@@ -238,9 +245,7 @@ class NavigationAdapter:
         entrance_floor = None if oracle is None else (Level.DUNGEONS_OF_DOOM, int(oracle[1]) + 1)
         safe_to_explore = False
         if not self.active_threats():
-            b = a.blstats
-            safe_to_explore = (b.hitpoints >= 0.6 * b.max_hitpoints and b.hunger_state < Hunger.WEAK
-                               and b.time - getattr(a, '_last_retreat_t', -999) >= 100)
+            safe_to_explore = self._healthy_for_exploration()
             deferred = repeated_return(operations, self.traversals, boundary(a), safe_frontier=safe_to_explore)
             if deferred is not None:
                 del operations[deferred]
@@ -322,7 +327,15 @@ class NavigationAdapter:
             elif operation.kind == 'search_elsewhere':
                 self.pending_stair = None
                 a.go_to(*operation.target, max_steps=1, replan_on_blocker=True)
-                receipt['advanced'] = boundary(a)['here'] == before['here'][:2] + list(operation.target)
+                arrival = boundary(a)
+                receipt['advanced'] = arrival['here'] == before['here'][:2] + list(operation.target)
+                if (jf_config.DECISION1_SEARCH_ON_RELOCATION and receipt['advanced']
+                        and self.loot.command_ready() and self.loot.oriented()
+                        and self._healthy_for_exploration() and not self.active_threats()):
+                    # detect.c:1720-1748. Search this stance's adjacent
+                    # squares before another recovery move can take over.
+                    a.search(max_count=5, strategic_owned=True)
+                    receipt['searched_at'] = arrival
             elif operation.kind in ('explore', 'search_frontier'):
                 self.exploring = True
                 if self.pending_stair is not None:
