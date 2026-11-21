@@ -1033,6 +1033,7 @@ SOKO_KEEP_NYMPH_RETREAT = False  # take one more separating or sideways step aft
 SOKO_RECOVER_STOLEN_SHIELD = False  # reclaim a worn shield at the confirmed kill square of its thief
 SOKO_HALLUCINATION_RETREAT = False  # take the known stairs down if wounded and hallucinating on the top floor
 SOKO_COCKATRICE_WARD = False  # verify Elbereth before unprotected cockatrice contact on the top floor
+SOKO_OWLBEAR_WARD = False  # verify Elbereth before the owlbear closes to hugging range
 SOKO_RESURVEY_AFTER_HALLUCINATION = False  # re-observe lost boulder glyphs before accepting a count deadlock
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:

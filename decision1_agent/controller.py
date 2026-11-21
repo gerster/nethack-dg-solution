@@ -840,6 +840,7 @@ class PurposeController:
         clear_zoo_nymph = self._clear_zoo_nymph()
         hallucination_retreat = self._sokoban_retreat.while_hallucinating()
         cockatrice_ward = self._sokoban_retreat.ward_against_cockatrice()
+        owlbear_ward = self._sokoban_retreat.ward_against_owlbear()
         # Give the existing approach hold its first action. The retreat can
         # then start on a fresh observation and retain ownership on its own.
         retreat = self._sokoban_retreat.strategy(lambda: self._last_puzzle_threat_yield is not None
@@ -856,6 +857,7 @@ class PurposeController:
                                        self._native(self._zoo_prize_refuge(), 'sokoban_zoo_prize_refuge'),
                                        self._native(self._door_refuge.strategy(), 'defensive_door_refuge'),
                                        self._native(zoo_retreat, 'sokoban_zoo_retreat'),
+                                       self._native(owlbear_ward, 'sokoban_owlbear_ward'),
                                        self._native(self._hold_zoo_gate(), 'sokoban_zoo_gate_hold'),
                                        self._native(self._close_fed_zoo_contact(), 'fed_zoo_corridor_contact')],
                                    continue_after_preemption=False)
@@ -901,6 +903,7 @@ class PurposeController:
             ('sokoban_cockatrice_ward', cockatrice_ward),
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
             ('align_zoo_corridor', self._align_zoo_corridor()),
+            ('sokoban_owlbear_ward', owlbear_ward),
             ('sokoban_zoo_gate_hold', self._hold_zoo_gate()),
             ('fed_zoo_corridor_contact', self._close_fed_zoo_contact()),
             ('fight', self._fight_with_handoffs(fight)),

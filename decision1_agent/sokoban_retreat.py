@@ -165,6 +165,7 @@ class SokobanRetreat:
         self.hallucination_target = None
         self.last_hallucination_step = None
         self.cockatrice_ward_sites = set()
+        self.owlbear_ward_sites = set()
 
     @Strategy.wrap
     def ward_against_cockatrice(self):
@@ -201,6 +202,40 @@ class SokobanRetreat:
         self.cockatrice_ward_sites.add(pos)
         a.engrave('Elbereth', retry=False)
         self.journal(dict(event='sokoban_cockatrice_ward', here=here(a), turn=int(a.blstats.time),
+                          ward=a.inventory.engraving_below_me))
+
+    @Strategy.wrap
+    def ward_against_owlbear(self):
+        a = self.agent
+        b, level = a.blstats, a.current_level()
+        if (not jf_config.SOKO_OWLBEAR_WARD or level.key() != (Level.SOKOBAN, 1)
+                or b.prop_mask or b.hunger_state >= Hunger.WEAK or a.in_atom_operation
+                or not at_command_boundary(a) or a._hurt_recently(2)
+                or a.global_logic.dive.shot_recently()):
+            yield False
+        threats = [(max(abs(y - b.y), abs(x - b.x)), mon)
+                   for _, y, x, mon, _ in a.get_visible_monsters() if has_active_attack(mon)]
+        bears = [d for d, mon in threats if mon.mname == 'owlbear' and d <= 2]
+        if not bears or any((d <= 6 and has_ranged_attack(mon.mname))
+                            or (d <= 2 and a.global_logic.dive._ignores_elbereth(mon))
+                            for d, mon in threats):
+            yield False
+        if permitted_ranged_set(a, use_reserved_ammunition=True)[1] is not None:
+            yield False
+        pos = tuple(here(a))
+        if pos in self.owlbear_ward_sites and (a.inventory.engraving_below_me or '').lower() == 'elbereth':
+            yield True
+            a.search(strategic_owned=True)
+            return
+        # mhitu.c:697-701. Two landed claws can immediately set up a
+        # hug, which continues after the grab. Write while there is space.
+        if (pos in self.owlbear_ward_sites or any(d <= 1 for d, _ in threats)
+                or not a.can_engrave() or a.elbereth_blocked()):
+            yield False
+        yield True
+        self.owlbear_ward_sites.add(pos)
+        a.engrave('Elbereth', retry=False)
+        self.journal(dict(event='sokoban_owlbear_ward', here=here(a), turn=int(a.blstats.time),
                           ward=a.inventory.engraving_below_me))
 
     @Strategy.wrap
