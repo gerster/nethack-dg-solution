@@ -3793,7 +3793,7 @@ class GlobalLogic:
         preparation.advance()
         return True
 
-    def _soko_endgame_push(self, exit_to=None):
+    def _soko_endgame_push(self, exit_to=None, *, confirmed_block=None):
         """(ours) JF_SOKO_ENDGAME: the boulder count fell off BotHack's table (one below its last entry in all 14
         prayP1/C2 drops: a monster's wand of digging destroyed one, or the remembered boulder map dropped a phantom)
         while holes remain. Exact search instead of a drop: BFS over orthogonal pushes (never walking onto an open
@@ -3847,6 +3847,8 @@ class GlobalLogic:
         # (bug fix 2026-09-29) follow a found plan push by push instead of re-searching before every push (a 25-push plan
         # re-ran a multi-second search 25 times: the disc8 game crawled for minutes of wall clock per few turns)
         plan = self.__dict__.setdefault('_endgame_plan', {}).get((lv.key(), exit_to is not None))
+        if plan and confirmed_block is not None:
+            plan.pop((B0, holes0), None)  # Rebind a cached plan to the new native constraint.
         cached = plan.get((B0, holes0)) if plan else None
         if cached is not None:
             (py, px), (dy, dx) = cached
@@ -4143,6 +4145,12 @@ class GlobalLogic:
             if seen_free:
                 agent.log(f'SOKO blocked squares {sorted(seen_free)} are empty floor in view: unblocked')
                 lv.soko_blocks -= seen_free
+        if confirmed_block is not None:
+            # This refusal belongs to the board just read, even when this is
+            # recovery's first visit to that board. A terrain refresh is not
+            # a newer occupancy observation (hack.c:153-169).
+            lv.soko_blocks.add(confirmed_block)
+            agent.log(f'SOKO recovery retained native blocker {confirmed_block}')
         # (2026-09-30) a sessile we can melee (molds, blobs, most jellies) is floor for the plan -- the executor kills
         # it when it's in the way (_soko_clear_blocker); only the never-melee ones stay walls. dev33: an acid blob and
         # a green mold on key squares made soko3-2 'deadlocked' and the level was dropped
@@ -5020,10 +5028,16 @@ class GlobalLogic:
                         # plan the whole board around its square before dropping the level (spare boulders, another
                         # order); the level stays in solver mode (the table would retry this very push)
                         blk = (int(by + uy - 1), int(bx + ux))
-                        lv.__dict__.setdefault('soko_blocks', set()).add(blk)
+                        confirmed = (jf_config.SOKO_BIND_RECOVERY_BLOCK
+                                     and agent.current_level() is lv
+                                     and (agent.blstats.y, agent.blstats.x) == (ay - 1, ax)
+                                     and any('a monster behind the boulder' in message
+                                             for message in agent._message_history[history_start:]))
+                        if not confirmed:
+                            lv.__dict__.setdefault('soko_blocks', set()).add(blk)
                         self.__dict__.setdefault('_soko_recover_mode', set()).add(lv.key())
                         agent.log(f'SOKO pinned monster at {blk} for {t - since} turns: whole-board plan around it')
-                        r = self._soko_endgame_push()
+                        r = self._soko_endgame_push(confirmed_block=blk if confirmed else None)
                         if r is not None:
                             return r
                         self._soko_recover_mode.discard(lv.key())
