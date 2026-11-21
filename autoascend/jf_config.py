@@ -1016,6 +1016,7 @@ SOKO_WARDED_FIGHT_MEAL = False  # use a protected combat wait to eat before fain
 SOKO_ARMED_SQUEEZE = False  # expose a confirmed top-floor blocker while carrying the wielded weapon
 SOKO_JELLY_RETRY_DELAY = False  # defer an identical push after a squeeze exposes an ochre jelly
 SOKO_PUSH_ARMOR = False  # wear available body armor when a known engulfing threat makes light pushes unsafe
+SOKO_TRACK_SQUEEZE_LUCK = False  # remember native guilt when an ordinary push squeezes onto a boulder
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

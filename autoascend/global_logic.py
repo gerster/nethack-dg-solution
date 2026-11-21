@@ -1273,10 +1273,18 @@ class GlobalLogic:
         agent = self.agent
         squeezed = 'squeeze yourself into a small opening'
         messages = [agent.message or '']
-        if jf_config.SOKO_KEEP_OBSERVED_PIT and history_start is not None:
+        if (jf_config.SOKO_KEEP_OBSERVED_PIT or jf_config.SOKO_TRACK_SQUEEZE_LUCK) and history_start is not None:
             messages.extend(agent._message_history[history_start:])
         if (agent.blstats.y, agent.blstats.x) != boulder or not any(squeezed in line for line in messages):
             return False
+        level = agent.current_level()
+        if jf_config.SOKO_TRACK_SQUEEZE_LUCK and level.dungeon_number == Level.SOKOBAN:
+            # hack.c:367-375, trap.c:5435-5442 and 5455-5467. NetHack
+            # charges Luck when the squeeze occurs on an unfinished floor.
+            official_holes = self._soko_official_match(level)[3]
+            if official_holes and official_holes.intersection(getattr(level, 'soko_holes', ())):
+                agent.add_bad_luck(1, 'Sokoban push squeeze')
+                self._soko_squeeze_prayer_due = agent._luck_penalty_until
         if jf_config.SOKO_KEEP_OBSERVED_PIT:
             # The return can fail if a monster enters the vacated stance.
             # Preserve the native receipt while the hero glyph hides the rock.

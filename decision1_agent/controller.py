@@ -8,6 +8,7 @@ from nle import nethack as nh
 
 from autoascend import jf_config
 from autoascend.combat.monster_utils import has_active_attack
+from autoascend.command_protocol import at_command_boundary
 from autoascend.door_reach import zoo_entry_state
 from autoascend.exceptions import AgentPanic
 from autoascend.global_logic import Milestone
@@ -422,6 +423,14 @@ class PurposeController:
             if damage is not None or weak:
                 return True
             turn = int(a.blstats.time)
+            prayer_due = getattr(gl, '_soko_squeeze_prayer_due', None)
+            if (jf_config.SOKO_TRACK_SQUEEZE_LUCK and prayer_due is not None
+                    and turn >= prayer_due and Hunger.WEAK <= hunger <= Hunger.FAINTING
+                    and at_command_boundary(a) and a.emergency_strategy().check_condition()):
+                gl._soko_squeeze_prayer_due = None
+                self.journal(dict(event='native_solver_yielded_after_squeeze_luck', turn=turn,
+                                  here=here(a), hunger=int(hunger)))
+                return True
             if turn == self._last_puzzle_threat_yield:
                 return False
             threats = self._nearby_puzzle_threats()
