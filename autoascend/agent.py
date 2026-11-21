@@ -4677,12 +4677,40 @@ class Agent:
                     wait_counter=0
                     continue  # Existing combat reassesses; outer emergencies keep priority.
 
+            if (jf_config.SOKO_WARDED_FIGHT_MEAL and best_action[0] == 'wait'
+                    and self._eat_while_holding_sokoban_ward(monsters)):
+                return  # Rebid combat and survival after the native meal.
+
             with self.env.debug_tiles(move_priority_heatmap, color='turbo', is_heatmap=True):
                 actions_str = '|'.join([combat.utils.action_str(self, a) for a in sorted(actions, key=lambda x: x[0])])
                 with self.env.debug_log(actions_str):
                     wait_counter = self._fight2_perform_action(best_action, wait_counter)
             if self._fight_stall_turns():
                 self._note_fight_stall(best_action, monsters)
+
+    def _eat_while_holding_sokoban_ward(self, monsters):
+        """Use an already selected protected wait to start an urgent meal."""
+        from .item.hunger import meal_refusal
+        from escalation import has_ranged_attack
+
+        bl, dive = self.blstats, self.global_logic.dive
+        if (self.current_level().dungeon_number != Level.SOKOBAN or bl.hunger_state < Hunger.WEAK
+                or bl.prop_mask or bl.carrying_capacity >= 4 or self.character.prop.polymorph
+                or self.in_atom_operation or getattr(self, '_haiku_item_transaction', False)
+                or self._hurt_recently(3) or dive.shot_recently()):
+            return False
+        # monmove.c:164-184 limits the ward to susceptible attackers.
+        # eat.c:1728-1760,2977-2993 makes this a meal before the next faint.
+        if any(max(abs(y - bl.y), abs(x - bl.x)) <= 6 and has_ranged_attack(mon.mname)
+               for _, y, x, mon, _ in monsters):
+            return False
+        item = self.carried_meal_proposal()
+        if item is None or meal_refusal(self, item) is not None:
+            return False
+        before = self.step_count
+        self.log(f'SOKO warded combat meal: {item.text!r} at hunger {bl.hunger_state}')
+        self.eat_from_inventory(_meal_ref=self.inventory.items.get_letter(item)).run()
+        return self.step_count > before
 
     _GAS_SPORE = None
 
