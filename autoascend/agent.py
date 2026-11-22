@@ -6742,7 +6742,7 @@ class Agent:
 
     @utils.debug_log('were_refetch')
     @Strategy.wrap
-    def were_refetch(self):
+    def were_refetch(self, *, underfoot_only=False):
         piles = getattr(self, '_were_piles', [])
         if not jf_config.WERE_REFETCH or not piles or self.character.prop.polymorph:
             yield False
@@ -6750,9 +6750,17 @@ class Agent:
         # ('Monster on a next tile') while a rothe hit the bot from 20 to 9 HP (edsm1 s10350); fight first
         if self._mobile_hostile_adjacent(2):
             yield False
-        key = self.current_level().key()
+        level = self.current_level()
+        key = level.key()
+        pos = self.blstats.y, self.blstats.x
+        if underfoot_only:
+            from .command_protocol import at_command_boundary
+            if (self.blstats.prop_mask or self.in_atom_operation or not at_command_boundary(self)
+                    or floor_access_blocker(self) or level.shop[pos] or level.shop_interior[pos]):
+                yield False
         dis = self.bfs()
-        here = [p for p in piles if (p[0], p[1]) == key and dis[p[2], p[3]] != -1]
+        here = [p for p in piles if p[:2] == key and dis[p[2], p[3]] != -1
+                and (not underfoot_only or p[2:4] == pos)]
         if not here:
             yield False
         yield True
@@ -6767,6 +6775,13 @@ class Agent:
         self.inventory.unreachable_items_until.pop((dn, ln, y, x), None)
         self.inventory.get_items_below_me()
         items = [i for i in self.inventory.items_below_me if not i.is_corpse()]
+        if underfoot_only:
+            items = [i for i in items if i.shop_status == Item.NOT_SHOP]
+            # The recorded square may now hold additional objects. Keep this
+            # recovery within the normal form's available carrying capacity.
+            if (self.inventory.items.total_weight + sum(i.weight() for i in items)
+                    > self.character.carrying_capacity):
+                return
         self.log(f'LYCAN back to normal: picking up the {len(items)} items dropped at t{t0}')
         if items:
             self.inventory.pickup(items)

@@ -1048,6 +1048,7 @@ DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fa
 SOKO_UNSEEN_WARD_EXIT = False  # hold through an unseen marker until harm or a known threat vetoes it
 DECISION1_LICHEN_RESERVE = False  # admit whole lichen to Decision1's calm food reserve pickup
 DECISION1_LICHEN_BUFFER = False  # carry one whole early lichen alongside at most one ration's nutrition
+DECISION1_WERE_REFETCH = False  # reclaim the recorded pile underfoot after returning to normal form
 DECISION1_MINES_BOARD_EXIT = False  # cross one necessary squeaky board and return via known main stairs
 DECISION1_WARD_HUNGER_HANDOFF = False  # revisit the first hunger prayer in combat on a verified ward
 DECISION1_FIGHT_FAINT_GUARD = False  # recheck the existing early faint guard as a fight closes

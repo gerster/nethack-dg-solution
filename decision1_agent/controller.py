@@ -1116,6 +1116,8 @@ class PurposeController:
             ('urgent_carried_food', a.eat_from_inventory().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_floor_food', a.eat_staple_from_ground().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False, walk_only=True).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
+            ('were_refetch', a.were_refetch(underfoot_only=True).condition(
+                lambda: jf_config.DECISION1_WERE_REFETCH and jf_config.LYCAN_FIXES)),
             ('clear_zoo_nymph', clear_zoo_nymph),
             ('avoid_nymph_contact', theft_avoidance),
             ('sokoban_cockatrice_ward', cockatrice_ward),
