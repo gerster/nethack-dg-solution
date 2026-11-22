@@ -1049,6 +1049,7 @@ DECISION1_LICHEN_BUFFER = False  # carry one whole early lichen alongside at mos
 DECISION1_MINES_BOARD_EXIT = False  # cross one necessary squeaky board and return via known main stairs
 DECISION1_WARD_HUNGER_HANDOFF = False  # revisit the first hunger prayer in combat on a verified ward
 DECISION1_FAILED_WARD_HANDOFF = False  # rebid survival after a critical-health combat engraving fails
+DECISION1_NEAR_ORACLE_DESCENT = False  # propose a short calm descent from the confirmed Oracle floor
 SOKO_HALLUCINATION_RETREAT = False  # take the known stairs down if wounded and hallucinating on the top floor
 SOKO_COCKATRICE_WARD = False  # verify Elbereth before unprotected cockatrice contact on the top floor
 SOKO_OWLBEAR_WARD = False  # verify Elbereth before the owlbear closes to hugging range
