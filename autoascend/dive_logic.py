@@ -2021,7 +2021,7 @@ class DiveLogic:
 
     @Strategy.wrap
     @_hold_loop
-    def faint_guard(self):
+    def faint_guard(self, *, allow_idle=True):
         """Weak or Fainting, no prayer due yet, and a monster close: stand on Elbereth instead of fighting.
 
         eat.c newuhs(): the Weak->Fainting transition always faints at once (u.uhs <= WEAK), and every
@@ -2078,8 +2078,8 @@ class DiveLogic:
             bl.time - self._guard_weak_since >= jf_config.FAINT_GUARD_IDLE_WEAK
         # ... and for a while after holding against a monster: the reactive guard let go when a werejackal
         # fled out of range, the bot walked off its Elbereth and fainted 10 turns later (gc-lf2 public s4)
-        idle = jf_config.FAINT_GUARD_IDLE and (fainting or weak_long or bl.time < self._guard_hold_until) and \
-            not rescue_guard
+        idle = (allow_idle and jf_config.FAINT_GUARD_IDLE and not rescue_guard
+                and (fainting or weak_long or bl.time < self._guard_hold_until))
         if idle:
             level = agent.current_level()
             here = level.corpses_to_eat.get((y0, x0), {})

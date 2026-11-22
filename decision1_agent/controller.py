@@ -975,7 +975,9 @@ class PurposeController:
         faint_guard = gl.dive.faint_guard().condition(lambda: jf_config.FAINT_GUARD)
         # eat.c:2977-2993 can make the first faint immediate. The fight may
         # start beyond the guard's radius before a native threat closes.
-        combat_faint_guard = faint_guard.condition(lambda: (
+        # Leave idle shelter to outer arbitration. A close but low-risk
+        # target can still be worth finishing while the hero is Weak.
+        combat_faint_guard = gl.dive.faint_guard(allow_idle=False).condition(lambda: (
             jf_config.DECISION1_FIGHT_FAINT_GUARD
             and a.blstats.dungeon_number == Level.DUNGEONS_OF_DOOM and a.blstats.depth <= 4
             and not a.in_atom_operation and at_command_boundary(a)))
