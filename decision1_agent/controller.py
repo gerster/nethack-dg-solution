@@ -740,7 +740,9 @@ class PurposeController:
     def _puzzle(self):
         a, gl = self.agent, self.agent.global_logic
         level = a.current_level()
+        pause_for_survey = jf_config.SOKO_RESURVEY_AFTER_HALLUCINATION and level.level_number > 1
         if (level.dungeon_number != Level.SOKOBAN or a.step_count == self._empty_puzzle_step
+                or (pause_for_survey and a.blstats.prop_mask & nh.BL_MASK_HALLU)
                 or (self.solver_started and gl.milestone > Milestone.SOLVE_SOKOBAN)):
             yield False
         yield True
@@ -765,15 +767,20 @@ class PurposeController:
         damage = None
         weak = False
         engulfed = False
+        hallucinating = False
         threats = []
 
         def safety_check():
-            nonlocal last_hp, last_hunger, damage, weak, engulfed, threats
+            nonlocal last_hp, last_hunger, damage, weak, engulfed, hallucinating, threats
             # display.c:1116-1171 replaces the ordinary map with the
             # swallower's interior. Combat owns this observation even if
             # resistance prevented damage on the turn we were engulfed.
             if utils.any_in(a.glyphs, G.SWALLOW):
                 engulfed = True
+                return True
+            if pause_for_survey and a.blstats.prop_mask & nh.BL_MASK_HALLU:
+                hallucinating = True
+                gl.soko_boulders()
                 return True
             hp = int(a.blstats.hitpoints)
             if hp < last_hp:
@@ -809,7 +816,7 @@ class PurposeController:
         solver.until(a, safety_check).run()
         holes = getattr(level, 'soko_holes', None)
         if (jf_config.DECISION1_SOKO_EMPTY_HANDOFF and level.key()[1] > 1 and holes is not None and not holes
-                and a.step_count == started and not (engulfed or damage is not None or weak or threats)):
+                and a.step_count == started and not (engulfed or hallucinating or damage is not None or weak or threats)):
             # Let arbitration make one real input before reconsidering the
             # same solved board. No-input retries also recopy the whole map.
             self._empty_puzzle_step = started
@@ -819,6 +826,8 @@ class PurposeController:
         if engulfed:
             self.journal(dict(event='native_solver_yielded_while_engulfed', here=here(a),
                               turn=int(a.blstats.time), hp=int(a.blstats.hitpoints)))
+        elif hallucinating:
+            self.journal(dict(event='native_solver_yielded_for_hallucination', here=here(a), turn=int(a.blstats.time)))
         elif damage is not None:
             self.journal(dict(event='native_solver_yielded_for_damage', here=here(a),
                               turn=int(a.blstats.time), hp=list(damage)))

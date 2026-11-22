@@ -961,15 +961,17 @@ class GlobalLogic:
                 self.agent.exploration.explore1(None).run()
 
         while 1:
+            key = agent.current_level().key()
             resurveying = getattr(self, '_soko_resurveying', None)
-            if resurveying == self.agent.current_level().key():
+            checks = getattr(self, '_soko_hallu_boulder_checks', {}).get(key)
+            if resurveying == key or (key[1] > 1 and checks):
                 if self._soko_resurvey_boulders():
                     continue
                 self._soko_resurveying = None
-                if not getattr(self, '_soko_hallu_boulder_checks', None):
+                if not checks:
                     # The observed board may no longer fit the table's
                     # stage. Plan all remaining holes before another push.
-                    self.__dict__.setdefault('_soko_recover_mode', set()).add(resurveying)
+                    self.__dict__.setdefault('_soko_recover_mode', set()).add(key)
                     self.agent.log('SOKO resurvey complete: switching to the whole-board solver')
             squeeze_exit = self._soko_squeeze_exit()
             if squeeze_exit is not None:
@@ -3564,11 +3566,11 @@ class GlobalLogic:
         hidden[agent.blstats.y, agent.blstats.x] = True
         memo = self.__dict__.setdefault('_soko_known_b', {})
         known = memo.get(key)
-        if (jf_config.SOKO_RESURVEY_AFTER_HALLUCINATION and key == (Level.SOKOBAN, 1)
+        if (jf_config.SOKO_RESURVEY_AFTER_HALLUCINATION and key[0] == Level.SOKOBAN
                 and agent.character.prop.hallu and known is not None):
             # display.h:316-327 and display.c:241-268 store randomized
             # object glyphs in NetHack's map memory while hallucinating.
-            pending = self.__dict__.setdefault('_soko_hallu_boulder_checks', set())
+            pending = self.__dict__.setdefault('_soko_hallu_boulder_checks', {}).setdefault(key, set())
             pending.update((int(y), int(x)) for y, x in zip(*known.nonzero()))
             return known
         known = b.copy() if known is None else np.where(hidden, known, b)
@@ -3585,8 +3587,8 @@ class GlobalLogic:
         """Walk to a view of a formerly seen boulder before trusting its absence."""
         a = self.agent
         lv = a.current_level()
-        pending = getattr(self, '_soko_hallu_boulder_checks', None)
-        if (not pending or lv.key() != (Level.SOKOBAN, 1) or a.blstats.prop_mask
+        pending = getattr(self, '_soko_hallu_boulder_checks', {}).get(lv.key())
+        if (not pending or lv.dungeon_number != Level.SOKOBAN or a.blstats.prop_mask
                 or utils.any_in(a.glyphs, G.SWALLOW)):
             return False
         observed = self.soko_boulders()
@@ -4073,7 +4075,7 @@ class GlobalLogic:
         if not holes0 and exit_to is None:
             return None
         if (jf_config.SOKO_RESURVEY_AFTER_HALLUCINATION and exit_to is None and len(B0) < len(holes0)
-                and getattr(self, '_soko_hallu_boulder_checks', None) and self._soko_resurvey_boulders()):
+                and self._soko_resurvey_boulders()):
             return False
         stairs = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP | G.STAIR_DOWN).nonzero()))
         fail_key = (lv.key(), B0, holes0, (int(agent.blstats.y), int(agent.blstats.x)))
