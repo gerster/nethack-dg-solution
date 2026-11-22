@@ -170,9 +170,12 @@ class NavigationAdapter:
                 and not getattr(self.agent, '_haiku_item_transaction', False))
 
     def _explore(self, search_frontier=False):
+        prefer_less_searched = (search_frontier and jf_config.DECISION1_DL1_SEARCH_COVERAGE
+                                and self.agent.current_level().key() == (0, 1))
         return self.agent.exploration.explore1(
             search_prio_limit=FRONTIER_SEARCH_PRIORITY if search_frontier else 0,
-            gather_items=False, check_altar_alignment=False, replan_on_blocker=True)
+            gather_items=False, check_altar_alignment=False, replan_on_blocker=True,
+            prefer_less_searched=prefer_less_searched)
 
     def active_threats(self):
         # Fixed public species mechanics, e.g. NetHack3.6.7 monst.c:1325-1331.

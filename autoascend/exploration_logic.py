@@ -367,7 +367,7 @@ class ExplorationLogic:
     @utils.debug_log('explore1')
     def explore1(self, search_prio_limit=0, door_open_count=4, kick_doors=True,
                  trap_search_offset=0, check_altar_alignment=True, fast_go_to=False,
-                 gather_items=True, *, replan_on_blocker=False):
+                 gather_items=True, *, replan_on_blocker=False, prefer_less_searched=False):
         # TODO: refactor entire function
         distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
@@ -549,6 +549,12 @@ class ExplorationLogic:
                 if not to_explore.any():
                     dynamic_search_fallback = True
                 else:
+                    if prefer_less_searched and not (to_visit & to_explore).any():
+                        # SEARCH can reveal an adjacent secret door or corridor
+                        # (NetHack 3.6.7 detect.c:1723-1747). Cover eligible
+                        # stances before repeatedly searching the same spot.
+                        searched = self.agent.current_level().search_count
+                        to_explore &= searched == searched[to_explore].min()
                     # find all closest to_explore tiles
                     nonzero_y, nonzero_x = ((dis == dis[to_explore].min()) & to_explore).nonzero()
                     if len(nonzero_y) == 0:
