@@ -46,6 +46,7 @@ class PurposeController:
         self._zoo_corridor_aligned = False
         self._fed_zoo_contact_steps = set()
         self._last_zoo_gate_hold = None
+        self._held_were_doorways = set()
         self._zoo_prize_refuge_target = None
         self._zoo_prize_refuge_looked = None
         self._prize_quit_attempted = False
@@ -904,6 +905,39 @@ class PurposeController:
         a.move(*step)
 
     @Strategy.wrap
+    def _hold_were_doorway(self):
+        a = self.agent
+        b = a.blstats
+        if (not jf_config.DECISION1_WERE_DOORWAY_HOLD or b.dungeon_number != Level.DUNGEONS_OF_DOOM
+                or b.depth > 4 or b.prop_mask or b.hunger_state >= Hunger.WEAK or a.character.is_lycanthrope
+                or a.character.prop.polymorph or a.in_atom_operation or not at_command_boundary(a)):
+            yield False
+        site = tuple(here(a))
+        if (site in self._held_were_doorways or a.current_level().objects[b.y, b.x] not in G.DOOR_OPENED
+                or any(distance((b.y, b.x), m[1:3]) <= 2 and has_active_attack(m[3])
+                       for m in a.get_visible_monsters())):
+            yield False
+        # The public glyph can be visible through a gap in remembered
+        # terrain, so BFS-filtered combat may not know the route yet.
+        # monst.c:2121-2139 gives the human form weapon attacks. Moving
+        # closer lets a change of form bring the infectious bite into reach.
+        axis = ((0, -3), (0, 3), (-3, 0), (3, 0))
+        height, width = a.glyphs.shape
+        for dy, dx in axis:
+            y, x = b.y + dy, b.x + dx
+            if not (0 <= y < height and 0 <= x < width and nh.glyph_is_monster(int(a.glyphs[y, x]))):
+                continue
+            mon = MON.permonst(a.glyphs[y, x])
+            if ord(mon.mlet) != MON.S_HUMAN or not mon.mflags2 & MON.M2_WERE:
+                continue
+            yield True
+            self._held_were_doorways.add(site)
+            self.journal(dict(event='were_doorway_hold', here=site, threat=mon.mname, turn=int(b.time)))
+            a.search()
+            return
+        yield False
+
+    @Strategy.wrap
     def _armed_retreat(self):
         a = self.agent
         b, dive = a.blstats, a.global_logic.dive
@@ -1017,6 +1051,7 @@ class PurposeController:
             ('blocked_push_refuge', self._blocked_push_refuge.strategy()),
             ('sokoban_zoo_prize_refuge', self._zoo_prize_refuge()),
             ('defensive_door_refuge', self._door_refuge.strategy()),
+            ('were_doorway_hold', self._hold_were_doorway()),
             ('sokoban_retreat', retreat),
             ('sokoban_hallucination_retreat', hallucination_retreat),
             ('armed_retreat', armed_retreat),
