@@ -46,19 +46,32 @@ def hold_fast_ward_exit(agent, direction):
     now = int(bl.time)
     previous = getattr(agent, '_fast_ward_hold', None)
     same_hold = previous is not None and previous[0] == site and now - previous[1] <= 12
+    observe_unseen = jf_config.SOKO_UNSEEN_WARD_EXIT and bl.dungeon_number == Level.SOKOBAN
+    if not jf_config.DECISION1_FAST_WARD_EXIT and not observe_unseen:
+        return False
     used, last_danger = previous[2:] if same_hold else (0, -1)
     if used >= 12:
         agent._fast_ward_hold = site, now, used, last_danger
         return False
     threats = [(int(y), int(x), mon) for _, y, x, mon, _ in agent.get_visible_monsters()
                if has_active_attack(mon)]
+    nearby = [mon for y, x, mon in threats
+              if max(abs(y - position[0]), abs(x - position[1])) <= 2]
+    if not jf_config.DECISION1_FAST_WARD_EXIT and not same_hold and not any(
+            mon.mname == 'unknown' for mon in nearby):
+        return False
+
+    # An unseen glyph describes the hero's sight. onscary() checks the
+    # monster's own sight and class (monmove.c:164-181).
+    if any((dive._melee_ignores_elbereth(mon) if observe_unseen and mon.mname == 'unknown'
+            else dive._ignores_elbereth(mon)) for mon in nearby):
+        return False
     # onscary() only protects the occupied square (monmove.c:164-181).
     # mon.c:639-672 rounds monster speed into actions of 12 movement each.
     # Include the case where a mon moves on all its actions and ends
     # adjacent. That leaves the hero without the ward on the next command
     # even when the first step did not draw an attack (monmove.c:603-649).
-    if any((max(abs(y - position[0]), abs(x - position[1])) <= 2 and dive._ignores_elbereth(mon))
-           or (max(abs(y - position[0]), abs(x - position[1])) <= 6 and has_ranged_attack(mon.mname))
+    if any(max(abs(y - position[0]), abs(x - position[1])) <= 6 and has_ranged_attack(mon.mname)
            for y, x, mon in threats):
         return False
     danger = [mon.mname for y, x, mon in threats if mon.mmove > 12
