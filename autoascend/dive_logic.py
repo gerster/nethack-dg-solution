@@ -1772,8 +1772,11 @@ class DiveLogic:
             self._elbereth_resting = False
             yield False
         near = self._near_hostiles()
-        # a lone weak monster is better killed than hidden from (engraving gives it a free hit)
-        if len(near) == 1 and getattr(near[0][3], 'mlevel', 99) <= 2 and bl.hitpoints >= 6:
+        # Low monster level need not mean a cheap fight. For example, the
+        # level-two giant bat gets extra actions (monst.c:1046, mon.c:639–672).
+        if (len(near) == 1 and getattr(near[0][3], 'mlevel', 99) <= 2
+                and bl.hitpoints >= 6 and (not jf_config.DECISION1_FAST_WARD_REST
+                                          or getattr(near[0][3], 'mmove', 0) <= 12)):
             self._elbereth_resting = False
             yield False
         # REST_FIGHT_WEAK: ... at any HP when one blow kills it (makemon difficulty <= 2, not faster than us): the
