@@ -494,6 +494,10 @@ class GlobalLogic:
     def _stop_after_soko(self):
         """(2026-09-30) JF_STOP_AFTER_SOKO=1 (dev runs only): end the game once the tour is past Sokoban -- the funnel
         runs don't need the dive, and it doubled their length. #quit, then answer the prompts."""
+        # PurposeController owns the trial exit after a public prize receipt.
+        # The legacy milestone also advances after a board drop or timeout.
+        if jf_config.DECISION1_PURPOSE_AGENT:
+            return
         if os.environ.get("JF_STOP_AFTER_SOKO") != "1" or self.milestone <= Milestone.SOLVE_SOKOBAN or \
                 getattr(self, '_stopping', False):
             return

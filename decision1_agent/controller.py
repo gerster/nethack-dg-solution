@@ -740,14 +740,12 @@ class PurposeController:
     def _puzzle(self):
         a, gl = self.agent, self.agent.global_logic
         level = a.current_level()
-        if level.dungeon_number != Level.SOKOBAN or a.step_count == self._empty_puzzle_step:
+        if (level.dungeon_number != Level.SOKOBAN or a.step_count == self._empty_puzzle_step
+                or (self.solver_started and gl.milestone > Milestone.SOLVE_SOKOBAN)):
             yield False
         yield True
         self.route_review = None
         self.assess()
-        if self.solver_started and gl.milestone > Milestone.SOLVE_SOKOBAN:
-            gl._stop_after_soko()
-            return  # Never reset a reported terminal solver result and retry it.
         self.solver_started = True
         gl.milestone = Milestone.SOLVE_SOKOBAN
         if gl._soko_over_budget():
