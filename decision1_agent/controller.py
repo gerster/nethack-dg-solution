@@ -41,6 +41,7 @@ class PurposeController:
         self.solver_started = False
         self._last_puzzle_threat_yield = None
         self._last_puzzle_hold = None
+        self._empty_puzzle_step = None
         self._post_fill_ward_levels = set()
         self._puzzle_contact = (None, 0)
         self._zoo_nymph_contact = None
@@ -738,7 +739,8 @@ class PurposeController:
     @Strategy.wrap
     def _puzzle(self):
         a, gl = self.agent, self.agent.global_logic
-        if a.current_level().dungeon_number != Level.SOKOBAN:
+        level = a.current_level()
+        if level.dungeon_number != Level.SOKOBAN or a.step_count == self._empty_puzzle_step:
             yield False
         yield True
         self.route_review = None
@@ -805,7 +807,15 @@ class PurposeController:
                 self._last_puzzle_threat_yield = turn
             return bool(threats)
 
+        started = a.step_count
         solver.until(a, safety_check).run()
+        holes = getattr(level, 'soko_holes', None)
+        if (jf_config.DECISION1_SOKO_EMPTY_HANDOFF and level.key()[1] > 1 and holes is not None and not holes
+                and a.step_count == started and not (engulfed or damage is not None or weak or threats)):
+            # Let arbitration make one real input before reconsidering the
+            # same solved board. No-input retries also recopy the whole map.
+            self._empty_puzzle_step = started
+            self.journal(dict(event='native_solver_yielded_without_input', here=here(a), turn=int(a.blstats.time)))
         if engulfed or damage is not None or weak:
             self._puzzle_contact = (None, 0)
         if engulfed:

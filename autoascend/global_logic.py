@@ -856,6 +856,12 @@ class GlobalLogic:
                             agent.log(f'SOKO_GO_UP to {q} failed x{n[lv.key()]}: {str(e)[:120]}')
                         agent.search()
                     return
+                if jf_config.SOKO_PEACEFUL_STAIR_DOOR and ups:
+                    diagonal_door = self._soko_peaceful_stair_door()
+                    if diagonal_door.check_condition():
+                        yield True
+                        diagonal_door.run()
+                        return
                 if jf_config.SOKO_WAIT_BLOCKED_SOLVED_STAIRS and ups:
                     wait_key = self._soko_waitable_stair_blocker(lv, ups, dis)
                     if wait_key is not None:
@@ -1285,6 +1291,66 @@ class GlobalLogic:
                 self._recover_fail = {row for row in tried if row[0] != key}
                 self._soko_squeeze_underfoot = None
                 a.log(f'SOKO left the squeezed boulder at {dest}; replan from the new side')
+
+    @Strategy.wrap
+    def _soko_peaceful_stair_door(self):
+        from .command_protocol import at_command_boundary
+
+        a = self.agent
+        b = a.blstats
+        level = a.current_level()
+        if (b.prop_mask or b.hunger_state >= Hunger.WEAK or b.hitpoints * 2 < b.max_hitpoints
+                or a._hurt_recently(2) or a.hostile_near(2) or a.in_atom_operation or not at_command_boundary(a)):
+            yield False
+        doors = list(zip(*utils.isin(level.objects, G.DOOR_CLOSED).nonzero()))
+        if len(doors) != 1:
+            yield False
+        door = tuple(map(int, doors[0]))
+        here = int(b.y), int(b.x)
+        walking = a.walking_bfs()
+        occupied = a.monster_tracker.monster_mask
+        peaceful = a.monster_tracker.peaceful_monster_mask
+        for axis in (0, 1):
+            distance = door[axis] - here[axis]
+            if abs(door[1 - axis] - here[1 - axis]) != 1 or not 1 <= abs(distance) <= 8:
+                continue
+            sign = 1 if distance > 0 else -1
+            line = [(here[0] + (offset * sign if axis == 0 else 0),
+                     here[1] + (offset * sign if axis == 1 else 0)) for offset in range(1, abs(distance) + 1)]
+            if any(not level.seen[p] or level.objects[p] not in G.FLOOR or not level.walkable[p]
+                   or level.forbidden[p] or level.forbidden_until[p] > b.time or level.petrify_until[p] > b.time
+                   or a.glyphs[p] in G.BOULDER | G.INVISIBLE_MON for p in line):
+                continue
+            blockers = [p for p in line if occupied[p]]
+            if len(blockers) != 1 or not peaceful[blockers[0]] or not nh.glyph_is_monster(int(a.glyphs[blockers[0]])):
+                continue
+            if MON.permonst(a.glyphs[blockers[0]]).mmove <= 0:
+                continue
+            budget = self.__dict__.setdefault('_peaceful_stair_door_budget', {})
+            key = level.key(), door
+            waits, attempts = budget.get(key, (0, 0))
+            if abs(distance) == 1:
+                if attempts >= 6 or a.glyphs[door] not in G.DOOR_CLOSED:
+                    continue
+                yield True
+                budget[key] = 0, attempts + 1
+                # dokick.c:838-846 and lock.c:633-669 accept a diagonal
+                # command. The peaceful on the cardinal stance is untouched.
+                a.log(f'SOKO peaceful stair door diagonal attempt from {here} to {door}')
+                if not a.open_door(*door, explicit=True) and (a.message or '').strip() == 'This door is locked.':
+                    a.kick(*door)
+            elif walking[line[0]] == 1:
+                yield True
+                budget[key] = 0, attempts
+                a.move(*line[0])
+            elif line[0] == blockers[0] and waits < 6:
+                yield True
+                budget[key] = waits + 1, attempts
+                a.search(strategic_owned=True)
+            else:
+                continue
+            return
+        yield False
 
     def _soko_waitable_stair_blocker(self, level, stairs, distances):
         """Find a nearby peaceful monster whose movement would reopen the stairs."""
