@@ -3901,6 +3901,10 @@ class GlobalLogic:
         agent = self.agent
         lv = agent.current_level()
         H, W = lv.walkable.shape
+        if exit_to is None and jf_config.SOKO_EARTH_CHOKE_ESCAPE and getattr(self, '_earth_choke', None):
+            from .soko_earth_choke import cross
+            if cross(self):
+                return False
         if self._soko_earth_work():
             return True
         preparation = self._soko_resource_owner()
@@ -4059,6 +4063,9 @@ class GlobalLogic:
                 if (squeezed or agent.blstats.time == t0) and (agent.blstats.y, agent.blstats.x) == (py, px):
                     beyond = (py + 2 * dy, px + 2 * dx)
                     gb = agent.glyphs[beyond] if 0 <= beyond[0] < H and 0 <= beyond[1] < W else None
+                    if jf_config.SOKO_EARTH_CHOKE_ESCAPE and exit_to is None and gb is not None and not squeezed:
+                        from .soko_earth_choke import observe_refusal
+                        observe_refusal(self, holes0, (py, px), (dy, dx), history_start)
                     if jf_config.SOKO_ARMED_SQUEEZE and exit_to is None and gb is not None and not squeezed:
                         from .soko_armed_squeeze import clear
                         if clear(self, (py, px), (py + dy, px + dx), beyond, history_start):
