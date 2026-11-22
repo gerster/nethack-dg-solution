@@ -856,7 +856,17 @@ class GlobalLogic:
                             agent.log(f'SOKO_GO_UP to {q} failed x{n[lv.key()]}: {str(e)[:120]}')
                         agent.search()
                     return
-                elif ups and getattr(self, '_go_up_unreach', None) != (lv.key(), agent.blstats.time // 500):
+                if jf_config.SOKO_WAIT_BLOCKED_SOLVED_STAIRS and ups:
+                    wait_key = self._soko_waitable_stair_blocker(lv, ups, dis)
+                    if wait_key is not None:
+                        yield True
+                        waits = self.__dict__.setdefault('_soko_stair_blocker_waits', {})
+                        waits[wait_key] = waits.get(wait_key, 0) + 1
+                        agent.log(f'SOKO solved stair blocked by peaceful monster at {wait_key[-1]}; '
+                                  f'waiting {waits[wait_key]}/6')
+                        agent.search(strategic_owned=True)
+                        return
+                if ups and getattr(self, '_go_up_unreach', None) != (lv.key(), agent.blstats.time // 500):
                     self._go_up_unreach = (lv.key(), agent.blstats.time // 500)
                     agent.log(f'SOKO_GO_UP up stairs {ups} unreachable by BFS from {(agent.blstats.y, agent.blstats.x)}')
             if (jf_config.SOKO_PRIZE_HANDOFF and lv.key() == (Level.SOKOBAN, 1)
@@ -1275,6 +1285,41 @@ class GlobalLogic:
                 self._recover_fail = {row for row in tried if row[0] != key}
                 self._soko_squeeze_underfoot = None
                 a.log(f'SOKO left the squeezed boulder at {dest}; replan from the new side')
+
+    def _soko_waitable_stair_blocker(self, level, stairs, distances):
+        """Find a nearby peaceful monster whose movement would reopen the stairs."""
+        from .command_protocol import at_command_boundary
+
+        agent = self.agent
+        bl = agent.blstats
+        if (bl.prop_mask or bl.hunger_state >= Hunger.WEAK or bl.hitpoints * 2 < bl.max_hitpoints
+                or agent._hurt_recently(2) or agent.hostile_near(2) or not at_command_boundary(agent)):
+            return None
+        y, x = int(bl.y), int(bl.x)
+        waits = getattr(self, '_soko_stair_blocker_waits', {})
+        peaceful = agent.monster_tracker.peaceful_monster_mask
+        blockers = peaceful & utils.isin(agent.glyphs, G.MONS) & level.walkable
+        for by, bx in zip(*blockers.nonzero()):
+            pos = int(by), int(bx)
+            key = level.key(), (y, x), pos
+            if (max(abs(by - y), abs(bx - x)) > 2 or waits.get(key, 0) >= 6
+                    or MON.permonst(agent.glyphs[pos]).mmove <= 0
+                    or level.objects[pos] not in G.FLOOR | G.DOOR_OPENED | G.STAIR_UP
+                    or level.forbidden[pos] or level.forbidden_until[pos] > bl.time
+                    or level.petrify_until[pos] > bl.time or pos in getattr(level, 'soko_holes', ())
+                    or self.soko_boulders()[pos]
+                    or not any(distances[q] >= 0 for q in agent.neighbors(*pos, shuffle=False, diagonal=False))):
+                continue
+            # Only relax the occupied cell for this check. The actual walking
+            # graph stays blocked until the monster moves (uhitm.c:212-227).
+            walkable = agent._bfs_walkable.copy()
+            diagonal = agent._bfs_walkable_diagonally.copy()
+            walkable[pos] = True
+            diagonal[pos] = level.objects[pos] not in G.DOORS and not level.intact_doors[pos]
+            reachable = utils.bfs(y, x, walkable=walkable, walkable_diagonally=diagonal, can_squeeze=False)
+            if any(reachable[stair] >= 0 for stair in stairs):
+                return key
+        return None
 
     def _soko_back_out_squeeze(self, stance, boulder, history_start=None):
         """A native squeeze enters an occupied boulder tile; it is not a push.
