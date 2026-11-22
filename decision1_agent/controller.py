@@ -328,6 +328,26 @@ class PurposeController:
             return 'weak_hunger'
         return None
 
+    def _ward_hunger_handoff_ready(self):
+        if not jf_config.DECISION1_WARD_HUNGER_HANDOFF:
+            return False
+        a = self.agent
+        b, dive = a.blstats, a.global_logic.dive
+        if (b.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) or b.depth > 7
+                or b.hunger_state != Hunger.WEAK or b.prop_mask or a.character.prop.polymorph
+                or a.last_prayer_turn is not None or a.inventory.carried_nutrition() > 0
+                or a.in_atom_operation or not at_command_boundary(a) or dive.shot_recently()
+                or a._hurt_recently(1) or (a.inventory.engraving_below_me or '').lower() != 'elbereth'
+                or not a.is_safe_to_pray(a._hunger_prayer_gap())):
+            return False
+        # Prayer needs several turns (pray.c:1843-1871). The ward only protects
+        # its occupied square and still has native exceptions (monmove.c:164-181).
+        return not any(max(abs(y - b.y), abs(x - b.x)) <= 6
+                       and not a.monster_tracker.peaceful_monster_mask[y, x]
+                       and has_active_attack(mon)
+                       and (dive._ignores_elbereth(mon) or has_ranged_attack(mon.mname))
+                       for _, y, x, mon, _ in a.get_visible_monsters())
+
     def _defer_repeated_distant_nymph_fight(self):
         if not (jf_config.DECISION1_DISTANT_NYMPH_EXPLORE and self.world.navigation.exploring):
             return False
@@ -951,7 +971,9 @@ class PurposeController:
         zoo_retreat = retreat.condition(lambda: self._zoo_retreat_door() is not None)
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
-        fight = a.fight2().preempt(a, [self._native(eye_blocker, 'passive_eye_blocker'),
+        ward_emergency = a.emergency_strategy().condition(self._ward_hunger_handoff_ready)
+        fight = a.fight2().preempt(a, [self._native(ward_emergency, 'ward_hunger_emergency'),
+                                       self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(armed_retreat, 'armed_retreat'),
                                        self._native(hallucination_retreat, 'sokoban_hallucination_retreat'),
                                        self._native(cockatrice_ward, 'sokoban_cockatrice_ward'),
