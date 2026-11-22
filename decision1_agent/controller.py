@@ -41,6 +41,7 @@ class PurposeController:
         self.solver_started = False
         self._last_puzzle_threat_yield = None
         self._last_puzzle_hold = None
+        self._post_fill_ward_levels = set()
         self._puzzle_contact = (None, 0)
         self._zoo_nymph_contact = None
         self._zoo_corridor_aligned = False
@@ -470,6 +471,39 @@ class PurposeController:
         # Moving closer gives a fast melee monster room to move and attack
         # in one hero turn. Hold once, then reassess (monmove.c:603-649).
         a.search()
+
+    @Strategy.wrap
+    def _ward_solved_lower_board(self):
+        a = self.agent
+        b = a.blstats
+        level = a.current_level()
+        key = level.key()
+        holes = getattr(level, 'soko_holes', None)
+        if (not jf_config.SOKO_POST_FILL_WARD or not self.solver_started or key[0] != Level.SOKOBAN
+                or key[1] == 1 or holes is None or holes or key in self._post_fill_ward_levels
+                or b.prop_mask or b.hunger_state >= Hunger.HUNGRY or b.hitpoints * 4 < b.max_hitpoints * 3
+                or a.in_atom_operation or not at_command_boundary(a) or not a.can_engrave()
+                or a.global_logic.dive.shot_recently() or (a.inventory.engraving_below_me or '').lower() == 'elbereth'):
+            yield False
+        contacts = [(distance((b.y, b.x), (y, x)), mon) for _, y, x, mon, _ in a.get_visible_monsters()
+                    if has_active_attack(mon)]
+        near = [(dist, mon) for dist, mon in contacts if dist <= 4]
+        if (len(near) < 2 or min(dist for dist, _ in near) != 2
+                or any(a.global_logic.dive._ignores_elbereth(mon) or has_ranged_attack(mon.mname)
+                       for dist, mon in contacts if dist <= 6)):
+            yield False
+        yield True
+        self._post_fill_ward_levels.add(key)
+        position = here(a)
+        self.journal(dict(event='post_fill_ward_started', here=position, turn=int(b.time),
+                          threats=[mon.mname for _, mon in near]))
+        a.engrave('Elbereth', retry=False)
+        # engrave.c:1050-1059: even an oriented dust attempt can garble.
+        # A single retry is available until movement, impairment or damage.
+        if ((a.inventory.engraving_below_me or '').lower() != 'elbereth' and here(a) == position
+                and a.blstats.hitpoints >= b.hitpoints and not a.blstats.prop_mask
+                and at_command_boundary(a) and a.can_engrave()):
+            a.engrave('Elbereth', retry=False)
 
     @Strategy.wrap
     def _align_zoo_corridor(self):
@@ -1006,6 +1040,7 @@ class PurposeController:
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
         ward_emergency = a.emergency_strategy().condition(self._ward_hunger_handoff_ready)
+        post_fill_ward = self._ward_solved_lower_board()
         faint_guard = gl.dive.faint_guard().condition(lambda: jf_config.FAINT_GUARD)
         # eat.c:2977-2993 can make the first faint immediate. The fight may
         # start beyond the guard's radius before a native threat closes.
@@ -1017,6 +1052,7 @@ class PurposeController:
             and not a.in_atom_operation and at_command_boundary(a)))
         fight = a.fight2().preempt(a, [self._native(ward_emergency, 'ward_hunger_emergency'),
                                        self._native(combat_faint_guard, 'combat_faint_guard'),
+                                       self._native(post_fill_ward, 'post_fill_ward'),
                                        self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(armed_retreat, 'armed_retreat'),
                                        self._native(hallucination_retreat, 'sokoban_hallucination_retreat'),
@@ -1073,6 +1109,7 @@ class PurposeController:
             ('avoid_nymph_contact', theft_avoidance),
             ('sokoban_cockatrice_ward', cockatrice_ward),
             ('hold_fast_puzzle_contact', self._hold_fast_puzzle_contact()),
+            ('post_fill_ward', post_fill_ward),
             ('align_zoo_corridor', self._align_zoo_corridor()),
             ('sokoban_owlbear_ward', owlbear_ward),
             ('sokoban_zoo_gate_hold', self._hold_zoo_gate()),
