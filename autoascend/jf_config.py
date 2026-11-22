@@ -1063,6 +1063,7 @@ DECISION1_FAILED_WARD_HANDOFF = False  # rebid survival after a critical-health 
 DECISION1_NEAR_ORACLE_DESCENT = False  # propose a short calm descent from the confirmed Oracle floor
 DECISION1_ORACLE_SEARCH_DESCENT = False  # offer a nearby descent while calm and healthy before finding the Oracle
 DECISION1_EXTRA_UP_SOKOBAN = False  # probe a second upstairs in Sokoban's entrance depth range
+DECISION1_SHORT_ENTRANCE_ASCENT = False  # take a nearby upstairs on the confirmed entrance floor before fainting
 SOKO_HALLUCINATION_RETREAT = False  # take the known stairs down if wounded and hallucinating on the top floor
 SOKO_COCKATRICE_WARD = False  # verify Elbereth before unprotected cockatrice contact on the top floor
 SOKO_CORNER_COCKATRICE_WARD = False  # hold a lower-board push when a corner screens a petrifying bird

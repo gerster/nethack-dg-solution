@@ -21,6 +21,7 @@ from .loot import boundary, digest, public_binding
 # Native search weights include -1 - 2 * requested_searches**2 on ordinary walls.
 FRONTIER_SEARCH_PRIORITY = -450
 SEARCH_RECOVERY_REQUESTS = 40
+ENTRANCE_PROBE_DISTANCE = 8
 
 
 @dataclass(frozen=True)
@@ -71,7 +72,7 @@ def oracle_return_to_defer(operations, oracle_level):
                  if op.direction == '<' and op.destination == oracle_level), None)
 
 
-def sokoban_plan(level, entrance, operations, graph):
+def sokoban_plan(level, entrance, operations, graph, *, unmapped_upstairs_only=False):
     """Pick the next admitted step using only observed stair links."""
     entered = [tuple(floor['level']) for floor in graph if any(
         stair['destination'] and stair['destination'][0] == Level.SOKOBAN for stair in floor['stairs'])]
@@ -99,14 +100,21 @@ def sokoban_plan(level, entrance, operations, graph):
     if level == entrance:
         branch = next((op for op in stairs if op.destination and op.destination[0] == Level.SOKOBAN), None)
         if branch is not None:
-            return plan(branch.id, True)
+            return None if unmapped_upstairs_only else plan(branch.id, True)
         known_oracle_return = any(stair['destination'] == [entrance[0], entrance[1] - 1]
                                   for floor in graph if tuple(floor['level']) == entrance
                                   for stair in floor['stairs'])
-        if known_oracle_return:
-            probe = next((op for op in stairs if op.direction == '<' and op.destination is None), None)
-            if probe is not None:
+        unknown_up = [op for op in stairs if op.direction == '<' and op.destination is None]
+        if unknown_up:
+            probe = unknown_up[0]
+            # dungeon.def:22-24 fixes the branch floor once the Oracle is
+            # known. A fall can leave both upstairs links unverified.
+            two_candidates = (jf_config.DECISION1_SHORT_ENTRANCE_ASCENT and len(unknown_up) == 2
+                              and probe.distance <= ENTRANCE_PROBE_DISTANCE)
+            if two_candidates or (known_oracle_return and not unmapped_upstairs_only):
                 return plan(probe.id, False)
+        if unmapped_upstairs_only:
+            return None
         explore = next((op for op in ('explore_floor', 'search_frontier') if op in operations), None)
         return plan(explore, False) if explore else None
 
@@ -174,10 +182,10 @@ class NavigationAdapter:
                             for _, y, x, mon, _ in self.agent.get_visible_monsters()
                             if has_active_attack(mon)))
 
-    def _healthy_for_exploration(self):
+    def _healthy_for_exploration(self, *, hunger_limit=Hunger.WEAK):
         a = self.agent
         b = a.blstats
-        return (b.hitpoints >= 0.6 * b.max_hitpoints and b.hunger_state < Hunger.WEAK
+        return (b.hitpoints >= 0.6 * b.max_hitpoints and b.hunger_state < hunger_limit
                 and b.time - getattr(a, '_last_retreat_t', -999) >= 100)
 
     def _oracle_descent(self, level_key, oracle, entrance, operations):
@@ -359,6 +367,11 @@ class NavigationAdapter:
                 destination=None if dest is None else list(map(int, dest[0])))
                 for pos, dest in sorted(level.get_stairs(all=True).items())]))
         plan = sokoban_plan(tuple(level_key), entrance_floor, operations, graph) if safe_to_explore else None
+        if (plan is None and jf_config.DECISION1_SHORT_ENTRANCE_ASCENT and quiet
+                and tuple(level_key) == entrance_floor and a.blstats.hunger_state == Hunger.WEAK
+                and self._healthy_for_exploration(hunger_limit=Hunger.FAINTING)
+                and a.inventory.carried_nutrition() == 0):
+            plan = sokoban_plan(tuple(level_key), entrance_floor, operations, graph, unmapped_upstairs_only=True)
         if plan is None and safe_to_explore:
             plan = self._ready_mines_return(tuple(level_key), operations)
         if plan is None and quiet and (jf_config.DECISION1_NEAR_ORACLE_DESCENT or jf_config.DECISION1_ORACLE_SEARCH_DESCENT):
