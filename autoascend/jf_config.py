@@ -1036,6 +1036,7 @@ DECISION1_FOOD_RESERVE = False  # collect one admitted underfoot meal before con
 DECISION1_SEARCH_ON_RELOCATION = False  # search once the recovery route reaches its chosen stance
 DECISION1_RETAIN_MINES_EXIT = False  # keep a safe recovery exit and continue on the main dungeon floor
 DECISION1_FINISH_SELECTED_MINES_EXIT = False  # complete a safe selected exit to the main dungeon
+DECISION1_READY_MINES_RETURN = False  # favor the main route after early Mines training with no food in reserve
 SOKO_KEEP_NYMPH_RETREAT = False  # take one more separating or sideways step after the thief leaves view
 SOKO_RECOVER_STOLEN_SHIELD = False  # reclaim a worn shield at the confirmed kill square of its thief
 SOKO_RECOVER_MONKEY_SHIELD = False  # bind the direct worn-shield theft receipt from a monkey

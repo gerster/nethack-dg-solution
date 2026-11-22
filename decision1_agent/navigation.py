@@ -231,6 +231,22 @@ class NavigationAdapter:
             return returning.id
         return None
 
+    def _ready_mines_return(self, level_key, operations):
+        a = self.agent
+        b = a.blstats
+        if (not jf_config.DECISION1_READY_MINES_RETURN or level_key != (Level.GNOMISH_MINES, 1)
+                or b.prop_mask or b.hunger_state > Hunger.NOT_HUNGRY or b.experience_level < 5
+                or a.inventory.carried_nutrition()):
+            return None
+        # do.c:1095-1141. Offer the same admitted upstairs operation already
+        # used by normal travel. The recorded link identifies the main route.
+        stairs = [op for op in operations.values()
+                  if op.kind == 'stair' and op.direction == '<' and 0 <= op.distance <= 20
+                  and op.destination is not None and op.destination[0] == Level.DUNGEONS_OF_DOOM]
+        if len(stairs) != 1:
+            return None
+        return dict(operation=stairs[0].id, entrance_level=None, verified_stair=False)
+
     def semantic_state(self):
         a = self.agent
         return digest(dict(here=boundary(a)['here'], condition=int(a.blstats.prop_mask),
@@ -343,6 +359,8 @@ class NavigationAdapter:
                 destination=None if dest is None else list(map(int, dest[0])))
                 for pos, dest in sorted(level.get_stairs(all=True).items())]))
         plan = sokoban_plan(tuple(level_key), entrance_floor, operations, graph) if safe_to_explore else None
+        if plan is None and safe_to_explore:
+            plan = self._ready_mines_return(tuple(level_key), operations)
         if plan is None and quiet and (jf_config.DECISION1_NEAR_ORACLE_DESCENT or jf_config.DECISION1_ORACLE_SEARCH_DESCENT):
             plan = self._oracle_descent(level_key, oracle, entrance_floor, operations)
         return dict(binding=binding, stairs=stairs, known_graph=graph,
