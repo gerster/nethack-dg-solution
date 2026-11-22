@@ -1,23 +1,34 @@
-"""Bounded public-state escape through one necessary rust trap.
+"""Bounded public-state escape through one necessary floor trap.
 
 NetHack3.6.7 trap.c:1118-1173: gear can rust; iron golem/gremlin
-forms have extra effects. Ordinary avoidance and all other traps stay intact.
+forms have extra effects. trap.c:1054-1069: a squeaky board wakes nearby
+monsters. The Mines use that crossing only to recover a known main-dungeon exit.
 """
 import json
 import numpy as np
 from nle import nethack as nh
 from . import jf_config, utils
-from .glyph import G, SS
+from .command_protocol import at_command_boundary
+from .glyph import G, SS, Hunger
 from .level import Level
+
+
+def _eligible_types(level):
+    types = []
+    if jf_config.RUST_EXIT_RECOVERY and level.dungeon_number != Level.SOKOBAN:
+        types.append(SS.S_rust_trap)
+    if jf_config.DECISION1_MINES_BOARD_EXIT and level.dungeon_number == Level.GNOMISH_MINES:
+        types.append(SS.S_squeaky_board)
+    return types
 
 
 def permitted_cell(a, level):
     permission = getattr(a, '_rust_exit_permission', None)
-    if not jf_config.RUST_EXIT_RECOVERY or permission is None:
+    if permission is None:
         return None
     key, cell = permission
-    if (key != level.key() or level.dungeon_number == Level.SOKOBAN
-            or a.character.prop.polymorph or level.objects[cell] != SS.S_rust_trap):
+    if (key != level.key() or a.character.prop.polymorph
+            or level.objects[cell] not in _eligible_types(level)):
         return None
     return cell
 
@@ -51,11 +62,14 @@ def public_trap_cut(a, level, stairs):
 
 
 def plan(a):
-    if (not jf_config.RUST_EXIT_RECOVERY or getattr(a, '_rust_exit_permission', None)
-            or a.current_level().dungeon_number == Level.SOKOBAN or not healthy(a)):
+    if not (jf_config.RUST_EXIT_RECOVERY or jf_config.DECISION1_MINES_BOARD_EXIT):
         return None
     level = a.current_level()
-    if not np.any(level.objects == SS.S_rust_trap):
+    types = _eligible_types(level)
+    if not types or getattr(a, '_rust_exit_permission', None) or not healthy(a):
+        return None
+    traps = utils.isin(level.objects, tuple(types))
+    if not traps.any():
         return None
     # Do not combine this permission with an existing general trap traversal.
     if a._last_turn - a._allow_walking_through_traps_turn <= 50:
@@ -66,10 +80,17 @@ def plan(a):
     if not stairs or any(dis[p] >= 0 for p in stairs):
         a._rust_exit_wait = None
         return None
+    main_returns = {}
+    if SS.S_squeaky_board in types and at_command_boundary(a) and a.blstats.hunger_state < Hunger.WEAK:
+        main_returns = {tuple(map(int, p)): tuple(map(int, dest[0]))
+                        for p, dest in level.get_stairs(up=True).items()
+                        if dest is not None and dest[0][0] == Level.DUNGEONS_OF_DOOM}
     candidates = []
-    for y, x in np.argwhere(level.objects == SS.S_rust_trap):
+    for y, x in np.argwhere(traps):
         p = int(y), int(x)
         if level.shop[p] or level.shop_interior[p]:
+            continue
+        if level.objects[p] == SS.S_squeaky_board and not main_returns:
             continue
         if any(max(abs(y-cy),abs(x-cx)) == 1 for cy,cx in component):
             candidates.append(p)
@@ -93,7 +114,8 @@ def plan(a):
         a.last_bfs_step = -1
         try:
             opened = a.bfs()
-            exits = [p for p in stairs if opened[p] >= 0]
+            is_board = level.objects[cell] == SS.S_squeaky_board
+            exits = [p for p in (main_returns if is_board else stairs) if opened[p] >= 0]
             if not exits:
                 continue
             goal = min(exits, key=lambda p: opened[p])
@@ -131,7 +153,7 @@ def plan(a):
                 phase = 'approach'
             return dict(level=tuple(map(int,level.key())), component=component, trap=cell,
                         destination=route[-1], path=tuple(route), known_exit=goal,
-                        phase=phase)
+                        phase=phase, return_level=main_returns[goal] if is_board else None)
         finally:
             a._rust_exit_permission = None
             a.last_bfs_step = -1
@@ -144,7 +166,13 @@ def execute(a, proposal):
     if level.key() != proposal['level'] or not healthy(a):
         return False
     current = tuple(map(tuple, np.argwhere(a.bfs() >= 0).tolist()))
-    if current != proposal['component'] or level.objects[proposal['trap']] != SS.S_rust_trap:
+    trap, goal = proposal['trap'], proposal['known_exit']
+    return_level = proposal.get('return_level')
+    expected_trap = SS.S_squeaky_board if return_level is not None else SS.S_rust_trap
+    if current != proposal['component'] or level.objects[trap] != expected_trap:
+        return False
+    if return_level is not None and (not at_command_boundary(a) or a.blstats.hunger_state >= Hunger.WEAK
+                                    or (level.get_stairs(up=True).get(goal) or (None,))[0] != return_level):
         return False
     tries = a.__dict__.setdefault('_rust_exit_tries', {})
     key = level.key(), proposal['trap']
@@ -155,12 +183,15 @@ def execute(a, proposal):
     before_time = int(a.blstats.time)
     success = False
     approach = proposal.get('phase') == 'approach'
-    a.log('RUST_EXIT plan '+json.dumps(proposal))
+    label = 'MINES_BOARD_EXIT' if return_level is not None else 'RUST_EXIT'
+    a.log(f'{label} plan '+json.dumps(proposal))
     a._rust_exit_permission = None if approach else key
     a.last_bfs_step = -1
     try:
         for _ in range(12):
             if a.current_level().key() != proposal['level'] or not healthy(a):
+                break
+            if return_level is not None and a.blstats.hunger_state >= Hunger.WEAK:
                 break
             pos = int(a.blstats.y), int(a.blstats.x)
             if approach and pos == proposal['destination']:
@@ -184,11 +215,13 @@ def execute(a, proposal):
         if success and not approach:
             # Re-admit the tour route after physically leaving its old pocket.
             a._rust_exit_epoch = getattr(a, '_rust_exit_epoch', 0)+1
+            if return_level is not None:
+                a._mines_board_return = proposal['level'], goal, return_level, int(a.blstats.time) + 200
         return success
     finally:
         a._rust_exit_permission = None
         a.last_bfs_step = -1
-        a.log('RUST_EXIT result '+json.dumps(dict(verified_escape=success and not approach,
+        a.log(f'{label} result '+json.dumps(dict(verified_escape=success and not approach,
             verified_approach=success and approach,
             trap=proposal['trap'],position=[int(a.blstats.y),int(a.blstats.x)],
             elapsed_turns=int(a.blstats.time)-before_time,

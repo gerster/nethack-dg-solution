@@ -111,8 +111,16 @@ class PurposeController:
             # Keep the recovery moving through another admitted frontier.
             recovery_action = next((('route', option) for option in ('explore_floor', 'search_frontier')
                                     if ('route', option) in choices), None)
-        recovering = recovery_action in choices or recovery_continued
-        if recovering:
+        board_return = self._mines_board_exit_action(packet, choices)
+        recovering = board_return is None and (recovery_action in choices or recovery_continued)
+        if board_return is not None:
+            action = self.owner.next_action({board_return: choices[board_return]}, packet,
+                                            lambda: public_binding(a))
+            if action is None:
+                return
+            self.journal(dict(event='mines_board_return_selected', action_id=action[1],
+                              here=packet['here'], turn=packet['turn']))
+        elif recovering:
             if recovery_action in choices:
                 action = self.owner.next_action({recovery_action: choices[recovery_action]}, packet,
                                                 lambda: public_binding(a))
@@ -167,6 +175,23 @@ class PurposeController:
             self.blocked_actions.add(action)
         self.assess()
         self.journal(dict(event='controller_boundary', purpose=self.owner.book.public()))
+
+    def _mines_board_exit_action(self, packet, choices):
+        pending = getattr(self.agent, '_mines_board_return', None)
+        if pending is None:
+            return None
+        origin, (y, x), destination, deadline = pending
+        if tuple(packet['here'][:2]) != origin or packet['turn'] > deadline:
+            self.agent._mines_board_return = None
+            return None
+        hero = packet['hero']
+        if hero['hunger'] >= Hunger.WEAK or hero['hp'] < 0.6 * hero['hpmax']:
+            return None
+        action = 'route', f'stair:{y}:{x}:<'
+        offered = choices.get(action)
+        if offered is not None and offered[1]['value'].destination == destination:
+            return action
+        return None
 
     def _finish_selected_mines_exit(self, packet, previous, retained, choices, resources):
         if (not jf_config.DECISION1_FINISH_SELECTED_MINES_EXIT or not retained
