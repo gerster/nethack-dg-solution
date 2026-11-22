@@ -54,7 +54,8 @@ class PurposeController:
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
         self._door_refuge = DoorRefuge(agent, journal)
-        if jf_config.SOKO_RECOVER_STOLEN_SHIELD or jf_config.DECISION1_EARLY_SHIELD_RECOVERY:
+        if (jf_config.SOKO_RECOVER_STOLEN_SHIELD or jf_config.DECISION1_EARLY_SHIELD_RECOVERY
+                or jf_config.DECISION1_EARLY_NYMPH_SHIELD_RECOVERY):
             agent._stolen_shield_recovery = StolenShieldRecovery(agent, journal)
 
     def _active(self):

@@ -46,17 +46,20 @@ class StolenShieldRecovery:
         b = observation['blstats']
         level = int(b[nh.NLE_BL_DNUM]), int(b[nh.NLE_BL_DLEVEL])
         sokoban = level[0] == Level.SOKOBAN and jf_config.SOKO_RECOVER_STOLEN_SHIELD
-        early = (jf_config.DECISION1_EARLY_SHIELD_RECOVERY
-                 and level[0] in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
-                 and int(b[nh.NLE_BL_DEPTH]) <= 5)
+        early_level = (level[0] in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+                       and int(b[nh.NLE_BL_DEPTH]) <= 5)
+        early_monkey = early_level and jf_config.DECISION1_EARLY_SHIELD_RECOVERY
+        early_nymph = early_level and jf_config.DECISION1_EARLY_NYMPH_SHIELD_RECOVERY
+        early = early_monkey or early_nymph
         if not (sokoban or early):
             self.recent_worn = None
             return
         a = self.agent
         turn = int(b[nh.NLE_BL_TIME])
         message = bytes(observation['message']).split(b'\0', 1)[0].decode(errors='replace')
-        charm = _SHIELD_CHARM.search(message) if sokoban else None
-        monkey = _MONKEY_THEFT.search(message) if early or jf_config.SOKO_RECOVER_MONKEY_SHIELD else None
+        charm = _SHIELD_CHARM.search(message) if sokoban or early_nymph else None
+        monkey = (_MONKEY_THEFT.search(message)
+                  if early_monkey or (sokoban and jf_config.SOKO_RECOVER_MONKEY_SHIELD) else None)
         shield = a.inventory.items.off_hand
         ref = None
         if (early or charm or monkey) and shield is not None and shield.status in (Item.UNCURSED, Item.BLESSED):
@@ -71,9 +74,13 @@ class StolenShieldRecovery:
                 self.recent_worn = site, turn, ref
             if self.recent_worn is not None:
                 worn_site, worn_turn, worn_ref = self.recent_worn
-                if worn_site != site or not 0 <= turn - worn_turn <= 1:
+                # A nymph can charm on the same native turn as a hero
+                # step. Bind the worn state across that one-step change.
+                moved_into_charm = (early_nymph and charm and worn_site[:2] == level
+                                    and distance(worn_site[2:], site[2:]) == 1)
+                if (worn_site != site and not moved_into_charm) or not 0 <= turn - worn_turn <= 1:
                     self.recent_worn = None
-                elif monkey and monkey[1] == worn_ref.text:
+                elif (early_nymph and charm) or (monkey and monkey[1] == worn_ref.text):
                     ref = worn_ref
                     self.recent_worn = None
         if ref is not None:

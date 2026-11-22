@@ -1040,6 +1040,7 @@ SOKO_KEEP_NYMPH_RETREAT = False  # take one more separating or sideways step aft
 SOKO_RECOVER_STOLEN_SHIELD = False  # reclaim a worn shield at the confirmed kill square of its thief
 SOKO_RECOVER_MONKEY_SHIELD = False  # bind the direct worn-shield theft receipt from a monkey
 DECISION1_EARLY_SHIELD_RECOVERY = False  # recover a known worn shield after a confirmed early monkey kill
+DECISION1_EARLY_NYMPH_SHIELD_RECOVERY = False  # replay-qualified early recovery after a nymph's shield theft
 DECISION1_ARMED_WERE_RETREAT = False  # give reachable stairs priority after an armed human werecreature hits
 DECISION1_WERE_DOORWAY_HOLD = False  # let a visible human werecreature approach an early doorway
 DECISION1_ARMED_STAIR_ESCAPE = False  # choose either nearby stair after a heavy hit from a visible armed pursuer
