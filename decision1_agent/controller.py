@@ -972,7 +972,15 @@ class PurposeController:
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
         ward_emergency = a.emergency_strategy().condition(self._ward_hunger_handoff_ready)
+        faint_guard = gl.dive.faint_guard().condition(lambda: jf_config.FAINT_GUARD)
+        # eat.c:2977-2993 can make the first faint immediate. The fight may
+        # start beyond the guard's radius before a native threat closes.
+        combat_faint_guard = faint_guard.condition(lambda: (
+            jf_config.DECISION1_FIGHT_FAINT_GUARD
+            and a.blstats.dungeon_number == Level.DUNGEONS_OF_DOOM and a.blstats.depth <= 4
+            and not a.in_atom_operation and at_command_boundary(a)))
         fight = a.fight2().preempt(a, [self._native(ward_emergency, 'ward_hunger_emergency'),
+                                       self._native(combat_faint_guard, 'combat_faint_guard'),
                                        self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(armed_retreat, 'armed_retreat'),
                                        self._native(hallucination_retreat, 'sokoban_hallucination_retreat'),
@@ -1003,7 +1011,7 @@ class PurposeController:
             ('were_unload', a.were_unload().condition(lambda: jf_config.LYCAN_FIXES)),
             ('unload_to_eat', a.unload_to_eat()),
             ('faint_shelter', gl.dive.faint_shelter()),
-            ('faint_guard', gl.dive.faint_guard().condition(lambda: jf_config.FAINT_GUARD)),
+            ('faint_guard', faint_guard),
             ('blocked_push_refuge', self._blocked_push_refuge.strategy()),
             ('sokoban_zoo_prize_refuge', self._zoo_prize_refuge()),
             ('defensive_door_refuge', self._door_refuge.strategy()),
