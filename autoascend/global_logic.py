@@ -1286,7 +1286,8 @@ class GlobalLogic:
         agent = self.agent
         squeezed = 'squeeze yourself into a small opening'
         messages = [agent.message or '']
-        if (jf_config.SOKO_KEEP_OBSERVED_PIT or jf_config.SOKO_TRACK_SQUEEZE_LUCK) and history_start is not None:
+        if (jf_config.SOKO_KEEP_OBSERVED_PIT or jf_config.SOKO_TRACK_SQUEEZE_LUCK
+                or jf_config.SOKO_BLOCKED_SQUEEZE_RETRY_DELAY) and history_start is not None:
             messages.extend(agent._message_history[history_start:])
         if (agent.blstats.y, agent.blstats.x) != boulder or not any(squeezed in line for line in messages):
             return False
@@ -1304,6 +1305,15 @@ class GlobalLogic:
             self._soko_squeeze_underfoot = (agent.current_level().key(), boulder)
         if jf_config.SOKO_JELLY_RETRY_DELAY or jf_config.SOKO_PUSH_ARMOR:
             self._soko_note_exposed_jelly(stance, boulder)
+        # hack.c:153-180 and 367-375. A refusal may reveal an occupant only
+        # as a message. Record the lane before combat can interrupt rollback.
+        if (jf_config.SOKO_BLOCKED_SQUEEZE_RETRY_DELAY and level.dungeon_number == Level.SOKOBAN
+                and level.level_number in (3, 4)
+                and any('a monster behind the boulder' in line
+                        or (line.startswith("There's ") and ' on the other side.' in line) for line in messages)):
+            until = int(agent.blstats.time) + 12
+            self.__dict__.setdefault('_soko_squeeze_retry', {})[level.key(), stance, boulder] = until
+            agent.log(f'SOKO squeeze blocked by occupant: delay retry of {boulder} from {stance} until T{until}')
         agent.direction(agent.calc_direction(*boulder, *stance))
         if (agent.blstats.y, agent.blstats.x) != stance or agent.glyphs[boulder] not in G.BOULDER:
             raise AgentPanic('Sokoban squeeze rollback not publicly verified')
@@ -1329,15 +1339,15 @@ class GlobalLogic:
                 and MON.permonst(glyph).mname == 'ochre jelly'):
             if jf_config.SOKO_JELLY_RETRY_DELAY:
                 until = a.blstats.time + 12
-                self.__dict__.setdefault('_soko_jelly_retry', {})[level, stance, boulder] = until
+                self.__dict__.setdefault('_soko_squeeze_retry', {})[level, stance, boulder] = until
                 a.log(f'SOKO squeeze exposed ochre jelly at {target}; delay retry of {boulder} until T{until}')
             if jf_config.SOKO_PUSH_ARMOR:
                 direction = boulder[0] - stance[0], boulder[1] - stance[1]
                 self._soko_jelly_lane = level, stance, direction, a.blstats.time + 100, set()
 
-    def _soko_hold_jelly_push(self, stance, boulder):
+    def _soko_hold_squeeze_retry(self, stance, boulder):
         a = self.agent
-        retries = getattr(self, '_soko_jelly_retry', None)
+        retries = getattr(self, '_soko_squeeze_retry', None)
         key = a.current_level().key(), stance, boulder
         if not retries or key not in retries:
             return False
@@ -4043,7 +4053,8 @@ class GlobalLogic:
                     from .soko_push_armor import prepare
                     if prepare(self, (py, px), (py + dy, px + dx)):
                         return False
-                if jf_config.SOKO_JELLY_RETRY_DELAY and self._soko_hold_jelly_push((py, px), (py + dy, px + dx)):
+                if ((jf_config.SOKO_JELLY_RETRY_DELAY or jf_config.SOKO_BLOCKED_SQUEEZE_RETRY_DELAY)
+                        and self._soko_hold_squeeze_retry((py, px), (py + dy, px + dx))):
                     return False
                 t0 = agent.blstats.time
                 shared_push = None
@@ -4961,7 +4972,8 @@ class GlobalLogic:
                 from .soko_push_armor import prepare
                 if prepare(self, (ay - 1, ax), (by - 1, bx)):
                     return False
-            if jf_config.SOKO_JELLY_RETRY_DELAY and had and self._soko_hold_jelly_push((ay - 1, ax), (by - 1, bx)):
+            if (had and (jf_config.SOKO_JELLY_RETRY_DELAY or jf_config.SOKO_BLOCKED_SQUEEZE_RETRY_DELAY)
+                    and self._soko_hold_squeeze_retry((ay - 1, ax), (by - 1, bx))):
                 return False
             self._bh_last_move = True
             self._bh_just_pushed = True

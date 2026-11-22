@@ -1020,6 +1020,7 @@ SOKO_BLOCKED_PUSH_REFUGE = False  # heal outside a blocked lane before exposing 
 SOKO_WARDED_FIGHT_MEAL = False  # use a protected combat wait to eat before fainting
 SOKO_ARMED_SQUEEZE = False  # expose a confirmed top-floor blocker while carrying the wielded weapon
 SOKO_JELLY_RETRY_DELAY = False  # defer an identical push after a squeeze exposes an ochre jelly
+SOKO_BLOCKED_SQUEEZE_RETRY_DELAY = False  # defer retry after a native occupant refusal and squeeze
 SOKO_PUSH_ARMOR = False  # wear available body armor when a known engulfing threat makes light pushes unsafe
 SOKO_TRACK_SQUEEZE_LUCK = False  # remember native guilt when an ordinary push squeezes onto a boulder
 SOKO_FED_MAIL_SQUEEZE = False  # one remaining hole permits a fed armed clearance with temporary body-armor removal
