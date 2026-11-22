@@ -3,6 +3,7 @@
 NetHack3.6.7 trap.c:1118-1173: gear can rust; iron golem/gremlin
 forms have extra effects. trap.c:1054-1069: a squeaky board wakes nearby
 monsters. The Mines use that crossing only to recover a known main-dungeon exit.
+trap.c:1178-1244,3093-3121 governs falling into and climbing out of a pit.
 """
 import json
 import numpy as np
@@ -19,6 +20,8 @@ def _eligible_types(level):
         types.append(SS.S_rust_trap)
     if jf_config.DECISION1_MINES_BOARD_EXIT and level.dungeon_number == Level.GNOMISH_MINES:
         types.append(SS.S_squeaky_board)
+    if jf_config.DECISION1_PIT_EXIT and level.dungeon_number == Level.DUNGEONS_OF_DOOM:
+        types.append(SS.S_pit)
     return types
 
 
@@ -62,7 +65,7 @@ def public_trap_cut(a, level, stairs):
 
 
 def plan(a):
-    if not (jf_config.RUST_EXIT_RECOVERY or jf_config.DECISION1_MINES_BOARD_EXIT):
+    if not (jf_config.RUST_EXIT_RECOVERY or jf_config.DECISION1_MINES_BOARD_EXIT or jf_config.DECISION1_PIT_EXIT):
         return None
     level = a.current_level()
     types = _eligible_types(level)
@@ -110,6 +113,9 @@ def plan(a):
     for cell in sorted(candidates):
         if tries.get((level.key(), cell), 0) >= 3:
             continue
+        pit = level.objects[cell] == SS.S_pit
+        if pit and (not structural_cut or not at_command_boundary(a) or a.blstats.hunger_state >= Hunger.WEAK):
+            continue
         a._rust_exit_permission = level.key(), cell
         a.last_bfs_step = -1
         try:
@@ -151,9 +157,12 @@ def plan(a):
                         or any(level.objects[p] in G.TRAPS for p in route)):
                     continue
                 phase = 'approach'
-            return dict(level=tuple(map(int,level.key())), component=component, trap=cell,
-                        destination=route[-1], path=tuple(route), known_exit=goal,
-                        phase=phase, return_level=main_returns[goal] if is_board else None)
+            proposal = dict(level=tuple(map(int,level.key())), component=component, trap=cell,
+                            destination=route[-1], path=tuple(route), known_exit=goal,
+                            phase=phase, return_level=main_returns[goal] if is_board else None)
+            if pit:
+                proposal['plain_pit'] = True
+            return proposal
         finally:
             a._rust_exit_permission = None
             a.last_bfs_step = -1
@@ -168,7 +177,13 @@ def execute(a, proposal):
     current = tuple(map(tuple, np.argwhere(a.bfs() >= 0).tolist()))
     trap, goal = proposal['trap'], proposal['known_exit']
     return_level = proposal.get('return_level')
+    pit = proposal.get('plain_pit', False)
     expected_trap = SS.S_squeaky_board if return_level is not None else SS.S_rust_trap
+    if pit:
+        expected_trap = SS.S_pit
+        if (not at_command_boundary(a) or a.blstats.hunger_state >= Hunger.WEAK
+                or not public_trap_cut(a, level, level.get_stairs(all=True))):
+            return False
     if current != proposal['component'] or level.objects[trap] != expected_trap:
         return False
     if return_level is not None and (not at_command_boundary(a) or a.blstats.hunger_state >= Hunger.WEAK
@@ -183,7 +198,7 @@ def execute(a, proposal):
     before_time = int(a.blstats.time)
     success = False
     approach = proposal.get('phase') == 'approach'
-    label = 'MINES_BOARD_EXIT' if return_level is not None else 'RUST_EXIT'
+    label = 'MINES_BOARD_EXIT' if return_level is not None else 'PIT_EXIT' if pit else 'RUST_EXIT'
     a.log(f'{label} plan '+json.dumps(proposal))
     a._rust_exit_permission = None if approach else key
     a.last_bfs_step = -1
@@ -191,7 +206,7 @@ def execute(a, proposal):
         for _ in range(12):
             if a.current_level().key() != proposal['level'] or not healthy(a):
                 break
-            if return_level is not None and a.blstats.hunger_state >= Hunger.WEAK:
+            if (return_level is not None or pit) and a.blstats.hunger_state >= Hunger.WEAK:
                 break
             pos = int(a.blstats.y), int(a.blstats.x)
             if approach and pos == proposal['destination']:

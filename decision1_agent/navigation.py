@@ -76,6 +76,18 @@ def sokoban_plan(level, entrance, operations, graph):
     entered = [tuple(floor['level']) for floor in graph if any(
         stair['destination'] and stair['destination'][0] == Level.SOKOBAN for stair in floor['stairs'])]
     if entrance is None and not entered:
+        # dungeon.def:22-24 puts Sokoban's up branch on Dl6 through Dl10.
+        # A known regular return distinguishes the untried up staircase.
+        if (not jf_config.DECISION1_EXTRA_UP_SOKOBAN or level[0] != Level.DUNGEONS_OF_DOOM
+                or not 6 <= level[1] <= 10):
+            return None
+        earlier = [level[0], level[1] - 1]
+        main_return = any(stair['destination'] == earlier for floor in graph if tuple(floor['level']) == level
+                          for stair in floor['stairs'])
+        unknown_up = [op for op in operations.values()
+                      if op.kind == 'stair' and op.direction == '<' and op.destination is None]
+        if main_return and len(unknown_up) == 1:
+            return dict(operation=unknown_up[0].id, entrance_level=list(level), verified_stair=False)
         return None
     entrance = entrance if entrance is not None else min(entered)
     stairs = sorted((op for op in operations.values() if op.kind == 'stair'),
