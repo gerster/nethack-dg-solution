@@ -771,7 +771,10 @@ class GlobalLogic:
                         if (agent.blstats.y, agent.blstats.x) != stand or \
                                 agent.current_level().objects[dy, dx] not in G.DOOR_CLOSED:
                             break
-                        agent.kick(dy, dx)
+                        prepare_ward = (jf_config.SOKO_STAIR_DOOR_WARD
+                                        and agent.current_level().key() == (Level.SOKOBAN, 2))
+                        if agent.kick(dy, dx, prepare_stair_ward=prepare_ward) is False:
+                            break
                 except (AgentPanic, AssertionError) as e:
                     # (2026-09-30) say why (dev122 s10307: 1800 turns, never at the door, nothing logged)
                     n = self.__dict__.setdefault('_door_fail', {})

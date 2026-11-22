@@ -2725,7 +2725,30 @@ class Agent:
                 self.log(f'WEIGHT audit: model says level {est} (carried {total}, cap {wc}) but the game says {real}; '
                          f'poly={poly} legs={self.blstats.time < getattr(self, "_wounded_legs_until", -1)} items {heavy}')
 
-    def kick(self, y, x=None):
+    def _prepare_stair_door_ward(self, door):
+        b = self.blstats
+        level = self.current_level()
+        stand = int(b.y), int(b.x)
+        site = level.key(), door, stand
+        tried = self.__dict__.setdefault('_stair_door_ward_attempts', set())
+        from .command_protocol import at_command_boundary
+        if (site in tried or self.glyphs[door] not in G.DOOR_CLOSED
+                or b.prop_mask or b.hunger_state >= Hunger.WEAK or b.hitpoints * 3 < b.max_hitpoints
+                or utils.any_in(self.glyphs, G.SWALLOW) or self.hostile_near(2)
+                or self._hurt_recently(2) or not at_command_boundary(self) or not self.can_engrave()
+                or (self.inventory.engraving_below_me or '').lower() == 'elbereth'):
+            return True
+        # dokick.c:902-903 wakes nearby monsters and can smudge the ward.
+        # monmove.c:164-181 limits protection to the occupied square.
+        tried.add(site)
+        confirmed = self.engrave('Elbereth', retry=False)
+        self.log(f'SOKO STAIR_DOOR_WARD at {stand} for door {door} confirmed={bool(confirmed)}')
+        return (self.current_level().key() == site[0] and (self.blstats.y, self.blstats.x) == stand
+                and not self.blstats.prop_mask and self.glyphs[door] in G.DOOR_CLOSED
+                and not self.hostile_near(2) and not self._hurt_recently(2)
+                and at_command_boundary(self))
+
+    def kick(self, y, x=None, *, prepare_stair_ward=False):
         if x is not None and self.glyphs[y,x] in G.DOOR_CLOSED:
             from .door_reach import enforce_zoo_entry
             enforce_zoo_entry(self,(y,x),'KICK_OR_UNLOCK')
@@ -2792,6 +2815,8 @@ class Agent:
             raise AgentPanic('levitating: cannot kick')
         with self.panic_if_position_changes():
             with self.atom_operation():
+                if prepare_stair_ward and x is not None and not self._prepare_stair_door_ward((y, x)):
+                    return False
                 self.step(A.Command.KICK)
                 if 'no shape for kicking' in self.message or 'cannot kick effectively' in self.message:
                     # wounded legs: the door-kicking loop retried until the turn-inactivity guard fired
