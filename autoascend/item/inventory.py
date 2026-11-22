@@ -2368,15 +2368,28 @@ class Inventory:
             return None
         from .hunger import STAPLES
         meals = STAPLES if owned_reserve else STAPLES | {'tripe ration'}
-        candidates = [i for index,i in enumerate(self.items_below_me)
-                      if (_index is None or index==_index) and i.category == nh.FOOD_CLASS and i.is_unambiguous()
-                      and i.object.name in meals and i.status != Item.CURSED
-                      and i.shop_status == Item.NOT_SHOP and 'rotten' not in i.text
-                      and not self.dropped_here(i)
-                      and self.items.total_weight + i.unit_weight() <= a.character.carrying_capacity]
+        candidates = []
+        for index, item in enumerate(self.items_below_me):
+            if ((_index is not None and index != _index) or item.category != nh.FOOD_CLASS
+                    or not item.is_unambiguous() or item.status == Item.CURSED
+                    or item.shop_status != Item.NOT_SHOP or 'rotten' in item.text
+                    or self.dropped_here(item)
+                    or self.items.total_weight + item.unit_weight() > a.character.carrying_capacity):
+                continue
+            if item.object.name in meals:
+                density = item.nutrition_per_weight()
+            elif (owned_reserve and jf_config.DECISION1_LICHEN_RESERVE and item.is_corpse()
+                  and 'partly eaten' not in item.text):
+                # eat.c:52-53,1606-1613 and monst.c:1297-1300 make
+                # whole lichens a 200-nutrition reserve that does not rot.
+                density = a.global_logic.item_priority.early_food_density(item)
+            else:
+                continue
+            if density is not None:
+                candidates.append((density, item))
         if not candidates:
             return None
-        item = max(candidates, key=lambda i: i.nutrition_per_weight())
+        _, item = max(candidates, key=lambda entry: entry[0])
         token = (self._here(), item.text, item.count, int(b.hunger_state),
                  tuple((i.text, i.count) for i in self.items))
         if token in self.__dict__.get('_calm_food_attempts', set()):

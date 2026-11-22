@@ -1037,6 +1037,7 @@ DECISION1_EARLY_SHIELD_RECOVERY = False  # recover a known worn shield after a c
 DECISION1_ARMED_WERE_RETREAT = False  # give reachable stairs priority after an armed human werecreature hits
 DECISION1_ARMED_STAIR_ESCAPE = False  # choose either nearby stair after a heavy hit from a visible armed pursuer
 DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fast melee reach
+DECISION1_LICHEN_RESERVE = False  # admit whole lichen to Decision1's calm food reserve pickup
 SOKO_HALLUCINATION_RETREAT = False  # take the known stairs down if wounded and hallucinating on the top floor
 SOKO_COCKATRICE_WARD = False  # verify Elbereth before unprotected cockatrice contact on the top floor
 SOKO_OWLBEAR_WARD = False  # verify Elbereth before the owlbear closes to hugging range
