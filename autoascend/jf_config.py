@@ -1070,6 +1070,7 @@ SOKO_COCKATRICE_WARD = False  # verify Elbereth before unprotected cockatrice co
 SOKO_CORNER_COCKATRICE_WARD = False  # hold a lower-board push when a corner screens a petrifying bird
 SOKO_OWLBEAR_WARD = False  # verify Elbereth before the owlbear closes to hugging range
 DECISION1_FIGHT_ENGULF_HANDOFF = False  # send ordinary combat back to arbitration on public engulfment
+DECISION1_PREMAZE_PUDDING_SPACE = False  # leave a buffer from puddings in the main dungeon and Mines
 SOKO_RESURVEY_AFTER_HALLUCINATION = False  # re-observe lost boulder glyphs before accepting a count deadlock
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
