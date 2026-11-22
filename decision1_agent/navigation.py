@@ -221,10 +221,14 @@ class NavigationAdapter:
         return dict(operation=stair.id, entrance_level=list(entrance) if entrance is not None else None,
                     verified_stair=entrance is not None and stair.destination == entrance)
 
+    def _mines_return_hunger_window(self, allow_fed):
+        hunger = self.agent.blstats.hunger_state
+        return ((allow_fed and hunger <= Hunger.NOT_HUNGRY)
+                or (jf_config.DECISION1_HUNGRY_MINES_RETURN and hunger == Hunger.HUNGRY))
+
     def _mines_return_to_defer(self, operations, level_key):
-        if (not jf_config.DECISION1_RETAIN_MINES_EXIT or not self.traversals
-                or level_key[0] != Level.DUNGEONS_OF_DOOM
-                or self.agent.blstats.hunger_state > Hunger.NOT_HUNGRY):
+        if (not self.traversals or level_key[0] != Level.DUNGEONS_OF_DOOM
+                or not self._mines_return_hunger_window(jf_config.DECISION1_RETAIN_MINES_EXIT)):
             return None
         exit_receipt = self.traversals[-1]
         if (exit_receipt.get('selected_stair_traversal') is not True
@@ -245,8 +249,9 @@ class NavigationAdapter:
     def _ready_mines_return(self, level_key, operations):
         a = self.agent
         b = a.blstats
-        if (not jf_config.DECISION1_READY_MINES_RETURN or level_key != (Level.GNOMISH_MINES, 1)
-                or b.prop_mask or b.hunger_state > Hunger.NOT_HUNGRY or b.experience_level < 5
+        if (level_key != (Level.GNOMISH_MINES, 1)
+                or not self._mines_return_hunger_window(jf_config.DECISION1_READY_MINES_RETURN)
+                or b.prop_mask or b.experience_level < 5
                 or a.inventory.carried_nutrition()):
             return None
         # do.c:1095-1141. Offer the same admitted upstairs operation already
