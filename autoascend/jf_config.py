@@ -863,6 +863,7 @@ GRIND_STAGNANT = 3000   # grind one level deeper (max Dlvl 3) after this many tu
 SOKO_EXIT_BREAK = True   # diving out of a dropped Sokoban level sealed by boulders: break one on the way to '>'
 VIGIL_REENGRAVE = True   # fast Elbereth-respecting killer adjacent + smudged engraving: write Elbereth again
 SHOP_DOOR_GUARD = True   # never kick/unlock a door behind a 'Closed for inventory' sign
+MINETOWN_DOOR_WARNING = False  # stop damaging the door when the watch warns us
 REGEN_CONSECUTIVE = True   # regeneration ID: count only heals on consecutive turns
 FEYE_MELEE_STRICT = True   # floating-eye melee only boxed in, >= 1000 turns, no other hostile for 100 turns, full HP
 UNSEEN_LOSING = True   # heavy damage from an unseen attacker ('It hits!') counts as a losing fight

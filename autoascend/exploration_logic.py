@@ -371,6 +371,10 @@ class ExplorationLogic:
         # TODO: refactor entire function
         distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
+        def warned_without_unlock(level, door):
+            return (jf_config.MINETOWN_DOOR_WARNING and door in level.watch_warned_doors
+                    and self.agent._quiet_door_unlock_tool(door) is None)
+
         @Strategy.wrap
         def open_neighbor_doors():
             # TODO: polymorphed into a handless creature, too heavy load to kick, using lockpicks
@@ -396,7 +400,7 @@ class ExplorationLogic:
                 if trace['doors']:
                     self.agent.log('DOOR candidates '+json.dumps(trace,sort_keys=True))
             for py, px in candidates:
-                if not zoo_entry_ready(self.agent,(py,px)):
+                if not zoo_entry_ready(self.agent,(py,px)) or warned_without_unlock(level, (py, px)):
                     continue
                 # (bug fix 2026-09-30) the kick branch only while a kick is possible: levitating, the bump into a locked
                 # door takes no time and this re-tried it every step (dev103 s10293: 8271 bumps, turn-inactivity panics)
@@ -415,11 +419,13 @@ class ExplorationLogic:
                                 else:
                                     if kick_doors and not closed_shop and self.agent.blstats.time >= self.agent._no_kick_until:
                                         while self.agent.glyphs[py, px] in G.DOOR_CLOSED:
-                                            self.agent.kick(py, px)
+                                            if self.agent.kick(py, px) is False:
+                                                break
                             else:
                                 if kick_doors and not closed_shop and self.agent.blstats.time >= self.agent._no_kick_until:
                                     while self.agent.glyphs[py, px] in G.DOOR_CLOSED:
-                                        self.agent.kick(py, px)
+                                        if self.agent.kick(py, px) is False:
+                                            break
                     break
 
             if not yielded:
@@ -430,6 +436,10 @@ class ExplorationLogic:
 
             stone = ~level.seen & utils.isin(self.agent.glyphs, G.STONE)
             doors = utils.isin(self.agent.glyphs, G.DOOR_CLOSED) & (level.door_open_count < door_open_count)
+            if jf_config.MINETOWN_DOOR_WARNING:
+                for door in level.watch_warned_doors:
+                    if warned_without_unlock(level, door):
+                        doors[door] = False
             if not stone.any() and not doors.any():
                 return stone
 

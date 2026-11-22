@@ -2748,6 +2748,14 @@ class Agent:
                 and not self.hostile_near(2) and not self._hurt_recently(2)
                 and at_command_boundary(self))
 
+    def _quiet_door_unlock_tool(self, door):
+        key = (*self.current_level().key(), *door)
+        if not jf_config.QUIET_UNLOCK or getattr(self, '_unlock_tries', {}).get(key, 0) >= 6:
+            return None
+        return next((item for item in self.inventory.items if item.is_unambiguous()
+                     and item.object.name in ('skeleton key', 'lock pick', 'credit card')
+                     and 'cursed' not in (item.text or '').replace('uncursed', '')), None)
+
     def kick(self, y, x=None, *, prepare_stair_ward=False):
         if x is not None and self.glyphs[y,x] in G.DOOR_CLOSED:
             from .door_reach import enforce_zoo_entry
@@ -2784,13 +2792,15 @@ class Agent:
         # (2026-10-10, docs/soko_zoo.md #2) QUIET_UNLOCK: a kick wakes everything nearby (dokick.c wake_nearby) -- the
         # Sokoban zoo woke at once, a pyrolisk took 92 -> 25 HP; a key / lock pick / credit card opens the door
         # silently (lock.c pick_lock, a few turns). Locked doors are only kicked when we carry none.
+        level = self.current_level()
+        door = (y, x)
+        watch_door = (jf_config.MINETOWN_DOOR_WARNING and level.dungeon_number == Level.GNOMISH_MINES
+                      and x is not None and self.glyphs[door] in G.DOOR_CLOSED)
         if jf_config.QUIET_UNLOCK and x is not None and self.glyphs[y, x] in G.DOOR_CLOSED:
-            tool = next((i for i in self.inventory.items if i.is_unambiguous() and
-                         i.objs[0].name in ('skeleton key', 'lock pick', 'credit card') and
-                         'cursed' not in (i.text or '').replace('uncursed', '')), None)
-            tries = self.__dict__.setdefault('_unlock_tries', {})
-            k = (*self.current_level().key(), y, x)
-            if tool is not None and tries.get(k, 0) < 6:
+            tool = self._quiet_door_unlock_tool(door)
+            if tool is not None:
+                tries = self.__dict__.setdefault('_unlock_tries', {})
+                k = (*level.key(), y, x)
                 tries[k] = tries.get(k, 0) + 1
                 with self.atom_operation():
                     self.step(A.Command.APPLY)
@@ -2804,6 +2814,8 @@ class Agent:
                     except (AssertionError, AgentPanic):
                         pass
                 return
+        if watch_door and door in level.watch_warned_doors:
+            return False
         if self.blstats.time < self._no_kick_until:
             raise AgentPanic('legs too wounded to kick')
         if int(self.last_observation['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV:
@@ -2823,7 +2835,18 @@ class Agent:
                     self._no_kick_until = self.blstats.time + 100
                     self._wounded_legs_until = self.blstats.time + 100
                     raise AgentPanic('legs too wounded to kick')
-                self.direction(self.calc_direction(self.blstats.y, self.blstats.x, y, x))
+                history_start = len(self._message_history) if watch_door else None
+                try:
+                    self.direction(self.calc_direction(self.blstats.y, self.blstats.x, y, x))
+                finally:
+                    # dokick.c:1311-1332. The warning belongs to this door;
+                    # preserve it if combat interrupts the kick transaction.
+                    if watch_door and any('Hey, stop damaging that door!' in message
+                                          for message in self._message_history[history_start:]):
+                        level.watch_warned_doors.add(door)
+                        self.log(f'MINETOWN watch warned at {door}; stop kicking this door')
+                if watch_door and door in level.watch_warned_doors:
+                    return False
                 if 'nothing to brace yourself against' in self.message:
                     self._no_kick_until = self.blstats.time + 15
                     raise AgentPanic('levitating: cannot kick')
@@ -3470,6 +3493,7 @@ class Agent:
             tuple(sorted(getattr(level, 'soko_holes', set()))),
             getattr(level, 'dig_tool_refused', None),
             tuple(sorted(getattr(level, 'refused_doors', {}).items())),
+            tuple(sorted(level.watch_warned_doors)) if jf_config.MINETOWN_DOOR_WARNING else (),
             self._carries_digging_tool() if getattr(level, 'dig_tool_refused', None) is not None else False,
             bool(getattr(level, 'angry_shk', False)),
             *((getattr(level, key).tobytes() for key in ('shop', 'shop_interior'))
@@ -3510,6 +3534,10 @@ class Agent:
         walkable = level.walkable & ~boulders & \
                    ~self.monster_tracker.peaceful_monster_mask & \
                    ~level.forbidden
+        if jf_config.MINETOWN_DOOR_WARNING:
+            for door in level.watch_warned_doors:
+                if level.objects[door] in G.DOOR_CLOSED:
+                    walkable[door] = False
         if jf_config.TEMP_FORBID:
             walkable &= ~(level.forbidden_until > self.blstats.time)
         if jf_config.HAZARD_FIXES and self.inventory.items.gloves is None:
