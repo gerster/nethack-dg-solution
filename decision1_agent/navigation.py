@@ -180,22 +180,35 @@ class NavigationAdapter:
         return (b.hitpoints >= 0.6 * b.max_hitpoints and b.hunger_state < Hunger.WEAK
                 and b.time - getattr(a, '_last_retreat_t', -999) >= 100)
 
-    def _near_oracle_descent(self, level_key, oracle, entrance, operations):
-        """Offer a short descent without relaxing admission for exploration."""
+    def _oracle_descent(self, level_key, oracle, entrance, operations):
+        """Choose one admitted nearby descent while seeking the branch."""
         a = self.agent
         b = a.blstats
-        if (oracle is None or tuple(level_key) != tuple(oracle) or level_key[0] != Level.DUNGEONS_OF_DOOM
-                or b.prop_mask or b.hunger_state > Hunger.NOT_HUNGRY or b.hitpoints * 5 < b.max_hitpoints * 2
-                or a._critically_low_hp() or b.time - getattr(a, '_last_retreat_t', -999) < 100):
+        if level_key[0] != Level.DUNGEONS_OF_DOOM or b.prop_mask:
             return None
-        # dungeon.def:22-24 places Sokoban on the floor below the Oracle.
-        # A seen stair is still an unverified route until we cross it.
+        # dungeon.def:22-24 places the Oracle on DL5 through DL9, with
+        # Sokoban one floor below it. Report the entrance only if known.
+        if oracle is None:
+            if (not jf_config.DECISION1_ORACLE_SEARCH_DESCENT or not 5 <= level_key[1] <= 9
+                    or b.hitpoints < b.max_hitpoints or b.experience_level < 5
+                    or not self._healthy_for_exploration()):
+                return None
+            destination = level_key[0], level_key[1] + 1
+            distance_limit = 8
+        else:
+            if (not jf_config.DECISION1_NEAR_ORACLE_DESCENT or tuple(level_key) != tuple(oracle)
+                    or b.hunger_state > Hunger.NOT_HUNGRY or b.hitpoints * 5 < b.max_hitpoints * 2
+                    or a._critically_low_hp() or b.time - getattr(a, '_last_retreat_t', -999) < 100):
+                return None
+            destination = entrance
+            distance_limit = 4
         candidates = [op for op in operations.values() if op.kind == 'stair' and op.direction == '>'
-                      and op.destination in (None, entrance)]
-        if len(candidates) != 1 or candidates[0].distance > 4:
+                      and op.destination in (None, destination)]
+        if len(candidates) != 1 or candidates[0].distance > distance_limit:
             return None
         stair = candidates[0]
-        return dict(operation=stair.id, entrance_level=list(entrance), verified_stair=stair.destination is not None)
+        return dict(operation=stair.id, entrance_level=list(entrance) if entrance is not None else None,
+                    verified_stair=entrance is not None and stair.destination == entrance)
 
     def _mines_return_to_defer(self, operations, level_key):
         if (not jf_config.DECISION1_RETAIN_MINES_EXIT or not self.traversals
@@ -330,8 +343,8 @@ class NavigationAdapter:
                 destination=None if dest is None else list(map(int, dest[0])))
                 for pos, dest in sorted(level.get_stairs(all=True).items())]))
         plan = sokoban_plan(tuple(level_key), entrance_floor, operations, graph) if safe_to_explore else None
-        if plan is None and quiet and jf_config.DECISION1_NEAR_ORACLE_DESCENT:
-            plan = self._near_oracle_descent(level_key, oracle, entrance_floor, operations)
+        if plan is None and quiet and (jf_config.DECISION1_NEAR_ORACLE_DESCENT or jf_config.DECISION1_ORACLE_SEARCH_DESCENT):
+            plan = self._oracle_descent(level_key, oracle, entrance_floor, operations)
         return dict(binding=binding, stairs=stairs, known_graph=graph,
                     sokoban_plan=plan,
                     pending_stair=self.pending_stair,
