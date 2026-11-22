@@ -1050,6 +1050,7 @@ DECISION1_WERE_DOORWAY_HOLD = False  # let a visible human werecreature approach
 DECISION1_ARMED_STAIR_ESCAPE = False  # choose either nearby stair after a heavy hit from a visible armed pursuer
 DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fast melee reach
 DECISION1_FAST_WARD_REST = False  # let existing ward recovery run against a fast low-level attacker
+DECISION1_CRITICAL_WARD_RECHECK = False  # recheck a recent combat ward before a critical-HP route step
 SOKO_UNSEEN_WARD_EXIT = False  # hold through an unseen marker until harm or a known threat vetoes it
 DECISION1_LICHEN_RESERVE = False  # admit whole lichen to Decision1's calm food reserve pickup
 DECISION1_LICHEN_BUFFER = False  # carry one whole early lichen alongside at most one ration's nutrition

@@ -3032,6 +3032,9 @@ class Agent:
         return False
 
     def move(self, y, x=None, *, allow_stair_refusal=False, on_stair_crossing=None):
+        if (jf_config.DECISION1_CRITICAL_WARD_RECHECK and x is not None
+                and self.global_logic.dive.ward_recheck.before_route_step()):
+            return False
         if x is not None:
             dir = self.calc_direction(self.blstats.y, self.blstats.x, y, x)
         else:
@@ -5598,6 +5601,8 @@ class Agent:
             return wait_counter
         elif best_action[0] == 'wait':
             assert self.inventory.engraving_below_me.lower() == 'elbereth'
+            if jf_config.DECISION1_CRITICAL_WARD_RECHECK:
+                self.global_logic.dive.ward_recheck.note_combat_wait()
             self.stats_logger.log_event('wait_in_fight')
             self.search()
             return wait_counter

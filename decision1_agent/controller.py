@@ -1090,6 +1090,8 @@ class PurposeController:
             ('blind_combat_escape', a.blind_combat_escape()),
             ('unihorn', a.unihorn()),
             ('deadly_status_and_hunger', a.emergency_strategy()),
+            ('critical_ward_recheck', gl.dive.ward_recheck.strategy().condition(
+                lambda: jf_config.DECISION1_CRITICAL_WARD_RECHECK)),
             ('unseen_threat', a.unseen_threat()),
             ('urgent_sustenance_sequence', gl.sustenance_sequence().condition(lambda: jf_config.SUSTENANCE_PLAN)),
             ('fight_or_flight', a.fight_or_flight()),

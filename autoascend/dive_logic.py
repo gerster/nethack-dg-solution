@@ -37,6 +37,7 @@ from .glyph import C, G, MON, SS, Hunger
 from .level import Level
 from .item import Item, flatten_items, find_equivalent_item
 from .strategy import Strategy
+from .ward_recheck import WardRecheck
 
 ROOM_FLOOR = frozenset({SS.S_room, SS.S_darkroom})
 PLAIN_FLOOR = frozenset({SS.S_room, SS.S_darkroom, SS.S_corr, SS.S_litcorr})
@@ -594,6 +595,7 @@ def _hold_loop(func):
 class DiveLogic:
     def __init__(self, agent):
         self.agent = agent
+        self.ward_recheck = WardRecheck(agent)
         self.portal_level = None       # (dnum, lnum) of the Quest portal level
         self.visited_quest = False
         self.quest_arrival = None      # (y, x) of the portal on the Quest home level
