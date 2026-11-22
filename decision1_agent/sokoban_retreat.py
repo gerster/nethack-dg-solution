@@ -171,16 +171,22 @@ class SokobanRetreat:
     def ward_against_cockatrice(self):
         a = self.agent
         b, level = a.blstats, a.current_level()
-        if (not jf_config.SOKO_COCKATRICE_WARD or level.key() != (Level.SOKOBAN, 1)
+        lower_board = level.dungeon_number == Level.SOKOBAN and level.level_number > 1
+        enabled = (jf_config.SOKO_CORNER_COCKATRICE_WARD if lower_board else
+                   jf_config.SOKO_COCKATRICE_WARD and level.key() == (Level.SOKOBAN, 1))
+        if (not enabled
                 or int(b.prop_mask) or b.hunger_state >= Hunger.WEAK or a.in_atom_operation
                 or not at_command_boundary(a) or a.global_logic.dive.shot_recently()):
             yield False
-        threats = [(max(abs(y - b.y), abs(x - b.x)), mon)
+        threats = [(max(abs(y - b.y), abs(x - b.x)), y, x, mon)
                    for _, y, x, mon, _ in a.get_visible_monsters() if has_active_attack(mon)]
-        petrifiers = [d for d, mon in threats if d <= 2 and mon.mname in PETRIFYING_BIRDS]
-        if not petrifiers or any(
-                (d <= 6 and has_ranged_attack(mon.mname))
-                or (d <= 2 and a.global_logic.dive._ignores_elbereth(mon)) for d, mon in threats):
+        petrifiers = [(y, x) for d, y, x, mon in threats if d <= 2 and mon.mname in PETRIFYING_BIRDS]
+
+        def can_threaten_ward(distance, mon):
+            return ((distance <= 6 and has_ranged_attack(mon.mname))
+                    or (distance <= 2 and a.global_logic.dive._ignores_elbereth(mon)))
+
+        if not petrifiers or any(can_threaten_ward(d, mon) for d, _, _, mon in threats):
             yield False
         # mhitu.c:1241-1265 starts stoning on the cockatrice's own touch.
         # A wielded weapon only addresses contact with its passive attack.
@@ -188,14 +194,47 @@ class SokobanRetreat:
         if (any(i.is_corpse() and i.monster_id == lizard for i in a.inventory.items.all_items)
                 or permitted_ranged_set(a, use_reserved_ammunition=True)[1] is not None):
             yield False
-        if (a.inventory.engraving_below_me or '').lower() == 'elbereth':
+        intact = (a.inventory.engraving_below_me or '').lower() == 'elbereth'
+        pos = tuple(here(a))
+        if lower_board:
+            if (pos in self.cockatrice_ward_sites or sum(d <= 2 for d, *_ in threats) != 1):
+                yield False
+            y, x = petrifiers[0]
+            if not abs(y - b.y) == abs(x - b.x) == 1:
+                yield False
+            orthogonal = ((y, b.x), (b.y, x))
+            # The visible boulder and wall screen this diagonal. The next
+            # push would put the hero in direct reach (mhitu.c:1242-1265).
+            if not (any(a.glyphs[p] in G.BOULDER for p in orthogonal)
+                    and any(level.objects[p] in G.WALL for p in orthogonal)):
+                yield False
+            if a._hurt_recently(1) or (not intact and (not a.can_engrave() or a.elbereth_blocked())):
+                yield False
+            yield True
+            self.cockatrice_ward_sites.add(pos)
+            if not intact:
+                a.engrave('Elbereth', retry=False)
+                self.journal(dict(event='sokoban_cockatrice_ward', here=here(a), turn=int(a.blstats.time),
+                                  ward=a.inventory.engraving_below_me))
+            for _ in range(10):
+                if (tuple(here(a)) != pos or (a.inventory.engraving_below_me or '').lower() != 'elbereth'
+                        or a.blstats.prop_mask or a.blstats.hunger_state >= Hunger.WEAK or a._hurt_recently(1)
+                        or not at_command_boundary(a) or a.global_logic.dive.shot_recently()):
+                    break
+                attackers = [(max(abs(my - b.y), abs(mx - b.x)), mon)
+                             for _, my, mx, mon, _ in a.get_visible_monsters() if has_active_attack(mon)]
+                if (not any(d <= 2 and mon.mname in PETRIFYING_BIRDS for d, mon in attackers)
+                        or any(can_threaten_ward(d, mon) for d, mon in attackers)):
+                    break
+                a.search(strategic_owned=True)
+            return
+        if intact:
             if a._hurt_recently(2):
                 yield False
             yield True
             a.search(strategic_owned=True)
             return
-        pos = tuple(here(a))
-        if (pos in self.cockatrice_ward_sites or any(d <= 1 for d, _ in threats)
+        if (pos in self.cockatrice_ward_sites or any(d <= 1 for d, *_ in threats)
                 or not a.can_engrave() or a.elbereth_blocked()):
             yield False
         yield True

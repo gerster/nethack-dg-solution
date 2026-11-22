@@ -1058,6 +1058,7 @@ DECISION1_FAILED_WARD_HANDOFF = False  # rebid survival after a critical-health 
 DECISION1_NEAR_ORACLE_DESCENT = False  # propose a short calm descent from the confirmed Oracle floor
 SOKO_HALLUCINATION_RETREAT = False  # take the known stairs down if wounded and hallucinating on the top floor
 SOKO_COCKATRICE_WARD = False  # verify Elbereth before unprotected cockatrice contact on the top floor
+SOKO_CORNER_COCKATRICE_WARD = False  # hold a lower-board push when a corner screens a petrifying bird
 SOKO_OWLBEAR_WARD = False  # verify Elbereth before the owlbear closes to hugging range
 DECISION1_FIGHT_ENGULF_HANDOFF = False  # send ordinary combat back to arbitration on public engulfment
 SOKO_RESURVEY_AFTER_HALLUCINATION = False  # re-observe lost boulder glyphs before accepting a count deadlock
