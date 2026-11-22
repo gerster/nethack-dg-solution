@@ -2358,15 +2358,20 @@ class Inventory:
                 or self.unreachable_items_until.get(self._here(), -1) > b.time):
             return None
         carried = self.carried_nutrition() if _index is None else 0
+        # eat.c:2938 starts Hungry at 150. A snack this small does not
+        # provide the same reserve as the full ration in objects.c:779.
+        ration_buffer = owned_reserve and jf_config.DECISION1_RATION_AFTER_SNACK and 0 < carried <= 150
+        lichen_buffer = False
         if carried > 0:
             from ..level import Level
             # eat.c:52-53,1606-1613: preserve one nonrotting reserve while
             # ordinary meals are available. objects.c:779 gives the ration cap.
-            if (not owned_reserve or not jf_config.DECISION1_LICHEN_RESERVE
-                    or not jf_config.DECISION1_LICHEN_BUFFER or b.dungeon_number != Level.DUNGEONS_OF_DOOM
-                    or b.depth > 3 or carried > self.BUY_FOOD_NUTRITION['food ration']
-                    or any(item.is_corpse() and item.monster_id == MON.id_from_name('lichen')
-                           for item in flatten_items(self.items))):
+            lichen_buffer = (owned_reserve and jf_config.DECISION1_LICHEN_RESERVE
+                             and jf_config.DECISION1_LICHEN_BUFFER and b.dungeon_number == Level.DUNGEONS_OF_DOOM
+                             and b.depth <= 3 and carried <= self.BUY_FOOD_NUTRITION['food ration']
+                             and not any(item.is_corpse() and item.monster_id == MON.id_from_name('lichen')
+                                         for item in flatten_items(self.items)))
+            if not (ration_buffer or lichen_buffer):
                 return None
         from ..command_protocol import at_command_boundary
         if not at_command_boundary(a):
@@ -2387,9 +2392,11 @@ class Inventory:
                     or self.dropped_here(item)
                     or self.items.total_weight + item.unit_weight() > a.character.carrying_capacity):
                 continue
-            if not carried and item.object.name in meals:
+            if ((not carried and item.object.name in meals)
+                    or (ration_buffer and item.object.name == 'food ration' and 'partly eaten' not in item.text)):
                 density = item.nutrition_per_weight()
-            elif (owned_reserve and jf_config.DECISION1_LICHEN_RESERVE and item.is_corpse()
+            elif ((not carried or lichen_buffer) and owned_reserve and jf_config.DECISION1_LICHEN_RESERVE
+                  and item.is_corpse()
                   and 'partly eaten' not in item.text):
                 # eat.c:52-53,1606-1613 and monst.c:1297-1300 make
                 # whole lichens a 200-nutrition reserve that does not rot.
