@@ -1045,6 +1045,7 @@ DECISION1_ARMED_STAIR_ESCAPE = False  # choose either nearby stair after a heavy
 DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fast melee reach
 SOKO_UNSEEN_WARD_EXIT = False  # hold through an unseen marker until harm or a known threat vetoes it
 DECISION1_LICHEN_RESERVE = False  # admit whole lichen to Decision1's calm food reserve pickup
+DECISION1_LICHEN_BUFFER = False  # carry one whole early lichen alongside at most one ration's nutrition
 SOKO_HALLUCINATION_RETREAT = False  # take the known stairs down if wounded and hallucinating on the top floor
 SOKO_COCKATRICE_WARD = False  # verify Elbereth before unprotected cockatrice contact on the top floor
 SOKO_OWLBEAR_WARD = False  # verify Elbereth before the owlbear closes to hugging range

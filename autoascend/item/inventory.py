@@ -2353,10 +2353,21 @@ class Inventory:
                 or a.character.prop.polymorph or a.character.prop.blind or a.character.prop.hallu
                 or b.hunger_state >= Hunger.FAINTING or b.carrying_capacity != 0
                 or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION]) & nh.BL_MASK_LEV
-                or self.items.free_slots() <= 0 or (_index is None and self.carried_nutrition() > 0)
+                or self.items.free_slots() <= 0
                 or a.current_level().shop[b.y, b.x]
                 or self.unreachable_items_until.get(self._here(), -1) > b.time):
             return None
+        carried = self.carried_nutrition() if _index is None else 0
+        if carried > 0:
+            from ..level import Level
+            # eat.c:52-53,1606-1613: preserve one nonrotting reserve while
+            # ordinary meals are available. objects.c:779 gives the ration cap.
+            if (not owned_reserve or not jf_config.DECISION1_LICHEN_RESERVE
+                    or not jf_config.DECISION1_LICHEN_BUFFER or b.dungeon_number != Level.DUNGEONS_OF_DOOM
+                    or b.depth > 3 or carried > self.BUY_FOOD_NUTRITION['food ration']
+                    or any(item.is_corpse() and item.monster_id == MON.id_from_name('lichen')
+                           for item in flatten_items(self.items))):
+                return None
         from ..command_protocol import at_command_boundary
         if not at_command_boundary(a):
             return None  # Includes unflagged look/travel cursors.
@@ -2376,7 +2387,7 @@ class Inventory:
                     or self.dropped_here(item)
                     or self.items.total_weight + item.unit_weight() > a.character.carrying_capacity):
                 continue
-            if item.object.name in meals:
+            if not carried and item.object.name in meals:
                 density = item.nutrition_per_weight()
             elif (owned_reserve and jf_config.DECISION1_LICHEN_RESERVE and item.is_corpse()
                   and 'partly eaten' not in item.text):
