@@ -524,6 +524,11 @@ def in_gehennom(agent):
 def elbereth_action(agent, monsters):
     if agent.avoids_elbereth_writing():
         return []
+    if jf_config.DECISION1_FAILED_WARD_HANDOFF:
+        b = agent.blstats
+        site = agent.current_level().key(), b.y, b.x
+        if getattr(agent, '_failed_fight_ward', None) == (site, b.time):
+            return []
     if agent.inventory.engraving_below_me.lower() == 'elbereth':
         return []
     if in_gehennom(agent):

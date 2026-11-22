@@ -4765,9 +4765,41 @@ class Agent:
             with self.env.debug_tiles(move_priority_heatmap, color='turbo', is_heatmap=True):
                 actions_str = '|'.join([combat.utils.action_str(self, a) for a in sorted(actions, key=lambda x: x[0])])
                 with self.env.debug_log(actions_str):
-                    wait_counter = self._fight2_perform_action(best_action, wait_counter)
+                    bl = self.blstats
+                    if (jf_config.DECISION1_FAILED_WARD_HANDOFF and best_action[0] == 'elbereth'
+                            and bl.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+                            and bl.depth <= 8 and self._critically_low_hp() and self._recent_lethal_damage()):
+                        if self._critical_fight_ward():
+                            return
+                    else:
+                        wait_counter = self._fight2_perform_action(best_action, wait_counter)
             if self._fight_stall_turns():
                 self._note_fight_stall(best_action, monsters)
+
+    def _recent_lethal_damage(self):
+        """Could a single recently observed HP drop kill the hero now?"""
+        bl = self.blstats
+        history = self.global_logic.dive._hp_history
+        return any(turn >= bl.time - 12 and old_hp - hp >= bl.hitpoints
+                   for (_, old_hp), (turn, hp) in zip(history, history[1:]))
+
+    def _critical_fight_ward(self):
+        """Spend one write before giving survival another command boundary."""
+        before = self.blstats
+        site = self.current_level().key(), before.y, before.x
+        wrote = self.engrave('Elbereth', retry=False)
+        after = self.blstats
+        readback = (self.inventory.engraving_below_me or '').lower()
+        if (not wrote or after.time <= before.time or site != (self.current_level().key(), after.y, after.x)
+                or not readback or readback == 'elbereth'):
+            return False
+        # engrave.c:1050-1059 can change a dust letter even while oriented.
+        # Preserve an existing longer retry block, or skip a rewrite this turn.
+        if not self.elbereth_blocked():
+            self._elbereth_block = (site, after.time + 1)
+        self._failed_fight_ward = site, after.time
+        self.log(f'ELBERETH combat handoff after failed write: {readback!r} at {after.hitpoints} HP')
+        return True
 
     def _eat_while_holding_sokoban_ward(self, monsters):
         """Use an already selected protected wait to start an urgent meal."""
