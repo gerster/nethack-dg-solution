@@ -367,7 +367,8 @@ class ExplorationLogic:
     @utils.debug_log('explore1')
     def explore1(self, search_prio_limit=0, door_open_count=4, kick_doors=True,
                  trap_search_offset=0, check_altar_alignment=True, fast_go_to=False,
-                 gather_items=True, *, replan_on_blocker=False, prefer_less_searched=False):
+                 gather_items=True, *, replan_on_blocker=False, prefer_less_searched=False,
+                 prefer_unvisited_openings=False):
         # TODO: refactor entire function
         distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
@@ -555,8 +556,16 @@ class ExplorationLogic:
                         # stances before repeatedly searching the same spot.
                         searched = self.agent.current_level().search_count
                         to_explore &= searched == searched[to_explore].min()
-                    # find all closest to_explore tiles
-                    nonzero_y, nonzero_x = ((dis == dis[to_explore].min()) & to_explore).nonzero()
+                    closest = (dis == dis[to_explore].min()) & to_explore
+                    if prefer_unvisited_openings:
+                        level = self.agent.current_level()
+                        # display.c:1733-1742 uses S_ndoor for a broken door
+                        # or an empty doorway. Include both at the same cost.
+                        openings = (closest & to_visit & ~level.was_on
+                                    & utils.isin(level.objects, G.DOOR_OPENED, (SS.S_ndoor,)))
+                        if openings.any():
+                            closest = openings
+                    nonzero_y, nonzero_x = closest.nonzero()
                     if len(nonzero_y) == 0:
                         dynamic_search_fallback = True
 

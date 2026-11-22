@@ -170,12 +170,21 @@ class NavigationAdapter:
                 and not getattr(self.agent, '_haiku_item_transaction', False))
 
     def _explore(self, search_frontier=False):
+        a = self.agent
+        level = a.current_level()
         prefer_less_searched = (search_frontier and jf_config.DECISION1_DL1_SEARCH_COVERAGE
-                                and self.agent.current_level().key() == (0, 1))
-        return self.agent.exploration.explore1(
+                                and level.key() == (0, 1))
+        oracle = a.global_logic.oracle_level
+        prefer_unvisited_openings = (
+            jf_config.DECISION1_ENTRANCE_OPENING_TIE and oracle is not None
+            and level.key() == (Level.DUNGEONS_OF_DOOM, oracle[1] + 1)
+            and a.blstats.hunger_state < Hunger.WEAK and not a.blstats.prop_mask
+            and not self.active_threats()
+            and not any(destination[0][0] == Level.SOKOBAN for destination in level.stair_destination.values()))
+        return a.exploration.explore1(
             search_prio_limit=FRONTIER_SEARCH_PRIORITY if search_frontier else 0,
             gather_items=False, check_altar_alignment=False, replan_on_blocker=True,
-            prefer_less_searched=prefer_less_searched)
+            prefer_less_searched=prefer_less_searched, prefer_unvisited_openings=prefer_unvisited_openings)
 
     def active_threats(self):
         # Fixed public species mechanics, e.g. NetHack3.6.7 monst.c:1325-1331.
