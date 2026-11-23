@@ -919,6 +919,64 @@ def get_move_actions(agent, dis, move_priority_heatmap):
     return ret
 
 
+def fast_melee_spacing(agent, monsters, actions, approach):
+    """Rank admitted walking steps by how soon a visible threat can reach melee."""
+    from escalation import has_ranged_attack
+    from ..command_protocol import at_command_boundary
+
+    bl = agent.blstats
+    if (bl.dungeon_number != Level.DUNGEONS_OF_DOOM or bl.depth > 8
+            or bl.hitpoints >= bl.max_hitpoints or bl.experience_level >= 7
+            or bl.prop_mask or bl.carrying_capacity or agent.in_atom_operation
+            or 'intrinsic speed (Fast)' in agent.character.known_passive_intrinsics()
+            or not at_command_boundary(agent) or agent.global_logic.dive.shot_recently()
+            or any(action[0] != 'move' for _, action in actions)):
+        return None
+
+    hero = (bl.y, bl.x)
+
+    def gap(point, threat):
+        return max(abs(point[0] - threat[1]), abs(point[1] - threat[2]))
+
+    threats = [m for m in monsters if gap(hero, m) <= 6 and m[3].mmove > 0
+               and has_active_attack(m[3]) and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+    if len(threats) < 2 or any(has_ranged_attack(m[3].mname) for m in threats):
+        return None
+    destination = (bl.y + approach[1], bl.x + approach[2])
+    closing = [m for m in threats if m[3].mmove > 12 and is_dangerous_monster(m)
+               and 3 <= gap(hero, m) <= 5 and gap(destination, m) < gap(hero, m)]
+    if not closing:
+        return None
+
+    # allmain.c:93-119 and mon.c:774-779 spend and replenish movement points.
+    # Use species speed and geometric distance as a relative estimate only.
+    def time_to_contact(point):
+        return min((gap(point, m) - 1) / m[3].mmove for m in threats)
+
+    level = agent.current_level()
+    walking = agent.walking_bfs()
+    best_time = time_to_contact(destination)
+    alternatives = []
+    for priority, action in actions:
+        target = (bl.y + action[1], bl.x + action[2])
+        if (walking[target] != 1 or not level.was_on[target] or level.objects[target] in G.TRAPS
+                or level.shop[target] or level.shop_interior[target] or agent.monster_tracker.monster_mask[target]
+                or any(gap(target, m) < 3 for m in threats)
+                or any(gap(target, m) <= gap(hero, m) for m in closing)):
+            continue
+        delay = time_to_contact(target)
+        if delay > best_time:
+            alternatives.append((delay, priority, action))
+    if not alternatives or jf_config.FIGHT_OUTLOOK_BELOW is None:
+        return None
+    outlook = agent.fight_outlook(monsters=threats)
+    if outlook is None or outlook >= jf_config.FIGHT_OUTLOOK_BELOW:
+        return None
+    _, priority, action = max(alternatives, key=lambda candidate: candidate[:2])
+    agent.log(f'FIGHT spacing from fast melee: {approach[1:]} -> {action[1:]} at outlook {outlook:.3f}')
+    return priority, action
+
+
 def _soko_reserve_holds(agent):
     """(2026-09-30) SOKO_AMMO_RESERVE: until Sokoban is done, keep the last few thrown missiles for it -- a monster pinned
     behind a boulder can only be reached by a throw (zap.c bhit: objects pass boulders), and dev48 lost 7 of 15

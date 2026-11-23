@@ -4780,6 +4780,10 @@ class Agent:
                 continue
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
+            if jf_config.DECISION1_FAST_MELEE_SPACING and best_action[0] == 'move':
+                escape = combat.fight_heur.fast_melee_spacing(self, monsters, actions, best_action)
+                if escape is not None:
+                    priority, best_action = escape
             if (jf_config.SOKO_WARD_BEFORE_PICKUP and best_action[0] == 'pickup'
                     and combat.fight_heur.should_ward_before_soko_pickup(self, monsters)):
                 bl = self.blstats
