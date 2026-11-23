@@ -9,10 +9,10 @@ import os
 from nle import nethack as nh
 
 from autoascend import jf_config, utils
-from autoascend.combat.monster_utils import has_active_attack
+from autoascend.combat.monster_utils import has_active_attack, is_monster_faster
 from autoascend.command_protocol import at_command_boundary
 from autoascend.door_reach import fed_zoo_ready, zoo_entry_state
-from autoascend.dive_logic import RETREAT_MAX_DISTANCE
+from autoascend.dive_logic import ELBERETH_REST_BELOW, RETREAT_MAX_DISTANCE
 from autoascend.exceptions import AgentPanic, RouteUnavailable
 from autoascend.floor_access import floor_access_blocker
 from autoascend.global_logic import Milestone
@@ -504,6 +504,38 @@ class PurposeController:
                        and has_active_attack(mon)
                        and (dive._ignores_elbereth(mon) or has_ranged_attack(mon.mname))
                        for _, y, x, mon, _ in a.get_visible_monsters())
+
+    def _fast_fight_ward_recovery_ready(self):
+        if not jf_config.DECISION1_FAST_WARD_REST:
+            return False
+        a = self.agent
+        b, dive = a.blstats, a.global_logic.dive
+        if (b.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+                or not self.world.loot.command_ready() or not self.world.loot.oriented()
+                or b.hunger_state >= Hunger.WEAK or dive.shot_recently() or not dive._fast_hp_loss()):
+            return False
+        threats = dive._near_hostiles()
+        if len(threats) != 1:
+            return False
+        threat = threats[0]
+        _, y, x, mon, _ = threat
+        if (distance((b.y, b.x), (y, x)) != 1 or not has_active_attack(mon)
+                or not is_monster_faster(a, threat) or has_ranged_attack(mon.mname)):
+            return False
+        # mon.c:639–672 lets a fast monster act twice. Use the named hits
+        # from the missed melee exchange and the existing rest threshold
+        # to decide whether the fight can afford another such exchange.
+        message = a.message or ''
+        if f'You miss the {mon.mname}.' not in message:
+            return False
+        attacker = f'The {mon.mname}'
+        if sum(name == attacker for name, _ in dive._MELEE_HIT.findall(message)) < 2:
+            return False
+        previous_hp = next((hp for turn, hp in reversed(dive._hp_history) if turn == b.time - 1), None)
+        if previous_hp is None:
+            return False
+        projected_hp = b.hitpoints - (previous_hp - b.hitpoints)
+        return projected_hp < ELBERETH_REST_BELOW * b.max_hitpoints
 
     def _defer_repeated_distant_nymph_fight(self):
         if not (jf_config.DECISION1_DISTANT_NYMPH_EXPLORE and self.world.navigation.exploring):
@@ -1290,6 +1322,7 @@ class PurposeController:
         # A running fight drops the outer arbitration callbacks until it returns.
         # Let the existing ranged escape recheck admission inside that fight.
         ward_emergency = a.emergency_strategy().condition(self._ward_hunger_handoff_ready)
+        fast_ward_recovery = gl.dive.elbereth_rest().condition(self._fast_fight_ward_recovery_ready)
         post_fill_ward = self._ward_solved_lower_board()
         faint_guard = gl.dive.faint_guard().condition(lambda: jf_config.FAINT_GUARD)
         # eat.c:2977-2993 can make the first faint immediate. The fight may
@@ -1305,6 +1338,7 @@ class PurposeController:
         fight = a.fight2().preempt(a, [self._native(ward_emergency, 'ward_hunger_emergency'),
                                        self._native(combat_faint_guard, 'combat_faint_guard'),
                                        *(self._native(skill, name) for name, skill in cover_skills),
+                                       self._native(fast_ward_recovery, 'fast_ward_recovery'),
                                        self._native(post_fill_ward, 'post_fill_ward'),
                                        self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(armed_retreat, 'armed_retreat'),
