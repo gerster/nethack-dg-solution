@@ -3413,19 +3413,19 @@ class Agent:
                     return i
         return None
 
-    def engrave(self, text, *, retry=True):
+    def engrave(self, text, *, retry=True, retry_while=None):
         if text.lower() == 'elbereth' and self.avoids_elbereth_writing():
             return False
         if not jf_config.SUSTENANCE_PLAN:
-            return self._engrave_with_retries(text, retry=retry)
+            return self._engrave_with_retries(text, retry=retry, retry_while=retry_while)
         from .sustenance_plan import get
         before = (self.current_level().key(), int(self.blstats.y), int(self.blstats.x), int(self.blstats.hitpoints))
         try:
-            return self._engrave_with_retries(text, retry=retry)
+            return self._engrave_with_retries(text, retry=retry, retry_while=retry_while)
         finally:
             if text == 'Elbereth':get(self).note_ward(before)
 
-    def _engrave_with_retries(self, text, *, retry=True):
+    def _engrave_with_retries(self, text, *, retry=True, retry_while=None):
         """(2026-09-30) wrapper: an Elbereth that doesn't come out right under attack is not retried forever -- Luna
         autopsies q18esc s10289/10294/10296/10300: re-engraving next to attacking monsters (gargoyle, shark, fire
         ants), each try garbled ('El??'), a free turn of hits every time, dead."""
@@ -3435,8 +3435,9 @@ class Agent:
         # fight is predicted lost (losing_fight), rewrite at once, up to 3 tries in all (~98%).
         if retry and text == 'Elbereth' and jf_config.ELBERETH_RETRY_LOSING:
             for k in range(2):
-                if (self.inventory.engraving_below_me or '').lower() == 'elbereth' or not self.losing_fight() or \
-                        self.character.prop.blind:
+                if ((self.inventory.engraving_below_me or '').lower() == 'elbereth'
+                        or (retry_while is not None and not retry_while())
+                        or not self.losing_fight() or self.character.prop.blind):
                     break
                 self.log(f'ELBERETH garbled {self.inventory.engraving_below_me!r} while losing: rewriting (try {k + 2})')
                 ret = self._engrave_impl(text)
@@ -4866,7 +4867,7 @@ class Agent:
                     bl = self.blstats
                     if (jf_config.DECISION1_FAILED_WARD_HANDOFF and best_action == ('elbereth',)
                             and bl.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
-                            and bl.depth <= 8 and self._critically_low_hp() and self._recent_lethal_damage()):
+                            and bl.depth <= 8):
                         if self._critical_fight_ward():
                             return
                     else:
@@ -4885,14 +4886,19 @@ class Agent:
                    for (_, old_hp), (turn, hp) in zip(history, history[1:]))
 
     def _critical_fight_ward(self):
-        """Spend one write before giving survival another command boundary."""
+        """Give survival control if a failed write leaves no HP for another."""
         before = self.blstats
         site = self.current_level().key(), before.y, before.x
-        wrote = self.engrave('Elbereth', retry=False)
+
+        def can_retry():
+            return not (self._critically_low_hp() and self._recent_lethal_damage())
+
+        started_with_room = can_retry()
+        wrote = self.engrave('Elbereth', retry=started_with_room, retry_while=can_retry)
         after = self.blstats
         readback = (self.inventory.engraving_below_me or '').lower()
         if (not wrote or after.time <= before.time or site != (self.current_level().key(), after.y, after.x)
-                or not readback or readback == 'elbereth'):
+                or not readback or readback == 'elbereth' or (started_with_room and can_retry())):
             return False
         # engrave.c:1050-1059 can change a dust letter even while oriented.
         # Preserve an existing longer retry block, or skip a rewrite this turn.
