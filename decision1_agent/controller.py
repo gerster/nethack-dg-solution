@@ -1090,6 +1090,7 @@ class PurposeController:
         except RouteUnavailable:
             return
         if a.current_level() is not level:
+            self.world.navigation.remember_escape(key)
             self.journal(dict(event='were_stair_escape_crossed', here=here(a), turn=int(a.blstats.time),
                               hp=int(a.blstats.hitpoints), lycan=a.character.is_lycanthrope))
 

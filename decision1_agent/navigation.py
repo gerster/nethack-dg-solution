@@ -12,6 +12,7 @@ from nle import nethack as nh
 from autoascend import jf_config
 from autoascend.calm_navigation import CalmNavigation
 from autoascend.combat.monster_utils import has_active_attack
+from autoascend.dive_logic import ARRIVAL_RETREAT_REST
 from autoascend.exceptions import RouteUnavailable
 from autoascend.glyph import G, Hunger
 from autoascend.level import Level
@@ -164,6 +165,29 @@ class NavigationAdapter:
         self.no_effect = set()
         self.exploring = False
         self.owns_route_transaction = False
+        self.escape_return = None
+
+    def remember_escape(self, departed):
+        a = self.agent
+        level = a.current_level()
+        pos = int(a.blstats.y), int(a.blstats.x)
+        link = level.stair_destination.get(pos)
+        if link is not None and tuple(link[0]) == departed:
+            self.escape_return = (level.key(), pos, departed, a.blstats.time + ARRIVAL_RETREAT_REST)
+
+    def _escape_return_to_defer(self, operations, level):
+        if self.escape_return is None:
+            return None
+        arrival, pos, departed, until = self.escape_return
+        if level != arrival or self.agent.blstats.time >= until:
+            self.escape_return = None
+            return None
+        returning = next((op for op in operations.values() if op.kind == 'stair'
+                          and op.target == pos and op.destination == departed), None)
+        if returning is not None and any(op is not returning and op.kind in ('explore', 'search_frontier', 'stair')
+                                         for op in operations.values()):
+            return returning.id
+        return None
 
     def ready(self):
         return (self.loot.command_ready() and self.loot.oriented()
@@ -396,6 +420,8 @@ class NavigationAdapter:
         if quiet:
             safe_to_explore = self._healthy_for_exploration()
             deferred = repeated_return(operations, self.traversals, boundary(a), safe_frontier=safe_to_explore)
+            if deferred is None and safe_to_explore:
+                deferred = self._escape_return_to_defer(operations, tuple(level_key))
             if deferred is None and safe_to_explore:
                 # do.c:1085-1141. A completed branch crossing already
                 # changed floors. Keep an admitted main dungeon alternative.
