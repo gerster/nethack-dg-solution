@@ -23,6 +23,7 @@ from escalation import has_ranged_attack
 from .decisions import DecisionOwner
 from .door_refuge import DoorRefuge
 from .loot import digest, here, public_binding
+from .projectile_cover import ProjectileCover
 from .purpose import Phase, Purpose
 from .sokoban_retreat import BlockedPushRefuge, NORMAL_SPEED, SokobanRetreat, melee_reach
 from .theft import NYMPHS, StolenShieldRecovery, avoid_nymph_contact, distance
@@ -55,6 +56,8 @@ class PurposeController:
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
         self._door_refuge = DoorRefuge(agent, journal)
+        if jf_config.DECISION1_PROJECTILE_COVER:
+            agent._projectile_cover = ProjectileCover(agent, journal)
         if (jf_config.SOKO_RECOVER_STOLEN_SHIELD or jf_config.DECISION1_EARLY_SHIELD_RECOVERY
                 or jf_config.DECISION1_EARLY_NYMPH_SHIELD_RECOVERY):
             agent._stolen_shield_recovery = StolenShieldRecovery(agent, journal)
@@ -1068,8 +1071,11 @@ class PurposeController:
             jf_config.DECISION1_FIGHT_FAINT_GUARD
             and a.blstats.dungeon_number == Level.DUNGEONS_OF_DOOM and a.blstats.depth <= 4
             and not a.in_atom_operation and at_command_boundary(a)))
+        projectile_cover = getattr(a, '_projectile_cover', None)
+        cover_skills = [('projectile_cover', projectile_cover.strategy())] if projectile_cover is not None else []
         fight = a.fight2().preempt(a, [self._native(ward_emergency, 'ward_hunger_emergency'),
                                        self._native(combat_faint_guard, 'combat_faint_guard'),
+                                       *(self._native(skill, name) for name, skill in cover_skills),
                                        self._native(post_fill_ward, 'post_fill_ward'),
                                        self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(armed_retreat, 'armed_retreat'),
@@ -1092,6 +1098,7 @@ class PurposeController:
             ('deadly_status_and_hunger', a.emergency_strategy()),
             ('critical_ward_recheck', gl.dive.ward_recheck.strategy().condition(
                 lambda: jf_config.DECISION1_CRITICAL_WARD_RECHECK)),
+            *cover_skills,
             ('unseen_threat', a.unseen_threat()),
             ('urgent_sustenance_sequence', gl.sustenance_sequence().condition(lambda: jf_config.SUSTENANCE_PLAN)),
             ('fight_or_flight', a.fight_or_flight()),

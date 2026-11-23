@@ -827,6 +827,9 @@ class Agent:
         if jf_config.ESCAPE_ZAPPERS:
             from .ranged_knowledge import observe as observe_zaps
             observe_zaps(self, observation)
+        projectile_cover = getattr(self, '_projectile_cover', None)
+        if projectile_cover is not None:
+            projectile_cover.observe(observation)
         done = self.update_message_and_popup(observation)
         shield_recovery = getattr(self, '_stolen_shield_recovery', None)
         if shield_recovery is not None:
