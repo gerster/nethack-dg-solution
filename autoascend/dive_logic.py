@@ -2003,7 +2003,8 @@ class DiveLogic:
         if bl.hunger_state >= Hunger.FAINTING:
             prayer_due = agent.fainting_prayer_due()
         else:
-            prayer_due = agent.is_safe_to_pray(agent.SAFE_HUNGER_PRAYER_GAP)
+            prayer_due = (agent._post_rescue_hunger_prayer_due()
+                          or agent.is_safe_to_pray(agent.SAFE_HUNGER_PRAYER_GAP))
         near = self._near_hostiles()
         # the prayer comes next; a monster Elbereth can't stop is the fight's business
         if prayer_due or any(self._ignores_elbereth(m[3]) for m in near):
@@ -2062,7 +2063,8 @@ class DiveLogic:
         if fainting:
             if agent.fainting_prayer_due():
                 yield False
-        elif agent.is_safe_to_pray(agent._hunger_prayer_gap()) and not agent._eat_before_praying():
+        elif agent._post_rescue_hunger_prayer_due() or (
+                agent.is_safe_to_pray(agent._hunger_prayer_gap()) and not agent._eat_before_praying()):
             yield False
         y0, x0 = bl.y, bl.x
 

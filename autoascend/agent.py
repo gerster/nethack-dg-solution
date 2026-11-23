@@ -72,6 +72,7 @@ class Agent:
         self.last_bfs_step = None
         self.last_prayer_turn = None
         self._last_prayer_left_hungry_turn = None
+        self._last_nonfeeding_hp_prayer_turn = None
         self.prayer_hold_until = -1
         self._fainting_since = None   # turn Fainting was first seen (jf_config.STARVE_CLOCK)
         self._weak_since = None       # turn Weak was first seen (jf_config.THREAT_PRAYER_GAP)
@@ -2122,8 +2123,13 @@ class Agent:
         if not jf_config.HUNGER_POST_RESCUE_PRAYER or not jf_config.DESPERATE_PRAYER_GAP:
             return False
         bl = self.blstats
-        if bl.hunger_state != Hunger.FAINTING or self.prayer_failed or self.last_prayer_turn is None or \
-                getattr(self, '_last_prayer_left_hungry_turn', None) != self.last_prayer_turn:
+        last = self.last_prayer_turn
+        if last is None or self.prayer_failed or not Hunger.WEAK <= bl.hunger_state <= Hunger.FAINTING:
+            return False
+        hungry_rescue = (bl.hunger_state == Hunger.FAINTING
+                         and getattr(self, '_last_prayer_left_hungry_turn', None) == last)
+        hp_rescue = getattr(self, '_last_nonfeeding_hp_prayer_turn', None) == last
+        if not (hungry_rescue or hp_rescue):
             return False
         if any(self.last_observation['misc']) or self.character.prop.blind or self.character.prop.hallu:
             return False
@@ -2135,7 +2141,15 @@ class Agent:
         below = self.inventory.items_below_me
         if below is None or any(i.category == nh.FOOD_CLASS for i in flatten_items(below)):
             return False  # never gamble over known floor food or an unobserved square
-        if bl.time - self.last_prayer_turn >= self._faint_prayer_gap():
+        if not hungry_rescue:
+            from .command_protocol import at_command_boundary
+            if (level.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+                    or self.global_logic.milestone > Milestone.SOLVE_SOKOBAN
+                    or self.in_atom_operation or not at_command_boundary(self)
+                    or self.global_logic.dive.edible_corpse_within(1)):
+                return False
+        ordinary_gap = self._hunger_prayer_gap() if bl.hunger_state == Hunger.WEAK else self._faint_prayer_gap()
+        if bl.time - last >= ordinary_gap:
             return False  # normal hunger rules already cover this interval
         return self.is_safe_to_pray(jf_config.DESPERATE_PRAYER_GAP)
 
@@ -2348,6 +2362,7 @@ class Agent:
 
     def pray(self):
         self._last_prayer_left_hungry_turn = None  # interrupted/unclear prayers never inherit eligibility
+        self._last_nonfeeding_hp_prayer_turn = None
         hunger0 = self.blstats.hunger_state
         gap = None if self.last_prayer_turn is None else self.blstats.time - self.last_prayer_turn
         self.log(f'PRAY hp={self.blstats.hitpoints}/{self.blstats.max_hitpoints} hunger={self.blstats.hunger_state} '
@@ -2395,6 +2410,11 @@ class Agent:
             outcome = 'unclear'
         if outcome == 'ok' and hunger0 == Hunger.HUNGRY and self.blstats.hunger_state == Hunger.HUNGRY:
             self._last_prayer_left_hungry_turn = self.last_prayer_turn
+        # pray.c:365-385 reports feeding separately from the HP restoration.
+        if (outcome == 'ok' and hunger0 <= Hunger.HUNGRY and self.blstats.hunger_state == hunger0
+                and self.blstats.hitpoints > hp0 and 'You feel much better.' in messages
+                and 'stomach feels content' not in messages):
+            self._last_nonfeeding_hp_prayer_turn = self.last_prayer_turn
         # (2026-10-10) measurable prayer outcomes (early-game hazard work: failed prayers start most early deaths)
         self.log(f'PRAY result {outcome} gap={gap}: {messages[-140:]!r}')
         # TODO: return value
@@ -6362,13 +6382,18 @@ class Agent:
             self.log(f'HUNGER meal before prayer: {meal.text!r}')
             self.inventory.eat(meal)
             return
+        post_rescue_prayer_due = (self.blstats.hunger_state == Hunger.WEAK
+                                  and self._post_rescue_hunger_prayer_due())
         if (
                 (self.is_safe_to_pray(500) and low_hp)
+                or post_rescue_prayer_due
                 or self.fainting_prayer_due()
                 or self.threat_prayer_due()
                 or (not self.prayer_failed and self.blstats.hunger_state >= Hunger.WEAK and
                     self.is_safe_to_pray(self._hunger_prayer_gap()) and not self._eat_before_praying())
         ):
+            if post_rescue_prayer_due:
+                self._pray_reason = 'post-rescue food-empty Weak'
             ray_reply = None
             if jf_config.DECISION1_RAY_REPLY_BEFORE_PRAYER and low_hp and self.blstats.hunger_state < Hunger.WEAK:
                 from .ranged_knowledge import ready_reply_to_ray
