@@ -489,11 +489,14 @@ class Agent:
                           if getattr(self.env, 'native_interface_enabled', False) else None)
         command_input = (native_request['kind'] == 'command' if native_request is not None
                          else self._observation is not None and not any(self._observation['misc']))
-        if ((jf_config.DECISION1_FAST_WARD_EXIT or jf_config.SOKO_UNSEEN_WARD_EXIT)
+        if ((jf_config.DECISION1_FAST_WARD_EXIT or jf_config.SOKO_UNSEEN_WARD_EXIT
+             or jf_config.DECISION1_THIEF_WARD_EXIT)
                 and command_input and not self.in_atom_operation
                 and isinstance(action, A.CompassDirection) and hasattr(self, 'blstats')):
-            from .movement_admission import hold_fast_ward_exit
-            if hold_fast_ward_exit(self, action.name):
+            from .movement_admission import hold_fast_ward_exit, hold_thief_ward_exit
+            if ((jf_config.DECISION1_THIEF_WARD_EXIT and hold_thief_ward_exit(self, action.name))
+                    or ((jf_config.DECISION1_FAST_WARD_EXIT or jf_config.SOKO_UNSEEN_WARD_EXIT)
+                        and hold_fast_ward_exit(self, action.name))):
                 action = A.Command.SEARCH
         if action in (A.Command.FIGHT, A.Command.KICK) and command_input:
             self._eye_attack_command = True

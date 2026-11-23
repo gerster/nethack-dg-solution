@@ -25,6 +25,11 @@ def retreat_rest_blocks(agent,direction,y,x):
         getattr(agent,'_last_retreat_lv',None))
 
 
+def _direction_target(position, direction):
+    y, x = position
+    return y + int('S' in direction) - int('N' in direction), x + int('E' in direction) - int('W' in direction)
+
+
 def hold_fast_ward_exit(agent, direction):
     """Use one protected search when a requested step exposes the hero to fast melee."""
     from .combat.monster_utils import has_active_attack
@@ -40,8 +45,7 @@ def hold_fast_ward_exit(agent, direction):
             or (agent.inventory.engraving_below_me or '').lower() != 'elbereth'):
         return False
     position = int(bl.y), int(bl.x)
-    target = position[0] + int('S' in direction) - int('N' in direction), \
-        position[1] + int('E' in direction) - int('W' in direction)
+    target = _direction_target(position, direction)
     site = (*agent.current_level().key(), *position)
     now = int(bl.time)
     previous = getattr(agent, '_fast_ward_hold', None)
@@ -83,6 +87,55 @@ def hold_fast_ward_exit(agent, direction):
         return False
     agent._fast_ward_hold = site, now, used + 1, now if danger else last_danger
     agent.log(f'WARD exit held: {position} -> {target}, danger={danger}, search={used + 1}/12')
+    return True
+
+
+def hold_thief_ward_exit(agent, direction):
+    """Read current threats before yielding the protection of a verified ward."""
+    from .combat.disengage import separation
+    from .combat.monster_utils import has_active_attack
+    from .glyph import G, Hunger, MON
+    from .level import Level
+    from escalation import has_ranged_attack
+
+    bl, dive = agent.blstats, agent.global_logic.dive
+    items = agent.inventory.items
+    if (bl.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+            or bl.prop_mask or agent.character.prop.polymorph or bl.hunger_state >= Hunger.WEAK
+            or agent._hurt_recently(1) or dive.shot_recently()
+            or (agent.inventory.engraving_below_me or '').lower() != 'elbereth'
+            or (items.main_hand is None and items.off_hand is None)):
+        return False
+
+    position = int(bl.y), int(bl.x)
+    target = _direction_target(position, direction)
+    y, x = target
+    if (not (0 <= y < agent.glyphs.shape[0] and 0 <= x < agent.glyphs.shape[1])
+            or agent.monster_tracker.monster_mask[target] or agent.glyphs[target] in G.PETS):
+        return False
+
+    threats = [((int(y), int(x)), mon) for _, y, x, mon, _ in agent.get_visible_monsters()
+               if separation(position, (y, x)) <= 6 and has_active_attack(mon)]
+    # monst.c:594–609,1925–1929 gives nymphs and monkeys AD_SITM. A move
+    # into the next approach square can expose the following action to theft.
+    # monmove.c:164–181,601–649 protects the hero on the ward from these contacts.
+    thieves = [mon.mname for spot, mon in threats
+               if (mon.mname == 'monkey' or ord(mon.mlet) == MON.S_NYMPH)
+               and 1 < separation(position, spot) and separation(target, spot) < separation(position, spot)
+               and separation(target, spot) <= 2]
+    if not thieves or any(has_ranged_attack(mon.mname)
+                          or (separation(position, spot) <= 2 and dive._ignores_elbereth(mon))
+                          for spot, mon in threats):
+        return False
+
+    site = (*agent.current_level().key(), *position)
+    now = int(bl.time)
+    previous = getattr(agent, '_thief_ward_hold', None)
+    held = previous[2] if previous and previous[0] == site and now - previous[1] <= 12 else 0
+    agent._thief_ward_hold = site, now, min(held + 1, 4)
+    if held >= 4:
+        return False
+    agent.log(f'THIEF ward exit held: {position} -> {target}, thieves={thieves}, search={held + 1}/4')
     return True
 
 

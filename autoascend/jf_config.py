@@ -1061,6 +1061,7 @@ DECISION1_LEPRECHAUN_DISENGAGE = False  # leave a repeated goldless combat loop 
 DECISION1_ARMED_STAIR_ESCAPE = False  # take a nearby stair on a close weapon draw or hit
 DECISION1_PROJECTILE_COVER = False  # break a confirmed projectile line and withdraw along recent legal steps
 DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fast melee reach
+DECISION1_THIEF_WARD_EXIT = False  # retain a verified ward before walking into item-theft reach
 DECISION1_FAST_WARD_REST = False  # let existing ward recovery run against a fast low-level attacker
 DECISION1_CRITICAL_WARD_RECHECK = False  # recheck a recent combat ward before a critical-HP route step
 SOKO_UNSEEN_WARD_EXIT = False  # hold through an unseen marker until harm or a known threat vetoes it
