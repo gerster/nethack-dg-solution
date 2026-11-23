@@ -148,9 +148,9 @@ class PurposeController:
                 and resources <= previous['resources']):
             action = branch_action
             self.journal(dict(event='sokoban_route_continued', action_id=action[1], here=packet['here']))
-        elif self._finish_selected_mines_exit(packet, previous, retained, choices, resources):
+        elif (continuation := self._selected_stair_continuation(packet, previous, retained, choices, resources)):
             action = previous['action']
-            self.journal(dict(event='selected_mines_exit_continued', action_id=action[1], here=packet['here'],
+            self.journal(dict(event=continuation, action_id=action[1], here=packet['here'],
                               turn=packet['turn'], distance=retained[1]['value'].distance))
         elif (retained and 0 < retained[1]['value'].distance < previous['distance']
                 and previous['here'] == packet['here'] and previous['context'] == context
@@ -204,22 +204,32 @@ class PurposeController:
             return action
         return None
 
-    def _finish_selected_mines_exit(self, packet, previous, retained, choices, resources):
-        if (not jf_config.DECISION1_FINISH_SELECTED_MINES_EXIT or not retained
-                or packet['here'][0] != Level.GNOMISH_MINES or previous['here'] != packet['here']
-                or not packet['routes']['safe_to_explore'] or packet['hero']['hunger'] > Hunger.NOT_HUNGRY
+    def _selected_stair_continuation(self, packet, previous, retained, choices, resources):
+        dungeon, depth = packet['here'][:2]
+        mines = jf_config.DECISION1_FINISH_SELECTED_MINES_EXIT and dungeon == Level.GNOMISH_MINES
+        main = jf_config.DECISION1_FINISH_SELECTED_MAIN_UPSTAIRS and dungeon == Level.DUNGEONS_OF_DOOM and depth >= 5
+        if (not (mines or main) or not retained or previous['here'] != packet['here']
+                or not packet['routes']['safe_to_explore']
                 or packet['hero']['hp'] < previous['hp']):
-            return False
+            return None
         purpose, task = retained
         if purpose.kind != 'seek_sokoban' or task['kind'] != 'route':
-            return False
+            return None
         stair = task['value']
-        # do.c:1095-1141. Recheck the admitted path on every step and retain
-        # the selection at distance zero, where the native climb is still due.
-        return (stair.kind == 'stair' and stair.direction == '<' and stair.destination is not None
-                and stair.destination[0] == Level.DUNGEONS_OF_DOOM and 0 <= stair.distance < previous['distance']
-                and all(key[0] == 'loot' and choices[key][1]['value'].kind in ('approach', 'inspect')
-                        for key, _ in resources - previous['resources']))
+        if (stair.kind != 'stair' or stair.direction != '<' or not 0 <= stair.distance < previous['distance']
+                or any(key[0] != 'loot' or choices[key][1]['value'].kind not in ('approach', 'inspect')
+                       for key, _ in resources - previous['resources'])):
+            return None
+        # do.c:1095-1141. The current offered operation must still lead closer
+        # to the stair, including distance zero where the native climb is due.
+        hunger = packet['hero']['hunger']
+        if (mines and hunger <= Hunger.NOT_HUNGRY and stair.destination is not None
+                and stair.destination[0] == Level.DUNGEONS_OF_DOOM):
+            return 'selected_mines_exit_continued'
+        if (main and hunger < Hunger.WEAK and stair.destination is None
+                and previous['distance'] <= RETREAT_MAX_DISTANCE and not self.world.navigation.active_threats()):
+            return 'selected_main_upstairs_continued'
+        return None
 
     def _defer_mines_exit_approaches(self, packet, retained, choices, added):
         if (not jf_config.DECISION1_RETAIN_MINES_EXIT or not retained
