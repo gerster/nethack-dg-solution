@@ -345,14 +345,28 @@ class PurposeController:
     def _hungry_floor_meal(self):
         a = self.agent
         level = a.current_level()
+        pre_prize_dungeon = (level.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+                             and a.global_logic.milestone <= Milestone.SOLVE_SOKOBAN
+                             and not a.blstats.prop_mask and not floor_access_blocker(a))
         adjacent = (jf_config.DECISION1_HUNGRY_ADJACENT_MEAL
-                    and level.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
-                    and a.global_logic.milestone <= Milestone.SOLVE_SOKOBAN
-                    and not a.blstats.prop_mask and not floor_access_blocker(a))
-        if ((not adjacent and not jf_config.DECISION1_HUNGRY_FLOOR_MEAL)
+                    and pre_prize_dungeon)
+        perishable = (jf_config.DECISION1_PERISHABLE_FLOOR_MEAL and pre_prize_dungeon
+                      and a.blstats.hunger_state == Hunger.NOT_HUNGRY)
+        carried = 0
+        if perishable:
+            carried = a.inventory.carried_nutrition()
+            if not carried or not a.inventory.items_below_me:
+                yield False
+            # Let the meal preempt its own route transaction. _native checks
+            # this strategy again after that transaction has released.
+            if not self.world.loot.ready() and not (
+                    self.world.navigation.owns_route_transaction and self.world.loot.physical_ready()):
+                yield False
+        elif ((not adjacent and not jf_config.DECISION1_HUNGRY_FLOOR_MEAL)
                 or a.blstats.hunger_state != Hunger.HUNGRY
-                or not self.world.loot.ready(allow_stationary_passive=adjacent)
-                or self.world.navigation.active_threats() or a.edible_carried_food()):
+                or not self.world.loot.ready(allow_stationary_passive=adjacent)):
+            yield False
+        if self.world.navigation.active_threats() or (not perishable and a.edible_carried_food()):
             yield False
 
         dnum, dlevel, y, x = here(a)
@@ -362,15 +376,18 @@ class PurposeController:
                     or item.status == Item.CURSED or 'partly eaten' in item.text):
                 continue
             born = ages.get(item.monster_id)
-            if not self._worth_fresh_meal(item.monster_id, born):
+            if not self._worth_fresh_meal(item.monster_id, born, carried=carried):
                 continue
             target = ((dnum, dlevel), y, x, item.monster_id, born)
             meal = a.eat_corpses_from_ground(_target=target, walk_only=True)
             if meal.check_condition():
                 yield True
+                if perishable:
+                    self.journal(dict(event='perishable_floor_meal', before=boundary(a),
+                                      item=item.text, born=int(born), carried=carried))
                 meal.run()
                 return
-        if not adjacent:
+        if perishable or not adjacent:
             yield False
 
         distances = a.walking_bfs()
@@ -392,14 +409,14 @@ class PurposeController:
                 return
         yield False
 
-    def _worth_fresh_meal(self, species, born):
+    def _worth_fresh_meal(self, species, born, *, carried=0):
         a = self.agent
         # NetHack 3.6.7 eat.c:1606-1613,1659-1668. Below age 20,
         # age-based rot stays below the illness threshold, even with a curse.
         if species in a.RESERVE_CORPSE_IDS or born is None or not 0 <= a.blstats.time - born < 20:
             return False
         mon = MON.permonst(species + nh.GLYPH_MON_OFF)
-        return mon.cnutrit > a._nutrition_rate() * (3 + (mon.cwt >> 6))
+        return mon.cnutrit > carried + a._nutrition_rate() * (3 + (mon.cwt >> 6))
 
     @staticmethod
     def _fight_handoff_reason(before, after):
@@ -1308,7 +1325,8 @@ class PurposeController:
             ('fed_zoo_corridor_contact', self._close_fed_zoo_contact()),
             ('fight', self._fight_with_handoffs(fight)),
             ('hungry_floor_meal', self._hungry_floor_meal().condition(
-                lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL or jf_config.DECISION1_HUNGRY_ADJACENT_MEAL)),
+                lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL or jf_config.DECISION1_HUNGRY_ADJACENT_MEAL
+                or jf_config.DECISION1_PERISHABLE_FLOOR_MEAL)),
             ('collect_food_reserve', self._collect_food_reserve()),
             ('first_spare_projectile', self.world.loot.first_spare_projectile().condition(
                 lambda: jf_config.DECISION1_FIRST_PROJECTILE)),

@@ -1010,6 +1010,7 @@ TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off
 DECISION1_PURPOSE_AGENT = False
 DECISION1_HUNGRY_FLOOR_MEAL = False  # bounded early meal experiment in the purpose controller
 DECISION1_HUNGRY_ADJACENT_MEAL = False  # approach fresh floor meals one legal step away
+DECISION1_PERISHABLE_FLOOR_MEAL = False  # use a verified fresh underfoot meal before spending a small reserve
 DECISION1_FIRST_PROJECTILE = False  # collect a first usable spare projectile underfoot before Sokoban
 DECISION1_DISTANT_NYMPH_EXPLORE = False  # continue a repeated frontier walk past distant, unaligned nymphs
 DECISION1_NYMPH_WITHDRAWAL_SHOT = False  # take a checked shot after repeated retreats from a firing stance
