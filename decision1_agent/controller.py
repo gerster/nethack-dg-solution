@@ -61,7 +61,7 @@ class PurposeController:
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
         self._door_refuge = DoorRefuge(agent, journal)
-        if jf_config.DECISION1_PROJECTILE_COVER:
+        if jf_config.DECISION1_PROJECTILE_COVER or jf_config.DECISION1_PROJECTILE_LAUNCH_COVER:
             agent._projectile_cover = ProjectileCover(agent, journal)
         if (jf_config.SOKO_RECOVER_STOLEN_SHIELD or jf_config.DECISION1_EARLY_SHIELD_RECOVERY
                 or jf_config.DECISION1_EARLY_NYMPH_SHIELD_RECOVERY):

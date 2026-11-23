@@ -1070,6 +1070,7 @@ DECISION1_WERE_STAIR_ESCAPE = False  # take a short route away from a lone visib
 DECISION1_LEPRECHAUN_DISENGAGE = False  # leave a repeated goldless combat loop along an admitted route
 DECISION1_ARMED_STAIR_ESCAPE = False  # take a nearby stair on a close weapon draw or hit
 DECISION1_PROJECTILE_COVER = False  # break a confirmed projectile line and withdraw along recent legal steps
+DECISION1_PROJECTILE_LAUNCH_COVER = False  # use an observed firing square after the shooter changes position
 DECISION1_RAY_REPLY_BEFORE_PRAYER = False  # use a ready shot against a damaging ray when an HP prayer is uncertain
 DECISION1_CALENDAR_PRAYER = False  # use the public calendar when admitting a first prayer
 DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fast melee reach
