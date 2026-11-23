@@ -1011,6 +1011,7 @@ DECISION1_HUNGRY_FLOOR_MEAL = False  # bounded early meal experiment in the purp
 DECISION1_HUNGRY_ADJACENT_MEAL = False  # approach fresh floor meals one legal step away
 DECISION1_FIRST_PROJECTILE = False  # collect a first usable spare projectile underfoot before Sokoban
 DECISION1_DISTANT_NYMPH_EXPLORE = False  # continue a repeated frontier walk past distant, unaligned nymphs
+DECISION1_NYMPH_WITHDRAWAL_SHOT = False  # take a checked shot after repeated retreats from a firing stance
 DECISION1_BOXED_EYE_WARD = False  # try a dust ward when a lone eye seals the passage and ammunition is gone
 SOKO_RECHECK_PETRIFYING_STANCE = False  # revisit an adjacent view of a corpse-blocked table stance
 SOKO_PINNED_SQUEEZE = False  # one reversible light-pack approach after a sustained blocked push

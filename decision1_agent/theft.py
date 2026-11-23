@@ -9,7 +9,7 @@ from autoascend.command_protocol import at_command_boundary
 from autoascend.combat.fight_heur import permitted_ranged_set, ranged_priority
 from autoascend.exceptions import RouteUnavailable
 from autoascend.floor_access import floor_access_blocker
-from autoascend.glyph import G, MON
+from autoascend.glyph import G, Hunger, MON
 from autoascend.item import Item
 from autoascend.item.references import ItemReference
 from autoascend.level import Level
@@ -233,27 +233,40 @@ def avoid_nymph_contact(agent):
                      and distance(here, pending[1]) > 1
                      and all(m[3].mname not in NYMPHS and distance(here, m[1:3]) > 1
                              and not has_ranged_attack(m[3].mname) for m in near))
+    withdrawal = None
     if thief is not None:
         threat = tuple(thief[1:3])
         previous = getattr(agent, '_last_nymph_retreat', None)
         contact = (level.key(), here, threat)
-        repeated = previous is not None and previous[0] == contact and b.time - previous[1] <= 6
-        ammo = _repeat_contact_ammunition(agent, here, threat, monsters) if repeated else None
-        if ammo is not None:
-            # The last retreat only led back to this thief. Try the legal
-            # ranged attack before withdrawing again.
-            yield True
-            agent._last_nymph_retreat = None
-            agent._nymph_withdrawal = None
-            agent.log(f'NYMPH repeated contact: shooting from {here} at {threat}')
-            agent.fire(ammo, agent.calc_direction(*here, *threat, allow_nonunit_distance=True))
-            return
+        try_shot = previous is not None and previous[0] == contact and b.time - previous[1] <= 6
     elif around_corner or (not near and pending and pending[0] == boundary):
         # Take one more safe step around the corner so ordinary exploration
         # cannot immediately reverse into the square the nymph just reached.
         threat = pending[1]
+        try_shot = False
+        if (jf_config.DECISION1_NYMPH_WITHDRAWAL_SHOT and level.dungeon_number == Level.DUNGEONS_OF_DOOM
+                and b.hitpoints * 5 >= b.max_hitpoints * 4 and b.hunger_state < Hunger.WEAK
+                and not agent._hurt_recently(3) and len(monsters) == 1
+                and tuple(monsters[0][1:3]) == threat and monsters[0][3].mname in NYMPHS):
+            # A fresh separating move can expose a shot beyond the near-threat
+            # radius (monst.c:594-608, mhitu.c:673-689, dothrow.c:1289-1295).
+            # Require repeated completed withdrawals before spending ammunition.
+            contact = level.key(), here, threat
+            previous = getattr(agent, '_nymph_firing_stance', None)
+            count = previous[2] if previous and previous[0] == contact and b.time - previous[1] <= 6 else 0
+            withdrawal = contact, b.time, count + 1
+            try_shot = count >= 3
     else:
         yield False
+        return
+    ammo = _repeat_contact_ammunition(agent, here, threat, monsters) if try_shot else None
+    if ammo is not None:
+        yield True
+        agent._last_nymph_retreat = None
+        agent._nymph_withdrawal = None
+        agent._nymph_firing_stance = None
+        agent.log(f'NYMPH repeated contact: shooting from {here} at {threat}')
+        agent.fire(ammo, agent.calc_direction(*here, *threat, allow_nonunit_distance=True))
         return
     others = [m[1:3] for m in near if m is not thief]
     reach = agent.walking_bfs()
@@ -278,6 +291,8 @@ def avoid_nymph_contact(agent):
         if thief is not None:
             agent._nymph_withdrawal = ((level.key(), agent.blstats.time, target), threat)
             agent._last_nymph_retreat = (contact, b.time)
+        if withdrawal is not None:
+            agent._nymph_firing_stance = withdrawal
         if around_corner:
             agent.log(f'NYMPH corner withdrawal: {here} -> {target}, last seen at {threat}')
         agent.log(f'NYMPH contact avoided: {here} -> {target}, last seen at {threat}')
