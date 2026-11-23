@@ -5208,6 +5208,10 @@ class Agent:
         if (soko and len(component) > 1) or (len(component) > 2 and exit_plan is None):
             self._unbox_since = None
             yield False
+        turn = int(self.blstats.time)
+        if getattr(self, '_last_unbox_attempt', None) == (here, turn):
+            yield False
+            return
         since = getattr(self, '_unbox_since', None)
         if since is None or since[0] != here:
             self._unbox_since = (here, self.blstats.time)
@@ -5251,6 +5255,8 @@ class Agent:
         if not boulders:
             yield False
         yield True
+        self._last_unbox_attempt = here, turn
+        self._unbox_evals = 0
         self._unbox_since = (here, self.blstats.time)   # one round per 100 turns
         if stance != (y0, x0):
             self.go_to(*stance)
@@ -5319,6 +5325,11 @@ class Agent:
                 self.pray()
                 return
             self.log('UNBOX no boulder moved and no usable pick')
+            # hack.c:153-180 refuses a push into an occupied square
+            # without moving. Give the blocker a turn before trying again.
+            from .command_protocol import at_command_boundary
+            if self.blstats.time == turn and at_command_boundary(self):
+                self.search(strategic_owned=True)
             return
         y, x = boulders[0]
         d = self.calc_direction(y0, x0, y, x)
