@@ -9,7 +9,7 @@ from autoascend.command_protocol import at_command_boundary
 from autoascend.combat.fight_heur import permitted_ranged_set, ranged_priority
 from autoascend.exceptions import RouteUnavailable
 from autoascend.floor_access import floor_access_blocker
-from autoascend.glyph import G, Hunger, MON
+from autoascend.glyph import G, Hunger, MON, SS
 from autoascend.item import Item
 from autoascend.item.references import ItemReference
 from autoascend.level import Level
@@ -199,6 +199,55 @@ def _hold_while_disoriented(agent, here, near):
             and distance(here, near[0][1:3]) > 1 and not agent._hurt_recently(3))
 
 
+def _doorway_ward_safe(agent, here, monsters):
+    b = agent.blstats
+    # monmove.c:164-181. The ward requires occupancy and cannot block ranged
+    # attacks. Give an exposed or damaged hero back to ordinary avoidance.
+    return (not b.prop_mask and not agent.character.prop.polymorph and b.hunger_state < Hunger.WEAK
+            and at_command_boundary(agent) and not floor_access_blocker(agent) and not agent._hurt_recently(1)
+            and agent.inventory.items.main_hand is not None
+            and not any(distance(here, m[1:3]) <= 6 and has_ranged_attack(m[3].mname) for m in monsters)
+            and not any(distance(here, m[1:3]) <= 3 and agent.global_logic.dive._ignores_elbereth(m[3])
+                        for m in monsters))
+
+
+@Strategy.wrap
+def _nymph_doorway_ward(agent, level, here, monsters, near):
+    b = agent.blstats
+    floor = level.key()
+    previous = getattr(agent, '_last_nymph_retreat', None)
+    if (level.dungeon_number != Level.DUNGEONS_OF_DOOM or agent.in_atom_operation
+            or not previous or previous[0][0] != floor
+            or not 0 < b.time - previous[1] <= 2 or len(near) != 1
+            or near[0][3].mname not in NYMPHS or distance(here, near[0][1:3]) <= 1
+            or (level.objects[here] != SS.S_ndoor and level.objects[here] not in G.DOOR_OPENED)
+            or floor in getattr(agent, '_nymph_ward_attempted_floors', ())
+            or level.shop[here] or level.shop_interior[here]
+            or (agent.inventory.engraving_below_me or '').lower() == 'elbereth'
+            or not agent.can_engrave() or agent.elbereth_blocked()
+            or not _doorway_ward_safe(agent, here, monsters)):
+        yield False
+        return
+    if permitted_ranged_set(agent, use_reserved_ammunition=True)[1] is not None:
+        yield False
+        return
+    yield True
+    agent.__dict__.setdefault('_nymph_ward_attempted_floors', set()).add(floor)
+    agent.log(f'NYMPH doorway ward at {here} on {floor}')
+    # engrave.c:1055-1056. Verify the native text before spending a turn
+    # on it, and make only one attempt while the thief is approaching.
+    with agent.atom_operation(allow_update=True):
+        agent.engrave('Elbereth', retry=False)
+        for _ in range(4):
+            current = agent.blstats
+            if (agent.current_level().key() != floor or (current.y, current.x) != here
+                    or current.hitpoints < b.hitpoints
+                    or (agent.inventory.engraving_below_me or '').lower() != 'elbereth'
+                    or not _doorway_ward_safe(agent, here, agent.fight_monsters())):
+                break
+            agent.step(nh.Command.SEARCH)
+
+
 @Strategy.wrap
 def avoid_nymph_contact(agent):
     b = agent.blstats
@@ -217,6 +266,12 @@ def avoid_nymph_contact(agent):
     if not agent.inventory.items.all_items:
         yield False
         return
+    if jf_config.DECISION1_NYMPH_DOORWAY_WARD:
+        refuge = _nymph_doorway_ward(agent, level, here, monsters, near).strategy()
+        if next(refuge):
+            yield True
+            next(refuge, None)
+            return
     if condition:
         if not _hold_while_disoriented(agent, here, near):
             yield False
