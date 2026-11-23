@@ -282,22 +282,20 @@ class NavigationAdapter:
         """Treat the first descent as a reversible probe of the public stair graph."""
         a = self.agent
         b = a.blstats
-        mines = (Level.GNOMISH_MINES, 1)
-        at_mines = level_key == mines
-        if (not at_mines and (level_key[0] != Level.DUNGEONS_OF_DOOM or not 3 <= level_key[1] <= 4)):
-            return None
-        if (len(self.traversals) < (1 if at_mines else 2)
+        if (level_key != (Level.GNOMISH_MINES, 1) or not self.traversals
                 or b.prop_mask or b.hunger_state > Hunger.NOT_HUNGRY
                 or b.hitpoints * 4 < b.max_hitpoints * 3):
             return None
 
-        entry = self.traversals[-1 if at_mines else -2]
+        entry = self.traversals[-1]
         if entry.get('selected_stair_traversal') is not True:
             return None
         source = tuple(entry['before']['here'][:2])
+        landing = entry['after']
         if (source[0] != Level.DUNGEONS_OF_DOOM or not 3 <= source[1] <= 4
-                or tuple(entry['after']['here'][:2]) != mines
-                or entry['operation']['direction'] != '>' or entry['operation']['destination'] is not None):
+                or tuple(landing['here'][:2]) != level_key
+                or entry['operation']['direction'] != '>' or entry['operation']['destination'] is not None
+                or [int(b.y), int(b.x)] != landing['here'][2:] or b.time - landing['turn'] > 4):
             return None
 
         # dungeon.def:19 and invent.c:3371-3373. Both stairs look the
@@ -309,22 +307,8 @@ class NavigationAdapter:
         if len(other) != 1:
             return None
 
-        landing = entry['after']
-        if at_mines:
-            if ([int(b.y), int(b.x)] != landing['here'][2:]
-                    or b.time - landing['turn'] > 4):
-                return None
-            route = next((op for op in operations.values() if op.kind == 'stair'
-                          and op.direction == '<' and op.destination == source and op.distance == 0), None)
-        else:
-            exit_receipt = self.traversals[-1]
-            exit_from = exit_receipt['before']
-            if (level_key != source or exit_receipt.get('selected_stair_traversal') is not True
-                    or exit_from['here'] != landing['here'] or exit_from['turn'] - landing['turn'] > 4
-                    or exit_receipt['after']['here'] != entry['before']['here']):
-                return None
-            route = next((op for op in operations.values() if op.kind == 'stair' and op.direction == '>'
-                          and op.target == other[0] and op.destination in (None, main)), None)
+        route = next((op for op in operations.values() if op.kind == 'stair'
+                      and op.direction == '<' and op.destination == source and op.distance == 0), None)
         if route is None:
             return None
         return dict(operation=route.id, entrance_level=None, verified_stair=False)
