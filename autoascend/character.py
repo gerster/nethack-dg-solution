@@ -285,6 +285,7 @@ class Character:
         self.race = None
         self.gender = None
         self.self_glyph = None
+        self.calendar_luck_penalty = False
         self.skill_levels = np.zeros(max(self.name_to_skill_type.values()) + 1, dtype=int)
         self.upgradable_skills = dict()
         self.public_skill_observations = {}
@@ -539,6 +540,10 @@ class Character:
         self.alignment = self.name_to_alignment[alignment]
         self.race = self.name_to_race[race]
         self.gender = self.name_to_gender[gender]
+        # allmain.c:46–58 and cmd.c:2001–2030. A full moon offsets
+        # Friday's penalty. The startup message can show only the latter.
+        self.calendar_luck_penalty = ('Bad things can happen on Friday the 13th.' in text
+                                      and 'There is a full moon in effect.' not in text)
 
     def parse_spellcast_view(self):
         self.known_spells = dict()

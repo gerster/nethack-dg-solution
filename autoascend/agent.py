@@ -704,6 +704,10 @@ class Agent:
     # temple sacrifice). Luck < 0 fails every prayer (pray.c can_pray); it recovers 1 per 600 turns (timeout.c).
     _BAD_LUCK_MSGS = (('You cannibal!', 5), ('bad feeling deep inside', 5), ('You feel guilty', 5), ("That's bad luck!", 2),
                       ('You murderer!', 2), ('infamous offense', 5), ('Unluckily, you feel the power', 1))
+    _POSSIBLE_LUCK_GAIN_MSGS = ('feeling of reconciliation', 'glimpse a four-leaf clover',
+                               'brushed your', 'have a hopeful feeling', 'seems mollified',
+                               'gratefully accepts your gift', 'hesitatingly accepts your gift',
+                               'your luck is changing', 'The blood covers the altar!')
 
     def add_bad_luck(self, n, why):
         t = self.blstats.time
@@ -714,6 +718,14 @@ class Agent:
 
     def _observe_prayer_misfortune(self):
         """Keep public divine anger distinct from temporary Luck penalties."""
+        message = self.single_message or ''
+        # pray.c:1646–1785, dothrow.c:1808–1864 and sit.c:198–203.
+        # Once an observed event can offset the birth penalty, let the
+        # ordinary prayer rules reevaluate the situation.
+        if (jf_config.DECISION1_CALENDAR_PRAYER and self.character.calendar_luck_penalty
+                and (any(receipt in message for receipt in self._POSSIBLE_LUCK_GAIN_MSGS)
+                     or re.search(r'You feel the power of .+ increase\.', message))):
+            self._calendar_luck_may_have_changed = True
         pet_guilt = 'You feel guilty about losing your pet like this.'
         # NetHack3.6.7 hack.c:1876-1886: this exact displacement-death
         # receipt adds god anger and -15 alignment, NOT -5 Luck. The existing
@@ -1938,6 +1950,14 @@ class Agent:
         # elapsed-time penalty. Preserve the existing certain-death gamble.
         if getattr(self, '_public_divine_anger', False) and not certain_death:
             return False
+        # timeout.c:486–504 decays Luck toward the calendar baseline. An
+        # unmitigated Friday penalty can reject the first prayer even long
+        # after the initial cooldown (pray.c:1819–1829).
+        if (jf_config.DECISION1_CALENDAR_PRAYER and not certain_death
+                and self.last_prayer_turn is None and self.character.calendar_luck_penalty
+                and not getattr(self, '_calendar_luck_may_have_changed', False)
+                and not any(self._possibly_carries_luck(item) for item in self.inventory.items)):
+            return False
         # (ours) JF_SOKO_DIGBREAK: a broken Sokoban boulder costs Luck -1 (trap.c sokoban_guilt); praying at Luck < 0
         # angers the god (pray.c can_pray p_type 1 -> angrygods). Luck times out toward 0 at moves % 600 == 0.
         if self.blstats.time < getattr(self, '_luck_penalty_until', -1) and \
@@ -1967,6 +1987,14 @@ class Agent:
                 (self.last_prayer_turn is None and self.blstats.time > (100 if jf_config.EXACT_PRAYER else 300)) or
                 (self.last_prayer_turn is not None and self.blstats.time - self.last_prayer_turn > limit)
         )
+
+    @staticmethod
+    def _possibly_carries_luck(item):
+        # attrib.c:351–381 and artifact.c:304–311. Leave a possible source
+        # of extra Luck to the ordinary rules, including an unidentified stone.
+        description = item.text.lower()
+        return (any(obj.name == 'luckstone' for obj in item.objs)
+                or any(name in description for name in ('orb of fate', 'tsurugi of muramasa')))
 
     # angrygods() messages -- after one of them the god stays angry, so waiting for a safe prayer is pointless
     PRAYER_FAILURE_MESSAGES = ('is displeased', 'is bummed', 'Thou hast angered me', 'Thou must relearn thy lessons',
@@ -7148,7 +7176,7 @@ class Agent:
                         prev = getattr(self, 'previous_character', None)
                         if prev is None:
                             raise
-                        for field in ('role', 'race', 'alignment', 'gender', 'self_glyph'):
+                        for field in ('role', 'race', 'alignment', 'gender', 'self_glyph', 'calendar_luck_penalty'):
                             setattr(self.character, field, getattr(prev, field))
                     self.character.parse_enhance_view()
                     # self.character.parse_spellcast_view()

@@ -39,7 +39,7 @@ KNOWLEDGE_FIELDS = ('object_to_glyph', 'glyph_to_object', '_glyph_to_price_range
     'game_discovered_scrolls', '_is_not_bag_of_tricks', 'container_contents', '_last_container_identifier')
 PLAN_FIELDS = ('plan', 'observed_at_adoption', 'events', 'ledger')
 ADVISOR_FIELDS = ('calls', 'opportunities', 'last_turn', 'seen', 'attempted_methods', 'observed_inventories')
-PUBLIC_AGENT_FIELDS = ('last_prayer_turn', 'prayer_failed', '_haiku_worn', '_haiku_dropped',
+PUBLIC_AGENT_FIELDS = ('last_prayer_turn', 'prayer_failed', '_calendar_luck_may_have_changed', '_haiku_worn', '_haiku_dropped',
                        '_fast_intrinsic', '_fire_res_intrinsic', '_poison_res_intrinsic')
 INVENTORY_FIELDS = ('_dig_stash', 'unreachable_items_until', 'dropped_scrolls', '_collection_retry_after')
 RECOVERY_FIELDS = {

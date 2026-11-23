@@ -1071,6 +1071,7 @@ DECISION1_LEPRECHAUN_DISENGAGE = False  # leave a repeated goldless combat loop 
 DECISION1_ARMED_STAIR_ESCAPE = False  # take a nearby stair on a close weapon draw or hit
 DECISION1_PROJECTILE_COVER = False  # break a confirmed projectile line and withdraw along recent legal steps
 DECISION1_RAY_REPLY_BEFORE_PRAYER = False  # use a ready shot against a damaging ray when an HP prayer is uncertain
+DECISION1_CALENDAR_PRAYER = False  # use the public calendar when admitting a first prayer
 DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fast melee reach
 DECISION1_FAST_MELEE_SPACING = False  # prefer a known step away from fast melee in a losing early fight
 DECISION1_THIEF_WARD_EXIT = False  # retain a verified ward before walking into item-theft reach
