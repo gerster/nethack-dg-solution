@@ -5554,6 +5554,14 @@ class Agent:
             _, dy, dx = best_action
             target_y = self.blstats.y + dy
             target_x = self.blstats.x + dx
+            if (jf_config.DECISION1_POISON_CONTACT_WARD
+                    and combat.fight_heur.should_ward_before_poison_melee(self, (target_y, target_x))):
+                self._poison_contact_ward_turn = self.blstats.time
+                self.log(f'COMBAT poison-contact ward at T{self.blstats.time}')
+                self.engrave('Elbereth', retry=False)
+                if (self.inventory.engraving_below_me or '').lower() == 'elbereth':
+                    raise AgentChangeStrategy
+                return wait_counter
             if self.wield_best_melee_weapon():
                 return wait_counter
             with self.env.debug_tiles([[self.blstats.y, self.blstats.x],

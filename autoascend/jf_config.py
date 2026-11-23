@@ -1063,6 +1063,7 @@ DECISION1_PROJECTILE_COVER = False  # break a confirmed projectile line and with
 DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fast melee reach
 DECISION1_THIEF_WARD_EXIT = False  # retain a verified ward before walking into item-theft reach
 DECISION1_SLEEP_BITE_WARD = False  # cover a nearby sleep bite when another hostile can follow up
+DECISION1_POISON_CONTACT_WARD = False  # ward after damage before trading more swings with poisonous melee
 DECISION1_FAST_WARD_REST = False  # let existing ward recovery run against a fast low-level attacker
 DECISION1_CRITICAL_WARD_RECHECK = False  # recheck a recent combat ward before a critical-HP route step
 SOKO_UNSEEN_WARD_EXIT = False  # hold through an unseen marker until harm or a known threat vetoes it

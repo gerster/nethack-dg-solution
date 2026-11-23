@@ -6,6 +6,15 @@ from pathlib import Path
 
 
 @lru_cache(maxsize=1)
+def _public_species_attacks():
+    try:
+        records = json.loads((Path(__file__).resolve().parents[2] / 'kb/monsters.json').read_text())
+        return {record['name']: record['attacks'] for record in records}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+
+
+@lru_cache(maxsize=1)
 def _public_active_attacks():
     """Fixed species mechanics, never native monster state.
 
@@ -15,16 +24,28 @@ def _public_active_attacks():
     Unknown/missing profiles conservatively retain combat ownership.
     """
     try:
-        records = json.loads((Path(__file__).resolve().parents[2] / 'kb/monsters.json').read_text())
-        return {r['name']: any(a['type'] not in ('none', 'boom') for a in r['attacks'])
-                for r in records}
-    except (OSError, ValueError, TypeError, KeyError):
+        return {name: any(attack['type'] not in ('none', 'boom') for attack in attacks)
+                for name, attacks in _public_species_attacks().items()}
+    except (TypeError, KeyError):
         return {}
 
 
 def has_active_attack(monster):
     name = monster if isinstance(monster, str) else monster.mname
     return _public_active_attacks().get(name, True)
+
+
+@lru_cache(maxsize=None)
+def poison_contact_damage(name):
+    """Sum the listed attack dice and the HP-loss outcome of melee poison."""
+    attacks = _public_species_attacks().get(name, ())
+    if not any(attack['type'] in ('bite', 'stng', 'claw', 'tuch')
+               and attack['damage'] in ('drco', 'drdx', 'drst') for attack in attacks):
+        return 0
+    # mhitu.c:1126–1141 applies poison separately, and attrib.c:311–329
+    # gives a 6–15 HP loss on its damage outcome.
+    return 15 + sum(attack['n'] * attack['d'] for attack in attacks
+                    if attack['type'] not in ('none', 'boom'))
 
 
 def close_active_slow_threat(agent, monster):

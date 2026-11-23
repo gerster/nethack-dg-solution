@@ -9,7 +9,7 @@ from .. import jf_config, utils
 from ..item import Item
 from ..level import Level
 from ..utils import adjacent
-from .monster_utils import is_monster_faster, is_dangerous_monster, \
+from .monster_utils import is_monster_faster, is_dangerous_monster, poison_contact_damage, \
     ONLY_RANGED_SLOW_MONSTERS, EXPLODING_MONSTERS, WEAK_MONSTERS, consider_melee_only_ranged_if_hp_full, has_active_attack
 from .movement_priority import draw_monster_priority_positive, draw_monster_priority_negative
 from .utils import wielding_ranged_weapon, line_dis_from, inside
@@ -542,6 +542,34 @@ def _sleep_bite_ward(agent, monsters):
         return False
     dive = agent.global_logic.dive
     return (not dive.shot_recently() and not any(dive._ignores_elbereth(mon) for mon in nearby)
+            and not any(distance <= 6 and has_ranged_attack(mon.mname) for distance, mon in threats))
+
+
+def should_ward_before_poison_melee(agent, target):
+    """Reconsider a selected melee swing after taking damage in mixed combat."""
+    from ..command_protocol import at_command_boundary
+    from escalation import has_ranged_attack
+
+    bl = agent.blstats
+    level = agent.current_level()
+    if (level.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+            or bl.prop_mask or bl.hunger_state >= Hunger.FAINTING
+            or not agent._hurt_recently(1) or agent.character.observed_passive_intrinsics.get('poison resistance')
+            or bl.time - getattr(agent, '_poison_contact_ward_turn', -999) < 12
+            or agent.in_atom_operation or not at_command_boundary(agent)
+            or agent.inventory.engraving_below_me.lower() == 'elbereth'
+            or agent.elbereth_blocked() or _engrave_step_needed(agent) or not agent.can_engrave()):
+        return False
+    monsters = agent.get_visible_monsters()
+    if not any((y, x) == target and bl.hitpoints <= 2 * poison_contact_damage(mon.mname)
+               for _, y, x, mon, _ in monsters):
+        return False
+    threats = [(max(abs(y - bl.y), abs(x - bl.x)), mon)
+               for _, y, x, mon, _ in monsters if has_active_attack(mon)]
+    nearby = [mon for distance, mon in threats if distance <= 3]
+    dive = agent.global_logic.dive
+    return (len(nearby) >= 2 and not dive.shot_recently()
+            and not any(dive._ignores_elbereth(mon) for mon in nearby)
             and not any(distance <= 6 and has_ranged_attack(mon.mname) for distance, mon in threats))
 
 
