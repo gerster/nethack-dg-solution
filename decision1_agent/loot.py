@@ -122,7 +122,13 @@ class LootAdapter:
                    for _, y, x, mon, _ in a.get_visible_monsters())
 
     def _inspection_key(self):
-        return tuple(here(self.agent)), public_binding(self.agent)
+        a = self.agent
+        items = a.inventory.items_below_me
+        # Menu and terrain queries can change the input binding without
+        # changing the inspected pile. Keep exact bindings on operations.
+        evidence = None if items is None else tuple(
+            (ItemReference.capture('', item), item.count, item.price) for item in items)
+        return tuple(here(a)), int(a.blstats.time), evidence
 
     @Strategy.wrap
     def first_spare_projectile(self):
@@ -329,9 +335,15 @@ class LootAdapter:
             if operation.kind == 'approach':
                 a.go_to(*operation.location[-2:], max_steps=1, replan_on_blocker=True)
             elif operation.kind == 'inspect':
-                a.inventory.get_items_below_me()
-                if a.step_count > before['step'] and tuple(here(a)) == operation.location:
-                    self.inspected = self._inspection_key()
+                # invent.c:3572-3584 reports the pile on LOOK without taking
+                # a turn while sighted. Record the parsed observation before
+                # the atom's exit lets the solver or combat preempt us.
+                with a.atom_operation():
+                    a.inventory.get_items_below_me()
+                    if (a.step_count > before['step'] and tuple(here(a)) == operation.location
+                            and at_command_boundary(a)):
+                        self.inspected = self._inspection_key()
+                        receipt['inspected'] = True
             elif operation.kind == 'pickup_one':
                 item = a.inventory.items_below_me[operation.item_index]
                 merge = self._merge_key(item, operation.location) if a.inventory.items.free_slots() <= 0 else None
