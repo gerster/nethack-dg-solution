@@ -500,6 +500,30 @@ class NavigationAdapter:
                       and len(level.get_stairs(up=True)) == 2]
         return candidates[0] if len(candidates) == 1 else None
 
+    def _continue_entrance_ascent(self, operations, entrance):
+        a = self.agent
+        b = a.blstats
+        pending = self.pending_stair
+        if (entrance is None or a.current_level().key() != entrance
+                or pending is None or pending['origin'] != list(entrance) or pending['direction'] != '<'
+                or b.prop_mask or not self._healthy_for_exploration()):
+            return None
+        target = tuple(pending['target'])
+        stair = next((op for op in operations.values() if op.kind == 'stair'
+                      and op.target == target and op.direction == '<' and op.destination is None), None)
+        if stair is None:
+            return None
+        here = (int(b.y), int(b.x))
+        next_step = here if stair.distance == 0 else a.path(*here, *target, walk_only=True)[1]
+        # monst.c:1696-1704 gives a brown pudding speed 3 and a melee attack.
+        # Only suggest the next step; current contact is reviewed again after it.
+        for _, y, x, monster, _ in a.get_visible_monsters():
+            if (has_active_attack(monster)
+                    and (monster.mmove > 3 or has_ranged_attack(monster.mname)
+                         or max(abs(y - next_step[0]), abs(x - next_step[1])) < 2)):
+                return None
+        return dict(operation=stair.id, entrance_level=list(entrance), verified_stair=False)
+
     def observe(self):
         a = self.agent
         level_key = list(map(int, a.current_level().key()))
@@ -592,6 +616,8 @@ class NavigationAdapter:
             inferred = (self._inferred_sokoban_entrance()
                         if entrance_floor is None and jf_config.DECISION1_EXTRA_UP_SOKOBAN else None)
             plan = sokoban_plan(tuple(level_key), entrance_floor, operations, graph, inferred_entrance=inferred)
+        if not quiet and jf_config.DECISION1_SHORT_ENTRANCE_ASCENT:
+            plan = self._continue_entrance_ascent(operations, entrance_floor)
         if (plan is None and jf_config.DECISION1_SHORT_ENTRANCE_ASCENT and quiet
                 and tuple(level_key) == entrance_floor and a.blstats.hunger_state == Hunger.WEAK
                 and self._healthy_for_exploration(hunger_limit=Hunger.FAINTING)
