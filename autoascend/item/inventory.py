@@ -177,6 +177,13 @@ class Inventory:
         self.items.on_panic()
 
     def update(self):
+        agent = self.agent
+        arrival = agent.blstats
+        arrival_step = agent.step_count
+        corpse = None
+        if (jf_config.DECISION1_URGENT_CORPSE_OBSERVATION
+                and arrival.hunger_state >= Hunger.WEAK and not agent.popup):
+            corpse = re.fullmatch(r'You see here (an? [^.]+ corpse)\.', agent.message)
         self.item_manager.update()
         self.items.update()
 
@@ -193,9 +200,40 @@ class Inventory:
             self.letters_below_me = None
             self.engraving_below_me = None
 
+            floor_step = agent.step_count
             self.get_items_below_me(assume_appropriate_message=assume_appropriate_message)
+            discovery = self.item_manager.discovery_observed_step
+            if (corpse and assume_appropriate_message and not self.items_below_me
+                    and discovery is not None and discovery > arrival_step
+                    and agent.step_count == floor_step):
+                self._recover_observed_corpse(arrival, corpse[1])
 
         assert self.items_below_me is not None and self.letters_below_me is not None and self.engraving_below_me is not None
+
+    def _recover_observed_corpse(self, arrival, text):
+        # invent.c:3531-3539 describes the one object underfoot. Preserve
+        # that side of the observation when the free Discoveries menu
+        # (o_init.c:447-460) replaced it before the ordinary floor parser.
+        agent = self.agent
+        status = agent.blstats
+        if ((arrival.time, arrival.dungeon_number, arrival.level_number, arrival.y, arrival.x)
+                != (status.time, status.dungeon_number, status.level_number, status.y, status.x)
+                or agent.character.prop.blind or agent.character.prop.hallu):
+            return
+        level = agent.current_level()
+        position = status.y, status.x
+        ages = level.corpses_to_eat.get(position)
+        if not ages or level.shop[position] or level.shop_interior[position]:
+            return
+        try:
+            item = self.item_manager.get_item_from_text(text, position=(*level.key(), *position))
+        except (AssertionError, KeyError, ValueError):
+            return
+        if (item.is_corpse() and item.count == 1 and item.monster_id in ages
+                and item.shop_status == Item.NOT_SHOP):
+            self.items_below_me = [item]
+            self.letters_below_me = [None]
+            agent.log(f'FOOD recovered observed underfoot corpse after Discoveries: {item.text}')
 
     @contextlib.contextmanager
     def panic_if_items_below_me_change(self):
