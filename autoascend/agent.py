@@ -4818,7 +4818,10 @@ class Agent:
                         if self._critical_fight_ward():
                             return
                     else:
-                        wait_counter = self._fight2_perform_action(best_action, wait_counter)
+                        next_wait_counter = self._fight2_perform_action(best_action, wait_counter)
+                        if next_wait_counter is None:
+                            return
+                        wait_counter = next_wait_counter
             if self._fight_stall_turns():
                 self._note_fight_stall(best_action, monsters)
 
@@ -5608,7 +5611,8 @@ class Agent:
                 self.log(f'COMBAT poison-contact ward at T{self.blstats.time}')
                 self.engrave('Elbereth', retry=False)
                 if (self.inventory.engraving_below_me or '').lower() == 'elbereth':
-                    raise AgentChangeStrategy
+                    # The verified ward gives survival and routing another command boundary.
+                    return None
                 return wait_counter
             if self.wield_best_melee_weapon():
                 return wait_counter
