@@ -1037,6 +1037,7 @@ DECISION1_FOOD_RESERVE = False  # collect one admitted underfoot meal before con
 DECISION1_SEARCH_ON_RELOCATION = False  # search once the recovery route reaches its chosen stance
 DECISION1_DL1_SEARCH_COVERAGE = False  # search less-checked reachable stances on DL1
 DECISION1_EXTERIOR_SEARCH_COVERAGE = False  # prefer unsearched exterior walls before the first pre-Oracle descent
+DECISION1_RECHECK_CORRIDOR_END = False  # finish a bounded search before leaving an observed corridor end
 DECISION1_ENTRANCE_OPENING_TIE = False  # prefer equally close unvisited openings while seeking the Sokoban stairs
 DECISION1_RETAIN_MINES_EXIT = False  # keep a safe recovery exit and continue on the main dungeon floor
 DECISION1_FINISH_SELECTED_MINES_EXIT = False  # complete a safe selected exit to the main dungeon

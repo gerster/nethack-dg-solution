@@ -190,7 +190,10 @@ class NavigationAdapter:
             search_prio_limit=FRONTIER_SEARCH_PRIORITY if search_frontier else 0,
             gather_items=False, check_altar_alignment=False, replan_on_blocker=True,
             prefer_less_searched=prefer_less_searched, prefer_unvisited_openings=prefer_unvisited_openings,
-            prefer_unsearched_exterior=prefer_unsearched_exterior)
+            prefer_unsearched_exterior=prefer_unsearched_exterior,
+            recheck_corridor_end=(jf_config.DECISION1_RECHECK_CORRIDOR_END
+                                 and level.dungeon_number == Level.DUNGEONS_OF_DOOM
+                                 and 2 <= level.level_number <= 4))
 
     def active_threats(self):
         # Fixed public species mechanics, e.g. NetHack3.6.7 monst.c:1325-1331.

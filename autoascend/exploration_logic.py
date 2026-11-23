@@ -11,13 +11,14 @@ from nle.nethack import actions as A
 from . import jf_config, utils
 from .character import Character
 from .exceptions import AgentPanic
-from .glyph import G, C, SS
+from .glyph import G, C, SS, Hunger
 from .item import Item
 from .level import Level
 from .strategy import Strategy
 
 
 _SEARCH_NEIGHBORS = tuple((dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx)
+_CORRIDOR_TERRAIN = (SS.S_corr, SS.S_litcorr)
 
 
 def _rank_unsearched_exterior(level, distances, candidates, closest):
@@ -47,6 +48,25 @@ class ExplorationLogic:
     def __init__(self, agent):
         self.agent = agent
         self._trap_resort_turn = {}   # level key -> last turn TRAP_LAST_RESORT opened the traps there
+
+    def _corridor_end_needs_recheck(self, level):
+        a = self.agent
+        b = a.blstats
+        here = int(b.y), int(b.x)
+        # detect.c:1723-1747 searches adjacent terrain. BotHack pathing.clj
+        # rechecks corridor ends before spending a wider wall-search budget.
+        if (level.objects[here] not in _CORRIDOR_TERRAIN or not 15 <= level.search_count[here] < 25
+                or level.get_stairs(down=True) or b.prop_mask or b.hunger_state >= Hunger.WEAK
+                or a.hostile_near(3)):
+            return False
+        exits = [pos for pos in a.neighbors(*here, shuffle=False, diagonal=False) if level.walkable[pos]]
+        if len(exits) != 1 or level.objects[exits[0]] not in _CORRIDOR_TERRAIN:
+            return False
+        y, x = here
+        back_y, back_x = exits[0]
+        front = 2 * y - back_y, 2 * x - back_x
+        return (0 <= front[0] < C.SIZE_Y and 0 < front[1] < C.SIZE_X
+                and level.objects[front] in G.STONE)
 
     def _trap_last_resort(self, to_visit):
         """TRAP_LAST_RESORT: nothing is left to explore without stepping on a known trap (the BFS treats them as
@@ -394,7 +414,8 @@ class ExplorationLogic:
     def explore1(self, search_prio_limit=0, door_open_count=4, kick_doors=True,
                  trap_search_offset=0, check_altar_alignment=True, fast_go_to=False,
                  gather_items=True, *, replan_on_blocker=False, prefer_less_searched=False,
-                 prefer_unvisited_openings=False, prefer_unsearched_exterior=False):
+                 prefer_unvisited_openings=False, prefer_unsearched_exterior=False,
+                 recheck_corridor_end=False):
         # TODO: refactor entire function
         distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
@@ -522,6 +543,8 @@ class ExplorationLogic:
                                for y, x in [(1, 0), (-1, 0), (0, 1), (0, -1)]]).sum(0) <= 1) * 250
             prio[(stones == 0) & (walls == 0)] = -np.inf
 
+            if recheck_corridor_end and self._corridor_end_needs_recheck(level):
+                prio[self.agent.blstats.y, self.agent.blstats.x] = 0
             prio[~level.walkable | (dis == -1)] = -np.inf
 
             if return_prio:
