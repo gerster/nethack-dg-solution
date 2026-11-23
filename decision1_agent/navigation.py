@@ -266,6 +266,7 @@ class NavigationAdapter:
             gather_items=False, check_altar_alignment=False, replan_on_blocker=True,
             prefer_less_searched=prefer_less_searched, prefer_unvisited_openings=prefer_unvisited_openings,
             prefer_unsearched_exterior=prefer_unsearched_exterior,
+            preserve_sleep_trap_egress=jf_config.DECISION1_SLEEP_TRAP_EGRESS,
             recheck_corridor_end=(jf_config.DECISION1_RECHECK_CORRIDOR_END
                                  and level.dungeon_number == Level.DUNGEONS_OF_DOOM
                                  and 2 <= level.level_number <= 4))

@@ -1043,6 +1043,7 @@ DECISION1_BLIND_HUNGER_RETREAT = False  # use a short known return after a blind
 DECISION1_DL1_SEARCH_COVERAGE = False  # search less-checked reachable stances on DL1
 DECISION1_EXTERIOR_SEARCH_COVERAGE = False  # prefer unsearched exterior walls before the first pre-Oracle descent
 DECISION1_RECHECK_CORRIDOR_END = False  # finish a bounded search before leaving an observed corridor end
+DECISION1_SLEEP_TRAP_EGRESS = False  # preserve the known downstairs when stepping off a newly sprung sleep trap
 DECISION1_REMEMBER_STAIR_BLOCKER = False  # briefly retain a route-cutting shopkeeper after losing sight
 DECISION1_ENTRANCE_OPENING_TIE = False  # prefer equally close unvisited openings while seeking the Sokoban stairs
 DECISION1_RETAIN_MINES_EXIT = False  # keep a safe recovery exit and continue on the main dungeon floor

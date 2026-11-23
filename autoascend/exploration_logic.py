@@ -10,6 +10,7 @@ from nle.nethack import actions as A
 
 from . import jf_config, utils
 from .character import Character
+from .command_protocol import at_command_boundary
 from .exceptions import AgentPanic
 from .glyph import G, C, SS, Hunger
 from .item import Item
@@ -67,6 +68,53 @@ class ExplorationLogic:
         front = 2 * y - back_y, 2 * x - back_x
         return (0 <= front[0] < C.SIZE_Y and 0 < front[1] < C.SIZE_X
                 and level.objects[front] in G.STONE)
+
+    def _sleep_trap_egress(self, intended):
+        """Keep a trap-free way to the known main-dungeon downstairs."""
+        a = self.agent
+        b = a.blstats
+        message = a.message or ''
+        # trap.c:1107-1116 reveals the gas trap before sleep. The waking
+        # message identifies it even while the hero glyph hides the trap.
+        if ('A cloud of gas puts you to sleep!' not in message or 'You wake up.' not in message
+                or b.prop_mask or b.hunger_state >= Hunger.WEAK or not at_command_boundary(a)
+                or a._critically_low_hp() or a.get_visible_monsters()):
+            return None
+        level = a.current_level()
+        if level.dungeon_number != Level.DUNGEONS_OF_DOOM:
+            return None
+        next_floor = Level.DUNGEONS_OF_DOOM, level.level_number + 1
+        distances, (corner_clear, diagonal, can_squeeze) = a._walking_graph()
+        stairs = [p for p, dest in level.get_stairs(down=True).items()
+                  if (dest is None or dest[0] == next_floor) and distances[p] >= 0]
+        if not stairs or distances[intended] != 1:
+            return None
+
+        # hack.c:1923-1934,2221-2224 checks for a trap on entry. Leaving is
+        # legal, but the next route must exclude the trap we are standing on.
+        here = int(b.y), int(b.x)
+        walkable = a._bfs_walkable & ~a.monster_tracker.monster_mask & ~utils.isin(level.objects, G.TRAPS)
+        diagonal = diagonal & walkable
+        walkable[here] = diagonal[here] = False
+
+        def exit_distance(position):
+            route = utils.bfs(*position, walkable=walkable, walkable_diagonally=diagonal,
+                              can_squeeze=can_squeeze, corner_clear=corner_clear)
+            return min((int(route[p]) for p in stairs if route[p] >= 0), default=None)
+
+        if walkable[intended] and exit_distance(intended) is not None:
+            return None
+        candidates = []
+        for position in a.neighbors(*here, shuffle=False):
+            if position != intended and distances[position] == 1 and level.was_on[position] and walkable[position]:
+                distance = exit_distance(position)
+                if distance is not None:
+                    candidates.append((distance, position))
+        if candidates:
+            _, position = min(candidates)
+            a.log(f'SLEEP TRAP route preserved: {here} -> {position} instead of {intended}')
+            return position
+        return None
 
     def _trap_last_resort(self, to_visit):
         """TRAP_LAST_RESORT: nothing is left to explore without stepping on a known trap (the BFS treats them as
@@ -415,7 +463,7 @@ class ExplorationLogic:
                  trap_search_offset=0, check_altar_alignment=True, fast_go_to=False,
                  gather_items=True, *, replan_on_blocker=False, prefer_less_searched=False,
                  prefer_unvisited_openings=False, prefer_unsearched_exterior=False,
-                 recheck_corridor_end=False):
+                 recheck_corridor_end=False, preserve_sleep_trap_egress=False):
         # TODO: refactor entire function
         distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
@@ -680,7 +728,9 @@ class ExplorationLogic:
 
                 with self.agent.env.debug_tiles(to_explore, color=(0, 0, 255, 64)):
                     self.agent.go_to(target_y, target_x, fast=fast_go_to,
-                                     replan_on_blocker=replan_on_blocker, debug_tiles_args=dict(
+                                     replan_on_blocker=replan_on_blocker,
+                                     step_via=self._sleep_trap_egress if preserve_sleep_trap_egress else None,
+                                     debug_tiles_args=dict(
                                          color=(255 * bool(to_visit[target_y, target_x]),
                                                 255, 255 * bool(to_search[target_y, target_x])),
                                          is_path=True))
