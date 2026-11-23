@@ -467,16 +467,19 @@ class GlobalLogic:
         self._soko_return_check()
 
         if not self.agent.character.prop.hallu:
-            # (ours) JF_SOKO_FIND: the Oracle's level also announces itself by sound (sounds.c dosounds, oracle
-            # branch) or by its centre's fountains, long before the Oracle herself is in view
             lv = self.agent.current_level()
-            if os.environ.get("JF_SOKO_FIND") == "1" and self.oracle_level is None and \
-                    lv.dungeon_number == Level.DUNGEONS_OF_DOOM and 5 <= lv.level_number <= 9 and \
-                    (any(t in (self.agent.message or '') for t in ('a strange wind', 'convulsive ravings',
-                                                                  'snoring snakes', 'No more woodchucks', 'a loud ZOT'))
-                     or int(utils.isin(lv.objects, G.FOUNTAIN).sum()) >= 4):
-                self.oracle_level = lv.key()
-                self.agent.log(f'SOKO Oracle level identified: {lv.key()}')
+            if (os.environ.get("JF_SOKO_FIND") == "1" and self.oracle_level is None
+                    and lv.dungeon_number == Level.DUNGEONS_OF_DOOM and 5 <= lv.level_number <= 9):
+                # sounds.c:277–296 gives Delphi its own ambient messages.
+                heard_oracle = any(cue in (self.agent.message or '') for cue in (
+                    'a strange wind', 'convulsive ravings', 'snoring snakes', 'No more woodchucks', 'a loud ZOT'))
+                # dat/oracle.des:20–25 places four fountains around the Oracle.
+                fountains = utils.isin(lv.objects, G.FOUNTAIN)
+                delphi = (fountains[:-2, 1:-1] & fountains[2:, 1:-1]
+                          & fountains[1:-1, :-2] & fountains[1:-1, 2:])
+                if heard_oracle or delphi.any():
+                    self.oracle_level = lv.key()
+                    self.agent.log(f'SOKO Oracle level identified: {lv.key()}')
             if utils.isin(self.agent.glyphs, G.ORACLE).any():
                 if self.oracle_level is None:
                     self.oracle_level = self.agent.current_level().key()
