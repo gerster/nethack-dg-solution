@@ -2806,7 +2806,7 @@ class DiveLogic:
         return self.retreat_by_stairs()
 
     @Strategy.wrap
-    def retreat_by_stairs(self, *, armed_pursuit=False, allow_down=False):
+    def retreat_by_stairs(self, *, armed_pursuit=False, allow_down=False, short_known_route=False):
         """Withdraw to a nearby staircase and maintain an admitted route."""
         agent = self.agent
         bl = agent.blstats
@@ -2878,6 +2878,8 @@ class DiveLogic:
             p = self._arrival_square[1]
             if 0 <= dis[p] <= reach and p not in targets:
                 targets.append(p)
+        if short_known_route:
+            targets = [p for p in targets if dis[p] <= 2 and p in level.stair_destination]
         if pending is not None:
             if 0 <= dis[pending[1]] <= RETREAT_MAX_DISTANCE:
                 targets = [pending[1]]

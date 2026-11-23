@@ -1036,13 +1036,6 @@ class PurposeController:
         level = a.current_level()
         pending = getattr(dive, '_armed_retreat_commit', None)
         pursuing = pending is not None and pending[0] == level.key() and b.time <= pending[2]
-        if not pursuing:
-            if not a._hurt_recently(1):
-                yield False
-            previous_hp = max((hp for turn, hp in dive._hp_history if turn == b.time - 1), default=b.hitpoints)
-            heavy_hit = (previous_hp - b.hitpoints) * 4 >= b.max_hitpoints
-            if b.hitpoints * 2 > b.max_hitpoints and not (either_stair and heavy_hit):
-                yield False
         hostiles = [m for m in a.get_visible_monsters()
                     if distance((b.y, b.x), m[1:3]) <= 2 and has_active_attack(m[3])]
         # mondata.c:930-945 and dog.c:590-600. A follower can make stair
@@ -1053,14 +1046,29 @@ class PurposeController:
                for _, _, _, mon, _ in hostiles) or len(hostiles) > 1:
             dive._armed_retreat_commit = None
             yield False
+        weapon_draw = False
         if not pursuing:
             if not hostiles:
                 yield False
             _, y, x, mon, _ = hostiles[0]
-            if (ord(mon.mlet) != MON.S_HUMAN or distance((b.y, b.x), (y, x)) != 1
-                    or f'The {mon.mname} swings ' not in (a.message or '')):
+            if ord(mon.mlet) != MON.S_HUMAN:
                 yield False
-        retreat = dive.retreat_by_stairs(armed_pursuit=True, allow_down=either_stair)
+            text = a.message or ''
+            low_hp = b.hitpoints * 2 <= b.max_hitpoints
+            # NetHack 3.6.7 weapon.c:830-836 and mhitu.c:98-107,761-777.
+            # Wielding spends the weapon attack. Thrusts and swings
+            # both identify a weapon attack by the visible pursuer.
+            weapon_draw = either_stair and low_hp and f'The {mon.mname} wields ' in text
+            if not weapon_draw:
+                hit = any(f'The {mon.mname} {verb} ' in text for verb in ('swings', 'thrusts'))
+                if not hit or not a._hurt_recently(1) or distance((b.y, b.x), (y, x)) != 1:
+                    yield False
+                previous_hp = max((hp for turn, hp in dive._hp_history if turn == b.time - 1), default=b.hitpoints)
+                heavy_hit = (previous_hp - b.hitpoints) * 4 >= b.max_hitpoints
+                if not low_hp and not (either_stair and heavy_hit):
+                    yield False
+        retreat = dive.retreat_by_stairs(armed_pursuit=True, allow_down=either_stair,
+                                         short_known_route=weapon_draw)
         if not retreat.check_condition():
             yield False
         yield True
