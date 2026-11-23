@@ -174,6 +174,11 @@ class NavigationAdapter:
         level = a.current_level()
         prefer_less_searched = (search_frontier and jf_config.DECISION1_DL1_SEARCH_COVERAGE
                                 and level.key() == (0, 1))
+        # dungeon.def:22 places the Oracle on DL5 or deeper. Leave DL1's
+        # separate training and exploration rule in charge on the first floor.
+        prefer_unsearched_exterior = (
+            search_frontier and jf_config.DECISION1_EXTERIOR_SEARCH_COVERAGE
+            and level.dungeon_number == Level.DUNGEONS_OF_DOOM and 2 <= level.level_number < 5)
         oracle = a.global_logic.oracle_level
         prefer_unvisited_openings = (
             jf_config.DECISION1_ENTRANCE_OPENING_TIE and oracle is not None
@@ -184,7 +189,8 @@ class NavigationAdapter:
         return a.exploration.explore1(
             search_prio_limit=FRONTIER_SEARCH_PRIORITY if search_frontier else 0,
             gather_items=False, check_altar_alignment=False, replan_on_blocker=True,
-            prefer_less_searched=prefer_less_searched, prefer_unvisited_openings=prefer_unvisited_openings)
+            prefer_less_searched=prefer_less_searched, prefer_unvisited_openings=prefer_unvisited_openings,
+            prefer_unsearched_exterior=prefer_unsearched_exterior)
 
     def active_threats(self):
         # Fixed public species mechanics, e.g. NetHack3.6.7 monst.c:1325-1331.

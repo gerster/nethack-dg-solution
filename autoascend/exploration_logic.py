@@ -17,6 +17,32 @@ from .level import Level
 from .strategy import Strategy
 
 
+_SEARCH_NEIGHBORS = tuple((dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx)
+
+
+def _rank_unsearched_exterior(level, distances, candidates, closest):
+    """Prefer covering new wall tiles at a low walking cost."""
+    wall = utils.isin(level.objects, G.WALL)
+    unknown = ~level.seen
+    walkable = level.walkable
+    # detect.c:1723-1747 checks all eight neighboring squares. Favor a
+    # visible wall between known walking space and an unexplored area.
+    exterior = wall & (
+        (utils.translate(unknown, 1, 0) & utils.translate(walkable, -1, 0))
+        | (utils.translate(unknown, -1, 0) & utils.translate(walkable, 1, 0))
+        | (utils.translate(unknown, 0, 1) & utils.translate(walkable, 0, -1))
+        | (utils.translate(unknown, 0, -1) & utils.translate(walkable, 0, 1))
+    )
+    coverage = sum(utils.translate(level.search_count, dy, dx) for dy, dx in _SEARCH_NEIGHBORS)
+    fresh_walls = exterior & (coverage == 0)
+    new_checks = sum(utils.translate(fresh_walls, dy, dx).astype(np.int16) for dy, dx in _SEARCH_NEIGHBORS)
+    targets = candidates & (new_checks > 0)
+    if not targets.any():
+        return closest
+    distance_per_wall = distances / np.maximum(new_checks, 1)
+    return targets & (distance_per_wall == distance_per_wall[targets].min())
+
+
 class ExplorationLogic:
     def __init__(self, agent):
         self.agent = agent
@@ -368,7 +394,7 @@ class ExplorationLogic:
     def explore1(self, search_prio_limit=0, door_open_count=4, kick_doors=True,
                  trap_search_offset=0, check_altar_alignment=True, fast_go_to=False,
                  gather_items=True, *, replan_on_blocker=False, prefer_less_searched=False,
-                 prefer_unvisited_openings=False):
+                 prefer_unvisited_openings=False, prefer_unsearched_exterior=False):
         # TODO: refactor entire function
         distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
@@ -557,6 +583,10 @@ class ExplorationLogic:
                         searched = self.agent.current_level().search_count
                         to_explore &= searched == searched[to_explore].min()
                     closest = (dis == dis[to_explore].min()) & to_explore
+                    if prefer_unsearched_exterior and not (to_visit & to_explore).any():
+                        level = self.agent.current_level()
+                        if not level.get_stairs(down=True):
+                            closest = _rank_unsearched_exterior(level, dis, to_explore, closest)
                     if prefer_unvisited_openings:
                         level = self.agent.current_level()
                         # display.c:1733-1742 uses S_ndoor for a broken door
