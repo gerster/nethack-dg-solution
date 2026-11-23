@@ -14,14 +14,16 @@ from autoascend.calm_navigation import CalmNavigation
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.dive_logic import ARRIVAL_RETREAT_REST
 from autoascend.exceptions import RouteUnavailable
-from autoascend.glyph import G, Hunger
+from autoascend.glyph import G, Hunger, MON
 from autoascend.level import Level
+from escalation import has_ranged_attack
 from .loot import boundary, digest, public_binding
 
 
 # Native search weights include -1 - 2 * requested_searches**2 on ordinary walls.
 FRONTIER_SEARCH_PRIORITY = -450
 SEARCH_RECOVERY_REQUESTS = 40
+SEARCH_THREAT_RADIUS = 6
 ENTRANCE_PROBE_DISTANCE = 8
 STAIR_BLOCKER_MEMORY_TURNS = 12
 
@@ -282,6 +284,35 @@ class NavigationAdapter:
         return (b.hitpoints >= 0.6 * b.max_hitpoints and b.hunger_state < hunger_limit
                 and b.time - getattr(a, '_last_retreat_t', -999) >= 100)
 
+    def _stationary_search_count(self):
+        a = self.agent
+        b = a.blstats
+        if (not jf_config.DECISION1_SINGLE_SEARCH_NEAR_THREAT or b.dungeon_number != Level.DUNGEONS_OF_DOOM
+                or b.prop_mask or b.hitpoints * 5 > b.max_hitpoints * 2):
+            return 5
+        # mon.c:1500-1536 and trap.c:2586-2590. Monsters can approach across
+        # terrain the hero avoids. allmain.c:374-393 can keep a counted search
+        # in native code until the approaching monster is able to attack.
+        ward = ((a.inventory.engraving_below_me or '').lower() == 'elbereth' and not a._hurt_recently(1))
+        mask = a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask
+        for y, x in zip(*mask.nonzero()):
+            if max(abs(y - b.y), abs(x - b.x)) > SEARCH_THREAT_RADIUS:
+                continue
+            glyph = a.glyphs[y, x]
+            if not MON.is_monster(glyph):
+                continue
+            monster = MON.permonst(glyph)
+            if not has_active_attack(monster):
+                continue
+            # monmove.c:164-181. A working ward can stop an approaching
+            # melee threat; preserve the short search for other contacts.
+            if ward and not a.global_logic.dive._ignores_elbereth(monster) and not has_ranged_attack(monster.mname):
+                continue
+            self.journal(dict(event='route_search_limited', before=boundary(a),
+                              contact=[int(y), int(x)], hp=int(b.hitpoints)))
+            return 1
+        return 5
+
     def _oracle_descent(self, level_key, oracle, entrance, operations):
         """Choose one admitted nearby descent while seeking the branch."""
         a = self.agent
@@ -448,7 +479,7 @@ class NavigationAdapter:
             has_frontier = self._explore().check_condition()
             if has_frontier:
                 operations['explore_floor'] = RouteOperation('explore_floor', 'explore', None, None, None, binding)
-            if all(max(abs(y - a.blstats.y), abs(x - a.blstats.x)) > 6
+            if all(max(abs(y - a.blstats.y), abs(x - a.blstats.x)) > SEARCH_THREAT_RADIUS
                    for _, y, x in self.active_threats()):
                 # Explicit search checks only adjacent squares (detect.c:1720-1748).
                 # Reuse the native wall/dead-end search priorities so a sealed
@@ -594,7 +625,7 @@ class NavigationAdapter:
                 self._explore(search_frontier=operation.kind == 'search_frontier').until(a, stop).run()
             elif operation.kind == 'search':
                 self.pending_stair = None
-                a.search(max_count=5, strategic_owned=True)
+                a.search(max_count=self._stationary_search_count(), strategic_owned=True)
             else:
                 raise ValueError('unknown route operation')
             receipt['status'] = 'returned'

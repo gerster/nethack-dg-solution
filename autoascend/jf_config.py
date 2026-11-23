@@ -1036,6 +1036,7 @@ SOKO_ZOO_PRIZE_REFUGE = False  # favor a safe route to the visible prize square 
 SOKO_DEFENSIVE_DOORS = False  # keep the zoo gate usable and secure a known single-exit refuge
 DECISION1_FOOD_RESERVE = False  # collect one admitted underfoot meal before continuing with an empty pack
 DECISION1_SEARCH_ON_RELOCATION = False  # search once the recovery route reaches its chosen stance
+DECISION1_SINGLE_SEARCH_NEAR_THREAT = False  # return control after one search when injured near a public threat
 DECISION1_DL1_SEARCH_COVERAGE = False  # search less-checked reachable stances on DL1
 DECISION1_EXTERIOR_SEARCH_COVERAGE = False  # prefer unsearched exterior walls before the first pre-Oracle descent
 DECISION1_RECHECK_CORRIDOR_END = False  # finish a bounded search before leaving an observed corridor end
