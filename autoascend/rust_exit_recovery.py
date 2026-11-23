@@ -14,6 +14,9 @@ from .glyph import G, SS, Hunger
 from .level import Level
 
 
+LOCAL_RETURN_STEPS = 12
+
+
 def _eligible_types(level):
     types = []
     if jf_config.RUST_EXIT_RECOVERY and level.dungeon_number != Level.SOKOBAN:
@@ -170,6 +173,23 @@ def plan(a):
     return None
 
 
+def _finish_board_crossing(a, level, goal, return_level):
+    if jf_config.DECISION1_MINES_BOARD_LOCAL_RETURN:
+        # Compare ordinary walking routes after removing the temporary
+        # permission. The native stair check (do.c:1095-1141) still applies.
+        a._rust_exit_permission = None
+        a.last_bfs_step = -1
+        walking = a.walking_bfs()
+        distance = int(walking[goal])
+        if (0 <= distance <= LOCAL_RETURN_STEPS
+                and all(walking[pos] < 0 or distance < walking[pos]
+                        for pos in level.get_stairs(all=True) if pos != goal)):
+            a._mines_board_return = None
+            a.log(f'MINES_BOARD_EXIT released to local routing at {distance} steps from {goal}')
+            return
+    a._mines_board_return = level.key(), goal, return_level, int(a.blstats.time) + 200
+
+
 def execute(a, proposal):
     level = a.current_level()
     if level.key() != proposal['level'] or not healthy(a):
@@ -231,7 +251,7 @@ def execute(a, proposal):
             # Re-admit the tour route after physically leaving its old pocket.
             a._rust_exit_epoch = getattr(a, '_rust_exit_epoch', 0)+1
             if return_level is not None:
-                a._mines_board_return = proposal['level'], goal, return_level, int(a.blstats.time) + 200
+                _finish_board_crossing(a, level, goal, return_level)
         return success
     finally:
         a._rust_exit_permission = None

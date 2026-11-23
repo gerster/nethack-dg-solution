@@ -1065,6 +1065,7 @@ DECISION1_LICHEN_BUFFER = False  # carry one whole early lichen alongside at mos
 DECISION1_RATION_AFTER_SNACK = False  # collect an underfoot ration when the carried reserve is only a snack
 DECISION1_WERE_REFETCH = False  # reclaim the recorded pile underfoot after returning to normal form
 DECISION1_MINES_BOARD_EXIT = False  # cross one necessary squeaky board and return via known main stairs
+DECISION1_MINES_BOARD_LOCAL_RETURN = False  # restore normal choice when the return is already the closest short route
 DECISION1_PIT_EXIT = False  # cross one plain pit when it cuts off every known stair
 DECISION1_WARD_HUNGER_HANDOFF = False  # revisit the first hunger prayer in combat on a verified ward
 DECISION1_FIGHT_FAINT_GUARD = False  # recheck the existing early faint guard as a fight closes
