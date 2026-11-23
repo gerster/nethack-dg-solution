@@ -849,11 +849,11 @@ class PurposeController:
 
         started = a.step_count
         solver.until(a, safety_check).run()
-        holes = getattr(level, 'soko_holes', None)
-        if (jf_config.DECISION1_SOKO_EMPTY_HANDOFF and level.key()[1] > 1 and holes is not None and not holes
+        if (jf_config.DECISION1_SOKO_EMPTY_HANDOFF and level.level_number > 1
                 and a.step_count == started and not (engulfed or hallucinating or damage is not None or weak or threats)):
-            # Let arbitration make one real input before reconsidering the
-            # same solved board. No-input retries also recopy the whole map.
+            # A lower-floor solver that returned without input cannot advance
+            # until something changes. Let another strategy act first, even
+            # if remembered pits disagree with the solver's board assessment.
             self._empty_puzzle_step = started
             self.journal(dict(event='native_solver_yielded_without_input', here=here(a), turn=int(a.blstats.time)))
         if engulfed or damage is not None or weak:
