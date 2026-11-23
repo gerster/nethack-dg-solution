@@ -5747,6 +5747,10 @@ class Agent:
             return wait_counter
         elif best_action[0] == 'wait':
             assert self.inventory.engraving_below_me.lower() == 'elbereth'
+            if jf_config.DECISION1_WARD_LYCAN_CURE:
+                from .ward_recheck import cure_lycanthropy_on_ward
+                if cure_lycanthropy_on_ward(self):
+                    return wait_counter
             if jf_config.DECISION1_CRITICAL_WARD_RECHECK:
                 self.global_logic.dive.ward_recheck.note_combat_wait()
             self.stats_logger.log_event('wait_in_fight')

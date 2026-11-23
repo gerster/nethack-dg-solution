@@ -12,6 +12,32 @@ OBSERVATION_TURNS = 20
 RECHECK_ACTIONS = 4
 
 
+def cure_lycanthropy_on_ward(agent):
+    """Use the usual cure during a verified combat hold, before a form change."""
+    from escalation import has_ranged_attack
+
+    b = agent.blstats
+    dive = agent.global_logic.dive
+    if (b.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+            or b.hunger_state >= Hunger.HUNGRY or b.prop_mask or agent.character.prop.polymorph
+            or not agent.character.is_lycanthrope or agent.last_prayer_turn is not None
+            or b.hitpoints <= 5 or b.hitpoints * 7 <= b.max_hitpoints
+            or agent.in_atom_operation or not at_command_boundary(agent)
+            or agent._hurt_recently(3) or dive.shot_recently()
+            or (agent.inventory.engraving_below_me or '').lower() != 'elbereth'):
+        return False
+    # pray.c:201-208,466-468. Give health and hunger trouble priority.
+    # onscary() only protects this square against monsters it can scare
+    # (monmove.c:164-181), and a human werecreature can fight through it.
+    if any(dive._ignores_elbereth(m[3]) or has_ranged_attack(m[3].mname)
+           for m in dive._near_hostiles(radius=4)):
+        return False
+    if agent.cure_disease().run(return_condition=True):
+        agent.log(f'WARD lycanthropy cure offered at T{b.time} while holding Elbereth')
+        return True
+    return False
+
+
 class WardRecheck:
     def __init__(self, agent):
         self.agent = agent

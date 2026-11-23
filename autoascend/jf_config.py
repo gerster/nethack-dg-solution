@@ -1093,6 +1093,7 @@ DECISION1_MINES_BOARD_EXIT = False  # cross one necessary squeaky board and retu
 DECISION1_MINES_BOARD_LOCAL_RETURN = False  # restore normal choice when the return is already the closest short route
 DECISION1_PIT_EXIT = False  # cross one plain pit when it cuts off every known stair
 DECISION1_WARD_HUNGER_HANDOFF = False  # revisit the first hunger prayer in combat on a verified ward
+DECISION1_WARD_LYCAN_CURE = False  # make a guarded first cure available during a combat ward hold
 DECISION1_FIGHT_FAINT_GUARD = False  # recheck the existing early faint guard as a fight closes
 SOKO_POST_FILL_WARD = False  # verify a ward before engaging multiple melee contacts on a solved lower board
 DECISION1_SOKO_EMPTY_HANDOFF = False  # let navigation act after an empty lower-floor solver handoff
