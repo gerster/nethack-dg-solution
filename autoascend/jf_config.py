@@ -1008,6 +1008,7 @@ TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off
 # feature stack. Default keeps the comparison unchanged; manifest not switched.
 DECISION1_PURPOSE_AGENT = False
 DECISION1_HUNGRY_FLOOR_MEAL = False  # bounded early meal experiment in the purpose controller
+DECISION1_HUNGRY_ADJACENT_MEAL = False  # approach fresh floor meals one legal step away
 DECISION1_FIRST_PROJECTILE = False  # collect a first usable spare projectile underfoot before Sokoban
 DECISION1_DISTANT_NYMPH_EXPLORE = False  # continue a repeated frontier walk past distant, unaligned nymphs
 DECISION1_BOXED_EYE_WARD = False  # try a dust ward when a lone eye seals the passage and ammunition is gone

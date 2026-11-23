@@ -13,6 +13,7 @@ from autoascend.combat.monster_utils import has_active_attack
 from autoascend.command_protocol import at_command_boundary
 from autoascend.door_reach import fed_zoo_ready, zoo_entry_state
 from autoascend.exceptions import AgentPanic
+from autoascend.floor_access import floor_access_blocker
 from autoascend.global_logic import Milestone
 from autoascend.glyph import G, MON, SS, Hunger
 from autoascend.item.item import Item
@@ -292,24 +293,25 @@ class PurposeController:
     @Strategy.wrap
     def _hungry_floor_meal(self):
         a = self.agent
-        if (a.blstats.hunger_state != Hunger.HUNGRY or not self.world.loot.ready()
+        level = a.current_level()
+        adjacent = (jf_config.DECISION1_HUNGRY_ADJACENT_MEAL
+                    and level.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+                    and a.global_logic.milestone <= Milestone.SOLVE_SOKOBAN
+                    and not a.blstats.prop_mask and not floor_access_blocker(a))
+        if ((not adjacent and not jf_config.DECISION1_HUNGRY_FLOOR_MEAL)
+                or a.blstats.hunger_state != Hunger.HUNGRY
+                or not self.world.loot.ready(allow_stationary_passive=adjacent)
                 or self.world.navigation.active_threats() or a.edible_carried_food()):
             yield False
 
         dnum, dlevel, y, x = here(a)
-        ages = a.current_level().corpses_to_eat.get((y, x), {})
+        ages = level.corpses_to_eat.get((y, x), {})
         for item in a.inventory.items_below_me or []:
             if (not item.is_corpse() or item.count != 1 or item.shop_status != Item.NOT_SHOP
-                    or item.status == Item.CURSED or 'partly eaten' in item.text
-                    or item.monster_id in a.RESERVE_CORPSE_IDS):
+                    or item.status == Item.CURSED or 'partly eaten' in item.text):
                 continue
             born = ages.get(item.monster_id)
-            # NetHack 3.6.7 eat.c:1606-1613,1659-1668. A recorded age
-            # below 20 keeps age-based rot below the illness threshold, even with a curse.
-            if born is None or not 0 <= a.blstats.time - born < 20:
-                continue
-            mon = MON.permonst(item.monster_id + nh.GLYPH_MON_OFF)
-            if mon.cnutrit <= a._nutrition_rate() * (3 + (mon.cwt >> 6)):
+            if not self._worth_fresh_meal(item.monster_id, born):
                 continue
             target = ((dnum, dlevel), y, x, item.monster_id, born)
             meal = a.eat_corpses_from_ground(_target=target, walk_only=True)
@@ -317,7 +319,36 @@ class PurposeController:
                 yield True
                 meal.run()
                 return
+        if not adjacent:
+            yield False
+
+        distances = a.walking_bfs()
+        for pos in a.neighbors(y, x, shuffle=False):
+            if (distances[pos] != 1 or level.shop[pos] or level.shop_interior[pos]
+                    or level.objects[pos] in G.TRAPS):
+                continue
+            glyph = int(a.glyphs[pos])
+            if not nh.glyph_is_body(glyph):
+                continue
+            species = glyph - nh.GLYPH_BODY_OFF
+            born = level.corpses_to_eat.get(pos, {}).get(species)
+            if self._worth_fresh_meal(species, born) and a._is_corpse_editable(species, born):
+                yield True
+                self.journal(dict(event='hungry_floor_meal_approach', target=pos, species=species, born=born))
+                # Return to arbitration after the step. The underfoot branch
+                # checks the actual item and current threats before eating.
+                a.go_to(*pos, max_steps=1, replan_on_blocker=True)
+                return
         yield False
+
+    def _worth_fresh_meal(self, species, born):
+        a = self.agent
+        # NetHack 3.6.7 eat.c:1606-1613,1659-1668. Below age 20,
+        # age-based rot stays below the illness threshold, even with a curse.
+        if species in a.RESERVE_CORPSE_IDS or born is None or not 0 <= a.blstats.time - born < 20:
+            return False
+        mon = MON.permonst(species + nh.GLYPH_MON_OFF)
+        return mon.cnutrit > a._nutrition_rate() * (3 + (mon.cwt >> 6))
 
     @staticmethod
     def _fight_handoff_reason(before, after):
@@ -1144,7 +1175,8 @@ class PurposeController:
             ('sokoban_zoo_gate_hold', self._hold_zoo_gate()),
             ('fed_zoo_corridor_contact', self._close_fed_zoo_contact()),
             ('fight', self._fight_with_handoffs(fight)),
-            ('hungry_floor_meal', self._hungry_floor_meal().condition(lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL)),
+            ('hungry_floor_meal', self._hungry_floor_meal().condition(
+                lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL or jf_config.DECISION1_HUNGRY_ADJACENT_MEAL)),
             ('collect_food_reserve', self._collect_food_reserve()),
             ('first_spare_projectile', self.world.loot.first_spare_projectile().condition(
                 lambda: jf_config.DECISION1_FIRST_PROJECTILE)),
