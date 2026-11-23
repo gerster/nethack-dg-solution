@@ -278,6 +278,57 @@ class NavigationAdapter:
             return None
         return dict(operation=stairs[0].id, entrance_level=None, verified_stair=False)
 
+    def _reverse_mines_probe(self, level_key, operations):
+        """Treat the first descent as a reversible probe of the public stair graph."""
+        a = self.agent
+        b = a.blstats
+        mines = (Level.GNOMISH_MINES, 1)
+        at_mines = level_key == mines
+        if (not at_mines and (level_key[0] != Level.DUNGEONS_OF_DOOM or not 3 <= level_key[1] <= 4)):
+            return None
+        if (len(self.traversals) < (1 if at_mines else 2)
+                or b.prop_mask or b.hunger_state > Hunger.NOT_HUNGRY
+                or b.hitpoints * 4 < b.max_hitpoints * 3):
+            return None
+
+        entry = self.traversals[-1 if at_mines else -2]
+        if entry.get('selected_stair_traversal') is not True:
+            return None
+        source = tuple(entry['before']['here'][:2])
+        if (source[0] != Level.DUNGEONS_OF_DOOM or not 3 <= source[1] <= 4
+                or tuple(entry['after']['here'][:2]) != mines
+                or entry['operation']['direction'] != '>' or entry['operation']['destination'] is not None):
+            return None
+
+        # dungeon.def:19 and invent.c:3371-3373. Both stairs look the
+        # same. The completed crossing identifies which one branches off.
+        main = (Level.DUNGEONS_OF_DOOM, source[1] + 1)
+        branch_stair = tuple(entry['before']['here'][2:])
+        other = [pos for pos, link in a.levels[source].get_stairs(down=True).items()
+                 if pos != branch_stair and (link is None or tuple(link[0]) == main)]
+        if len(other) != 1:
+            return None
+
+        landing = entry['after']
+        if at_mines:
+            if ([int(b.y), int(b.x)] != landing['here'][2:]
+                    or b.time - landing['turn'] > 4):
+                return None
+            route = next((op for op in operations.values() if op.kind == 'stair'
+                          and op.direction == '<' and op.destination == source and op.distance == 0), None)
+        else:
+            exit_receipt = self.traversals[-1]
+            exit_from = exit_receipt['before']
+            if (level_key != source or exit_receipt.get('selected_stair_traversal') is not True
+                    or exit_from['here'] != landing['here'] or exit_from['turn'] - landing['turn'] > 4
+                    or exit_receipt['after']['here'] != entry['before']['here']):
+                return None
+            route = next((op for op in operations.values() if op.kind == 'stair' and op.direction == '>'
+                          and op.target == other[0] and op.destination in (None, main)), None)
+        if route is None:
+            return None
+        return dict(operation=route.id, entrance_level=None, verified_stair=False)
+
     def semantic_state(self):
         a = self.agent
         return digest(dict(here=boundary(a)['here'], condition=int(a.blstats.prop_mask),
@@ -395,6 +446,8 @@ class NavigationAdapter:
                 and self._healthy_for_exploration(hunger_limit=Hunger.FAINTING)
                 and a.inventory.carried_nutrition() == 0):
             plan = sokoban_plan(tuple(level_key), entrance_floor, operations, graph, unmapped_upstairs_only=True)
+        if plan is None and safe_to_explore and jf_config.DECISION1_REVERSE_MINES_PROBE:
+            plan = self._reverse_mines_probe(tuple(level_key), operations)
         if plan is None and safe_to_explore:
             plan = self._ready_mines_return(tuple(level_key), operations)
         if plan is None and quiet and (jf_config.DECISION1_NEAR_ORACLE_DESCENT or jf_config.DECISION1_ORACLE_SEARCH_DESCENT):
