@@ -426,7 +426,8 @@ class NavigationAdapter:
             return None
         source = tuple(entry['before']['here'][:2])
         landing = entry['after']
-        if (source[0] != Level.DUNGEONS_OF_DOOM or not 3 <= source[1] <= 4
+        # dungeon.def:19 allows the Mines connector on main DL2 through DL4.
+        if (source[0] != Level.DUNGEONS_OF_DOOM or not 2 <= source[1] <= 4
                 or tuple(landing['here'][:2]) != level_key
                 or entry['operation']['direction'] != '>' or entry['operation']['destination'] is not None
                 or [int(b.y), int(b.x)] != landing['here'][2:] or b.time - landing['turn'] > 4):
