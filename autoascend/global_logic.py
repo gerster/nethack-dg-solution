@@ -4747,12 +4747,32 @@ class GlobalLogic:
         a.log(f'SOKO stance {stance}: walked toward a fresh view from {target}')
         return True
 
+    def _soko_reconcile_final_fill(self, level):
+        a = self.agent
+        pending = getattr(self, '_bh_pending', None)
+        holes = getattr(level, 'soko_holes', ())
+        if (not pending or pending[0] != level.key() or len(holes) != 1
+                or not self._BH_PLUG.search(a.message or '')):
+            return
+        _, (stance_x, stance_y), (boulder_x, boulder_y), *_ = pending
+        if (a.blstats.y, a.blstats.x) != (boulder_y - 1, boulder_x):
+            return
+        hole = 2 * boulder_y - stance_y - 1, 2 * boulder_x - stance_x
+        # hack.c:226-239 and trap.c:5450-5474. A successful push removes the
+        # trap even when the native turn is shared with the previous survey.
+        # Retire only the push destination after the public map shows floor.
+        if hole in holes and level.objects[hole] in G.FLOOR and a.glyphs[hole] in G.FLOOR:
+            holes.remove(hole)
+            a.log(f'SOKO final fill confirmed at {tuple(map(int, hole))}: retired remembered hole')
+
     def _soko_bothack_step(self, *, approach_via=None, blocked_push=None):
         """(ours) JF_SOKO_BOTHACK: one action of BotHack's Sokoban solver. Its solutions are keyed by the number of
         boulders left: a list of straight player walks (src -> dest) that each push one boulder ahead. A walk is
         done when a boulder stands just past its dest, or when both its ends were pushed through, in order, after
         the last hole was plugged. A monster ('I' or seen) just past the boulder: search. True: solved; False:
         acted; True also returns control when preparation is suspended; None: level not recognised."""
+        if jf_config.SOKO_FINAL_FILL_RECEIPT:
+            self._soko_reconcile_final_fill(self.agent.current_level())
         if jf_config.SOKO_OPEN_GATE_PRIZE_ROUTE and not jf_config.SOKO_PRIZE_OWNER:
             from .prize_approach import PrizeApproach
 

@@ -903,6 +903,7 @@ SOKO_OPEN_GATE_PRIZE_ROUTE = False  # Use the bounded prize route after the obse
 SOKO_CLEAR_ZOO_NYMPH = False  # Resolve one repeated, stationary thief contact in the solved gate corridor.
 SOKO_ZOO_CORRIDOR_ALIGN = False  # Experimental one-tile alignment after repeated solved-top threat yields.
 SOKO_PRIZE_HANDOFF = False  # Qualify solved-top scheduler handoff before default enablement.
+SOKO_FINAL_FILL_RECEIPT = False  # reconcile the last remembered hole from a confirmed push and public floor
 SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.
 ELBERETH_LAWFUL_MINIONS = True
 
