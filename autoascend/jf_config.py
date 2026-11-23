@@ -1051,6 +1051,7 @@ DECISION1_EARLY_SHIELD_RECOVERY = False  # recover a known worn shield after a c
 DECISION1_EARLY_NYMPH_SHIELD_RECOVERY = False  # replay-qualified early recovery after a nymph's shield theft
 DECISION1_ARMED_WERE_RETREAT = False  # give reachable stairs priority after an armed human werecreature hits
 DECISION1_WERE_DOORWAY_HOLD = False  # let a visible human werecreature approach an early doorway
+DECISION1_WERE_STAIR_ESCAPE = False  # take a short route away from a lone visible werecreature
 DECISION1_ARMED_STAIR_ESCAPE = False  # take a nearby stair on a close weapon draw or hit
 DECISION1_PROJECTILE_COVER = False  # break a confirmed projectile line and withdraw along recent legal steps
 DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fast melee reach

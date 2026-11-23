@@ -12,7 +12,7 @@ from autoascend import jf_config, utils
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.command_protocol import at_command_boundary
 from autoascend.door_reach import fed_zoo_ready, zoo_entry_state
-from autoascend.exceptions import AgentPanic
+from autoascend.exceptions import AgentPanic, RouteUnavailable
 from autoascend.floor_access import floor_access_blocker
 from autoascend.global_logic import Milestone
 from autoascend.glyph import G, MON, SS, Hunger
@@ -51,6 +51,7 @@ class PurposeController:
         self._fed_zoo_contact_steps = set()
         self._last_zoo_gate_hold = None
         self._held_were_doorways = set()
+        self._were_stair_attempts = set()
         self._zoo_prize_refuge_target = None
         self._zoo_prize_refuge_looked = None
         self._prize_quit_attempted = False
@@ -1024,6 +1025,75 @@ class PurposeController:
         yield False
 
     @Strategy.wrap
+    def _were_stair_escape(self):
+        a = self.agent
+        b = a.blstats
+        level = a.current_level()
+        key = level.key()
+        if (not jf_config.DECISION1_WERE_STAIR_ESCAPE or key[0] != Level.DUNGEONS_OF_DOOM
+                or not 2 <= key[1] <= 4 or key in self._were_stair_attempts
+                or b.prop_mask or b.carrying_capacity or a.character.prop.polymorph
+                or a.character.is_lycanthrope or b.hunger_state >= Hunger.WEAK
+                or a.in_atom_operation or not at_command_boundary(a)):
+            yield False
+
+        def nearby_threats():
+            hero = a.blstats
+            return [(int(y), int(x), mon) for _, y, x, mon, _ in a.get_visible_monsters()
+                    if distance((hero.y, hero.x), (y, x)) <= 3 and has_active_attack(mon)
+                    and not a.monster_tracker.peaceful_monster_mask[y, x]]
+
+        def can_leave(mon):
+            # mhitu.c:1310-1317 explains the bite risk. mondata.c:930-945
+            # allows nearby stalking monsters to follow across a stair.
+            return (mon.mflags2 & MON.M2_WERE and not mon.mflags2 & MON.M2_STALK
+                    and mon.mmove <= NORMAL_SPEED)
+
+        threats = nearby_threats()
+        if len(threats) != 1 or not can_leave(threats[0][2]):
+            yield False
+        y, x, monster = threats[0]
+        origin = int(b.y), int(b.x)
+        separation = distance(origin, (y, x))
+        if separation > 2:
+            yield False
+
+        walking = a.walking_bfs()
+        targets = []
+        for target in level.get_stairs(down=True, up=True):
+            if not 0 <= walking[target] <= 6:
+                continue
+            path = a.path(*origin, *target, walk_only=True)
+            if len(path) == 1 or (distance(path[1], (y, x)) > separation
+                                  and all(level.objects[pos] not in G.TRAPS for pos in path[1:])):
+                targets.append(target)
+        if not targets:
+            yield False
+        target = min(targets, key=lambda pos: (walking[pos], level.objects[pos] in G.STAIR_DOWN, pos))
+        steps = int(walking[target])
+
+        def unsafe():
+            threats = nearby_threats()
+            return (a.current_level() is not level or a.blstats.prop_mask
+                    or a.blstats.hunger_state >= Hunger.WEAK or len(threats) > 1
+                    or any(not can_leave(mon) for _, _, mon in threats))
+
+        yield True
+        self._were_stair_attempts.add(key)
+        self.journal(dict(event='were_stair_escape_started', here=here(a), turn=int(b.time),
+                          hp=int(b.hitpoints), threat=monster.mname, target=list(map(int, target))))
+        try:
+            if steps:
+                a.go_to(*target, max_steps=steps, replan_on_blocker=True, callback=unsafe)
+            if not unsafe() and (a.blstats.y, a.blstats.x) == target:
+                a.move('<' if level.objects[target] in G.STAIR_UP else '>')
+        except RouteUnavailable:
+            return
+        if a.current_level() is not level:
+            self.journal(dict(event='were_stair_escape_crossed', here=here(a), turn=int(a.blstats.time),
+                              hp=int(a.blstats.hitpoints), lycan=a.character.is_lycanthrope))
+
+    @Strategy.wrap
     def _armed_retreat(self):
         a = self.agent
         b, dive = a.blstats, a.global_logic.dive
@@ -1087,6 +1157,7 @@ class PurposeController:
         eye_blocker = a.feye_blocker(allow_boxed_escape=True)
         theft_avoidance = avoid_nymph_contact(a)
         armed_retreat = self._armed_retreat()
+        were_stair_escape = self._were_stair_escape()
         clear_zoo_nymph = self._clear_zoo_nymph()
         hallucination_retreat = self._sokoban_retreat.while_hallucinating()
         cockatrice_ward = self._sokoban_retreat.ward_against_cockatrice()
@@ -1118,6 +1189,7 @@ class PurposeController:
                                        self._native(post_fill_ward, 'post_fill_ward'),
                                        self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(armed_retreat, 'armed_retreat'),
+                                       self._native(were_stair_escape, 'were_stair_escape'),
                                        self._native(hallucination_retreat, 'sokoban_hallucination_retreat'),
                                        self._native(cockatrice_ward, 'sokoban_cockatrice_ward'),
                                        self._native(clear_zoo_nymph, 'clear_zoo_nymph'),
@@ -1157,6 +1229,7 @@ class PurposeController:
             ('sokoban_retreat', retreat),
             ('sokoban_hallucination_retreat', hallucination_retreat),
             ('armed_retreat', armed_retreat),
+            ('were_stair_escape', were_stair_escape),
             ('retreat_and_heal', gl.dive.elbereth_rest().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('retreat_upstairs', gl.dive.retreat_upstairs().condition(lambda: jf_config.SURVIVAL_IN_TOUR)),
             ('sokoban_top_retreat', gl.soko_top_retreat()),
