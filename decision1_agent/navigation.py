@@ -430,13 +430,23 @@ class NavigationAdapter:
                                       + a.current_level().seen.tobytes()).hexdigest()))
 
     def _search_recovery(self, operations, binding, semantic):
+        a = self.agent
         stairs = [op for op in operations.values() if op.kind == 'stair']
         if stairs:
+            if jf_config.DECISION1_FRONTIER_BEFORE_MAIN_RETURN and 'explore_floor' in operations:
+                dungeon, depth = a.current_level().key()
+                oracle = a.global_logic.oracle_level
+                # dungeon.def:22-24 places the entrance one floor below the
+                # Oracle. The known return to the previous DL cannot be it.
+                if (dungeon == Level.DUNGEONS_OF_DOOM and 6 <= depth <= 10
+                        and (oracle is None or depth == oracle[1] + 1)
+                        and all(op.direction == '<' and op.destination == (dungeon, depth - 1) for op in stairs)
+                        and not any(key[0] == Level.SOKOBAN for key in a.levels)):
+                    return 'explore_floor'
             return min(stairs, key=lambda op: (op.direction != '>', op.distance, op.id)).id
         if 'explore_floor' in operations:
             return 'explore_floor'
 
-        a = self.agent
         y, x = int(a.blstats.y), int(a.blstats.x)
         level = a.current_level()
         dis = a.walking_bfs()

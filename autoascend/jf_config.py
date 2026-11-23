@@ -1038,6 +1038,7 @@ SOKO_ZOO_PRIZE_REFUGE = False  # favor a safe route to the visible prize square 
 SOKO_DEFENSIVE_DOORS = False  # keep the zoo gate usable and secure a known single-exit refuge
 DECISION1_FOOD_RESERVE = False  # collect one admitted underfoot meal before continuing with an empty pack
 DECISION1_SEARCH_ON_RELOCATION = False  # search once the recovery route reaches its chosen stance
+DECISION1_FRONTIER_BEFORE_MAIN_RETURN = False  # explore a possible entrance floor before backtracking on search recovery
 DECISION1_SINGLE_SEARCH_NEAR_THREAT = False  # return control after one search when injured near a public threat
 DECISION1_BLIND_HUNGER_RETREAT = False  # use a short known return after a blind attack loses contact while Weak
 DECISION1_BLIND_DOORWAY_RETREAT = False  # back out one known step after a thrown potion blinds the hero in a doorway
