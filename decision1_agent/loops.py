@@ -7,9 +7,16 @@ from nle import nethack as nh
 
 STAIR_COMMANDS = {ord('<'), ord('>')}
 SEARCH = int(nh.Command.SEARCH)
+MOVE_DELTAS = {
+    nh.CompassDirection.N: (-1, 0), nh.CompassDirection.NE: (-1, 1),
+    nh.CompassDirection.E: (0, 1), nh.CompassDirection.SE: (1, 1),
+    nh.CompassDirection.S: (1, 0), nh.CompassDirection.SW: (1, -1),
+    nh.CompassDirection.W: (0, -1), nh.CompassDirection.NW: (-1, -1),
+}
 DIGITS = range(ord('0'), ord('9') + 1)
 STAIR_CROSSINGS = 6
 SEARCH_TURNS = 40
+MOVEMENT_REVERSALS = 6
 
 
 @dataclass(frozen=True)
@@ -54,11 +61,16 @@ class LoopDetector:
         self.start = None
         self.count = 0
         self.reported = False
+        self.last_move = None
+        self.move_start = None
+        self.move_count = 0
+        self.move_reported = False
 
     def action(self, observation, action_index):
         command = int(nh.ACTIONS[action_index])
         prefix, self.count_prefix = self.count_prefix, None
-        if command not in STAIR_COMMANDS and command != SEARCH and command not in DIGITS:
+        if (command not in STAIR_COMMANDS and command not in MOVE_DELTAS
+                and command != SEARCH and command not in DIGITS):
             return
         request = public_request(observation)
         if request is None:
@@ -74,8 +86,37 @@ class LoopDetector:
         if command in DIGITS:
             self.count_prefix = self.frame, boundary
             return
-        glyphs = observation['glyphs'].tobytes() if command == SEARCH else None
+        glyphs = observation['glyphs'].tobytes() if command == SEARCH or command in MOVE_DELTAS else None
         self.pending = (command, boundary, public_progress(observation), glyphs)
+
+    def _observe_move(self, command, before, after, progress, glyphs, observation, request):
+        # NetHack 3.6.7 hack.c:877-883 and 886-891 can refuse a movement
+        # command. Count only the commanded displacement, confirmed by NLE.
+        dy, dx = MOVE_DELTAS[command]
+        dungeon, depth, y, x = before.here
+        if after.here != (dungeon, depth, y + dy, x + dx) or after.turn <= before.turn:
+            self.last_move = None
+            return None
+        arrived = observation['glyphs'].tobytes()
+        previous = self.last_move
+        self.last_move = (before, after, progress, glyphs, arrived)
+        # Searches and other commands may pass time between consecutive
+        # moves. Compare progress and the view at each end independently.
+        if (previous is not None and before.here == previous[1].here and after.here == previous[0].here
+                and before.turn - previous[1].turn < SEARCH_TURNS
+                and previous[2:] == (progress, arrived, glyphs)):
+            self.move_count += 1
+        else:
+            self.move_start, self.move_count, self.move_reported = before, 1, False
+        elapsed = after.turn - self.move_start.turn
+        if self.move_reported or self.move_count < MOVEMENT_REVERSALS or elapsed < SEARCH_TURNS:
+            return None
+        self.move_reported = True
+        return dict(event='navigation_loop_detected', kind='movement_reversal',
+                    start=self.move_start.public(), detected=after.public(),
+                    repeated_commands=self.move_count, elapsed_turns=elapsed,
+                    connector=[list(before.here), list(after.here)],
+                    native_session=request['session'], native_sequence=request['sequence'])
 
     def observe(self, observation):
         """Return one diagnostic per episode, before the next command is chosen."""
@@ -90,7 +131,10 @@ class LoopDetector:
         after = Boundary.capture(observation, self.frame)
         if public_progress(observation) != progress:
             self.last = None
+            self.last_move = None
             return None
+        if command in MOVE_DELTAS:
+            return self._observe_move(command, before, after, progress, glyphs, observation, request)
         if command in STAIR_COMMANDS and before.here[:2] != after.here[:2]:
             kind = 'stair_reversal'
         elif (command == SEARCH and before.here == after.here and after.turn > before.turn
