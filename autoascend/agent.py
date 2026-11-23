@@ -827,7 +827,7 @@ class Agent:
         self._observation = observation
         from .item_id_hero_context import observe as observe_attributes
         observe_attributes(self, observation)
-        if jf_config.ESCAPE_ZAPPERS:
+        if jf_config.ESCAPE_ZAPPERS or jf_config.DECISION1_RAY_REPLY_BEFORE_PRAYER:
             from .ranged_knowledge import observe as observe_zaps
             observe_zaps(self, observation)
         projectile_cover = getattr(self, '_projectile_cover', None)
@@ -6369,7 +6369,16 @@ class Agent:
                 or (not self.prayer_failed and self.blstats.hunger_state >= Hunger.WEAK and
                     self.is_safe_to_pray(self._hunger_prayer_gap()) and not self._eat_before_praying())
         ):
+            ray_reply = None
+            if jf_config.DECISION1_RAY_REPLY_BEFORE_PRAYER and low_hp and self.blstats.hunger_state < Hunger.WEAK:
+                from .ranged_knowledge import ready_reply_to_ray
+                ray_reply = ready_reply_to_ray(self)
             yield True
+            if ray_reply is not None:
+                self._incoming_elemental_ray = None
+                self.log('ZAPPER replying to a damaging ray before an uncertain HP prayer')
+                if self.fire(*ray_reply):
+                    return
             self.pray()
             return
 
