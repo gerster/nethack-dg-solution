@@ -12,6 +12,7 @@ from autoascend import jf_config, utils
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.command_protocol import at_command_boundary
 from autoascend.door_reach import fed_zoo_ready, zoo_entry_state
+from autoascend.dive_logic import RETREAT_MAX_DISTANCE
 from autoascend.exceptions import AgentPanic, RouteUnavailable
 from autoascend.floor_access import floor_access_blocker
 from autoascend.global_logic import Milestone
@@ -23,7 +24,7 @@ from autoascend.strategy import Strategy
 from escalation import has_ranged_attack
 from .decisions import DecisionOwner
 from .door_refuge import DoorRefuge
-from .loot import digest, here, public_binding
+from .loot import boundary, digest, here, public_binding
 from .projectile_cover import ProjectileCover
 from .purpose import Phase, Purpose
 from .sokoban_retreat import BlockedPushRefuge, NORMAL_SPEED, SokobanRetreat, melee_reach
@@ -51,6 +52,7 @@ class PurposeController:
         self._fed_zoo_contact_steps = set()
         self._last_zoo_gate_hold = None
         self._held_were_doorways = set()
+        self._blind_hunger_retreat_attempt = None
         self._were_stair_attempts = set()
         self._zoo_prize_refuge_target = None
         self._zoo_prize_refuge_looked = None
@@ -275,6 +277,54 @@ class PurposeController:
         self.owner.book.suspend_for_native_emergency(name)
         self.journal(dict(event='native_preemption', skill=name, purpose=self.owner.book.public()))
         skill.run()
+
+    @Strategy.wrap
+    def _blind_hunger_retreat(self):
+        a = self.agent
+        b = a.blstats
+        level = a.current_level()
+        # hack.c:1688-1712 reports a forced attack on an empty square.
+        # A hero on the verge of fainting (eat.c:2977-2993) can use a
+        # remembered escape before waiting for the attacker to return.
+        if (not jf_config.DECISION1_BLIND_HUNGER_RETREAT or level.dungeon_number != Level.DUNGEONS_OF_DOOM
+                or b.prop_mask != nh.BL_MASK_BLIND or b.hunger_state != Hunger.WEAK
+                or 'You attack thin air.' not in (a.message or '') or not a._hurt_recently(3)
+                or a.edible_carried_food() or a.is_safe_to_pray(a._hunger_prayer_gap())
+                or a.in_atom_operation or not at_command_boundary(a) or a.in_pit() or floor_access_blocker(a)):
+            yield False
+            return
+        start = boundary(a)
+        attempt = level.key(), b.time, (b.y, b.x)
+        if self._blind_hunger_retreat_attempt == attempt:
+            yield False
+            return
+        stairs = sorted(self.world.navigation.physical.proposals(walk_only=True), key=lambda s: s['distance'])
+        target = next((tuple(stair['target']) for stair in stairs
+                       if stair['direction'] == '<' and stair['known_destination'] == [Level.DUNGEONS_OF_DOOM, level.level_number - 1]
+                       and stair['distance'] <= RETREAT_MAX_DISTANCE
+                       and all(level.seen[p] for p in a.path(b.y, b.x, *stair['target'], walk_only=True))), None)
+        if target is None:
+            yield False
+            return
+        yield True
+        self._blind_hunger_retreat_attempt = attempt
+
+        def interrupted():
+            current = a.blstats
+            return (a.current_level().key() != level.key() or current.hitpoints < b.hitpoints
+                    or current.prop_mask != nh.BL_MASK_BLIND or current.hunger_state != Hunger.WEAK)
+
+        try:
+            a.go_to(*target, max_steps=RETREAT_MAX_DISTANCE, replan_on_blocker=True, callback=interrupted)
+            # do.c:1095-1142. Verify the stair and use the ordinary native climb.
+            if (not interrupted() and (a.blstats.y, a.blstats.x) == target
+                    and level.objects[target] in G.STAIR_UP):
+                a.move('<', allow_stair_refusal=True)
+        except RouteUnavailable:
+            pass
+        finally:
+            self.journal(dict(event='blind_hunger_retreat', before=start, after=boundary(a),
+                              target=target, arrival_hp=int(a.blstats.hitpoints)))
 
     @Strategy.wrap
     def _collect_food_reserve(self):
@@ -1272,6 +1322,7 @@ class PurposeController:
             ('gas_escape', a.gas_escape()),
             ('blindfold_recovery', a.unstick_blindfold()),
             ('cure_disease', a.cure_disease()),
+            ('blind_hunger_retreat', self._blind_hunger_retreat()),
             # Recheck damage and emergency resources after each status wait.
             ('unexpected_status', gl.wait_out_unexpected_state_strategy(once=True)),
             ('sokoban_food', gl.soko_food().condition(lambda: jf_config.SOKO_GATHER
