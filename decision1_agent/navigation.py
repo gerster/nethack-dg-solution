@@ -26,6 +26,7 @@ SEARCH_RECOVERY_REQUESTS = 40
 SEARCH_THREAT_RADIUS = 6
 ENTRANCE_PROBE_DISTANCE = 8
 STAIR_BLOCKER_MEMORY_TURNS = 12
+MINES_ROUND_TRIP_BACKOFF = 40
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,30 @@ def repeated_return(operations, traversals, current, *, safe_frontier=False):
                 and any(other.id != operation.id and other.kind in alternatives
                         for other in operations.values())):
             return operation.id
+    return None
+
+
+def recent_mines_round_trip(operations, traversals, current):
+    """Give a safe main-floor frontier time to run after an immediate round trip."""
+    mines = Level.GNOMISH_MINES, 1
+    dungeon, depth = current['here'][:2]
+    # dungeon.def:19 places the Mines connector on main DL2–4.
+    if dungeon != Level.DUNGEONS_OF_DOOM or not 2 <= depth <= 4 or 'search_frontier' not in operations:
+        return None
+    for outbound, inbound in reversed(list(zip(traversals, traversals[1:]))):
+        if not all(receipt.get('selected_stair_traversal') is True for receipt in (outbound, inbound)):
+            continue
+        origin, branch, landing = outbound['before'], inbound['before'], inbound['after']
+        # do.c:940–946,1095–1141. Use the verified landing and return,
+        # plus the command boundary of the immediate reversal.
+        if (origin['here'] != landing['here'] or landing['here'][:2] != current['here'][:2]
+                or outbound['after']['here'] != branch['here']
+                or outbound['after']['turn'] != branch['turn']
+                or tuple(branch['here'][:2]) != mines
+                or not 1 <= current['turn'] - landing['turn'] <= MINES_ROUND_TRIP_BACKOFF):
+            continue
+        return next((op.id for op in operations.values() if op.direction == '>'
+                     and op.destination == mines and op.target == tuple(landing['here'][-2:])), None)
     return None
 
 
@@ -523,7 +548,12 @@ class NavigationAdapter:
         quiet = not self.active_threats()
         if quiet:
             safe_to_explore = self._healthy_for_exploration()
-            deferred = repeated_return(operations, self.traversals, boundary(a), safe_frontier=safe_to_explore)
+            current = boundary(a)
+            deferred = repeated_return(operations, self.traversals, current, safe_frontier=safe_to_explore)
+            if deferred is None and safe_to_explore and jf_config.DECISION1_MINES_ROUND_TRIP_BACKOFF:
+                deferred = recent_mines_round_trip(operations, self.traversals, current)
+                if deferred is not None:
+                    self.journal(dict(event='recent_mines_return_deferred', before=current, stair=deferred))
             if deferred is None and safe_to_explore:
                 deferred = self._escape_return_to_defer(operations, tuple(level_key))
             if deferred is None and safe_to_explore:

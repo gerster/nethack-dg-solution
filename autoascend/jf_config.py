@@ -1059,6 +1059,7 @@ DECISION1_FINISH_SELECTED_MAIN_UPSTAIRS = False  # finish a safe short approach 
 DECISION1_READY_MINES_RETURN = False  # favor the main route after early Mines training with no food in reserve
 DECISION1_REVERSE_MINES_PROBE = False  # back out of a newly verified branch when another downstairs is known
 DECISION1_HUNGRY_MINES_RETURN = False  # take and retain the known calm return to the main route while Hungry
+DECISION1_MINES_ROUND_TRIP_BACKOFF = False  # keep a safe frontier open after an immediate Mines round trip
 SOKO_KEEP_NYMPH_RETREAT = False  # take one more separating or sideways step after the thief leaves view
 SOKO_RECOVER_STOLEN_SHIELD = False  # reclaim a worn shield at the confirmed kill square of its thief
 SOKO_RECOVER_MONKEY_SHIELD = False  # bind the direct worn-shield theft receipt from a monkey
