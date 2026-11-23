@@ -9,7 +9,7 @@ import hashlib
 
 from nle import nethack as nh
 
-from autoascend import jf_config
+from autoascend import jf_config, utils
 from autoascend.calm_navigation import CalmNavigation
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.dive_logic import ARRIVAL_RETREAT_REST
@@ -23,6 +23,7 @@ from .loot import boundary, digest, public_binding
 FRONTIER_SEARCH_PRIORITY = -450
 SEARCH_RECOVERY_REQUESTS = 40
 ENTRANCE_PROBE_DISTANCE = 8
+STAIR_BLOCKER_MEMORY_TURNS = 12
 
 
 @dataclass(frozen=True)
@@ -166,6 +167,54 @@ class NavigationAdapter:
         self.exploring = False
         self.owns_route_transaction = False
         self.escape_return = None
+        self.shop_stair_blocker = None
+
+    def _remember_shop_stair_blocker(self, operation, path):
+        a = self.agent
+        if a.walking_bfs()[operation.target] >= 0:
+            return
+        # A shopkeeper may stand just inside the entrance (shk.c:3899-3919).
+        # Bind the observed occupant to the now unreachable selected route.
+        blockers = [pos for pos in path[2:] if a.glyphs[pos] in G.SHOPKEEPER
+                    and a.monster_tracker.peaceful_monster_mask[pos]]
+        if len(blockers) == 1:
+            pos = tuple(map(int, blockers[0]))
+            level = a.current_level()
+            # Reuse the detour at the planning boundary once per observed
+            # choke point. A later return gets to reassess the actual shop.
+            attempted = level.__dict__.setdefault('_shop_stair_detours_attempted', set())
+            if pos in attempted:
+                return
+            attempted.add(pos)
+            self.shop_stair_blocker = level.key(), pos, int(a.blstats.time)
+            self.journal(dict(event='shop_stair_blocker_observed', stair=operation.id,
+                              blocker=list(pos), boundary=boundary(a)))
+
+    def _defer_occluded_shop_routes(self, stairs):
+        if self.shop_stair_blocker is None:
+            return stairs
+        a = self.agent
+        floor, pos, seen = self.shop_stair_blocker
+        b = a.blstats
+        if (floor != a.current_level().key() or b.time - seen >= STAIR_BLOCKER_MEMORY_TURNS
+                or any(a.glyphs[p] in G.SHOPKEEPER for p in a.neighbors(*pos, shuffle=False))):
+            self.shop_stair_blocker = None
+            return stairs
+        if (b.prop_mask or a.monster_tracker.monster_mask[pos] or not self._healthy_for_exploration()
+                or self.active_threats()):
+            return stairs
+
+        # Losing sight leaves the tile uncertain (vision.c:2783-2804).
+        # Test reachability with the remembered square blocked. Execution
+        # still uses the ordinary physical graph and its native checks.
+        _, (corners, diagonal, squeeze) = a._walking_graph()
+        walkable = a._bfs_walkable & ~a.monster_tracker.monster_mask
+        diagonal = diagonal.copy()
+        walkable[pos] = diagonal[pos] = False
+        distances = utils.bfs(int(b.y), int(b.x), walkable=walkable,
+                              walkable_diagonally=diagonal, can_squeeze=squeeze, corner_clear=corners)
+        detours = [stair for stair in stairs if stair['direction'] != '>' or distances[tuple(stair['target'])] >= 0]
+        return detours if any(stair['direction'] == '>' for stair in detours) else stairs
 
     def remember_escape(self, departed):
         a = self.agent
@@ -383,6 +432,8 @@ class NavigationAdapter:
         self.last_observed_level = level_key
         binding = public_binding(a)
         stairs = self.physical.proposals(walk_only=True)
+        if jf_config.DECISION1_REMEMBER_STAIR_BLOCKER:
+            stairs = self._defer_occluded_shop_routes(stairs)
         operations = {}
         if self.ready() and a.current_level().dungeon_number != Level.SOKOBAN:
             for stair in stairs:
@@ -505,11 +556,14 @@ class NavigationAdapter:
                 self.pending_stair = dict(origin=before['here'][:2], target=list(operation.target),
                                           direction=operation.direction)
                 if tuple(before['here'][-2:]) != operation.target:
-                    expected_step = a.path(*before['here'][-2:], *operation.target, walk_only=True)[1]
+                    path = a.path(*before['here'][-2:], *operation.target, walk_only=True)
+                    expected_step = path[1]
                     a.go_to(*operation.target, max_steps=1, replan_on_blocker=True)
                     after = boundary(a)
                     receipt['traversed'] = False if after['here'][:2] == before['here'][:2] else None
                     receipt['advanced'] = (after['here'] == before['here'][:2] + list(expected_step))
+                    if jf_config.DECISION1_REMEMBER_STAIR_BLOCKER and receipt['advanced']:
+                        self._remember_shop_stair_blocker(operation, path)
                 else:
                     a.move(operation.direction, allow_stair_refusal=True,
                            on_stair_crossing=lambda: receipt.update(traversed=True))
