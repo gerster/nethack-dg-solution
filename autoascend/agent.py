@@ -5641,6 +5641,11 @@ class Agent:
                 self.log(f'{label}: zap failed: {e}')
 
     def _fight2_perform_action(self, best_action, wait_counter):
+        if (jf_config.DECISION1_FAST_CONTACT_WARD
+                and combat.fight_heur.should_ward_at_fast_contact(self, best_action)):
+            self.log(f'COMBAT first-contact ward at T{self.blstats.time}')
+            self.engrave('Elbereth', retry=False)
+            return 0
         if best_action[0] == 'move':
             _, dy, dx = best_action
             if jf_config.DECISION1_LEPRECHAUN_DISENGAGE and jf_config.DECISION1_PURPOSE_AGENT:

@@ -573,6 +573,44 @@ def should_ward_before_poison_melee(agent, target):
             and not any(distance <= 6 and has_ranged_attack(mon.mname) for distance, mon in threats))
 
 
+def should_ward_at_fast_contact(agent, action):
+    """Prepare a ward before the first melee swing when a fast threat closes."""
+    from ..command_protocol import at_command_boundary
+    from ..dive_logic import ELBERETH_REST_BELOW
+    from escalation import has_ranged_attack
+
+    previous = getattr(agent, '_fast_contact_move', None)
+    agent._fast_contact_move = None
+    bl = agent.blstats
+    level = agent.current_level().key()
+    dive = agent.global_logic.dive
+    if (action[0] not in ('move', 'melee') or level[0] not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+            or bl.hitpoints >= ELBERETH_REST_BELOW * bl.max_hitpoints or bl.hunger_state >= Hunger.WEAK
+            or bl.prop_mask or agent.in_atom_operation or not at_command_boundary(agent) or dive.shot_recently()):
+        return False
+    enemies = dive._near_hostiles(radius=4)
+    if len(enemies) != 1:
+        return False
+    enemy, = enemies
+    _, y, x, mon, _ = enemy
+    if (not has_active_attack(mon) or not is_monster_faster(agent, enemy)
+            or has_ranged_attack(mon.mname) or dive._ignores_elbereth(mon)):
+        return False
+    distance = max(abs(y - bl.y), abs(x - bl.x))
+    target = (bl.y + action[1], bl.x + action[2])
+    # mon.c:639–672: a fast monster can close and still have an attack.
+    # Remember the selected step only until the next combat action.
+    if action[0] == 'move' and distance > 1:
+        agent._fast_contact_move = (level, bl.time, target, bl.hitpoints, mon.mname)
+        return False
+    if action[0] != 'melee' or distance != 1 or target != (y, x) or previous is None:
+        return False
+    prior_level, turn, landing, hp, species = previous
+    return (level == prior_level and bl.time == turn + 1 and (bl.y, bl.x) == landing
+            and hp <= bl.hitpoints and species == mon.mname and agent.inventory.engraving_below_me == ''
+            and not agent.elbereth_blocked() and agent.can_engrave())
+
+
 def elbereth_action(agent, monsters):
     if agent.avoids_elbereth_writing():
         return []
