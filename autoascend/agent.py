@@ -5652,6 +5652,13 @@ class Agent:
             self.log(f'COMBAT first-contact ward at T{self.blstats.time}')
             self.engrave('Elbereth', retry=False)
             return 0
+        if jf_config.DECISION1_KEEP_COMBAT_WITHDRAWAL:
+            from .combat.disengage import continue_combat_withdrawal
+            step = continue_combat_withdrawal(self, best_action)
+            if step is not None:
+                self.log(f'COMBAT continued withdrawal at T{self.blstats.time} to {tuple(map(int, step))}')
+                self.move(*step)
+                return 0
         if best_action[0] == 'move':
             _, dy, dx = best_action
             if jf_config.DECISION1_LEPRECHAUN_DISENGAGE and jf_config.DECISION1_PURPOSE_AGENT:

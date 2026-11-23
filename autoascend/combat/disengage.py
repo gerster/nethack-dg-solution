@@ -1,14 +1,78 @@
-"""Bounded movement away from a repeated, goldless leprechaun encounter."""
+"""Bounded combat withdrawals based on observed movement and routes."""
 
 from ..command_protocol import at_command_boundary
 from ..exceptions import RouteUnavailable
+from ..floor_access import floor_access_blocker
 from ..glyph import G, Hunger
 from ..level import Level
-from .monster_utils import has_active_attack
+from .monster_utils import has_active_attack, is_monster_faster
 
 
 def separation(first, second):
     return max(abs(first[0] - second[0]), abs(first[1] - second[1]))
+
+
+def continue_combat_withdrawal(agent, action):
+    """Return one legal step along an already observed upstairs route."""
+    from escalation import has_ranged_attack
+
+    previous = getattr(agent, '_combat_withdrawal_move', None)
+    agent._combat_withdrawal_move = None
+    bl = agent.blstats
+    level = agent.current_level()
+    here = bl.y, bl.x
+    if (action[0] not in ('move', 'melee')
+            or level.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+            or bl.hitpoints * 2 > bl.max_hitpoints or bl.hunger_state >= Hunger.WEAK
+            or bl.prop_mask or bl.carrying_capacity or agent.character.prop.polymorph
+            or agent.in_atom_operation or not at_command_boundary(agent) or floor_access_blocker(agent)
+            or agent.global_logic.dive.shot_recently()
+            or (agent.inventory.engraving_below_me or '').lower() == 'elbereth'):
+        return None
+
+    enemies = [m for m in agent.get_visible_monsters()
+               if has_active_attack(m[3]) and separation(here, (m[1], m[2])) <= 4]
+    if len(enemies) != 1:
+        return None
+    threat, = enemies
+    _, y, x, mon, _ = threat
+    enemy = y, x
+    if not is_monster_faster(agent, threat) or has_ranged_attack(mon.mname):
+        return None
+    target = bl.y + action[1], bl.x + action[2]
+    walking = agent.walking_bfs()
+    gap = separation(here, enemy)
+
+    def known_edge(point):
+        return (walking[point] == 1 and level.was_on[point] and level.objects[point] not in G.TRAPS
+                and not level.shop[point] and not level.shop_interior[point]
+                and not agent.monster_tracker.monster_mask[point])
+
+    # mon.c:639–672 lets a fast monster close the gap in one hero turn.
+    # Bind the observed retreat to its next action and known landing.
+    if action[0] == 'move':
+        if gap > 1 and separation(target, enemy) > gap and known_edge(target):
+            agent._combat_withdrawal_move = level.key(), bl.time, here, target, bl.hitpoints, mon.mname
+        return None
+    if previous is None or gap != 1 or target != enemy:
+        return None
+    prior_level, turn, origin, landing, hp, species = previous
+    if (prior_level, turn + 1, landing, hp, species) != (level.key(), bl.time, here, bl.hitpoints, mon.mname):
+        return None
+
+    forward = [p for p in agent.neighbors(*here, shuffle=False)
+               if p != origin and known_edge(p) and separation(p, enemy) > gap]
+    if len(forward) != 1:
+        return None
+    stairs = [p for p, visited_link in level.get_stairs(up=True).items()
+              if visited_link is not None and walking[p] > 0]
+    if not stairs:
+        return None
+    upstairs = min(stairs, key=lambda p: (walking[p], p))
+    step, = forward
+    if agent.path(*here, *upstairs, walk_only=True)[1] == step:
+        return step
+    return None
 
 
 def disengage_leprechaun(agent, dy, dx):
