@@ -4,13 +4,16 @@ NetHack3.6.7 trap.c:1118-1173: gear can rust; iron golem/gremlin
 forms have extra effects. trap.c:1054-1069: a squeaky board wakes nearby
 monsters. The Mines use that crossing only to recover a known main-dungeon exit.
 trap.c:1178-1244,3093-3121 governs falling into and climbing out of a pit.
+trap.c:1107-1116,4485-4495: sleeping gas can interrupt movement for up to
+25 turns, and the ordinary untrap command cannot disable it.
 """
 import json
 import numpy as np
 from nle import nethack as nh
 from . import jf_config, utils
+from .combat.monster_utils import has_active_attack
 from .command_protocol import at_command_boundary
-from .glyph import G, SS, Hunger
+from .glyph import G, SS, Hunger, MON
 from .level import Level
 
 
@@ -25,6 +28,8 @@ def _eligible_types(level):
         types.append(SS.S_squeaky_board)
     if jf_config.DECISION1_PIT_EXIT and level.dungeon_number == Level.DUNGEONS_OF_DOOM:
         types.append(SS.S_pit)
+    if jf_config.DECISION1_SLEEP_TRAP_EXIT and level.dungeon_number == Level.DUNGEONS_OF_DOOM:
+        types.append(SS.S_sleeping_gas_trap)
     return types
 
 
@@ -67,8 +72,27 @@ def public_trap_cut(a, level, stairs):
     return bool(stairs) and not any(dis[p]>=0 for p in stairs)
 
 
+def _safe_sleep_crossing(a, cell):
+    b = a.blstats
+    if b.hunger_state >= Hunger.WEAK or b.prop_mask or a.in_atom_operation or not at_command_boundary(a):
+        return False
+    y, x = cell
+    nearby = np.s_[max(0, y - 5):y + 6, max(0, x - 5):x + 6]
+    visible = a.glyphs[nearby]
+    hostile = a.monster_tracker.monster_mask[nearby] & ~a.monster_tracker.peaceful_monster_mask[nearby]
+    return not any(not MON.is_monster(glyph) or has_active_attack(MON.permonst(glyph))
+                   for glyph in visible[hostile])
+
+
+def _main_downstairs(level):
+    next_level = Level.DUNGEONS_OF_DOOM, level.level_number + 1
+    return [tuple(map(int, p)) for p, link in level.get_stairs(down=True).items()
+            if link is None or link[0] == next_level]
+
+
 def plan(a):
-    if not (jf_config.RUST_EXIT_RECOVERY or jf_config.DECISION1_MINES_BOARD_EXIT or jf_config.DECISION1_PIT_EXIT):
+    if not (jf_config.RUST_EXIT_RECOVERY or jf_config.DECISION1_MINES_BOARD_EXIT
+            or jf_config.DECISION1_PIT_EXIT or jf_config.DECISION1_SLEEP_TRAP_EXIT):
         return None
     level = a.current_level()
     types = _eligible_types(level)
@@ -114,17 +138,25 @@ def plan(a):
         return None
     tries = a.__dict__.setdefault('_rust_exit_tries', {})
     for cell in sorted(candidates):
-        if tries.get((level.key(), cell), 0) >= 3:
+        trap_type = level.objects[cell]
+        sleep = trap_type == SS.S_sleeping_gas_trap
+        if tries.get((level.key(), cell), 0) >= (1 if sleep else 3):
             continue
-        pit = level.objects[cell] == SS.S_pit
+        pit = trap_type == SS.S_pit
         if pit and (not structural_cut or not at_command_boundary(a) or a.blstats.hunger_state >= Hunger.WEAK):
             continue
+        if sleep and (not structural_cut or not _safe_sleep_crossing(a, cell)):
+            continue
+        goals = stairs
+        if trap_type == SS.S_squeaky_board:
+            goals = main_returns
+        elif sleep:
+            goals = _main_downstairs(level)
         a._rust_exit_permission = level.key(), cell
         a.last_bfs_step = -1
         try:
             opened = a.bfs()
-            is_board = level.objects[cell] == SS.S_squeaky_board
-            exits = [p for p in (main_returns if is_board else stairs) if opened[p] >= 0]
+            exits = [p for p in goals if opened[p] >= 0]
             if not exits:
                 continue
             goal = min(exits, key=lambda p: opened[p])
@@ -138,6 +170,8 @@ def plan(a):
             # Stop immediately beyond the selected trap, not at distant stairs.
             route = path[:path.index(cell)+2]
             if level.objects[route[-1]] in G.TRAPS:
+                continue
+            if sleep and (len(route) - 1 > 12 or not level.was_on[route[-1]]):
                 continue
             phase = 'cross'
             if len(route)-1 > 12:
@@ -162,9 +196,11 @@ def plan(a):
                 phase = 'approach'
             proposal = dict(level=tuple(map(int,level.key())), component=component, trap=cell,
                             destination=route[-1], path=tuple(route), known_exit=goal,
-                            phase=phase, return_level=main_returns[goal] if is_board else None)
+                            phase=phase, return_level=main_returns[goal] if trap_type == SS.S_squeaky_board else None)
             if pit:
                 proposal['plain_pit'] = True
+            if sleep:
+                proposal['sleeping_gas'] = True
             return proposal
         finally:
             a._rust_exit_permission = None
@@ -198,10 +234,16 @@ def execute(a, proposal):
     trap, goal = proposal['trap'], proposal['known_exit']
     return_level = proposal.get('return_level')
     pit = proposal.get('plain_pit', False)
+    sleep = proposal.get('sleeping_gas', False)
     expected_trap = SS.S_squeaky_board if return_level is not None else SS.S_rust_trap
     if pit:
         expected_trap = SS.S_pit
         if (not at_command_boundary(a) or a.blstats.hunger_state >= Hunger.WEAK
+                or not public_trap_cut(a, level, level.get_stairs(all=True))):
+            return False
+    if sleep:
+        expected_trap = SS.S_sleeping_gas_trap
+        if (goal not in _main_downstairs(level) or not _safe_sleep_crossing(a, trap)
                 or not public_trap_cut(a, level, level.get_stairs(all=True))):
             return False
     if current != proposal['component'] or level.objects[trap] != expected_trap:
@@ -211,7 +253,7 @@ def execute(a, proposal):
         return False
     tries = a.__dict__.setdefault('_rust_exit_tries', {})
     key = level.key(), proposal['trap']
-    if tries.get(key, 0) >= 3:
+    if tries.get(key, 0) >= (1 if sleep else 3):
         return False
     tries[key] = tries.get(key, 0)+1
     before_hp = int(a.blstats.hitpoints)
@@ -219,6 +261,8 @@ def execute(a, proposal):
     success = False
     approach = proposal.get('phase') == 'approach'
     label = 'MINES_BOARD_EXIT' if return_level is not None else 'PIT_EXIT' if pit else 'RUST_EXIT'
+    if sleep:
+        label = 'SLEEP_TRAP_EXIT'
     a.log(f'{label} plan '+json.dumps(proposal))
     a._rust_exit_permission = None if approach else key
     a.last_bfs_step = -1
@@ -227,6 +271,8 @@ def execute(a, proposal):
             if a.current_level().key() != proposal['level'] or not healthy(a):
                 break
             if (return_level is not None or pit) and a.blstats.hunger_state >= Hunger.WEAK:
+                break
+            if sleep and not _safe_sleep_crossing(a, trap):
                 break
             pos = int(a.blstats.y), int(a.blstats.x)
             if approach and pos == proposal['destination']:
