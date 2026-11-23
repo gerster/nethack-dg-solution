@@ -4994,6 +4994,27 @@ class Agent:
         self.inventory.arrange_items().run()
         self.inventory.unreachable_items_until[self.inventory._here()] = self.blstats.time + 5000
 
+    def _leave_boxed_eye_ward(self, origin, hp, exit_tile):
+        from .command_protocol import at_command_boundary
+
+        # NetHack 3.6.7 monst.c:308–311 and monmove.c:341–346.
+        # A slow eye needs a turn of its own to flee. Keep the verified ward
+        # until its square is walkable. Throwing can erase it (dothrow.c:86).
+        for waits_remaining in range(12, -1, -1):
+            bl = self.blstats
+            if ((*self.current_level().key(), bl.y, bl.x) != origin
+                    or bl.prop_mask or bl.hitpoints < hp or bl.hunger_state >= Hunger.WEAK
+                    or not at_command_boundary(self)
+                    or (self.inventory.engraving_below_me or '').lower() != 'elbereth'
+                    or any(not self._is_floating_eye_at(y, x)
+                           for _, y, x, _, _ in self.get_visible_monsters())):
+                return
+            if self.walking_bfs()[exit_tile] == 1:
+                self.move(*exit_tile)
+                return
+            if waits_remaining:
+                self.step(nh.MiscDirection.WAIT)
+
     @utils.debug_log('feye_blocker')
     @Strategy.wrap
     def feye_blocker(self, *, allow_boxed_escape=False):
@@ -5034,6 +5055,7 @@ class Agent:
                     self._boxed_eye_ward_at = here
                     self.log(f'FEYE boxed with no spare shot at {(bl.y, bl.x)}: trying Elbereth')
                     self.engrave('Elbereth')
+                    self._leave_boxed_eye_ward(here, bl.hitpoints, (y, x))
                     return
         early_boxed = not forced and bl.time - st[1] < 300
         if bl.hitpoints < bl.max_hitpoints / 2 or (early_boxed and (
