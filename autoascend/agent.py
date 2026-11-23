@@ -5537,6 +5537,10 @@ class Agent:
     def _fight2_perform_action(self, best_action, wait_counter):
         if best_action[0] == 'move':
             _, dy, dx = best_action
+            if jf_config.DECISION1_LEPRECHAUN_DISENGAGE and jf_config.DECISION1_PURPOSE_AGENT:
+                from .combat.disengage import disengage_leprechaun
+                if disengage_leprechaun(self, dy, dx):
+                    return 0
             target_y, target_x = self.blstats.y + dy, self.blstats.x + dx
             with self.env.debug_tiles([[self.blstats.y, self.blstats.x],
                                        [target_y, target_x]], color=(0, 255, 0), is_path=True):
