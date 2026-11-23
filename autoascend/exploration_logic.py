@@ -467,8 +467,8 @@ class ExplorationLogic:
         # TODO: refactor entire function
         distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
-        def warned_without_unlock(level, door):
-            return (jf_config.MINETOWN_DOOR_WARNING and door in level.watch_warned_doors
+        def restricted_without_unlock(level, door):
+            return (door in self.agent._watch_restricted_doors(level)
                     and self.agent._quiet_door_unlock_tool(door) is None)
 
         @Strategy.wrap
@@ -496,7 +496,7 @@ class ExplorationLogic:
                 if trace['doors']:
                     self.agent.log('DOOR candidates '+json.dumps(trace,sort_keys=True))
             for py, px in candidates:
-                if not zoo_entry_ready(self.agent,(py,px)) or warned_without_unlock(level, (py, px)):
+                if not zoo_entry_ready(self.agent,(py,px)) or restricted_without_unlock(level, (py, px)):
                     continue
                 # (bug fix 2026-09-30) the kick branch only while a kick is possible: levitating, the bump into a locked
                 # door takes no time and this re-tried it every step (dev103 s10293: 8271 bumps, turn-inactivity panics)
@@ -532,10 +532,9 @@ class ExplorationLogic:
 
             stone = ~level.seen & utils.isin(self.agent.glyphs, G.STONE)
             doors = utils.isin(self.agent.glyphs, G.DOOR_CLOSED) & (level.door_open_count < door_open_count)
-            if jf_config.MINETOWN_DOOR_WARNING:
-                for door in level.watch_warned_doors:
-                    if warned_without_unlock(level, door):
-                        doors[door] = False
+            for door in self.agent._watch_restricted_doors(level):
+                if self.agent._quiet_door_unlock_tool(door) is None:
+                    doors[door] = False
             if not stone.any() and not doors.any():
                 return stone
 

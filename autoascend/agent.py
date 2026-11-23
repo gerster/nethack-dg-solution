@@ -2763,6 +2763,30 @@ class Agent:
                      and item.object.name in ('skeleton key', 'lock pick', 'credit card')
                      and 'cursed' not in (item.text or '').replace('uncursed', '')), None)
 
+    def _watch_restricted_doors(self, level):
+        if jf_config.DECISION1_WATCHED_MINETOWN_DOOR:
+            return (level.watch_warned_doors | level.watch_deferred_doors if jf_config.MINETOWN_DOOR_WARNING
+                    else level.watch_deferred_doors)
+        return level.watch_warned_doors if jf_config.MINETOWN_DOOR_WARNING else ()
+
+    def _defer_watched_minetown_kick(self, level, door):
+        if (not jf_config.DECISION1_WATCHED_MINETOWN_DOOR or door[1] is None
+                or level.dungeon_number != Level.GNOMISH_MINES or self.glyphs[door] not in G.DOOR_CLOSED):
+            return False
+        if door in level.watch_deferred_doors:
+            return True
+        town = self.global_logic.minetown_level
+        if (town is not None and level.key() != town) or (town is None and level.level_number not in (3, 4)):
+            return False
+        # dokick.c:1300-1308 permits arrest on the first break. Use the
+        # public peaceful watch glyphs as evidence of risk on this town floor.
+        watch = utils.isin(self.glyphs, combat.fight_heur.WATCH_GLYPHS)
+        if not (watch & self.monster_tracker.peaceful_monster_mask).any():
+            return False
+        level.watch_deferred_doors.add(door)
+        self.log(f'MINETOWN deferred damaging kick at {door}; peaceful watch in view')
+        return True
+
     def kick(self, y, x=None, *, prepare_stair_ward=False):
         if x is not None and self.glyphs[y,x] in G.DOOR_CLOSED:
             from .door_reach import enforce_zoo_entry
@@ -2822,6 +2846,8 @@ class Agent:
                         pass
                 return
         if watch_door and door in level.watch_warned_doors:
+            return False
+        if self._defer_watched_minetown_kick(level, door):
             return False
         if self.blstats.time < self._no_kick_until:
             raise AgentPanic('legs too wounded to kick')
@@ -3498,12 +3524,13 @@ class Agent:
         level = self.current_level()
         # These public memories also change the masks below, sometimes without
         # another native step. A distance-only cache must not overlook them.
+        watch_restricted_doors = self._watch_restricted_doors(level)
         routing_memory = (
             tuple(sorted(getattr(level, 'sessile', {}))),
             tuple(sorted(getattr(level, 'soko_holes', set()))),
             getattr(level, 'dig_tool_refused', None),
             tuple(sorted(getattr(level, 'refused_doors', {}).items())),
-            tuple(sorted(level.watch_warned_doors)) if jf_config.MINETOWN_DOOR_WARNING else (),
+            tuple(sorted(watch_restricted_doors)),
             self._carries_digging_tool() if getattr(level, 'dig_tool_refused', None) is not None else False,
             bool(getattr(level, 'angry_shk', False)),
             *((getattr(level, key).tobytes() for key in ('shop', 'shop_interior'))
@@ -3544,10 +3571,9 @@ class Agent:
         walkable = level.walkable & ~boulders & \
                    ~self.monster_tracker.peaceful_monster_mask & \
                    ~level.forbidden
-        if jf_config.MINETOWN_DOOR_WARNING:
-            for door in level.watch_warned_doors:
-                if level.objects[door] in G.DOOR_CLOSED:
-                    walkable[door] = False
+        for door in watch_restricted_doors:
+            if level.objects[door] in G.DOOR_CLOSED:
+                walkable[door] = False
         if jf_config.TEMP_FORBID:
             walkable &= ~(level.forbidden_until > self.blstats.time)
         if jf_config.HAZARD_FIXES and self.inventory.items.gloves is None:
