@@ -130,6 +130,34 @@ class LootAdapter:
             (ItemReference.capture('', item), item.count, item.price) for item in items)
         return tuple(here(a)), int(a.blstats.time), evidence
 
+    def acquire_underfoot(self, location, target):
+        """Finish a nominated pickup using the current native command boundary."""
+        a = self.agent
+        if tuple(here(a)) != location or not self.ready():
+            return None
+        if not any(ItemReference.capture(str(index), item) == target
+                   for index, item in enumerate(a.inventory.items_below_me or ())):
+            return None
+
+        y, x = location[-2:]
+        _, operations = self.observe()
+        inspect = operations.get(f'inspect:{y}:{x}')
+        if inspect is not None:
+            turn = int(a.blstats.time)
+            # invent.c:3572-3584. A sighted LOOK refreshes this pile
+            # without using a turn. Native preemptions still run between
+            # inspection and pickup.
+            receipt = self.execute(inspect)
+            if (not receipt.get('inspected') or tuple(here(a)) != location
+                    or a.blstats.time != turn or not self.ready()):
+                return None
+            _, operations = self.observe()
+
+        pickup = operations.get(f'pickup:{y}:{x}:{target.address}')
+        if pickup is None or pickup.target != target:
+            return None
+        return self.execute(pickup)
+
     @Strategy.wrap
     def first_spare_projectile(self, *, route_owner=None):
         a = self.agent
@@ -161,13 +189,11 @@ class LootAdapter:
             _, operations = self.observe(route_probe=route_probe)
             operation = operations.get(f'pickup:{y}:{x}:{index}') or operations.get(f'inspect:{y}:{x}')
             if operation is not None:
-                # A read-only route probe can interrupt navigation. The
-                # controller reruns this skill after the transaction unwinds.
+                # Admission may interrupt a route. Bind the actual pickup
+                # only after the route releases its transaction.
                 yield True
-                if not self.ready():
-                    return
-                receipt = self.execute(operation)
-                if operation.kind == 'pickup_one' and not receipt['acquired']:
+                receipt = self.acquire_underfoot(location, ref)
+                if receipt is not None and not receipt['acquired']:
                     self.refused_projectile_pickups.add(attempt)
                 return
         yield False
