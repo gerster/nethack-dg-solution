@@ -131,14 +131,16 @@ class LootAdapter:
         return tuple(here(a)), int(a.blstats.time), evidence
 
     @Strategy.wrap
-    def first_spare_projectile(self):
+    def first_spare_projectile(self, *, route_owner=None):
         a = self.agent
         inventory = a.inventory
         from autoascend.global_logic import Milestone
 
+        route_probe = route_owner is not None and route_owner()
+        ready = self.physical_ready() if route_probe else self.ready()
         if (a.current_level().dungeon_number == Level.SOKOBAN
                 or a.global_logic.milestone > Milestone.SOLVE_SOKOBAN
-                or not inventory.items_below_me or a.blstats.carrying_capacity or not self.ready()
+                or not inventory.items_below_me or a.blstats.carrying_capacity or not ready
                 or inventory.items.main_hand is None or inventory.get_ranged_combinations()):
             yield False
 
@@ -156,10 +158,14 @@ class LootAdapter:
             if attempt in self.refused_projectile_pickups:
                 continue
             y, x = location[-2:]
-            _, operations = self.observe()
+            _, operations = self.observe(route_probe=route_probe)
             operation = operations.get(f'pickup:{y}:{x}:{index}') or operations.get(f'inspect:{y}:{x}')
             if operation is not None:
+                # A read-only route probe can interrupt navigation. The
+                # controller reruns this skill after the transaction unwinds.
                 yield True
+                if not self.ready():
+                    return
                 receipt = self.execute(operation)
                 if operation.kind == 'pickup_one' and not receipt['acquired']:
                     self.refused_projectile_pickups.add(attempt)
@@ -262,7 +268,7 @@ class LootAdapter:
             return 'one-unit public weight upper bound exceeds unburdened capacity'
         return None
 
-    def observe(self):
+    def observe(self, *, route_probe=False):
         """All cached floor piles on this floor; no commands and no utility sort."""
         a = self.agent
         level = a.current_level()
@@ -275,7 +281,8 @@ class LootAdapter:
             coords.add((int(a.blstats.y), int(a.blstats.x)))
         # Stationary contact defenses (monst.c:1325-1331) leave floor work
         # available. The walking graph still excludes occupied tiles.
-        ready = self.ready(allow_stationary_passive=True)
+        readiness = self.physical_ready if route_probe else self.ready
+        ready = readiness(allow_stationary_passive=True)
         floor_block = floor_access_blocker(a)
         for y, x in sorted(coords):
             y, x = int(y), int(x)

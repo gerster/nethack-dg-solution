@@ -1379,8 +1379,9 @@ class PurposeController:
                 lambda: jf_config.DECISION1_HUNGRY_FLOOR_MEAL or jf_config.DECISION1_HUNGRY_ADJACENT_MEAL
                 or jf_config.DECISION1_PERISHABLE_FLOOR_MEAL)),
             ('collect_food_reserve', self._collect_food_reserve()),
-            ('first_spare_projectile', self.world.loot.first_spare_projectile().condition(
-                lambda: jf_config.DECISION1_FIRST_PROJECTILE)),
+            ('first_spare_projectile', self.world.loot.first_spare_projectile(
+                route_owner=lambda: self.world.navigation.owns_route_transaction).condition(
+                    lambda: jf_config.DECISION1_FIRST_PROJECTILE)),
             ('shed_empty_wand', self.world.loot.shed_empty_wand()),
             ('bear_trap_escape', a.escape_bear_trap()),
             ('follow_guard', gl.follow_guard()),
