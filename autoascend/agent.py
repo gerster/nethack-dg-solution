@@ -1810,12 +1810,23 @@ class Agent:
             with self.atom_operation():
                 self.type_text('#te')
                 self.step(A.MiscAction.MORE, iter('b'))
-                shown = 'known terrain' in bytes(self.last_observation['tty_chars'][0]).decode('latin1')
+                view = bytes(self.last_observation['tty_chars'][0]).decode('latin1')
+                shown = 'known terrain' in view
                 if os.environ.get('JF_TERRAIN_DEBUG') == '1':
                     tr = [(int(y), int(x)) for y, x in zip(*utils.isin(self.glyphs, G.TRAPS).nonzero())]
-                    self.log(f'TERRAIN view: top={bytes(self.last_observation["tty_chars"][0]).decode("latin1").strip()[:60]!r} '
-                             f'traps shown {tr[:12]}')
+                    self.log(f'TERRAIN view: top={view.strip()[:60]!r} traps shown {tr[:12]}')
                 self.update_level()
+                if (jf_config.SOKO_TERRAIN_HOLE_MEMORY and jf_config.SOKO_HOLE_MEMORY
+                        and 'known terrain and traps' in view):
+                    level = self.current_level()
+                    holes = getattr(level, 'soko_holes', None)
+                    if level.dungeon_number == Level.SOKOBAN and holes:
+                        # cmd.c:1593-1595 keeps known traps visible in this
+                        # view even when an object covers them on the map.
+                        filled = {position for position in holes if self.glyphs[position] in G.FLOOR}
+                        if filled:
+                            holes.difference_update(filled)
+                            self.log(f'SOKO terrain confirmed cleared traps at {sorted(filled)}')
                 self.step(A.Command.ESC)
                 if shown and jf_config.TERRAIN_BARE:
                     self._terrain_bare_view()

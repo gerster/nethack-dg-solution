@@ -505,6 +505,7 @@ SOKO_PIT_WALK = True   # (2026-09-30) a dead entry board (pits, not holes): walk
 SOKO_STRIKE_BREAK = True   # (2026-09-30) dig-break (pinned monster behind a boulder) may use an identified wand of striking
 SOKO_TRAVEL_WALK = True   # (2026-09-30) a plan square travel did not reach but our BFS can: walk there (travel stops at every hostile in view)
 SOKO_TERRAIN_HOLES = True   # (2026-09-30) the puzzle-open check reads open holes from #terrain (NetHack memory) every 50 turns
+SOKO_TERRAIN_HOLE_MEMORY = False  # retire a remembered trap where the known-traps view shows floor
 SOKO_BLOCK_CLEAR = True   # (2026-09-30) a blocked Sokoban square shown as lit empty floor is unblocked
 TERRAIN_BARE = False   # (2026-09-30, David) every #terrain check also reads option a (no monsters/objects/traps): floor, doors and stairs under items
 FAST_KILLER_VIGIL = True   # (2026-09-30) stay on Elbereth while a fast deadly Elbereth-respecting monster was seen within 20 turns
