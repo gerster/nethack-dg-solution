@@ -76,11 +76,13 @@ def oracle_return_to_defer(operations, oracle_level):
                  if op.direction == '<' and op.destination == oracle_level), None)
 
 
-def sokoban_plan(level, entrance, operations, graph, *, unmapped_upstairs_only=False):
+def sokoban_plan(level, entrance, operations, graph, *, inferred_entrance=None, unmapped_upstairs_only=False):
     """Pick the next admitted step using only observed stair links."""
     entered = [tuple(floor['level']) for floor in graph if any(
         stair['destination'] and stair['destination'][0] == Level.SOKOBAN for stair in floor['stairs'])]
-    if entrance is None and not entered:
+    if entrance is None:
+        entrance = min(entered) if entered else inferred_entrance
+    if entrance is None:
         # dungeon.def:22-24 puts Sokoban's up branch on Dl6 through Dl10.
         # A known regular return distinguishes the untried up staircase.
         if (not jf_config.DECISION1_EXTRA_UP_SOKOBAN or level[0] != Level.DUNGEONS_OF_DOOM
@@ -94,7 +96,6 @@ def sokoban_plan(level, entrance, operations, graph, *, unmapped_upstairs_only=F
         if main_return and len(unknown_up) == 1:
             return dict(operation=unknown_up[0].id, entrance_level=list(level), verified_stair=False)
         return None
-    entrance = entrance if entrance is not None else min(entered)
     stairs = sorted((op for op in operations.values() if op.kind == 'stair'),
                     key=lambda op: (op.distance, op.id))
 
@@ -113,8 +114,8 @@ def sokoban_plan(level, entrance, operations, graph, *, unmapped_upstairs_only=F
             probe = unknown_up[0]
             # dungeon.def:22-24 fixes the branch floor once the Oracle is
             # known. A fall can leave both upstairs links unverified.
-            two_candidates = (jf_config.DECISION1_SHORT_ENTRANCE_ASCENT and len(unknown_up) == 2
-                              and probe.distance <= ENTRANCE_PROBE_DISTANCE)
+            two_candidates = ((entrance == inferred_entrance or jf_config.DECISION1_SHORT_ENTRANCE_ASCENT)
+                              and len(unknown_up) == 2 and probe.distance <= ENTRANCE_PROBE_DISTANCE)
             if two_candidates or (known_oracle_return and not unmapped_upstairs_only):
                 return plan(probe.id, False)
         if unmapped_upstairs_only:
@@ -464,6 +465,16 @@ class NavigationAdapter:
         operations[oid] = RouteOperation(oid, 'search_elsewhere', target, None, None, binding, 1)
         return oid
 
+    def _inferred_sokoban_entrance(self):
+        # NetHack 3.6.7 dungeon.def:19–24 places the only upward branch
+        # in this depth range one floor below the Oracle. Remember the
+        # candidate even after trying the ordinary upstairs. Its stair
+        # identity still requires a native crossing (do.c:1095–1141).
+        candidates = [key for key, level in self.agent.levels.items()
+                      if key[0] == Level.DUNGEONS_OF_DOOM and 6 <= key[1] <= 10
+                      and len(level.get_stairs(up=True)) == 2]
+        return candidates[0] if len(candidates) == 1 else None
+
     def observe(self):
         a = self.agent
         level_key = list(map(int, a.current_level().key()))
@@ -546,7 +557,11 @@ class NavigationAdapter:
             graph.append(dict(level=list(map(int, key)), stairs=[dict(position=list(map(int, pos)),
                 destination=None if dest is None else list(map(int, dest[0])))
                 for pos, dest in sorted(level.get_stairs(all=True).items())]))
-        plan = sokoban_plan(tuple(level_key), entrance_floor, operations, graph) if safe_to_explore else None
+        plan = None
+        if safe_to_explore:
+            inferred = (self._inferred_sokoban_entrance()
+                        if entrance_floor is None and jf_config.DECISION1_EXTRA_UP_SOKOBAN else None)
+            plan = sokoban_plan(tuple(level_key), entrance_floor, operations, graph, inferred_entrance=inferred)
         if (plan is None and jf_config.DECISION1_SHORT_ENTRANCE_ASCENT and quiet
                 and tuple(level_key) == entrance_floor and a.blstats.hunger_state == Hunger.WEAK
                 and self._healthy_for_exploration(hunger_limit=Hunger.FAINTING)
