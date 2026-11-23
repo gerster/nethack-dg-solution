@@ -53,6 +53,7 @@ class PurposeController:
         self._last_zoo_gate_hold = None
         self._held_were_doorways = set()
         self._blind_hunger_retreat_attempt = None
+        self._blind_doorway_retreat_attempt = None
         self._were_stair_attempts = set()
         self._zoo_prize_refuge_target = None
         self._zoo_prize_refuge_looked = None
@@ -287,6 +288,46 @@ class PurposeController:
         self.owner.book.suspend_for_native_emergency(name)
         self.journal(dict(event='native_preemption', skill=name, purpose=self.owner.book.public()))
         skill.run()
+
+    @Strategy.wrap
+    def _blind_doorway_retreat(self):
+        a = self.agent
+        b = a.blstats
+        message = a.message or ''
+        # muse.c:1556 reports the throw. potion.c:1313-1341,1742-1749
+        # applies the impact and can blind the hero for several turns.
+        if (not jf_config.DECISION1_BLIND_DOORWAY_RETREAT
+                or b.dungeon_number != Level.DUNGEONS_OF_DOOM
+                or b.prop_mask != nh.BL_MASK_BLIND or not self.world.loot.command_ready()
+                or ' hurls ' not in message or 'potion' not in message
+                or 'It suddenly gets dark.' not in message or floor_access_blocker(a)):
+            yield False
+            return
+        level = a.current_level()
+        position = int(b.y), int(b.x)
+        attempt = level.key(), int(b.time), position
+        if level.objects[position] not in G.DOOR_OPENED or attempt == self._blind_doorway_retreat_attempt:
+            yield False
+            return
+        walking = a.walking_bfs()
+        # hack.c:820-884 restricts movement at intact doorways. Only a
+        # single known, previously walked exit identifies the way back.
+        exits = [p for p in a.neighbors(*position, shuffle=False, diagonal=False)
+                 if walking[p] == 1 and level.was_on[p] and level.objects[p] not in G.TRAPS]
+        if len(exits) != 1:
+            yield False
+            return
+        yield True
+        self._blind_doorway_retreat_attempt = attempt
+        before = boundary(a)
+        target, = exits
+        # An unseen obstruction can stop the step. Reassess the actual
+        # location before issuing another command.
+        try:
+            a.direction(*target)
+        finally:
+            self.journal(dict(event='blind_doorway_retreat', before=before, after=boundary(a),
+                              target=target, hp_before=int(b.hitpoints), hp_after=int(a.blstats.hitpoints)))
 
     @Strategy.wrap
     def _blind_hunger_retreat(self):
@@ -1351,6 +1392,7 @@ class PurposeController:
             ('blindfold_recovery', a.unstick_blindfold()),
             ('cure_disease', a.cure_disease()),
             ('blind_hunger_retreat', self._blind_hunger_retreat()),
+            ('blind_doorway_retreat', self._blind_doorway_retreat()),
             # Recheck damage and emergency resources after each status wait.
             ('unexpected_status', gl.wait_out_unexpected_state_strategy(once=True)),
             ('sokoban_food', gl.soko_food().condition(lambda: jf_config.SOKO_GATHER
