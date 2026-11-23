@@ -1097,6 +1097,7 @@ DECISION1_WARD_LYCAN_CURE = False  # make a guarded first cure available during 
 DECISION1_FIGHT_FAINT_GUARD = False  # recheck the existing early faint guard as a fight closes
 SOKO_POST_FILL_WARD = False  # verify a ward before engaging multiple melee contacts on a solved lower board
 DECISION1_SOKO_EMPTY_HANDOFF = False  # let navigation act after an empty lower-floor solver handoff
+DECISION1_SOKO_ABANDONED_EXIT = False  # use known return stairs if a dropped board leaves no other action
 SOKO_PEACEFUL_STAIR_DOOR = False  # use a diagonal door stance when a peaceful blocks the cardinal approach
 DECISION1_FAILED_WARD_HANDOFF = False  # rebid survival after a critical-health combat engraving fails
 DECISION1_NEAR_ORACLE_DESCENT = False  # propose a short calm descent from the confirmed Oracle floor

@@ -83,6 +83,10 @@ class PurposeController:
 
     def tick(self):
         a = self.agent
+        if (jf_config.DECISION1_SOKO_ABANDONED_EXIT
+                and self.world.navigation.leave_abandoned_sokoban(continuing=True)):
+            self.route_review = None
+            return
         self.assess()
         if not self.world.loot.command_ready():
             raise AgentPanic('Decision1 requires a native command boundary')
@@ -98,6 +102,9 @@ class PurposeController:
         previous, self.route_review = self.route_review, None
         if not choices:
             if self._wait_for_hearing(packet):
+                return
+            if (jf_config.DECISION1_SOKO_ABANDONED_EXIT
+                    and self.world.navigation.leave_abandoned_sokoban()):
                 return
             raise AgentPanic('No admitted Decision1 action at current public boundary')
         context = self._route_context(packet, choices)

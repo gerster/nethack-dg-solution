@@ -62,10 +62,10 @@ class CalmNavigation:
                     carried_nutrition_estimate=int(a.inventory.carried_nutrition()),
                     uncertainty='Visited fraction is only of known terrain; unknown food/destinations are not guaranteed.')
 
-    def proposals(self, *, walk_only=False):
+    def proposals(self, *, walk_only=False, include_sokoban=False):
         a = self.agent
         lv = a.current_level()
-        if lv.dungeon_number == Level.SOKOBAN:
+        if lv.dungeon_number == Level.SOKOBAN and not include_sokoban:
             return []
         dis = a.walking_bfs() if walk_only else a.bfs()
         out = []

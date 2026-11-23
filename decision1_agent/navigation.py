@@ -14,7 +14,9 @@ from autoascend.calm_navigation import CalmNavigation
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.dive_logic import ARRIVAL_RETREAT_REST
 from autoascend.exceptions import RouteUnavailable
+from autoascend.floor_access import floor_access_blocker
 from autoascend.glyph import G, Hunger, MON
+from autoascend.global_logic import Milestone
 from autoascend.level import Level
 from escalation import has_ranged_attack
 from .loot import boundary, digest, public_binding
@@ -196,6 +198,7 @@ class NavigationAdapter:
         self.owns_route_transaction = False
         self.escape_return = None
         self.shop_stair_blocker = None
+        self.abandoned_sokoban_exit_started = False
 
     def _remember_shop_stair_blocker(self, operation, path):
         a = self.agent
@@ -539,15 +542,20 @@ class NavigationAdapter:
             stairs = self._defer_occluded_shop_routes(stairs)
         operations = {}
         if self.ready() and a.current_level().dungeon_number != Level.SOKOBAN:
+            abandoned_sokoban = (jf_config.DECISION1_SOKO_ABANDONED_EXIT and self._sokoban_abandoned())
             for stair in stairs:
                 y, x = stair['target']
+                destination = stair['known_destination']
+                # The existing return check can re-enable the solver. Until
+                # then, a selected stair into this branch would strand it again.
+                if abandoned_sokoban and destination and destination[0] == Level.SOKOBAN:
+                    continue
                 # do.c:953-1001: levitation can consume '>' without travel.
                 if stair['direction'] == '>' and int(a.blstats.prop_mask) & nh.BL_MASK_LEV:
                     continue
                 oid = f'stair:{y}:{x}:{stair["direction"]}'
                 operations[oid] = RouteOperation(oid, 'stair', tuple(stair['target']), stair['direction'],
-                    None if stair['known_destination'] is None else tuple(stair['known_destination']),
-                    binding, stair['distance'])
+                    None if destination is None else tuple(destination), binding, stair['distance'])
             has_frontier = self._explore().check_condition()
             if has_frontier:
                 operations['explore_floor'] = RouteOperation('explore_floor', 'explore', None, None, None, binding)
@@ -649,15 +657,69 @@ class NavigationAdapter:
                            'Search spends up to five turns here, with no guaranteed discovery/encounter. '
                            'Known graph contains observed destinations only.'), operations
 
-    def execute(self, operation):
+    def _sokoban_abandoned(self):
+        logic = self.agent.global_logic
+        return logic.milestone > Milestone.SOLVE_SOKOBAN and bool(getattr(logic, '_soko_dropped', ()))
+
+    def _abandoned_sokoban_stair(self):
         a = self.agent
-        _, offered = self.observe()
-        if offered.get(operation.id) != operation:
+        level = a.current_level()
+        if (level.dungeon_number != Level.SOKOBAN or not self._sokoban_abandoned() or not self.ready() or a.in_pit()
+                or floor_access_blocker(a) or self.active_threats()):
+            return None
+        # Each verified descent leaves the disabled board farther behind.
+        # do.c:940–946,1053–1056,1085–1090. Use the real stair and let
+        # native movement report refusal or the actual destination.
+        binding, semantic = public_binding(a), self.semantic_state()
+        lower = (Level.SOKOBAN, level.level_number + 1)
+        options = []
+        for stair in self.physical.proposals(walk_only=True, include_sokoban=True):
+            destination = tuple(stair['known_destination'] or ())
+            if stair['direction'] != '>' or not destination:
+                continue
+            if destination != lower and destination[0] != Level.DUNGEONS_OF_DOOM:
+                continue
+            y, x = stair['target']
+            oid = f'stair:{y}:{x}:>'
+            if (binding, oid) not in self.no_input and (semantic, oid) not in self.no_effect:
+                options.append(RouteOperation(oid, 'stair', (y, x), '>', destination, binding, stair['distance']))
+        return min(options, key=lambda op: (op.distance, op.target), default=None)
+
+    def leave_abandoned_sokoban(self, *, continuing=False):
+        a = self.agent
+        origin = a.current_level().key()
+        if origin[0] != Level.SOKOBAN:
+            self.abandoned_sokoban_exit_started = False
+            return False
+        # Once retreat starts, passing an ordinary item pile need not
+        # interrupt it. Weak hunger and all native preemptions still rebid.
+        if continuing and (not self.abandoned_sokoban_exit_started or a.blstats.hunger_state >= Hunger.WEAK):
+            return False
+        operation = self._abandoned_sokoban_stair()
+        if operation is None:
+            return False
+        result = self.execute(operation, abandon_sokoban=True)
+        if result.get('traversed') and tuple(result['after']['here'][:2]) == operation.destination:
+            self.remember_escape(origin)
+        if result['native_inputs']:
+            self.abandoned_sokoban_exit_started = a.current_level().dungeon_number == Level.SOKOBAN
+            return True
+        return False
+
+    def execute(self, operation, *, abandon_sokoban=False):
+        a = self.agent
+        if abandon_sokoban:
+            offered = self._abandoned_sokoban_stair()
+        else:
+            _, operations = self.observe()
+            offered = operations.get(operation.id)
+        if offered != operation:
             self.journal(dict(event='navigation_rejected_stale', operation=operation.public(), boundary=boundary(a)))
             return dict(status='stale', native_inputs=0, traversed=False)
         before = boundary(a)
         semantic = self.semantic_state()
-        receipt = dict(event='navigation_returned', before=before, operation=operation.public(),
+        receipt = dict(event='abandoned_sokoban_exit' if abandon_sokoban else 'navigation_returned',
+                       before=before, operation=operation.public(),
                        status='interrupted', traversed=None)
         old = getattr(a, '_haiku_item_transaction', False)
         a._haiku_item_transaction = True
