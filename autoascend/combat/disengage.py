@@ -1,15 +1,55 @@
 """Bounded combat withdrawals based on observed movement and routes."""
 
 from ..command_protocol import at_command_boundary
+from ..door_tools import close_door
 from ..exceptions import RouteUnavailable
 from ..floor_access import floor_access_blocker
 from ..glyph import G, Hunger
 from ..level import Level
-from .monster_utils import has_active_attack, is_monster_faster
+from .monster_utils import has_active_attack, has_paralyzing_contact, is_monster_faster
 
 
 def separation(first, second):
     return max(abs(first[0] - second[0]), abs(first[1] - second[1]))
+
+
+def close_before_paralysis_contact(agent, pursuit_target, door):
+    """Use the open door before a pursuit would step beside a paralyzing claw."""
+    bl = agent.blstats
+    level = agent.current_level()
+    if (level.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+            or bl.prop_mask or agent.in_atom_operation or not at_command_boundary(agent)):
+        return False
+    here = bl.y, bl.x
+    if agent.glyphs[door] not in G.DOOR_OPENED:
+        return False
+    walking = agent.walking_bfs()
+    exits = [p for p in agent.neighbors(*here, shuffle=False) if walking[p] == 1]
+    if exits != [door]:
+        return False
+    monsters = agent.get_visible_monsters()
+    if not any((y, x) == pursuit_target and not has_active_attack(mon) for _, y, x, mon, _ in monsters):
+        return False
+    threats = [m for m in monsters if separation(here, m[1:3]) <= 2 and has_active_attack(m[3])]
+    if len(threats) != 1:
+        return False
+    _, y, x, monster, _ = threats[0]
+    if (y, x) != (2 * door[0] - here[0], 2 * door[1] - here[1]) or not has_paralyzing_contact(monster.mname):
+        return False
+    attempts = agent.__dict__.setdefault('_combat_door_close_attempts', set())
+    binding = level.key(), door
+    if binding in attempts:
+        return False
+    attempts.add(binding)
+    # mhitu.c:1178-1192 can paralyze on contact. A monster opening the
+    # door on its turn (monmove.c:1349-1366) can leave close_door false
+    # even when the close command bought the hero the first swing.
+    before = agent.step_count
+    closed = close_door(agent, door)
+    if agent.step_count != before:
+        agent.log(f'COMBAT door close before paralysis contact at {tuple(map(int, door))}: closed_after={closed}')
+        return True
+    return False
 
 
 def continue_combat_withdrawal(agent, action):

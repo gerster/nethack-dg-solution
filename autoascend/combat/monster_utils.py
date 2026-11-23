@@ -35,6 +35,11 @@ def has_active_attack(monster):
     return _public_active_attacks().get(name, True)
 
 
+def has_paralyzing_contact(name):
+    return any(attack['type'] in ('claw', 'bite', 'stng', 'tuch') and attack['damage'] == 'plys'
+               for attack in _public_species_attacks().get(name, ()))
+
+
 @lru_cache(maxsize=None)
 def poison_contact_damage(name):
     """Sum the listed attack dice and the HP-loss outcome of melee poison."""

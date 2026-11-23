@@ -1077,6 +1077,7 @@ DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fa
 DECISION1_FAST_MELEE_SPACING = False  # prefer a known step away from fast melee in a losing early fight
 DECISION1_THIEF_WARD_EXIT = False  # retain a verified ward before walking into item-theft reach
 DECISION1_SLEEP_BITE_WARD = False  # cover a nearby sleep bite when another hostile can follow up
+DECISION1_PARALYSIS_DOORWAY_CLOSE = False  # close a doorway before approaching active paralysis
 DECISION1_POISON_CONTACT_WARD = False  # ward after damage before trading more swings with poisonous melee
 DECISION1_FAST_WARD_REST = False  # let existing ward recovery run against a fast low-level attacker
 DECISION1_FAST_CONTACT_WARD = False  # ward when a lone fast attacker closes on a wounded hero

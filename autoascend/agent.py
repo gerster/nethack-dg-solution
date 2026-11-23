@@ -4327,7 +4327,7 @@ class Agent:
 
     def go_to(self, y, x, stop_one_before=False, max_steps=None,
               debug_tiles_args=None, callback=lambda: False, fast=False, *, replan_on_blocker=False,
-              step_via=None):
+              step_via=None, before_move=None):
         # STATUS heartbeat: which strategy keeps walking where (stall diagnoses)
         self._hb_gotos[(y, x, sys._getframe(1).f_code.co_name)] += 1
         lv = self.current_level()
@@ -4417,6 +4417,8 @@ class Agent:
                         # without invalidating the destination (vision.c:703-728).
                         cont = True
                         break
+                    if before_move is not None and before_move((y, x)):
+                        return  # The route owner substituted a command for this step.
                     moved = self.move(y, x)
                     if callback():
                         return
@@ -5784,7 +5786,13 @@ class Agent:
             return wait_counter
         elif best_action[0] == 'go_to':
             _, target_y, target_x = best_action
+            before_move = None
+            if jf_config.DECISION1_PARALYSIS_DOORWAY_CLOSE:
+                from .combat.disengage import close_before_paralysis_contact
+                def before_move(door):
+                    return close_before_paralysis_contact(self, (target_y, target_x), door)
             self.go_to(target_y, target_x, stop_one_before=True, max_steps=1,
+                       before_move=before_move,
                        debug_tiles_args=dict(color=(255, 0, 0), is_path=True))
             return wait_counter
         raise NotImplementedError(best_action)
