@@ -521,6 +521,30 @@ def in_gehennom(agent):
     return jf_config.GEHENNOM_DIVE and agent.current_level().dungeon_number == 1
 
 
+def _sleep_bite_ward(agent, monsters):
+    from ..command_protocol import at_command_boundary
+    from escalation import has_ranged_attack
+
+    bl = agent.blstats
+    level = agent.current_level()
+    if (level.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+            or bl.prop_mask or agent.character.prop.polymorph or bl.hunger_state >= Hunger.FAINTING
+            or agent.character.observed_passive_intrinsics.get('sleep resistance')
+            or agent.in_atom_operation or not at_command_boundary(agent) or agent.elbereth_blocked()
+            or bl.time - getattr(agent, '_sleep_bite_ward_turns', {}).get(level.key(), -999) < 12):
+        return False
+
+    threats = [(max(abs(y - bl.y), abs(x - bl.x)), mon) for _, y, x, mon, _ in monsters]
+    nearby = [mon for distance, mon in threats if distance <= 2 and has_active_attack(mon)]
+    # monst.c:475–480 and mhitu.c:1104–1113. Losing the next actions to a
+    # sleep bite can expose even a healthy hero to the other attacker.
+    if len(nearby) < 2 or not any(mon.mname == 'homunculus' for mon in nearby):
+        return False
+    dive = agent.global_logic.dive
+    return (not dive.shot_recently() and not any(dive._ignores_elbereth(mon) for mon in nearby)
+            and not any(distance <= 6 and has_ranged_attack(mon.mname) for distance, mon in threats))
+
+
 def elbereth_action(agent, monsters):
     if agent.avoids_elbereth_writing():
         return []
@@ -536,6 +560,8 @@ def elbereth_action(agent, monsters):
     step = _engrave_step_needed(agent)
     if not agent.can_engrave() and not step:
         return []
+    if jf_config.DECISION1_SLEEP_BITE_WARD and not step and _sleep_bite_ward(agent, monsters):
+        return [(100, ('elbereth', 'sleep_bite'))]
     adj_monsters_count = 0
     dive = agent.global_logic.dive
     for monster in monsters:

@@ -4775,7 +4775,7 @@ class Agent:
                 actions_str = '|'.join([combat.utils.action_str(self, a) for a in sorted(actions, key=lambda x: x[0])])
                 with self.env.debug_log(actions_str):
                     bl = self.blstats
-                    if (jf_config.DECISION1_FAILED_WARD_HANDOFF and best_action[0] == 'elbereth'
+                    if (jf_config.DECISION1_FAILED_WARD_HANDOFF and best_action == ('elbereth',)
                             and bl.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
                             and bl.depth <= 8 and self._critically_low_hp() and self._recent_lethal_damage()):
                         if self._critical_fight_ward():
@@ -5603,7 +5603,11 @@ class Agent:
 
         elif best_action[0] == 'elbereth':
             assert self.inventory.engraving_below_me.lower() != 'elbereth'
-            self.engrave("Elbereth")
+            sleep_bite = best_action[1:] == ('sleep_bite',)
+            if sleep_bite:
+                self.__dict__.setdefault('_sleep_bite_ward_turns', {})[self.current_level().key()] = self.blstats.time
+                self.log(f'COMBAT sleep-bite ward at T{self.blstats.time}')
+            self.engrave("Elbereth", retry=not sleep_bite)
             return wait_counter
         elif best_action[0] == 'bait':
             # (bundle 6) BAIT_WAIT: let the monster at distance 2 step up to us (fight_heur.bait_action)
