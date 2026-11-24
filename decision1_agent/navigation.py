@@ -285,9 +285,9 @@ class NavigationAdapter:
             search_frontier and jf_config.DECISION1_EXTERIOR_SEARCH_COVERAGE
             and level.dungeon_number == Level.DUNGEONS_OF_DOOM and 2 <= level.level_number < 5)
         oracle = a.global_logic.oracle_level
+        on_entrance = oracle is not None and level.key() == (Level.DUNGEONS_OF_DOOM, oracle[1] + 1)
         prefer_unvisited_openings = (
-            jf_config.DECISION1_ENTRANCE_OPENING_TIE and oracle is not None
-            and level.key() == (Level.DUNGEONS_OF_DOOM, oracle[1] + 1)
+            jf_config.DECISION1_ENTRANCE_OPENING_TIE and on_entrance
             and a.blstats.hunger_state < Hunger.WEAK and not a.blstats.prop_mask
             and not self.active_threats()
             and not any(destination[0][0] == Level.SOKOBAN for destination in level.stair_destination.values()))
@@ -298,9 +298,10 @@ class NavigationAdapter:
             prefer_unsearched_exterior=prefer_unsearched_exterior,
             preserve_sleep_trap_egress=jf_config.DECISION1_SLEEP_TRAP_EGRESS,
             recheck_entrance_corridor=(jf_config.DECISION1_ENTRANCE_CORRIDOR_RECHECK
-                                      and oracle is not None
-                                      and level.key() == (Level.DUNGEONS_OF_DOOM, oracle[1] + 1)
+                                      and on_entrance
                                       and len(level.get_stairs(up=True)) < 2),
+            recheck_entrance_arrival=(jf_config.DECISION1_ENTRANCE_ARRIVAL_SEARCH
+                                     and on_entrance and self._healthy_for_exploration()),
             recheck_corridor_end=(jf_config.DECISION1_RECHECK_CORRIDOR_END
                                  and level.dungeon_number == Level.DUNGEONS_OF_DOOM
                                  and 2 <= level.level_number <= 4))

@@ -69,6 +69,38 @@ class ExplorationLogic:
         return (0 <= front[0] < C.SIZE_Y and 0 < front[1] < C.SIZE_X
                 and level.objects[front] in G.STONE)
 
+    def _search_entrance_arrival_wall(self):
+        a = self.agent
+        level = a.current_level()
+        y, x = int(a.blstats.y), int(a.blstats.x)
+        here = y, x
+        stairs = level.get_stairs(up=True)
+        link = stairs.get(here)
+        if (len(stairs) != 1 or link is None or tuple(link[0]) != a.global_logic.oracle_level
+                or level.was_on.sum() != 1 or level.search_count[here] >= 2):
+            return False
+        # detect.c:1723–1748 checks all eight neighbors. A cardinal wall
+        # with unknown space beyond it identifies a place worth one brief check.
+        if not any(level.objects[wy, wx] in G.WALL and level.seen[wy, wx]
+                   and 0 <= 2 * wy - y < C.SIZE_Y and 0 < 2 * wx - x < C.SIZE_X
+                   and not level.seen[2 * wy - y, 2 * wx - x]
+                   for wy, wx in a.neighbors(*here, shuffle=False, diagonal=False)):
+            return False
+        walls = [p for p in a.neighbors(*here, shuffle=False) if level.objects[p] in G.WALL]
+        while level.search_count[here] < 2:
+            b = a.blstats
+            if (not at_command_boundary(a) or b.prop_mask or b.hunger_state >= Hunger.WEAK
+                    or a._hurt_recently(1) or a.hostile_near(3)):
+                break
+            a.log('ENTRANCE search from the arrival upstairs')
+            a.search(strategic_owned=True)
+            if (a.blstats.hitpoints < b.hitpoints or a.blstats.prop_mask
+                    or a.blstats.hunger_state >= Hunger.WEAK):
+                return True
+            if any(level.objects[p] not in G.WALL for p in walls):
+                break
+        return False
+
     def _sleep_trap_egress(self, intended):
         """Keep a trap-free way to the known main-dungeon downstairs."""
         a = self.agent
@@ -464,7 +496,7 @@ class ExplorationLogic:
                  gather_items=True, *, replan_on_blocker=False, prefer_less_searched=False,
                  prefer_unvisited_openings=False, prefer_unsearched_exterior=False,
                  recheck_corridor_end=False, preserve_sleep_trap_egress=False,
-                 recheck_entrance_corridor=False):
+                 recheck_entrance_corridor=False, recheck_entrance_arrival=False):
         # TODO: refactor entire function
         distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
@@ -725,6 +757,10 @@ class ExplorationLogic:
                             sort_keys=True))
                     except Exception:
                         self.agent._explore_decision_trace_error = True
+
+                if (recheck_entrance_arrival and (target_y, target_x) != (self.agent.blstats.y, self.agent.blstats.x)
+                        and self._search_entrance_arrival_wall()):
+                    return  # Let the normal scheduler reassess after injury or a condition change.
 
                 if recheck_entrance_corridor:
                     agent = self.agent
