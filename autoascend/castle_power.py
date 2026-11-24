@@ -22,6 +22,7 @@ from nle.nethack import actions as A
 
 from . import jf_config, power
 from . import objects as O
+from .character_form import current_form
 
 M1_FLY, M1_SWIM, M1_AMPHIBIOUS = 0x1, 0x2, 0x200
 M1_NOHANDS, M1_NOLIMBS, M1_SLITHY = 0x2000, 0x6000, 0x80000
@@ -33,17 +34,6 @@ POLY_POTION = O.from_name('polymorph', nh.POTION_CLASS)
 
 
 # ---------------------------------------------------------------------------------------------- forms
-
-def current_form(agent):
-    """permonst of our polymorphed form, None in our own form (Property.polymorph: our square shows a
-    different monster glyph than our own)."""
-    y, x = agent.blstats.y, agent.blstats.x
-    g = agent.glyphs[y, x]
-    self_glyph = getattr(agent.character, 'self_glyph', None)
-    if self_glyph is None or not nh.glyph_is_monster(g) or g == self_glyph:
-        return None
-    return nh.permonst(nh.glyph_to_mon(g))
-
 
 def crosses(p):
     return bool(p.mflags1 & (M1_FLY | M1_SWIM | M1_AMPHIBIOUS))

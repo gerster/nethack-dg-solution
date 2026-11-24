@@ -12,8 +12,10 @@ from nle.nethack import actions as A
 from autoascend import objects as O, utils
 from autoascend import power
 from autoascend.character import Character
+from autoascend.character_form import current_form
 from autoascend.exceptions import AgentPanic, RouteUnavailable
 from autoascend.glyph import G, MON, Hunger
+from autoascend.glyph.monflag import M1_METALLIVORE, M1_NOHANDS, MZ_SMALL
 from autoascend import jf_config
 from autoascend.item import ItemManager, Item, ContainerContent, check_if_triggered_container_trap, \
     find_equivalent_item, flatten_items
@@ -1079,9 +1081,15 @@ class Inventory:
         return None
 
     def tin_eating_blocked(self, item, *, report=True):
-        """Preserve ambiguous tins; retry slow opening after clearing attackers."""
+        """Check form, contents and interruption limits before opening a tin."""
         if not item.is_unambiguous() or item.object.name != 'tin':
             return False
+        # eat.c:1463-1469 allows metallivores to bite into tins before
+        # mondata.h:130 rejects forms without hands or smaller than Small.
+        form = current_form(self.agent)
+        if (form is not None and not (form.mflags1 & M1_METALLIVORE)
+                and (form.mflags1 & M1_NOHANDS or form.msize < MZ_SMALL)):
+            return True
         if self.agent._tin_smell_unreliable() and 'tin of spinach' not in item.text:
             if report and not getattr(self.agent, '_tin_hallu_notice', False):
                 self.agent.log('TIN preserving closed tin while hallucinating')

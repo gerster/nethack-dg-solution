@@ -12,6 +12,17 @@ _HD = re.compile(r'\bHD:\s*\d+')
 _XP = re.compile(r'\b(?:Xp|Exp):\s*\d+')
 
 
+def current_form(agent):
+    """Return the observed monster form, or None for the base or an unknown form."""
+    self_glyph = getattr(agent.character, 'self_glyph', None)
+    if self_glyph is None:
+        return None
+    glyph = int(agent.glyphs[agent.blstats.y, agent.blstats.x])
+    if not nh.glyph_is_monster(glyph) or glyph == self_glyph:
+        return None
+    return nh.permonst(nh.glyph_to_mon(glyph))
+
+
 def public_polymorph(observation):
     """True/False from supplied public status, None when not supplied/legible."""
     if observation is None:
