@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 
+from autoascend import jf_config, objects as O
 from autoascend.command_protocol import at_command_boundary
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.exceptions import RouteUnavailable
@@ -30,6 +31,8 @@ _ARTIFACT_NAME = re.compile(r'(?<!\w)(?:' + '|'.join(re.escape(n.removeprefix('T
 # objects.c:111-130, 155-181, 776-781. Limit full-pack attempts to ordinary stacks.
 _STACKABLE = frozenset(('dagger', 'elven dagger', 'orcish dagger', 'silver dagger',
     'knife', 'dart', 'shuriken', 'food ration', 'cram ration', 'lembas wafer', 'pancake', 'K-ration', 'C-ration'))
+_BODY_ARMOR_GLYPHS = [nh.GLYPH_OBJ_OFF + index for index, obj in enumerate(O.objects)
+                      if isinstance(obj, O.Armor) and obj.sub == O.ARM_SUIT]
 
 
 def scalar(value):
@@ -294,15 +297,37 @@ class LootAdapter:
             return 'one-unit public weight upper bound exceeds unburdened capacity'
         return None
 
+    def _body_armor_appearances(self, distance):
+        a = self.agent
+        level = a.current_level()
+        inventory = a.inventory.items
+        if (not jf_config.DECISION1_BODY_ARMOR_APPROACH or inventory.suit is not None or inventory.free_slots() <= 0
+                or level.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)):
+            return {}
+        # NetHack 3.6.7 mapglyph.c:146–164 displays an object appearance.
+        # The native underfoot inspection still supplies the actual item.
+        glyphs = a.glyphs
+        candidates = (np.isin(glyphs, _BODY_ARMOR_GLYPHS) & (distance > 0)
+                      & (level.item_count == 0) & ~level.shop & ~level.shop_interior)
+        appearances = {}
+        for y, x in zip(*candidates.nonzero()):
+            possible = O.possibilities_from_glyph(int(glyphs[y, x]))
+            if (len(possible) == 1 and isinstance(possible[0], O.Armor) and possible[0].sub == O.ARM_SUIT
+                    and inventory.total_weight + possible[0].wt <= a.character.carrying_capacity):
+                appearances[int(y), int(x)] = possible[0].name
+        return appearances
+
     def observe(self, *, route_probe=False):
-        """All cached floor piles on this floor; no commands and no utility sort."""
+        """Public floor piles on this floor; no commands and no utility sort."""
         a = self.agent
         level = a.current_level()
         distance = a.walking_bfs()
         binding = public_binding(a)
         operations, piles = {}, []
         inspected = self.inspected == self._inspection_key()
+        appearances = self._body_armor_appearances(distance)
         coords = set(zip(*((level.item_count > 0).nonzero())))
+        coords.update(appearances)
         if a.inventory.items_below_me:
             coords.add((int(a.blstats.y), int(a.blstats.x)))
         # Stationary contact defenses (monst.c:1325-1331) leave floor work
@@ -320,6 +345,9 @@ class LootAdapter:
                         distance=None if distance[y, x] < 0 else int(distance[y, x]),
                         evidence='inspected_underfoot' if underfoot and inspected else 'public_cache_needs_arrival_inspection',
                         items=[], operations=[])
+            appearance = appearances.get((y, x))
+            if appearance is not None:
+                pile.update(observed_count=None, appearance=appearance, evidence='map_appearance_needs_inspection')
             for index, item in enumerate(items):
                 ref = ItemReference.capture(str(index), item)
                 blocked = self._pickup_block(item, location, floor_block)
