@@ -1018,6 +1018,7 @@ DECISION1_DISTANT_NYMPH_EXPLORE = False  # continue a repeated frontier walk pas
 DECISION1_NYMPH_WITHDRAWAL_SHOT = False  # take a checked shot after repeated retreats from a firing stance
 DECISION1_NYMPH_DOORWAY_WARD = False  # ward a doorway during a sustained nymph pursuit
 DECISION1_BOXED_EYE_WARD = False  # try a dust ward when a lone eye seals the passage and ammunition is gone
+DECISION1_BOXED_EYE_WEAPON_THROW = False  # try and recover a plain weapon after two confirmed shots while trapped
 SOKO_RECHECK_PETRIFYING_STANCE = False  # revisit an adjacent view of a corpse-blocked table stance
 SOKO_PINNED_SQUEEZE = False  # one reversible light-pack approach after a sustained blocked push
 SOKO_BOUND_TRAVEL_CURSOR = False  # stop Sokoban travel cursor input at the native command boundary

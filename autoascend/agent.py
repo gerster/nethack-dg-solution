@@ -5043,6 +5043,66 @@ class Agent:
             if waits_remaining:
                 self.step(nh.MiscDirection.WAIT)
 
+    def _record_boxed_eye_hit(self, here, target):
+        b = self.blstats
+        if ((*self.current_level().key(), b.y, b.x) != here
+                or 'hits the floating eye.' not in (self.message or '')):
+            return
+        last = getattr(self, '_boxed_eye_hits', None)
+        count = last[3] if last and last[:2] == (here, target) and b.time - last[2] <= 20 else 0
+        self._boxed_eye_hits = (here, target, b.time, count + 1)
+
+    def _boxed_eye_throw_weapon(self, here, target, monsters):
+        from .command_protocol import at_command_boundary
+
+        b = self.blstats
+        prior = getattr(self, '_boxed_eye_hits', None)
+        level = self.current_level()
+        if (prior is None or prior[:2] != (here, target) or b.time - prior[2] > 20 or prior[3] < 2
+                or level.dungeon_number != Level.DUNGEONS_OF_DOOM or b.prop_mask or b.carrying_capacity
+                or not at_command_boundary(self) or self.in_atom_operation or self._hurt_recently(2)
+                or not self._is_floating_eye_at(*target) or level.objects[target] in G.TRAPS
+                or any(not self._is_floating_eye_at(y, x) for _, y, x, _, _ in monsters)
+                or np.count_nonzero(self.walking_bfs() >= 0) != 1):
+            return None
+        weapon = self.inventory.items.main_hand
+        if (weapon is None or not weapon.is_unambiguous() or weapon.category != nh.WEAPON_CLASS
+                or weapon.count != 1 or weapon.shop_status != Item.NOT_SHOP or self.hands_welded()):
+            return None
+        # dothrow.c:98-101 refuses welded weapons. Require an ordinary
+        # named weapon whose exact public description can bind its pickup.
+        description = weapon.text.removesuffix(' (weapon in hand)')
+        if re.fullmatch(r'a (?:blessed |uncursed )?\+\d+ ' + re.escape(weapon.object.name), description):
+            return weapon, description
+        return None
+
+    def _throw_and_recover_boxed_eye_weapon(self, target, weapon, description):
+        from .command_protocol import at_command_boundary
+
+        b = self.blstats
+        floor = self.current_level().key()
+
+        def safe_to_continue():
+            return (self.current_level().key() == floor and self.blstats.hitpoints >= b.hitpoints
+                    and not self.blstats.prop_mask and at_command_boundary(self)
+                    and all(self._is_floating_eye_at(y, x) for _, y, x, _, _ in self.get_visible_monsters()))
+
+        self._boxed_eye_hits = None
+        self.log('FEYE boxed after two hits: trying one main weapon throw')
+        if (not self.fire(weapon, self.calc_direction(b.y, b.x, *target))
+                or not safe_to_continue() or self.walking_bfs()[target] != 1):
+            return
+        self.move(*target)
+        if (self.blstats.y, self.blstats.x) != target or not safe_to_continue():
+            return
+        self.inventory.get_items_below_me()
+        matches = [item for item in self.inventory.items_below_me or []
+                   if item.text == description and item.shop_status == Item.NOT_SHOP]
+        if len(matches) == 1 and safe_to_continue():
+            self.inventory.pickup(matches, [1])
+            if safe_to_continue():
+                self.wield_best_melee_weapon()
+
     @utils.debug_log('feye_blocker')
     @Strategy.wrap
     def feye_blocker(self, *, allow_boxed_escape=False):
@@ -5186,20 +5246,31 @@ class Agent:
             if self.glyphs[by_, bx_] in G.PETS or self.monster_tracker.peaceful_monster_mask[by_, bx_]:
                 behind_friend = True
                 break
-        fallback_ready = ammo is not None and not behind_friend and \
-                not self.monster_tracker.peaceful_monster_mask[y, x] and self.glyphs[y, x] not in G.PETS
+        friend_in_line = (behind_friend or self.monster_tracker.peaceful_monster_mask[y, x]
+                          or self.glyphs[y, x] in G.PETS)
+        fallback_ready = ammo is not None and not friend_in_line
         if not safe_ranged and not fallback_ready:
-            yield False
+            last_throw = (jf_config.DECISION1_BOXED_EYE_WEAPON_THROW and allow_boxed_escape and not forced
+                          and ammo is None and not friend_in_line and self._boxed_eye_throw_weapon(here, (y, x), mons))
+            if not last_throw:
+                yield False
+            yield True
+            self._throw_and_recover_boxed_eye_weapon((y, x), *last_throw)
+            return
         yield True
         self._feye_block_since = (here, bl.time - 290)
         if early_boxed:
             self._feye_boxed_retry_until = bl.time + 10
         self.log(f'FEYE_BLOCKER pinned {bl.time - st[1]} turns next to the floating eye at {(y, x)}: ranged attack')
         if safe_ranged and self._feye_safe_attack(y, x):
+            if jf_config.DECISION1_BOXED_EYE_WEAPON_THROW:
+                self._record_boxed_eye_hit(here, (y, x))
             return
         if fallback_ready:
             self.log(f'FEYE_BLOCKER throwing {ammo.text!r} at the floating eye instead of hitting it')
             if self.fire(ammo, self.calc_direction(self.blstats.y, self.blstats.x, y, x)):
+                if jf_config.DECISION1_BOXED_EYE_WEAPON_THROW:
+                    self._record_boxed_eye_hit(here, (y, x))
                 return
         self.log('FLOATING_EYE melee veto: blocker has no safe ranged attack')
         self.search()
