@@ -167,19 +167,21 @@ class CalmNavigation:
                 self.logic._calm_policy.last_turn = int(a.blstats.time) - 10
         else:
             # Exactly one command; no pet wait or unverified stair retry loop.
-            a.move(goal['direction'])
-            status = ('traversed_observed_level_change'
-                      if list(map(int, a.current_level().key())) != goal['origin']
-                      else 'stair_refused_or_no_level_change')
-            self.goal = None
-            if status == 'traversed_observed_level_change':
-                # Travel selects a floor objective, not a one-turn detour that
-                # silently hands its destination back to the old grind target.
-                self._own_floor()
-                if (jf_config.DECISION1_STRATEGIC_PROGRESSION and
-                        a.current_level().dungeon_number == Level.SOKOBAN):
-                    from .global_logic import Milestone
-                    self.logic.milestone = Milestone.SOLVE_SOKOBAN
-                    self.logic._shared_soko_search = False
-                self.logic._calm_policy.last_turn = int(a.blstats.time) - 10
+            # Commit the observed result before arrival callbacks can take over.
+            with a.atom_operation():
+                a.move(goal['direction'], allow_stair_refusal=True)
+                crossed = list(map(int, a.current_level().key())) != goal['origin']
+                self.goal = None
+                if crossed:
+                    if (jf_config.DECISION1_STRATEGIC_PROGRESSION and
+                            a.current_level().dungeon_number == Level.SOKOBAN):
+                        from .global_logic import Milestone
+                        self.logic.milestone = Milestone.SOLVE_SOKOBAN
+                        self.logic._shared_soko_search = False
+                    self._own_floor()
+                    self.logic._calm_policy.last_turn = int(a.blstats.time) - 10
+                status = ('traversed_observed_level_change' if crossed
+                          else 'stair_refused_or_no_level_change')
+                self._receipt(status, before, goal)
+            return
         self._receipt(status, before, goal)
