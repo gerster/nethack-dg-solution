@@ -1408,11 +1408,31 @@ class GlobalLogic:
         squeezed = 'squeeze yourself into a small opening'
         messages = [agent.message or '']
         if (jf_config.SOKO_KEEP_OBSERVED_PIT or jf_config.SOKO_TRACK_SQUEEZE_LUCK
-                or jf_config.SOKO_BLOCKED_SQUEEZE_RETRY_DELAY) and history_start is not None:
+                or jf_config.SOKO_BLOCKED_SQUEEZE_RETRY_DELAY
+                or jf_config.SOKO_FIGHT_EXPOSED_BLOCKER) and history_start is not None:
             messages.extend(agent._message_history[history_start:])
         if (agent.blstats.y, agent.blstats.x) != boulder or not any(squeezed in line for line in messages):
             return False
         level = agent.current_level()
+        if jf_config.SOKO_FIGHT_EXPOSED_BLOCKER:
+            from .soko_armed_squeeze import attacked_from_behind_boulder, fight_exposed_blocker
+            encounter = attacked_from_behind_boulder(self, level, stance, boulder, messages)
+            if encounter is not None:
+                # Keep later input bound to the exposed square. After one
+                # bounded fight, restore the safe stance before resuming work.
+                with agent.atom_operation():
+                    try:
+                        fight_exposed_blocker(agent, level, boulder, encounter)
+                    finally:
+                        if (agent.current_level() is level
+                                and (agent.blstats.y, agent.blstats.x) == boulder):
+                            self._soko_roll_back_squeeze(level, stance, boulder, messages)
+                return True
+        self._soko_roll_back_squeeze(level, stance, boulder, messages)
+        return True
+
+    def _soko_roll_back_squeeze(self, level, stance, boulder, messages):
+        agent = self.agent
         if jf_config.SOKO_TRACK_SQUEEZE_LUCK and level.dungeon_number == Level.SOKOBAN:
             # hack.c:367-375, trap.c:5435-5442 and 5455-5467. NetHack
             # charges Luck when the squeeze occurs on an unfinished floor.
@@ -1441,7 +1461,6 @@ class GlobalLogic:
         if jf_config.SOKO_KEEP_OBSERVED_PIT:
             self._soko_squeeze_underfoot = None
         agent.log(f'SOKO squeeze rollback verified: boulder {boulder} remains; stance {stance}')
-        return True
 
     def _soko_note_exposed_jelly(self, stance, boulder):
         a = self.agent

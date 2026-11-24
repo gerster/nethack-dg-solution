@@ -2,6 +2,7 @@
 from nle import nethack as nh
 
 from . import jf_config, utils
+from .combat.monster_utils import has_only_physical_weapon_attacks
 from .command_protocol import at_command_boundary
 from .glyph import G, Hunger, MON
 from .item import Item
@@ -25,6 +26,55 @@ def _target(a, position, targets=TARGETS):
     return (MON.is_monster(glyph) and not nh.glyph_is_pet(glyph)
             and not a.monster_tracker.peaceful_monster_mask[position]
             and MON.permonst(glyph).mname in targets)
+
+
+def _exposed_enemy(a, level, front, target):
+    b = a.blstats
+    if (a.current_level() is not level or _position(a) != front or _condition(a)
+            or b.hitpoints * 5 < b.max_hitpoints * 2 or b.hunger_state >= Hunger.WEAK
+            or not at_command_boundary(a)):
+        return None
+    nearby = [(int(y), int(x), mon) for _, y, x, mon, _ in a.get_visible_monsters()
+              if max(abs(y - front[0]), abs(x - front[1])) <= 2]
+    if len(nearby) == 1 and nearby[0][:2] == target:
+        return nearby[0][2]
+    return None
+
+
+def attacked_from_behind_boulder(logic, level, stance, front, messages):
+    """Bind a short combat response to a public hit on an already exposed hero."""
+    a = logic.agent
+    b = a.blstats
+    weapon = a.inventory.items.main_hand
+    if (level.dungeon_number != Level.SOKOBAN or level.level_number == 1
+            or a.in_atom_operation or weapon is None or weapon.category != nh.WEAPON_CLASS
+            or b.hitpoints * 2 < b.max_hitpoints or a.character.prop.polymorph
+            or not any('a monster behind the boulder' in message for message in messages)):
+        return None
+    target = tuple(2 * q - p for p, q in zip(stance, front))
+    enemy = _exposed_enemy(a, level, front, target)
+    if (enemy is None or enemy.mmove > 12 or not has_only_physical_weapon_attacks(enemy.mname)
+            or not any(f'The {enemy.mname} hits!' in message for message in messages)):
+        return None
+    # hack.c:153-180,367-375. The refusal and squeeze prove this contact
+    # followed the blocked attempt. monst.c:1365-1367 lists a normal weapon
+    # attack for the gnome king. Reject specials, passive effects and crowds.
+    binding = level.key(), front, target
+    attempted = logic.__dict__.setdefault('_soko_exposed_fights', set())
+    if binding in attempted:
+        return None
+    attempted.add(binding)
+    return target, enemy.mname
+
+
+def fight_exposed_blocker(a, level, front, encounter):
+    target, species = encounter
+    a.log(f'SOKO fight exposed blocker {species} at {target} from {front}')
+    for _ in range(4):
+        enemy = _exposed_enemy(a, level, front, target)
+        if enemy is None or enemy.mname != species:
+            break
+        a.melee_attack(*target)
 
 
 def clear(logic, stance, front, target, history_start):

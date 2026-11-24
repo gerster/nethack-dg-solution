@@ -35,6 +35,11 @@ def has_active_attack(monster):
     return _public_active_attacks().get(name, True)
 
 
+def has_only_physical_weapon_attacks(name):
+    attacks = _public_species_attacks().get(name, ())
+    return bool(attacks) and all(a['type'] == 'weap' and a['damage'] == 'phys' for a in attacks)
+
+
 def has_paralyzing_contact(name):
     return any(attack['type'] in ('claw', 'bite', 'stng', 'tuch') and attack['damage'] == 'plys'
                for attack in _public_species_attacks().get(name, ()))
