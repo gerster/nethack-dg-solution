@@ -19,6 +19,7 @@ from autoascend.command_protocol import at_command_boundary
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.exceptions import RouteUnavailable
 from autoascend.floor_access import floor_access_blocker
+from autoascend.item.hunger import STAPLES
 from autoascend.item.references import ItemReference
 from autoascend.item.item import Item
 from autoascend.level import Level
@@ -33,6 +34,8 @@ _STACKABLE = frozenset(('dagger', 'elven dagger', 'orcish dagger', 'silver dagge
     'knife', 'dart', 'shuriken', 'food ration', 'cram ration', 'lembas wafer', 'pancake', 'K-ration', 'C-ration'))
 _BODY_ARMOR_GLYPHS = [nh.GLYPH_OBJ_OFF + index for index, obj in enumerate(O.objects)
                       if isinstance(obj, O.Armor) and obj.sub == O.ARM_SUIT]
+_RATION_GLYPHS = {nh.GLYPH_OBJ_OFF + index: obj for index, obj in enumerate(O.objects)
+                  if obj is not None and obj.name in STAPLES and obj.nutrition >= 600}
 
 
 def scalar(value):
@@ -317,6 +320,23 @@ class LootAdapter:
                 appearances[int(y), int(x)] = possible[0].name
         return appearances
 
+    def _ration_appearances(self, distance):
+        a = self.agent
+        level = a.current_level()
+        inventory = a.inventory.items
+        if (not jf_config.DECISION1_RATION_APPROACH or inventory.free_slots() <= 0
+                or level.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)):
+            return {}
+        # mapglyph.c:146–165 and objects.c:777–779. The map shows the top
+        # object's appearance. Arrival and inspection confirm the floor pile.
+        glyphs = a.glyphs
+        nearby = (np.isin(glyphs, tuple(_RATION_GLYPHS)) & (distance > 0) & (distance <= 5)
+                  & (level.item_count == 0) & ~level.shop & ~level.shop_interior)
+        headroom = a.character.carrying_capacity - inventory.total_weight
+        return {(int(y), int(x)): _RATION_GLYPHS[int(glyphs[y, x])].name
+                for y, x in zip(*nearby.nonzero())
+                if _RATION_GLYPHS[int(glyphs[y, x])].wt <= headroom}
+
     def observe(self, *, route_probe=False):
         """Public floor piles on this floor; no commands and no utility sort."""
         a = self.agent
@@ -326,6 +346,7 @@ class LootAdapter:
         operations, piles = {}, []
         inspected = self.inspected == self._inspection_key()
         appearances = self._body_armor_appearances(distance)
+        appearances.update(self._ration_appearances(distance))
         coords = set(zip(*((level.item_count > 0).nonzero())))
         coords.update(appearances)
         if a.inventory.items_below_me:

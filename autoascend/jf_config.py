@@ -1017,6 +1017,7 @@ DECISION1_PERISHABLE_FLOOR_MEAL = False  # use a verified fresh underfoot meal b
 DECISION1_URGENT_CORPSE_OBSERVATION = False  # preserve a tracked corpse arrival during an urgent meal decision
 DECISION1_FIRST_PROJECTILE = False  # collect a first usable spare projectile underfoot before Sokoban
 DECISION1_BODY_ARMOR_APPROACH = False  # offer a mapped body suit for inspection when the slot is empty
+DECISION1_RATION_APPROACH = False  # offer nearby mapped rations for inspection before Sokoban
 DECISION1_DISTANT_NYMPH_EXPLORE = False  # continue a repeated frontier walk past distant, unaligned nymphs
 DECISION1_NYMPH_WITHDRAWAL_SHOT = False  # take a checked shot after repeated retreats from a firing stance
 DECISION1_NYMPH_DOORWAY_WARD = False  # ward a doorway during a sustained nymph pursuit
