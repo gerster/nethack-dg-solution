@@ -6380,7 +6380,9 @@ class GlobalLogic:
         # hypothesis: AutoAscend's levelling tour keeps the character alive to XL 10-13 (the elite's
         # recipe); once it is strong, the depth-first dive with the Quest-portal sweep is worth more
         # than further levelling (Home 1 = 0.366, Dlvl 20+ = 0.38+, vs XL 12 = 0.333).
-        return self.tour_strategy().until(self.agent, self.dive.should_dive).before(self.dive.strategy())
+        # Returning from a bounded tour can hand control back without authorizing a dive.
+        return self.tour_strategy().until(self.agent, self.dive.should_dive).before(
+            self.dive.strategy().condition(lambda: self.dive.diving))
 
     def _run_tour_cycle(self, strategy, finished):
         # A declined route followed by exhausted local work can return without
