@@ -3742,7 +3742,8 @@ class GlobalLogic:
         if oholes is None:
             return None
         traps = set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
-        extra = (traps | set(getattr(lv, 'soko_holes', ()))) - oholes
+        known_traps = traps | set(getattr(lv, 'soko_holes', ()))
+        extra = known_traps - oholes
         if len(extra) > 2:
             # more than a stray trap or two: rather a misplaced official map -- trust what we saw
             if getattr(self, '_phantom_refused', None) != (lv.key(), len(extra)):
@@ -3757,9 +3758,20 @@ class GlobalLogic:
         region = self.__dict__.get('_soko_official', {}).get(lv.key(), (None,) * 7)[6]
         near_region = lambda q: region is not None and region[max(0, q[0] - 1):q[0] + 2, max(0, q[1] - 1):q[1] + 2].any()
         fillable = {q for q in extra if lv.objects[q] in self._SOKO_FILLABLE and near_region(q)}
+        if (fillable and jf_config.SOKO_SKIP_NONBLOCKING_HOLE and jf_config.SOKO_GO_UP
+                and lv.key()[0] == Level.SOKOBAN and lv.key()[1] > 1
+                and oholes.isdisjoint(known_traps)):
+            # trap.c:5450-5471 clears the puzzle rules after its final fill;
+            # muse.c:536-543,764-778 allows a later monster-dug hole. Leave
+            # these traps in the walking map. If a safe step already reaches
+            # the upstairs, solving a new transport obstruction is unnecessary.
+            distances = self.agent.walking_bfs()
+            if any(0 <= distances[stair] <= 1 for stair in lv.get_stairs(up=True)):
+                fillable.clear()
         logged = self.__dict__.setdefault('_extra_traps_logged', {})
-        if extra and logged.get(lv.key()) != extra:
-            logged[lv.key()] = frozenset(extra)
+        classification = frozenset(extra), frozenset(fillable)
+        if extra and logged.get(lv.key()) != classification:
+            logged[lv.key()] = classification
             self.agent.log(f'SOKO traps off the official holes: {sorted(extra)}, to fill: {sorted(fillable)}')
         return frozenset(oholes | fillable)
 

@@ -695,6 +695,7 @@ RETREAT_REST = 500
 # SOKO_GO_UP (bug fix 2026-09-30): a solved Sokoban level walks straight to its reachable up stairs (dev122 s10307)
 SOKO_GO_UP = True
 SOKO_WAIT_BLOCKED_SOLVED_STAIRS = False  # give a peaceful obstruction time to clear the only stair route
+SOKO_SKIP_NONBLOCKING_HOLE = False  # use nearby solved-board stairs across a safe step
 
 # fast heavy hitters that respect Elbereth: never wipe our Elbereth within 40 turns of seeing one (dbg127/128 s10307)
 WIPE_FAST_NAMES = frozenset({'leocrotta', 'jaguar', 'winter wolf', 'warg', 'hell hound', 'owlbear', 'soldier ant',
