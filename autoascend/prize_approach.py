@@ -6,7 +6,8 @@ Each advance returns to arbitration after one operation; a zero-time explicit
 lock probe may precede one existing guarded unlock operation.
 """
 from nle import nethack as nh
-from .glyph import G
+from .exceptions import RouteUnavailable
+from .glyph import G, SS
 from . import utils, jf_config
 from .door_reach import zoo_entry_ready
 
@@ -73,6 +74,20 @@ class PrizeApproach:
         entry = self.ENTRIES[tag]
         ymin, ymax = self.REWARD_ROWS[tag]
         inside = ymin <= here[0] <= ymax and 42 <= here[1] <= entry[1]
+
+        # A corpse can obscure the entrance glyph. Use remembered open
+        # terrain and the current walking graph to reach the threshold while
+        # the closet doors are still out of reach (sokoban.des:525-529,626-630).
+        if lv.objects[entry] in G.DOOR_OPENED | {SS.S_ndoor}:
+            waypoint = entry if not inside else None
+            if here == entry:
+                waypoint = (entry[0], entry[1] - 1)
+            if waypoint is not None and a.walking_bfs()[waypoint] > 0:
+                try:
+                    a.go_to(*waypoint, max_steps=1, replan_on_blocker=True)
+                except RouteUnavailable:
+                    return 'deferred_route'
+                return 'moving_to_prize'
 
         def stances_for(door):
             return [(y, x) for y in range(door[0]-1, door[0]+2)
