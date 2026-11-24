@@ -614,7 +614,7 @@ def should_ward_at_fast_contact(agent, action):
 def elbereth_action(agent, monsters):
     if agent.avoids_elbereth_writing():
         return []
-    if jf_config.DECISION1_FAILED_WARD_HANDOFF:
+    if jf_config.DECISION1_FAILED_WARD_HANDOFF or jf_config.DECISION1_WARD_CAP_PRAYER_HANDOFF:
         b = agent.blstats
         site = agent.current_level().key(), b.y, b.x
         if getattr(agent, '_failed_fight_ward', None) == (site, b.time):

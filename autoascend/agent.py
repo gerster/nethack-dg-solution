@@ -4923,6 +4923,21 @@ class Agent:
         self.log(f'ELBERETH combat handoff after failed write: {readback!r} at {after.hitpoints} HP')
         return True
 
+    def _yield_after_capped_fight_ward(self, before):
+        after = self.blstats
+        site = (after.dungeon_number, after.level_number), after.y, after.x
+        # engrave.c:1050-1059 can spoil a dust inscription. If a repeat of
+        # the actual HP loss could kill us, let the emergency owner try its
+        # already eligible prayer (pray.c:199-206,1857-1878).
+        if (site != ((before.dungeon_number, before.level_number), before.y, before.x)
+                or not self.elbereth_blocked() or before.hitpoints - after.hitpoints < after.hitpoints
+                or (self.inventory.engraving_below_me or '').lower() == 'elbereth'
+                or not self._critically_low_hp() or not self.is_safe_to_pray(500)):
+            return False
+        self._failed_fight_ward = site, after.time
+        self.log(f'ELBERETH capped combat write yielded at {after.hitpoints} HP')
+        return True
+
     def _eat_while_holding_sokoban_ward(self, monsters):
         """Use an already selected protected wait to start an urgent meal."""
         from .item.hunger import meal_refusal
@@ -5770,11 +5785,17 @@ class Agent:
 
         elif best_action[0] == 'elbereth':
             assert self.inventory.engraving_below_me.lower() != 'elbereth'
+            before = self.blstats
             sleep_bite = best_action[1:] == ('sleep_bite',)
             if sleep_bite:
                 self.__dict__.setdefault('_sleep_bite_ward_turns', {})[self.current_level().key()] = self.blstats.time
                 self.log(f'COMBAT sleep-bite ward at T{self.blstats.time}')
-            self.engrave("Elbereth", retry=not sleep_bite)
+            wrote = self.engrave("Elbereth", retry=not sleep_bite)
+            if (wrote and not sleep_bite and jf_config.ELBERETH_RETRY_CAP
+                    and jf_config.DECISION1_WARD_CAP_PRAYER_HANDOFF
+                    and before.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+                    and self._yield_after_capped_fight_ward(before)):
+                return
             return wait_counter
         elif best_action[0] == 'bait':
             # (bundle 6) BAIT_WAIT: let the monster at distance 2 step up to us (fight_heur.bait_action)
