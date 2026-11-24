@@ -1108,6 +1108,7 @@ DECISION1_SOKO_EMPTY_HANDOFF = False  # let navigation act after an empty lower-
 DECISION1_SOKO_ABANDONED_EXIT = False  # use known return stairs if a dropped board leaves no other action
 SOKO_PEACEFUL_STAIR_DOOR = False  # use a diagonal door stance when a peaceful blocks the cardinal approach
 DECISION1_FAILED_WARD_HANDOFF = False  # rebid survival after a critical-health combat engraving fails
+DECISION1_MARKER_WARD = False  # use a magic marker instead of dust against adjacent fast melee
 DECISION1_WARD_CAP_PRAYER_HANDOFF = False  # reconsider an eligible emergency prayer after a costly failed ward
 DECISION1_NEAR_ORACLE_DESCENT = False  # propose a short calm descent from the confirmed Oracle floor
 DECISION1_ORACLE_SEARCH_DESCENT = False  # offer a nearby descent while calm and healthy before finding the Oracle

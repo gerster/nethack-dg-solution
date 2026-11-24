@@ -110,6 +110,7 @@ class Agent:
         self._is_reading_message_or_popup = False
         self._last_terrain_check = None
         self._forbidden_engrave_position = (-1, -1)
+        self._dried_ward_markers = set()
 
         # when (number of turn) there was last decision about allowing these actions (e.g. agent is somewhat stuck)
         self._allow_walking_through_traps_turn = -float('inf')
@@ -3418,6 +3419,29 @@ class Agent:
                     return i
         return None
 
+    def _elbereth_marker(self):
+        bl, prop = self.blstats, self.character.prop
+        if (prop.blind or prop.confusion or prop.stun or prop.hallu or prop.polymorph
+                or self.current_level().objects[bl.y, bl.x] == SS.S_grave):
+            return None
+        dive = self.global_logic.dive
+        if not any(mon.mmove > 12 and utils.adjacent((bl.y, bl.x), (y, x))
+                   and not dive._ignores_elbereth(mon)
+                   for _, y, x, mon, _ in self.get_visible_monsters()):
+            return None
+        for item in self.inventory.items:
+            if (item.category != nh.TOOL_CLASS or not item.is_unambiguous()
+                    or item.object.name != 'magic marker' or item.shop_status != Item.NOT_SHOP):
+                continue
+            counts = item.parse_charge_counts(item.uses)
+            if counts is not None:
+                # engrave.c:1116-1128 charges one ink per two letters.
+                if counts[1] >= 4:
+                    return item
+            elif (self.inventory.items.get_letter(item), item.text) not in self._dried_ward_markers:
+                return item
+        return None
+
     def engrave(self, text, *, retry=True, retry_while=None):
         if text.lower() == 'elbereth' and self.avoids_elbereth_writing():
             return False
@@ -3485,11 +3509,17 @@ class Agent:
         wand = self._elbereth_wand() if text == 'Elbereth' else None
         if floor_access_blocker(self, engraving_wand=wand is not None):
             return False
-        if wand is not None:
-            letter = self.inventory.items.get_letter(wand)
+        marker = None
+        if wand is None and text == 'Elbereth' and jf_config.DECISION1_MARKER_WARD:
+            marker = self._elbereth_marker()
+        tool = wand if wand is not None else marker
+        if tool is not None:
+            letter = self.inventory.items.get_letter(tool)
+            before_turn = self.blstats.time
+            dry = False
 
-            def wgen():
-                nonlocal ret
+            def write_with_tool():
+                nonlocal ret, dry
                 if 'What do you want to write with?' not in self.single_message:
                     self._forbidden_engrave_position = (self.blstats.y, self.blstats.x)
                     yield A.Command.ESC
@@ -3497,7 +3527,12 @@ class Agent:
                 yield letter
                 for _ in range(8):
                     m = self.single_message or ''
-                    if re.search(r'What do you want to (burn|engrave|write)[a-z ]* here\?', m):
+                    if marker is not None and 'marker has dried out' in m:
+                        dry = True
+                    if re.search(r'What do you want to (burn|engrave|write|scribble)[a-z ]* here\?', m):
+                        if dry:
+                            yield A.Command.ESC
+                            return
                         yield from text
                         yield '\r'
                         ret = True
@@ -3511,16 +3546,22 @@ class Agent:
                         return
 
             with self.atom_operation():
-                self.step(A.Command.ENGRAVE, wgen())
-                if 'Nothing happens' in (self.message or '') or 'too worn out' in (self.message or ''):
+                self.step(A.Command.ENGRAVE, write_with_tool())
+                message = self.message or ''
+                if marker is not None and (dry or 'marker dries out' in message):
+                    self._dried_ward_markers.add((letter, marker.text))
+                if wand is not None and ('Nothing happens' in message or 'too worn out' in message):
                     self.inventory.mark_empty(wand)
                 refresh_engraving()
-            self.log(f'ELBERETH engraved with {wand.text!r}: ok={ret} msg={(self.message or "")[:80]!r}')
+            self.log(f'ELBERETH engraved with {tool.text!r}: ok={ret} msg={(self.message or "")[:80]!r}')
             if ret:
-                if wand.object.name in ('fire', 'lightning'):
+                if wand is not None and wand.object.name in ('fire', 'lightning'):
                     self._burned_elbereth = (self.current_level().key(), self.blstats.y, self.blstats.x)
                 self.stats_logger.log_event('elbereth_write')
                 return ret
+            if marker is not None and self.blstats.time != before_turn:
+                # A failed use that spent a turn must return to survival control.
+                return False
             # fall back to the fingers
 
         if floor_access_blocker(self):
