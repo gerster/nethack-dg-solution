@@ -1,16 +1,94 @@
 """Bounded combat withdrawals based on observed movement and routes."""
 
+from nle import nethack as nh
+
 from ..command_protocol import at_command_boundary
 from ..door_tools import close_door
 from ..exceptions import RouteUnavailable
 from ..floor_access import floor_access_blocker
 from ..glyph import G, Hunger
+from ..glyph.monflag import M2_STALK
 from ..level import Level
+from ..strategy import Strategy
 from .monster_utils import has_active_attack, has_paralyzing_contact, is_monster_faster
 
 
 def separation(first, second):
     return max(abs(first[0] - second[0]), abs(first[1] - second[1]))
+
+
+@Strategy.wrap
+def nearby_stair_escape(agent):
+    """Complete a short, observed staircase escape during a losing exchange."""
+    bl = agent.blstats
+    level = agent.current_level()
+    here = int(bl.y), int(bl.x)
+    if (level.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)
+            or bl.time < getattr(agent, '_nearby_stair_escape_until', -1)
+            or bl.hitpoints * 5 > bl.max_hitpoints * 3 or bl.carrying_capacity
+            or bl.hunger_state >= Hunger.WEAK or agent.character.prop.polymorph
+            or bl.prop_mask & ~(nh.BL_MASK_BLIND | nh.BL_MASK_DEAF)
+            or agent.in_atom_operation or not at_command_boundary(agent)
+            or agent.in_pit() or agent.in_web() or floor_access_blocker(agent)
+            or level.shop[here] or level.shop_interior[here]):
+        yield False
+        return
+
+    dive = agent.global_logic.dive
+    recent = [hp for turn, hp in dive._hp_history
+              if turn >= max(bl.time - 3, dive._visit_start[1])]
+    if not recent or (max(recent) - bl.hitpoints) * 5 < bl.max_hitpoints:
+        yield False
+        return
+    threats = [(y, x, mon) for _, y, x, mon, _ in agent.get_visible_monsters()
+               if has_active_attack(mon) and separation(here, (y, x)) <= 2]
+    if not any(separation(here, (y, x)) == 1 for y, x, _ in threats):
+        yield False
+        return
+
+    walking = agent.walking_bfs()
+    stairs = level.get_stairs(down=True, up=level.key() != (Level.DUNGEONS_OF_DOOM, 1))
+    stair_floor = tuple(map(int, level.key()))
+    options = []
+    for target in (here, *agent.neighbors(*here, shuffle=False)):
+        if (target not in stairs or not 0 <= walking[target] <= 1
+                or not level.was_on[target] or agent.monster_tracker.monster_mask[target]
+                or level.shop[target] or level.shop_interior[target]):
+            continue
+        # dog.c:590–598 and mondata.c:930–945. Do not choose an exit
+        # that approaches a hostile or brings a known level follower along.
+        if any(separation(target, (y, x)) < separation(here, (y, x))
+               or (separation(target, (y, x)) <= 1 and getattr(mon, 'mflags2', 0) & M2_STALK)
+               for y, x, mon in threats):
+            continue
+        direction = '<' if level.objects[target] in G.STAIR_UP else '>'
+        options.append((int(walking[target]), direction, tuple(map(int, target))))
+    if not options:
+        yield False
+        return
+
+    distance, direction, target = min(options)
+    yield True
+    agent._nearby_stair_escape_until = int(bl.time) + 50
+    agent.log(f'STAIR ESCAPE start T{bl.time} {stair_floor} {target} {direction} HP {bl.hitpoints}')
+    if distance:
+        agent.direction(*target)
+        current = agent.blstats
+        if (agent.current_level() is not level or (current.y, current.x) != target
+                or current.hitpoints < bl.hitpoints or current.prop_mask != bl.prop_mask
+                or current.hunger_state >= Hunger.WEAK or not at_command_boundary(agent)
+                or agent.in_pit() or agent.in_web() or floor_access_blocker(agent)):
+            return
+        if target not in level.get_stairs(up=direction == '<', down=direction == '>') or any(
+                separation(target, (y, x)) == 1 and getattr(mon, 'mflags2', 0) & M2_STALK
+                for _, y, x, mon, _ in agent.get_visible_monsters()):
+            return
+    # do.c:940–1059,1095–1141. Use native stair admission and keep the
+    # normal arrival binding. A pet or an unseen hold can still refuse.
+    agent.move(direction, allow_stair_refusal=True,
+               on_stair_crossing=lambda: agent.log(
+                   f'STAIR ESCAPE crossed T{agent.blstats.time} {tuple(map(int, agent.current_level().key()))} '
+                   f'HP {agent.blstats.hitpoints}'))
 
 
 def close_before_paralysis_contact(agent, pursuit_target, door):

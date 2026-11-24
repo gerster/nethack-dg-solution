@@ -10,6 +10,7 @@ from nle import nethack as nh
 
 from autoascend import jf_config, utils
 from autoascend.combat.monster_utils import has_active_attack, is_monster_faster
+from autoascend.combat.disengage import nearby_stair_escape
 from autoascend.command_protocol import at_command_boundary
 from autoascend.door_reach import fed_zoo_ready, zoo_entry_state
 from autoascend.dive_logic import ELBERETH_REST_BELOW, RETREAT_MAX_DISTANCE
@@ -1316,6 +1317,7 @@ class PurposeController:
         theft_avoidance = avoid_nymph_contact(a)
         armed_retreat = self._armed_retreat()
         were_stair_escape = self._were_stair_escape()
+        stair_escape = nearby_stair_escape(a).condition(lambda: jf_config.DECISION1_NEARBY_STAIR_ESCAPE)
         clear_zoo_nymph = self._clear_zoo_nymph()
         hallucination_retreat = self._sokoban_retreat.while_hallucinating()
         cockatrice_ward = self._sokoban_retreat.ward_against_cockatrice()
@@ -1350,6 +1352,7 @@ class PurposeController:
                                        self._native(eye_blocker, 'passive_eye_blocker'),
                                        self._native(armed_retreat, 'armed_retreat'),
                                        self._native(were_stair_escape, 'were_stair_escape'),
+                                       self._native(stair_escape, 'nearby_stair_escape'),
                                        self._native(hallucination_retreat, 'sokoban_hallucination_retreat'),
                                        self._native(cockatrice_ward, 'sokoban_cockatrice_ward'),
                                        self._native(clear_zoo_nymph, 'clear_zoo_nymph'),
@@ -1372,6 +1375,7 @@ class PurposeController:
             *cover_skills,
             ('unseen_threat', a.unseen_threat()),
             ('urgent_sustenance_sequence', gl.sustenance_sequence().condition(lambda: jf_config.SUSTENANCE_PLAN)),
+            ('nearby_stair_escape', stair_escape),
             ('fight_or_flight', a.fight_or_flight()),
             ('conflict_recovery', gl.conflict_ring_off()),
             ('combat_items', gl.combat_items()),

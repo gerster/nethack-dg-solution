@@ -1085,6 +1085,7 @@ DECISION1_PARALYSIS_DOORWAY_CLOSE = False  # close a doorway before approaching 
 DECISION1_POISON_CONTACT_WARD = False  # ward after damage before trading more swings with poisonous melee
 DECISION1_FAST_WARD_REST = False  # let existing ward recovery run against a fast low-level attacker
 DECISION1_FAST_CONTACT_WARD = False  # ward when a lone fast attacker closes on a wounded hero
+DECISION1_NEARBY_STAIR_ESCAPE = False  # complete a known short stair escape under measured damage
 DECISION1_KEEP_COMBAT_WITHDRAWAL = False  # continue one known upstairs-route step when fast melee catches up
 DECISION1_CRITICAL_WARD_RECHECK = False  # recheck a recent combat ward before a critical-HP route step
 SOKO_UNSEEN_WARD_EXIT = False  # hold through an unseen marker until harm or a known threat vetoes it
