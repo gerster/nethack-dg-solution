@@ -853,6 +853,9 @@ class Agent:
         if projectile_cover is not None:
             projectile_cover.observe(observation)
         done = self.update_message_and_popup(observation)
+        if jf_config.SOKO_GATE_WAND_LURE:
+            from .soko_gate_lure import observe_wand_pickup
+            observe_wand_pickup(self, observation)
         shield_recovery = getattr(self, '_stolen_shield_recovery', None)
         if shield_recovery is not None:
             shield_recovery.observe(observation)
@@ -4747,6 +4750,20 @@ class Agent:
         yielded = False
         wait_counter = 0
         while 1:
+            if jf_config.SOKO_GATE_WAND_LURE and self.current_level().key() == (Level.SOKOBAN, 1):
+                from .soko_gate_lure import GateLure
+                lure = getattr(self, '_soko_gate_lure', None)
+                if lure is None:
+                    lure = self._soko_gate_lure = GateLure(self)
+                action = lure.next_action()
+                if action is not None:
+                    if not yielded:
+                        yielded = True
+                        yield True
+                        continue  # Rebind at the actual command boundary.
+                    lure.execute(action)
+                    wait_counter = 0
+                    continue
             monsters = self.fight_monsters()
             feye_melee = []   # JF_FEYE_UNSTICK
             # hallucinating, every monster looks hostile: in the Mines (peaceful to a dwarf; Minetown's Watch)

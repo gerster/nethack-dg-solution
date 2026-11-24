@@ -18,17 +18,20 @@ from .item import Item
 from .level import Level
 
 
-def path_to(passable, start, goal, solid):
+def path_to(passable, start, goal, solid, *, cardinal_only=False):
     """Known dry walking only, including Sokoban's diagonal squeeze rule."""
     h,w=passable.shape;prev={start:None};queue=deque([start])
     solid=solid|~passable
+    directions = ((-1,0),(0,-1),(0,1),(1,0))
+    if not cardinal_only:
+        directions += ((-1,-1),(-1,1),(1,-1),(1,1))
     while queue:
         y,x=queue.popleft()
         if (y,x)==goal:
             path=[];q=goal
             while q is not None:path.append(q);q=prev[q]
             return list(reversed(path))
-        for dy,dx in ((-1,0),(0,-1),(0,1),(1,0),(-1,-1),(-1,1),(1,-1),(1,1)):
+        for dy,dx in directions:
             q=(y+dy,x+dx)
             if not(0<=q[0]<h and 0<=q[1]<w)or q in prev or not passable[q]:continue
             if dy and dx and solid[y+dy,x] and solid[y,x+dx]:continue

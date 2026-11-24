@@ -1039,6 +1039,7 @@ SOKO_FED_MAIL_SQUEEZE = False  # one remaining hole permits a fed armed clearanc
 SOKO_FED_ZOO_READY = False  # use the remaining food window to approach the zoo while healthy and armored
 SOKO_FED_ZOO_CONTACT = False  # close a repeatedly yielded slow-orc contact in the solved zoo corridor
 SOKO_ZOO_GATE_HOLD = False  # fight the visible gate occupant from outside when entering would expose multiple threats
+SOKO_GATE_WAND_LURE = False  # draw a newly wand-armed carrier off the solved zoo's only approach
 SOKO_ZOO_LOW_HP_RETREAT = False  # yield combat to a nearby refuge against a fast attacker inside the solved zoo
 SOKO_ZOO_PRIZE_REFUGE = False  # favor a safe route to the visible prize square and its burned ward
 SOKO_DEFENSIVE_DOORS = False  # keep the zoo gate usable and secure a known single-exit refuge
