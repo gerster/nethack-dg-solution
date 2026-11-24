@@ -85,7 +85,7 @@ LAWFUL_WARD_IMMUNE = frozenset({'Aleax', 'Archon', 'couatl', 'ki-rin'})
 RANGED_MONSTERS = frozenset((
     'winter wolf cub', 'winter wolf', 'hell hound pup', 'hell hound', 'red naga', 'black naga',
     'golden naga', 'guardian naga', 'cobra', 'lich', 'demilich', 'master lich', 'arch-lich',
-    'kobold shaman', 'orc shaman', 'gnomish wizard', 'energy vortex', 'yellow light', 'black light',
+    'kobold shaman', 'orc shaman', 'gnomish wizard', 'yellow light', 'black light',
     'mind flayer', 'master mind flayer', 'titan', 'couatl', 'ki-rin', 'Aleax', 'Angel',
     'nalfeshnee', 'pit fiend', 'balrog', 'djinni', 'storm giant'))
 # monst.c: the AT_GAZE attackers (a gaze reaches us on Elbereth; the floating eye's is passive only)

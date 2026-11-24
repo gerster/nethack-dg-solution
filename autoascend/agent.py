@@ -5828,6 +5828,9 @@ class Agent:
                 self.log(f'{label}: zap failed: {e}')
 
     def _fight2_perform_action(self, best_action, wait_counter):
+        if (jf_config.SOKO_MARKER_CONTACT_WARD and jf_config.DECISION1_MARKER_WARD
+                and combat.fight_heur.use_sokoban_marker_contact_ward(self, best_action)):
+            return wait_counter
         if (jf_config.DECISION1_FAST_CONTACT_WARD
                 and combat.fight_heur.should_ward_at_fast_contact(self, best_action)):
             self.log(f'COMBAT first-contact ward at T{self.blstats.time}')

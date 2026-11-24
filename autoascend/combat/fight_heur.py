@@ -11,6 +11,7 @@ from ..level import Level
 from ..utils import adjacent
 from .monster_utils import is_monster_faster, is_dangerous_monster, poison_contact_damage, \
     ONLY_RANGED_SLOW_MONSTERS, EXPLODING_MONSTERS, WEAK_MONSTERS, consider_melee_only_ranged_if_hp_full, has_active_attack
+from .monster_utils import has_engulf_or_contact_blast
 from .movement_priority import draw_monster_priority_positive, draw_monster_priority_negative
 from .utils import wielding_ranged_weapon, line_dis_from, inside
 
@@ -609,6 +610,56 @@ def should_ward_at_fast_contact(agent, action):
     return (level == prior_level and bl.time == turn + 1 and (bl.y, bl.x) == landing
             and hp <= bl.hitpoints and species == mon.mname and agent.inventory.engraving_below_me == ''
             and not agent.elbereth_blocked() and agent.can_engrave())
+
+
+def use_sokoban_marker_contact_ward(agent, action):
+    """Break fast contact once, then keep the verified ward through the fight's next moves."""
+    from escalation import has_ranged_attack
+    from ..command_protocol import at_command_boundary
+
+    bl = agent.blstats
+    level = agent.current_level().key()
+    pos = (bl.y, bl.x)
+    dive = agent.global_logic.dive
+    ward = getattr(agent, '_sokoban_marker_contact_ward', None)
+    if level != (Level.SOKOBAN, 1) or ward is False:
+        return False
+    safe = (not bl.prop_mask and bl.hunger_state < Hunger.WEAK and not agent.in_atom_operation
+            and at_command_boundary(agent) and not dive.shot_recently())
+    threats = []
+    if safe:
+        threats = [(max(abs(y - bl.y), abs(x - bl.x)), y, x, mon)
+                   for _, y, x, mon, _ in agent.get_visible_monsters() if has_active_attack(mon)]
+        safe = not any((distance <= 3 and dive._ignores_elbereth(mon))
+                       or (distance <= 6 and has_ranged_attack(mon.mname))
+                       for distance, _, _, mon in threats)
+    engraving = (agent.inventory.engraving_below_me or '').lower()
+    if ward is not None:
+        site, until, hp, remaining = ward
+        agent._sokoban_marker_contact_ward = False
+        if (safe and pos == site and bl.time < until and bl.hitpoints >= hp
+                and engraving == 'elbereth' and remaining):
+            agent._sokoban_marker_contact_ward = (site, until, hp, remaining - 1)
+            agent.log(f'SOKO marker contact ward holding at T{bl.time}')
+            agent.search()
+            return True
+        return False
+
+    if not safe or action[0] != 'melee' or engraving or agent.elbereth_blocked():
+        return False
+    target = (bl.y + action[1], bl.x + action[2])
+    # mhitu.c:711–724 requires contact for explosions and engulfing attacks.
+    if not any(distance == 1 and (y, x) == target and mon.mmove > 12
+               and has_engulf_or_contact_blast(mon.mname) for distance, y, x, mon in threats):
+        return False
+    if not agent.can_engrave() or agent._elbereth_wand() is not None or agent._elbereth_marker() is None:
+        return False
+    agent._sokoban_marker_contact_ward = False
+    agent.log(f'SOKO marker contact ward writing at T{bl.time}')
+    agent.engrave('Elbereth', retry=False)
+    if (agent.inventory.engraving_below_me or '').lower() == 'elbereth':
+        agent._sokoban_marker_contact_ward = (pos, bl.time + 7, bl.hitpoints, 6)
+    return True
 
 
 def elbereth_action(agent, monsters):
