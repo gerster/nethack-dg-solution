@@ -1412,6 +1412,8 @@ class PurposeController:
             ('urgent_carried_food', a.eat_from_inventory().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_floor_food', a.eat_staple_from_ground().condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
             ('urgent_corpse_food', a.eat_corpses_from_ground(only_below_me=False, walk_only=True).condition(lambda: a.blstats.hunger_state >= Hunger.WEAK)),
+            ('underfoot_entrance_ascent', self.world.navigation.ascend_known_entrance_underfoot().condition(
+                lambda: jf_config.DECISION1_SHORT_ENTRANCE_ASCENT)),
             ('were_refetch', a.were_refetch(underfoot_only=True).condition(
                 lambda: jf_config.DECISION1_WERE_REFETCH and jf_config.LYCAN_FIXES)),
             ('clear_zoo_nymph', clear_zoo_nymph),

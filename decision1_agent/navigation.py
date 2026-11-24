@@ -19,6 +19,7 @@ from autoascend.floor_access import floor_access_blocker
 from autoascend.glyph import G, Hunger, MON
 from autoascend.global_logic import Milestone
 from autoascend.level import Level
+from autoascend.strategy import Strategy
 from escalation import has_ranged_attack
 from .loot import boundary, digest, public_binding
 
@@ -201,6 +202,7 @@ class NavigationAdapter:
         self.escape_return = None
         self.shop_stair_blocker = None
         self.abandoned_sokoban_exit_started = False
+        self.entrance_ascent_attempts = set()
 
     def _remember_shop_stair_blocker(self, operation, path):
         a = self.agent
@@ -589,6 +591,43 @@ class NavigationAdapter:
                          or max(abs(y - next_step[0]), abs(x - next_step[1])) < 2)):
                 return None
         return dict(operation=stair.id, entrance_level=list(entrance), verified_stair=False)
+
+    @Strategy.wrap
+    def ascend_known_entrance_underfoot(self):
+        """Take the untried upstairs before exploration walks off it at Weak."""
+        a = self.agent
+        b = a.blstats
+        level = a.current_level()
+        oracle = a.global_logic.oracle_level
+        if (oracle is None or level.key() != (Level.DUNGEONS_OF_DOOM, oracle[1] + 1)
+                or a.global_logic.milestone > Milestone.SOLVE_SOKOBAN
+                or b.hunger_state != Hunger.WEAK or a.inventory.carried_nutrition()
+                or not self._healthy_for_exploration(hunger_limit=Hunger.FAINTING)
+                or not self.loot.command_ready() or not self.loot.oriented()
+                or (getattr(a, '_haiku_item_transaction', False) and not self.owns_route_transaction)
+                or a.in_pit() or self.active_threats()):
+            yield False
+            return
+        # dungeon.def:22–24 places the branch on the floor below the Oracle.
+        # Verify the ordinary return link and require an untried upstairs
+        # underfoot. do.c:1095–1142 still decides whether the ascent succeeds.
+        position = int(b.y), int(b.x)
+        stairs = level.get_stairs(up=True)
+        key = level.key(), position
+        if (position not in stairs or stairs[position] is not None or key in self.entrance_ascent_attempts
+                or not any(link is not None and link[0] == oracle for link in stairs.values())
+                or not any(stair['direction'] == '<' and stair['distance'] == 0
+                           for stair in self.physical.proposals(walk_only=True))):
+            yield False
+            return
+        yield True
+        self.entrance_ascent_attempts.add(key)
+        self.pending_stair = None
+        before = boundary(a)
+        try:
+            a.move('<', allow_stair_refusal=True)
+        finally:
+            self.journal(dict(event='underfoot_entrance_ascent', before=before, after=boundary(a)))
 
     def _continue_oracle_descent(self, operations, entrance):
         a = self.agent
