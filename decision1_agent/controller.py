@@ -21,6 +21,7 @@ from autoascend.glyph import G, MON, SS, Hunger
 from autoascend.item.item import Item
 from autoascend.level import Level
 from autoascend.prize_approach import PrizeApproach
+from autoascend.soko_stealth_route import StealthPrizeRoute
 from autoascend.strategy import Strategy
 from escalation import has_ranged_attack
 from .decisions import DecisionOwner
@@ -62,6 +63,7 @@ class PurposeController:
         self._sokoban_retreat = SokobanRetreat(agent, journal)
         self._blocked_push_refuge = BlockedPushRefuge(agent, journal)
         self._door_refuge = DoorRefuge(agent, journal)
+        self._stealth_prize_route = StealthPrizeRoute(agent, journal)
         if jf_config.DECISION1_PROJECTILE_COVER or jf_config.DECISION1_PROJECTILE_LAUNCH_COVER:
             agent._projectile_cover = ProjectileCover(agent, journal)
         if (jf_config.SOKO_RECOVER_STOLEN_SHIELD or jf_config.DECISION1_EARLY_SHIELD_RECOVERY
@@ -1344,6 +1346,7 @@ class PurposeController:
             and not a.in_atom_operation and at_command_boundary(a)))
         projectile_cover = getattr(a, '_projectile_cover', None)
         cover_skills = [('projectile_cover', projectile_cover.strategy())] if projectile_cover is not None else []
+        stealth_prize_route = self._stealth_prize_route.step().condition(lambda: jf_config.SOKO_STEALTH_PRIZE_ROUTE)
         fight = a.fight2().preempt(a, [self._native(ward_emergency, 'ward_hunger_emergency'),
                                        self._native(combat_faint_guard, 'combat_faint_guard'),
                                        *(self._native(skill, name) for name, skill in cover_skills),
@@ -1362,6 +1365,7 @@ class PurposeController:
                                        self._native(zoo_retreat, 'sokoban_zoo_retreat'),
                                        self._native(owlbear_ward, 'sokoban_owlbear_ward'),
                                        self._native(self._hold_zoo_gate(), 'sokoban_zoo_gate_hold'),
+                                       self._native(stealth_prize_route, 'stealth_prize_route'),
                                        self._native(self._close_fed_zoo_contact(), 'fed_zoo_corridor_contact')],
                                    continue_after_preemption=False)
         skills = [
@@ -1418,6 +1422,7 @@ class PurposeController:
             ('align_zoo_corridor', self._align_zoo_corridor()),
             ('sokoban_owlbear_ward', owlbear_ward),
             ('sokoban_zoo_gate_hold', self._hold_zoo_gate()),
+            ('stealth_prize_route', stealth_prize_route),
             ('fed_zoo_corridor_contact', self._close_fed_zoo_contact()),
             ('fight', self._fight_with_handoffs(fight)),
             ('hungry_floor_meal', self._hungry_floor_meal().condition(

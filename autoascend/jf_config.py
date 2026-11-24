@@ -1076,6 +1076,7 @@ SOKO_RECOVER_MONKEY_SHIELD = False  # bind the direct worn-shield theft receipt 
 DECISION1_EARLY_SHIELD_RECOVERY = False  # recover a known worn shield after a confirmed early monkey kill
 DECISION1_EARLY_NYMPH_SHIELD_RECOVERY = False  # replay-qualified early recovery after a nymph's shield theft
 DECISION1_RESTORE_SEDUCED_ARMOR = False  # restore previously worn armor retained after native seduction
+SOKO_STEALTH_PRIZE_ROUTE = False  # Recheck a quiet, armored route through the solved zoo.
 DECISION1_ARMED_WERE_RETREAT = False  # give reachable stairs priority after an armed human werecreature hits
 DECISION1_WERE_DOORWAY_HOLD = False  # let a visible human werecreature approach an early doorway
 DECISION1_WERE_STAIR_ESCAPE = False  # take a short route away from a lone visible werecreature
