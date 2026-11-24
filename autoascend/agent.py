@@ -852,6 +852,9 @@ class Agent:
         projectile_cover = getattr(self, '_projectile_cover', None)
         if projectile_cover is not None:
             projectile_cover.observe(observation)
+        if jf_config.DECISION1_RESTORE_SEDUCED_ARMOR:
+            from .known_item_actions import observe_seduced_armor
+            observe_seduced_armor(self, observation)
         done = self.update_message_and_popup(observation)
         if jf_config.SOKO_GATE_WAND_LURE:
             from .soko_gate_lure import observe_wand_pickup

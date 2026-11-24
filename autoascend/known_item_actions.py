@@ -218,12 +218,36 @@ def execute(logic, spec):
 def reserve_restoration(logic, item):
     """Reserve exact worn gear before native removal; no policy/command here."""
     if not jf_config.DECISION1_CALM_POLICY or not item.equipped:return
+    _reserve_worn_armor(logic, item)
+
+
+def _reserve_worn_armor(logic, item):
     ref = logic.agent.inventory.items.get_letter(item)
     bound = ItemReference.capture(ref,item)
     jobs = list(getattr(logic,'_known_armor_restore',[]))
     if not any(existing==bound for existing,_ in jobs):
         jobs.append((bound,armor_slot(item)))
     logic._known_armor_restore = jobs
+
+
+def observe_seduced_armor(agent, observation):
+    # mhitu.c:2454–2465,2557–2572,2736–2770. The opening message comes
+    # before forced removal. Confirm the worn inventory while native More
+    # still owns the exchange, then let the existing safe restore run later.
+    message = bytes(observation['message']).split(b'\0', 1)[0]
+    if not message.startswith((b'You feel very attracted to the incubus.',
+                               b'You feel very attracted to the succubus.',
+                               b'Someone caresses you...')):
+        return
+    inventory = agent.inventory.items
+    if not inventory._inventory_valid:
+        return
+    worn = {chr(int(letter)): bytes(text).split(b'\0', 1)[0].decode(errors='replace')
+            for letter, text in zip(observation['inv_letters'], observation['inv_strs'])
+            if letter and b' (being worn)' in bytes(text)}
+    for item in inventory:
+        if item.is_armor() and item.equipped and worn.get(inventory.get_letter(item)) == item.text:
+            _reserve_worn_armor(agent.global_logic, item)
 
 
 def restoration_context(logic):
