@@ -1067,6 +1067,7 @@ DECISION1_KEEP_EXPLORING_DISTANT_MELEE = False  # keep an entrance-floor route w
 DECISION1_RETAIN_MINES_EXIT = False  # keep a safe recovery exit and continue on the main dungeon floor
 DECISION1_FINISH_SELECTED_MINES_EXIT = False  # complete a safe selected exit to the main dungeon
 DECISION1_FINISH_SELECTED_MAIN_UPSTAIRS = False  # finish a safe short approach to the selected untried upstairs
+DECISION1_FINISH_SELECTED_STAIR = False  # complete a selected stair crossing if the public context is unchanged
 DECISION1_READY_MINES_RETURN = False  # favor the main route after early Mines training with no food in reserve
 DECISION1_REVERSE_MINES_PROBE = False  # back out of a newly verified branch when another downstairs is known
 DECISION1_HUNGRY_MINES_RETURN = False  # take and retain the known calm return to the main route while Hungry

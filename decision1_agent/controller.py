@@ -116,6 +116,9 @@ class PurposeController:
         branch_context = self._branch_context(packet, plan) if branch_action else None
         resources = {(key, purpose.id) for key, (purpose, _) in choices.items() if key[0] != 'route'}
         retained = previous and choices.get(previous['action'])
+        # NetHack do.c:940–945,1095–1141 applies the stair command from the
+        # stair tile itself. Distance zero is the last step of the route.
+        minimum_stair_distance = 0 if jf_config.DECISION1_FINISH_SELECTED_STAIR else 1
         recovery_action = ('route', packet['routes']['search_recovery'])
         recovery_still_safe = (previous and previous.get('search_recovery')
                                and previous['here'] == packet['here'] and packet['routes']['safe_to_explore']
@@ -163,11 +166,12 @@ class PurposeController:
             action = previous['action']
             self.journal(dict(event=continuation, action_id=action[1], here=packet['here'],
                               turn=packet['turn'], distance=retained[1]['value'].distance))
-        elif (retained and 0 < retained[1]['value'].distance < previous['distance']
+        elif (retained and minimum_stair_distance <= retained[1]['value'].distance < previous['distance']
                 and previous['here'] == packet['here'] and previous['context'] == context
                 and packet['hero']['hp'] >= previous['hp']):
             action = previous['action']
-            self.journal(dict(event='model_route_continued', action_id=action[1], here=packet['here']))
+            self.journal(dict(event='model_route_continued', action_id=action[1], here=packet['here'],
+                              distance=retained[1]['value'].distance))
         else:
             menu = self.world.decision_menu(choices, self.owner.MAX_CHOICES)
             packet['omitted_action_count'] = len(choices) - len(menu)
