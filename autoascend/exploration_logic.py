@@ -463,7 +463,8 @@ class ExplorationLogic:
                  trap_search_offset=0, check_altar_alignment=True, fast_go_to=False,
                  gather_items=True, *, replan_on_blocker=False, prefer_less_searched=False,
                  prefer_unvisited_openings=False, prefer_unsearched_exterior=False,
-                 recheck_corridor_end=False, preserve_sleep_trap_egress=False):
+                 recheck_corridor_end=False, preserve_sleep_trap_egress=False,
+                 recheck_entrance_corridor=False):
         # TODO: refactor entire function
         distances = self.agent.walking_bfs if replan_on_blocker else self.agent.bfs
 
@@ -724,6 +725,20 @@ class ExplorationLogic:
                             sort_keys=True))
                     except Exception:
                         self.agent._explore_decision_trace_error = True
+
+                if recheck_entrance_corridor:
+                    agent = self.agent
+                    level = agent.current_level()
+                    here = agent.blstats.y, agent.blstats.x
+                    if (target_y, target_x) != here:
+                        # detect.c:1723–1747. Reconsider the adjacent terrain
+                        # and visible threats after each bounded search input.
+                        while self._corridor_end_needs_recheck(level):
+                            hp = agent.blstats.hitpoints
+                            agent.log('ENTRANCE corridor recheck before leaving a searched dead end')
+                            agent.search(strategic_owned=True)
+                            if agent.blstats.hitpoints < hp:
+                                return
 
                 with self.agent.env.debug_tiles(to_explore, color=(0, 0, 255, 64)):
                     self.agent.go_to(target_y, target_x, fast=fast_go_to,

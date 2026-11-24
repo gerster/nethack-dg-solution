@@ -296,6 +296,10 @@ class NavigationAdapter:
             prefer_less_searched=prefer_less_searched, prefer_unvisited_openings=prefer_unvisited_openings,
             prefer_unsearched_exterior=prefer_unsearched_exterior,
             preserve_sleep_trap_egress=jf_config.DECISION1_SLEEP_TRAP_EGRESS,
+            recheck_entrance_corridor=(jf_config.DECISION1_ENTRANCE_CORRIDOR_RECHECK
+                                      and oracle is not None
+                                      and level.key() == (Level.DUNGEONS_OF_DOOM, oracle[1] + 1)
+                                      and len(level.get_stairs(up=True)) < 2),
             recheck_corridor_end=(jf_config.DECISION1_RECHECK_CORRIDOR_END
                                  and level.dungeon_number == Level.DUNGEONS_OF_DOOM
                                  and 2 <= level.level_number <= 4))

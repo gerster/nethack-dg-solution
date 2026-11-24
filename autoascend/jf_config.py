@@ -1050,6 +1050,7 @@ DECISION1_WATCHED_MINETOWN_DOOR = False  # defer a damaging kick in view of a pe
 DECISION1_DL1_SEARCH_COVERAGE = False  # search less-checked reachable stances on DL1
 DECISION1_EXTERIOR_SEARCH_COVERAGE = False  # prefer unsearched exterior walls before the first pre-Oracle descent
 DECISION1_RECHECK_CORRIDOR_END = False  # finish a bounded search before leaving an observed corridor end
+DECISION1_ENTRANCE_CORRIDOR_RECHECK = False  # bounded single searches on the known Sokoban entrance floor
 DECISION1_SLEEP_TRAP_EGRESS = False  # preserve the known downstairs when stepping off a newly sprung sleep trap
 DECISION1_SLEEP_TRAP_EXIT = False  # recover a mapped downstairs cut off by one known sleeping-gas trap
 DECISION1_REMEMBER_STAIR_BLOCKER = False  # briefly retain a route-cutting shopkeeper after losing sight
