@@ -308,6 +308,32 @@ class NavigationAdapter:
                             for _, y, x, mon, _ in self.agent.get_visible_monsters()
                             if has_active_attack(mon)))
 
+    def _exploration_contacts(self):
+        a = self.agent
+        b = a.blstats
+        if (b.prop_mask or b.hunger_state >= Hunger.WEAK or b.hitpoints * 5 < b.max_hitpoints * 3
+                or a._hurt_recently(2)):
+            return self.active_threats(), ()
+
+        exact, distant = [], []
+        for _, y, x, monster, _ in a.get_visible_monsters():
+            if not has_active_attack(monster):
+                continue
+            name = monster.mname
+            flags = int(getattr(monster, 'mflags1', 0))
+            distance = max(abs(y - b.y), abs(x - b.x))
+            # mon.c:639-672 adjusts and rounds monster speed. Keep space
+            # beyond the contact radius using the public species' base speed.
+            # muse.c:1089-1094 excludes handless monsters from item attacks.
+            movement = max(1, (int(monster.mmove) + 11) // 12)
+            if (distance > SEARCH_THREAT_RADIUS + movement and monster.mmove <= 24
+                    and flags & MON.M1_NOHANDS and not flags & MON.M1_TPORT
+                    and not has_ranged_attack(name)):
+                distant.append(name)
+            else:
+                exact.append((name, int(y), int(x)))
+        return tuple(sorted(exact)), tuple(sorted(distant))
+
     def _healthy_for_exploration(self, *, hunger_limit=Hunger.WEAK):
         a = self.agent
         b = a.blstats
@@ -764,9 +790,14 @@ class NavigationAdapter:
                     self.pending_stair = None
                 start = a.step_count
                 origin = tuple(a.current_level().key())
-                threats = self.active_threats()
+                contacts = self.active_threats
+                oracle = a.global_logic.oracle_level
+                if (jf_config.DECISION1_KEEP_EXPLORING_DISTANT_MELEE and oracle is not None
+                        and origin == (Level.DUNGEONS_OF_DOOM, oracle[1] + 1)):
+                    contacts = self._exploration_contacts
+                threats = contacts()
                 stop = lambda: (a.step_count-start >= 12 or tuple(a.current_level().key()) != origin
-                                or self.active_threats() != threats)
+                                or contacts() != threats)
                 self._explore(search_frontier=operation.kind == 'search_frontier').until(a, stop).run()
             elif operation.kind == 'search':
                 self.pending_stair = None

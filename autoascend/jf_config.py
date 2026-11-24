@@ -1053,6 +1053,7 @@ DECISION1_SLEEP_TRAP_EGRESS = False  # preserve the known downstairs when steppi
 DECISION1_SLEEP_TRAP_EXIT = False  # recover a mapped downstairs cut off by one known sleeping-gas trap
 DECISION1_REMEMBER_STAIR_BLOCKER = False  # briefly retain a route-cutting shopkeeper after losing sight
 DECISION1_ENTRANCE_OPENING_TIE = False  # prefer equally close unvisited openings while seeking the Sokoban stairs
+DECISION1_KEEP_EXPLORING_DISTANT_MELEE = False  # keep an entrance-floor route when only distant melee positions shift
 DECISION1_RETAIN_MINES_EXIT = False  # keep a safe recovery exit and continue on the main dungeon floor
 DECISION1_FINISH_SELECTED_MINES_EXIT = False  # complete a safe selected exit to the main dungeon
 DECISION1_FINISH_SELECTED_MAIN_UPSTAIRS = False  # finish a safe short approach to the selected untried upstairs
