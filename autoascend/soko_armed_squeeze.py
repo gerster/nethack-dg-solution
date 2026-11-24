@@ -2,7 +2,7 @@
 from nle import nethack as nh
 
 from . import jf_config, utils
-from .combat.monster_utils import has_only_physical_weapon_attacks
+from .combat.monster_utils import _public_species_attacks, has_only_physical_weapon_attacks
 from .command_protocol import at_command_boundary
 from .glyph import G, Hunger, MON
 from .item import Item
@@ -77,6 +77,77 @@ def fight_exposed_blocker(a, level, front, encounter):
         a.melee_attack(*target)
 
 
+def _probe_setup(a, allowance, fixed, loose):
+    # hack.c inv_weight and mkobj.c weight count coins by rounded hundreds.
+    # Keep all fixed equipment except the reversible slots explicitly selected.
+    inventory = a.inventory.items
+    sensor = next((item for item in loose if item.is_unambiguous()
+                   and item.object.name == 'stethoscope' and item.status != Item.CURSED), None)
+    if sensor is None:
+        return None
+    retained = sum(item.weight() for item in fixed) + sensor.weight()
+    retained += sum(item.weight() for item in loose if item.category == nh.COIN_CLASS)
+    for slots in ((), ('boots',), ('cloak', 'suit'), ('cloak', 'suit', 'boots')):
+        armor = [(slot, getattr(inventory, slot)) for slot in slots if getattr(inventory, slot) is not None]
+        if (all(item.status != Item.CURSED for _, item in armor)
+                and retained - sum(item.weight() for _, item in armor) <= allowance):
+            return tuple(slot for slot, _ in armor), identity(sensor)
+    return None
+
+
+def _probe_and_fight(a, level, front, target, sensor_name):
+    sensor = next((item for item in a.inventory.items if identity(item) == sensor_name), None)
+    if sensor is None or _condition(a) or not at_command_boundary(a):
+        return
+    # apply.c:296-327,373-427 reveals a hiding monster and prints its
+    # disposition. A refused or ambiguous probe never authorizes melee.
+    history = len(a._message_history)
+    letter = a.inventory.items.get_letter(sensor)
+    a.step(nh.Command.APPLY)
+    if 'What do you want to use or apply?' not in (a.single_message or ''):
+        a.step(nh.Command.ESC)
+        return
+    a.type_text(letter)
+    if 'In what direction?' not in (a.single_message or ''):
+        a.step(nh.Command.ESC)
+        return
+    a.direction(*target)
+    status = next((message.split('Status of ', 1)[1]
+                   for message in a._message_history[history:] if 'Status of ' in message), '')
+    glyph = int(a.glyphs[target])
+    if (not MON.is_monster(glyph) or nh.glyph_is_pet(glyph) or a.monster_tracker.peaceful_monster_mask[target]
+            or any(tag in status for tag in (', peaceful', ', tame', ', fast'))):
+        return
+    species = MON.permonst(glyph).mname
+    if not status.startswith(f'the {species} ('):
+        return
+    a.log(f'SOKO stethoscope identified {species} at {target}')
+    profiles = _public_species_attacks()
+    physical = {'bite', 'claw', 'kick', 'butt', 'tuch', 'stng'}
+    for _ in range(4):
+        glyph = int(a.glyphs[target])
+        if (a.current_level() is not level or _position(a) != front or _condition(a)
+                or a.blstats.hunger_state >= Hunger.WEAK or not MON.is_monster(glyph)
+                or MON.permonst(glyph).mname != species
+                or nh.glyph_is_pet(glyph) or a.monster_tracker.peaceful_monster_mask[target]):
+            break
+        damage = 0
+        for _, y, x, monster, _ in a.get_visible_monsters():
+            if (max(abs(y - front[0]), abs(x - front[1])) > 2
+                    or a.monster_tracker.peaceful_monster_mask[y, x]):
+                continue
+            attacks = profiles.get(monster.mname)
+            # monst.c and mhitu.c: ordinary physical attacks use the
+            # listed dice. Weapons, specials and fast species keep control.
+            if (not attacks or monster.mmove > 12
+                    or any(atk['type'] not in physical or atk['damage'] != 'phys' for atk in attacks)):
+                return
+            damage += sum(atk['n'] * atk['d'] for atk in attacks)
+        if a.blstats.hitpoints - damage < max(30, a.blstats.max_hitpoints // 3):
+            break
+        a.melee_attack(*target)
+
+
 def clear(logic, stance, front, target, history_start):
     a = logic.agent
     b = a.blstats
@@ -98,7 +169,9 @@ def clear(logic, stance, front, target, history_start):
     if previous_board != board:
         first = b.time
     refusals[attempt] = board, first
-    if (b.time - first < 16 or attempt in attempted or b.gold
+    probe_pin = jf_config.SOKO_PROBED_SQUEEZE
+    probe_used = probe_pin and any(prior[0] == key for prior in attempted)
+    if (b.time - first < 16 or attempt in attempted or probe_used or (b.gold and not probe_pin)
             or b.carrying_capacity or b.experience_level < 8
             or b.hitpoints < max(48, b.max_hitpoints * 0.74)
             or b.hunger_state >= Hunger.WEAK or _condition(a)
@@ -125,7 +198,13 @@ def clear(logic, stance, front, target, history_start):
     temporary_slots = ()
     seen = lv.sessile.get(target)
     known_mold = bool(seen and len(seen) > 2 and seen[2] == 'yellow mold' and b.time - seen[0] <= seen[1])
-    if fixed_weight > allowance:
+    keep = None
+    if probe_pin:
+        setup = _probe_setup(a, allowance, fixed, loose)
+        if setup is None or logic._soko_pinned_ray() is not None or inv.get_best_ranged_set()[1] is not None:
+            return False
+        temporary_slots, keep = setup
+    elif fixed_weight > allowance:
         if shield is not None and shield.status != Item.CURSED and fixed_weight - shield.weight() <= allowance:
             temporary_slots = ('off_hand',)
         else:
@@ -149,8 +228,9 @@ def clear(logic, stance, front, target, history_start):
                 temporary_slots += ('off_hand',)
     remove_mail = 'suit' in temporary_slots
     drop_loose = inv.items.total_weight > allowance
-    if drop_loose and any(item.category != nh.FOOD_CLASS or not item.can_be_dropped_from_inventory()
-                          for item in loose):
+    if drop_loose and any(not item.can_be_dropped_from_inventory()
+                          or (not probe_pin and item.category != nh.FOOD_CLASS)
+                          for item in loose if not probe_pin or item.category != nh.COIN_CLASS):
         return False
     attempted.add(attempt)
     weapon_id = identity(weapon)
@@ -167,7 +247,8 @@ def clear(logic, stance, front, target, history_start):
                 if armor is None or not inv.takeoff(armor):
                     return True
                 inv.items.update(force=True)
-            cache = [item for item in inv.items if not item.equipped] if drop_loose else []
+            cache = [item for item in inv.items if not item.equipped
+                     and (not probe_pin or item.category != nh.COIN_CLASS and identity(item) != keep)] if drop_loose else []
             if cache:
                 try:
                     inv.drop(cache, smart=False, recovery_kind='sokoban_armed_squeeze')
@@ -195,6 +276,9 @@ def clear(logic, stance, front, target, history_start):
             if not squeezed or _position(a) != front:
                 return True
             a.log(f'SOKO armed squeeze reached boulder {front}')
+            if probe_pin:
+                _probe_and_fight(a, lv, front, target, keep)
+                return True
 
             dy, dx = target[0] - front[0], target[1] - front[1]
             height, width = a.glyphs.shape
