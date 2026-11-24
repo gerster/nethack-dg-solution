@@ -4768,6 +4768,12 @@ class Agent:
                     wait_counter = 0
                     continue
             monsters = self.fight_monsters()
+            if jf_config.DECISION1_ORACLE_LEPRECHAUN_HANDOFF:
+                from .combat.disengage import goldless_oracle_leprechaun
+
+                deferred = goldless_oracle_leprechaun(self, monsters)
+                if deferred is not None:
+                    monsters = [monster for monster in monsters if monster is not deferred]
             feye_melee = []   # JF_FEYE_UNSTICK
             # hallucinating, every monster looks hostile: in the Mines (peaceful to a dwarf; Minetown's Watch)
             # the bot attacked peacefuls and was arrested (~half of 13 angry-Watch games after a yellow light).

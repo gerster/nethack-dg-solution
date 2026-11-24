@@ -193,6 +193,28 @@ def continue_combat_withdrawal(agent, action):
     return None
 
 
+def goldless_oracle_leprechaun(agent, monsters):
+    """Bind the one distant attacker whose presence need not hold combat."""
+    bl = agent.blstats
+    level = agent.current_level().key()
+    if (level[0] != Level.DUNGEONS_OF_DOOM or level != agent.global_logic.oracle_level
+            or bl.gold or bl.prop_mask or bl.hunger_state >= Hunger.WEAK
+            or bl.hitpoints * 4 < bl.max_hitpoints * 3 or bl.carrying_capacity or agent.character.prop.polymorph
+            or agent.in_atom_operation or not at_command_boundary(agent)
+            or agent._hurt_recently(3) or agent.global_logic.dive.shot_recently()):
+        return None
+    active = [monster for monster in monsters if has_active_attack(monster[3])]
+    if len(active) != 1:
+        return None
+    threat, = active
+    _, y, x, species, _ = threat
+    # monmove.c:574–579 changes leprechaun movement against a goldless
+    # hero. Its theft attack still does contact damage (mhitu.c:1320–1326).
+    if species.mname == 'leprechaun' and separation((bl.y, bl.x), (y, x)) >= 3:
+        return threat
+    return None
+
+
 def disengage_leprechaun(agent, dy, dx):
     level = agent.current_level()
     bl = agent.blstats

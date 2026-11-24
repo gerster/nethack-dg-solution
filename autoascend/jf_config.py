@@ -1081,6 +1081,7 @@ DECISION1_ARMED_WERE_RETREAT = False  # give reachable stairs priority after an 
 DECISION1_WERE_DOORWAY_HOLD = False  # let a visible human werecreature approach an early doorway
 DECISION1_WERE_STAIR_ESCAPE = False  # take a short route away from a lone visible werecreature
 DECISION1_LEPRECHAUN_DISENGAGE = False  # leave a repeated goldless combat loop along an admitted route
+DECISION1_ORACLE_LEPRECHAUN_HANDOFF = False  # retain an Oracle descent past a lone distant leprechaun
 DECISION1_ARMED_STAIR_ESCAPE = False  # take a nearby stair on a close weapon draw or hit
 DECISION1_PROJECTILE_COVER = False  # break a confirmed projectile line and withdraw along recent legal steps
 DECISION1_PROJECTILE_LAUNCH_COVER = False  # use an observed firing square after the shooter changes position

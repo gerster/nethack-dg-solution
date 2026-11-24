@@ -11,6 +11,7 @@ from nle import nethack as nh
 
 from autoascend import jf_config, utils
 from autoascend.calm_navigation import CalmNavigation
+from autoascend.combat.disengage import goldless_oracle_leprechaun, separation
 from autoascend.combat.monster_utils import has_active_attack
 from autoascend.dive_logic import ARRIVAL_RETREAT_REST
 from autoascend.exceptions import RouteUnavailable
@@ -589,6 +590,33 @@ class NavigationAdapter:
                 return None
         return dict(operation=stair.id, entrance_level=list(entrance), verified_stair=False)
 
+    def _continue_oracle_descent(self, operations, entrance):
+        a = self.agent
+        pending = self.pending_stair
+        if (entrance is None or pending is None or pending['direction'] != '>'
+                or tuple(pending['origin']) != a.current_level().key()):
+            return None
+        y, x = pending['target']
+        stair = operations.get(f'stair:{y}:{x}:>')
+        if (stair is None or not 0 <= stair.distance <= 5
+                or stair.destination not in (None, tuple(entrance))):
+            return None
+        threat = goldless_oracle_leprechaun(a, a.get_visible_monsters())
+        if threat is None:
+            return None
+        bl = a.blstats
+        here = int(bl.y), int(bl.x)
+        step = here if stair.distance == 0 else a.path(*here, *stair.target, walk_only=True)[1]
+        _, y, x, _, _ = threat
+        dy, dx = abs(y - step[0]), abs(x - step[1])
+        # Preserve room for two native movement actions and avoid putting the
+        # hero on an item-use line (mon.c:639–672, muse.c:1089–1105).
+        if (separation(here, (y, x)) < 4 or max(dy, dx) < 4 or not dy or not dx or dy == dx
+                or a.current_level().objects[step] in G.TRAPS):
+            return None
+        return dict(operation=stair.id, entrance_level=list(entrance),
+                    verified_stair=stair.destination is not None)
+
     def observe(self):
         a = self.agent
         level_key = list(map(int, a.current_level().key()))
@@ -699,6 +727,8 @@ class NavigationAdapter:
             plan = self._ready_mines_return(tuple(level_key), operations)
         if plan is None and quiet and (jf_config.DECISION1_NEAR_ORACLE_DESCENT or jf_config.DECISION1_ORACLE_SEARCH_DESCENT):
             plan = self._oracle_descent(level_key, oracle, entrance_floor, operations)
+        if plan is None and jf_config.DECISION1_ORACLE_LEPRECHAUN_HANDOFF:
+            plan = self._continue_oracle_descent(operations, entrance_floor)
         return dict(binding=binding, stairs=stairs, known_graph=graph,
                     sokoban_plan=plan,
                     pending_stair=self.pending_stair,
