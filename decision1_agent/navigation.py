@@ -29,6 +29,7 @@ SEARCH_THREAT_RADIUS = 6
 ENTRANCE_PROBE_DISTANCE = 8
 STAIR_BLOCKER_MEMORY_TURNS = 12
 MINES_ROUND_TRIP_BACKOFF = 40
+STAIR_SEARCH_RECHECK_TURNS = 40
 
 
 @dataclass(frozen=True)
@@ -492,7 +493,9 @@ class NavigationAdapter:
     def _search_recovery(self, operations, binding, semantic):
         a = self.agent
         stairs = [op for op in operations.values() if op.kind == 'stair']
-        if stairs:
+        return_stair = (self._recent_reciprocal_upstairs(stairs)
+                        if jf_config.DECISION1_FRONTIER_BEFORE_MAIN_RETURN else None)
+        if stairs and return_stair is None:
             if jf_config.DECISION1_FRONTIER_BEFORE_MAIN_RETURN and 'explore_floor' in operations:
                 dungeon, depth = a.current_level().key()
                 oracle = a.global_logic.oracle_level
@@ -506,6 +509,8 @@ class NavigationAdapter:
             return min(stairs, key=lambda op: (op.direction != '>', op.distance, op.id)).id
         if 'explore_floor' in operations:
             return 'explore_floor'
+        if return_stair is not None and 'search_frontier' in operations:
+            return 'search_frontier'
 
         y, x = int(a.blstats.y), int(a.blstats.x)
         level = a.current_level()
@@ -515,14 +520,39 @@ class NavigationAdapter:
         choices = []
         for ty, tx in a.neighbors(y, x, shuffle=False):
             oid = f'search_elsewhere:{ty}:{tx}'
+            searched = int(level.search_count[ty, tx])
             if (dis[ty, tx] == 1 and level.objects[ty, tx] not in G.TRAPS
+                    and (return_stair is None or searched < level.search_count[y, x])
                     and (binding, oid) not in self.no_input and (semantic, oid) not in self.no_effect):
-                choices.append((int(level.search_count[ty, tx]), (int(ty), int(tx)), oid))
+                choices.append((searched, (int(ty), int(tx)), oid))
         if not choices:
-            return None
+            return return_stair
         _, target, oid = min(choices)
         operations[oid] = RouteOperation(oid, 'search_elsewhere', target, None, None, binding, 1)
         return oid
+
+    def _recent_reciprocal_upstairs(self, stairs):
+        a = self.agent
+        current = boundary(a)
+        dungeon, depth = current['here'][:2]
+        if (dungeon != Level.DUNGEONS_OF_DOOM or depth <= 1
+                or a.global_logic.oracle_level is not None or len(stairs) != 1
+                or len(self.traversals) < 2):
+            return None
+        stair, = stairs
+        if stair.direction != '<' or stair.destination != (dungeon, depth - 1):
+            return None
+        outward, inward = self.traversals[-2:]
+        if not all(receipt.get('selected_stair_traversal') is True for receipt in (outward, inward)):
+            return None
+        # do.c:1488–1511. Link the actual reciprocal endpoints before
+        # preferring another search stance to repeating the same journey.
+        if (outward['before']['here'] != inward['after']['here']
+                or outward['after']['here'] != inward['before']['here']
+                or inward['after']['here'] != [*current['here'][:2], *stair.target]
+                or not 0 <= current['turn'] - inward['after']['turn'] <= STAIR_SEARCH_RECHECK_TURNS):
+            return None
+        return stair.id
 
     def _inferred_sokoban_entrance(self):
         # NetHack 3.6.7 dungeon.def:19–24 places the only upward branch
