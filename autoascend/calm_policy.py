@@ -298,6 +298,10 @@ class CalmPolicy:
             self.failed = True
             self.agent.log('CALM_POLICY failure unoffered_intent_no_retry')
             raise ValueError('Unoffered calm intent')
+        # Native execution can be preempted before it writes a receipt.
+        self.agent.log('CALM_POLICY selected '+json.dumps(dict(
+            snapshot=digest, choice=choice, objective=value.get('objective'),
+            actual_api_call=not sole_strategic), sort_keys=True))
         rebuilt = rebuild()
         fresh = self.prepare(rebuilt)
         if fresh is None or fresh[0] != packet:
