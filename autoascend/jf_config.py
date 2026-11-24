@@ -992,6 +992,7 @@ DECISION1_SOKO_ARMOR_CHECKPOINT = False  # first calm armor review per Soko floo
 DECISION1_SHARED_ARMOR_EXPERT = False  # exact ordinary-armor review, separate canonical authority
 DECISION1_CALM_POLICY = False
 DECISION1_STRATEGIC_PROGRESSION = False  # v2: direct model-owned calm exploration/travel, no tour substitution
+DECISION1_STRATEGIC_EXTENDED_SEARCH = False
 DECISION1_SOKO_BUDGET_ADMISSION = False  # shared search timer starts at existing route XP eligibility
 DECISION1_CALM_WANDS = False  # explicit exact probe/one-charge wish; no gather auto experiments
 DECISION1_PUBLIC_PROGRESS = False  # bounded public history only; no policy/authority change

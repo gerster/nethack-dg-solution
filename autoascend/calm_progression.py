@@ -14,8 +14,20 @@ def local_exploration(logic):
     if jf_config.DECISION1_STRATEGIC_PROGRESSION:
         selected_exploration = a.exploration.explore1(gather_items=False)
         if not selected_exploration.check_condition():
-            yield False
-            return
+            level = a.current_level()
+            if (not jf_config.DECISION1_STRATEGIC_EXTENDED_SEARCH
+                    or level.dungeon_number != Level.DUNGEONS_OF_DOOM
+                    or level.get_stairs(down=True)):
+                yield False
+                return
+            # Keep a model-selectable route to more search stances after
+            # initial targets run out. SEARCH can reveal adjacent terrain
+            # (NetHack 3.6.7 detect.c:1723-1747).
+            selected_exploration = a.exploration.explore1(
+                search_prio_limit=None, gather_items=False)
+            if not selected_exploration.check_condition():
+                yield False
+                return
     yield True
     # Keep the current floor owned during selector cadence gaps as well as
     # during this bounded call. Explicit release restores legacy routing.
