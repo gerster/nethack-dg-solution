@@ -4836,10 +4836,11 @@ class Agent:
                 continue
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
+            yield_after_spacing = False
             if jf_config.DECISION1_FAST_MELEE_SPACING and best_action[0] == 'move':
                 escape = combat.fight_heur.fast_melee_spacing(self, monsters, actions, best_action)
                 if escape is not None:
-                    priority, best_action = escape
+                    priority, best_action, yield_after_spacing = escape
             if (jf_config.SOKO_WARD_BEFORE_PICKUP and best_action[0] == 'pickup'
                     and combat.fight_heur.should_ward_before_soko_pickup(self, monsters)):
                 bl = self.blstats
@@ -4881,6 +4882,13 @@ class Agent:
                         next_wait_counter = self._fight2_perform_action(best_action, wait_counter)
                         if next_wait_counter is None:
                             return
+                        if yield_after_spacing:
+                            after = self.blstats
+                            _, dy, dx = best_action
+                            if ((after.dungeon_number, after.level_number, after.y, after.x)
+                                    == (bl.dungeon_number, bl.level_number, bl.y + dy, bl.x + dx)):
+                                self.log('FIGHT yielding after separating from fast melee')
+                                return
                         wait_counter = next_wait_counter
             if self._fight_stall_turns():
                 self._note_fight_stall(best_action, monsters)

@@ -958,7 +958,7 @@ def get_move_actions(agent, dis, move_priority_heatmap):
 
 
 def fast_melee_spacing(agent, monsters, actions, approach):
-    """Rank admitted walking steps by how soon a visible threat can reach melee."""
+    """Choose a separating step and indicate when to end the current fight."""
     from escalation import has_ranged_attack
     from ..command_protocol import at_command_boundary
 
@@ -978,11 +978,20 @@ def fast_melee_spacing(agent, monsters, actions, approach):
 
     threats = [m for m in monsters if gap(hero, m) <= 6 and m[3].mmove > 0
                and has_active_attack(m[3]) and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
-    if len(threats) < 2 or any(has_ranged_attack(m[3].mname) for m in threats):
+    if any(has_ranged_attack(m[3].mname) for m in threats):
         return None
     destination = (bl.y + approach[1], bl.x + approach[2])
-    closing = [m for m in threats if m[3].mmove > 12 and is_dangerous_monster(m)
-               and 3 <= gap(hero, m) <= 5 and gap(destination, m) < gap(hero, m)]
+    if len(threats) == 1:
+        # mon.c:639–672,774–779. A speed-24 pursuer can spend two
+        # actions per normal hero turn. Avoid stepping straight into contact.
+        enemy, = threats
+        if (enemy[3].mmove < 24 or gap(hero, enemy) != 2 or gap(destination, enemy) != 1
+                or (agent.inventory.engraving_below_me or '').lower() == 'elbereth'):
+            return None
+        closing = [enemy]
+    else:
+        closing = [m for m in threats if m[3].mmove > 12 and is_dangerous_monster(m)
+                   and 3 <= gap(hero, m) <= 5 and gap(destination, m) < gap(hero, m)]
     if not closing:
         return None
 
@@ -1012,7 +1021,7 @@ def fast_melee_spacing(agent, monsters, actions, approach):
         return None
     _, priority, action = max(alternatives, key=lambda candidate: candidate[:2])
     agent.log(f'FIGHT spacing from fast melee: {approach[1:]} -> {action[1:]} at outlook {outlook:.3f}')
-    return priority, action
+    return priority, action, len(threats) == 1
 
 
 def _soko_reserve_holds(agent):
