@@ -490,6 +490,11 @@ class Agent:
                           if getattr(self.env, 'native_interface_enabled', False) else None)
         command_input = (native_request['kind'] == 'command' if native_request is not None
                          else self._observation is not None and not any(self._observation['misc']))
+        if jf_config.DECISION1_CONTACT_WARD_EXIT and command_input and hasattr(self, 'blstats'):
+            from .movement_admission import hold_contact_ward_exit
+            direction = action.name if isinstance(action, A.CompassDirection) else None
+            if hold_contact_ward_exit(self, direction):
+                action = A.MiscDirection.WAIT
         if ((jf_config.DECISION1_FAST_WARD_EXIT or jf_config.SOKO_UNSEEN_WARD_EXIT
              or jf_config.DECISION1_THIEF_WARD_EXIT)
                 and command_input and not self.in_atom_operation

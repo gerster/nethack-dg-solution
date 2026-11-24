@@ -46,6 +46,13 @@ def has_paralyzing_contact(name):
 
 
 @lru_cache(maxsize=None)
+def has_engulf_or_contact_blast(name):
+    # mhitu.c:711–723 requires contact for both AT_EXPL and AT_ENGL.
+    return any(attack['type'] in ('engl', 'expl')
+               for attack in _public_species_attacks().get(name, ()))
+
+
+@lru_cache(maxsize=None)
 def poison_contact_damage(name):
     """Sum the listed attack dice and the HP-loss outcome of melee poison."""
     attacks = _public_species_attacks().get(name, ())

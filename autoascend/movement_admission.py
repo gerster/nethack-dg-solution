@@ -30,6 +30,72 @@ def _direction_target(position, direction):
     return y + int('S' in direction) - int('N' in direction), x + int('E' in direction) - int('W' in direction)
 
 
+def hold_contact_ward_exit(agent, direction):
+    """Observe contact threats during combat and protect a subsequent departure."""
+    from .combat.monster_utils import has_active_attack, has_engulf_or_contact_blast
+    from .glyph import Hunger
+    from .level import Level
+    from escalation import has_ranged_attack
+
+    bl = agent.blstats
+    site = (*agent.current_level().key(), int(bl.y), int(bl.x))
+    visit = getattr(agent, '_contact_ward_visit', None)
+    if visit is not None and visit['site'] != site:
+        visit = agent._contact_ward_visit = None
+    if (site[0] not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) or bl.depth > 7 or bl.prop_mask
+            or (agent.inventory.engraving_below_me or '').lower() != 'elbereth'):
+        return False
+
+    now = int(bl.time)
+    visible = [(int(y), int(x), mon) for _, y, x, mon, _ in agent.get_visible_monsters()
+               if has_active_attack(mon)]
+    contacts = {} if visit is None else {
+        contact: seen for contact, seen in visit['contacts'].items() if now - seen <= 3}
+    # Observation is safe during combat's atomic look and readback. Only the
+    # ordinary movement command below may be replaced.
+    for y, x, mon in visible:
+        if (mon.mmove > 12 and has_engulf_or_contact_blast(mon.mname)
+                and not has_ranged_attack(mon.mname)):
+            contacts[(y, x, mon.mmove)] = now
+    if visit is None:
+        if not contacts:
+            return False
+        visit = agent._contact_ward_visit = dict(site=site, first_hold=None, target=None, used=0)
+    visit['contacts'] = contacts
+    if (direction is None or agent.in_atom_operation or agent.character.prop.polymorph
+            or bl.hunger_state >= Hunger.WEAK or agent._hurt_recently(1) or visit['used'] >= 4):
+        return False
+
+    dive = agent.global_logic.dive
+    if dive.shot_recently() or any(
+            has_ranged_attack(mon.mname)
+            or (dive._melee_ignores_elbereth(mon) if has_engulf_or_contact_blast(mon.mname)
+                else dive._ignores_elbereth(mon))
+            for y, x, mon in visible if max(abs(y - site[2]), abs(x - site[3])) <= 6):
+        return False
+    target = _direction_target(site[-2:], direction)
+    recent_contact = any(max(abs(y - target[0]), abs(x - target[1])) <= 1 + (speed + 11) // 12
+                         for y, x, speed in contacts)
+    first_hold = visit['first_hold']
+    if not recent_contact and (first_hold is None or now - first_hold > 4 or visit['target'] != target):
+        return False
+    if first_hold is None:
+        # A short escape from one ward can lead to another in the same
+        # encounter. Share the pause budget across that local departure.
+        last = getattr(agent, '_last_contact_ward_hold', None)
+        if last is not None:
+            last_site, last_turn = last
+            if (last_site[:2] == site[:2] and now - last_turn <= 12
+                    and max(abs(last_site[2] - site[2]), abs(last_site[3] - site[3])) <= 2):
+                return False
+        visit['first_hold'] = now
+        visit['target'] = target
+    visit['used'] += 1
+    agent._last_contact_ward_hold = site, now
+    agent.log(f'WARD contact exit held at T{now}: {site[-2:]} -> {target}, wait={visit["used"]}/4')
+    return True
+
+
 def hold_fast_ward_exit(agent, direction):
     """Use one protected search when a requested step exposes the hero to fast melee."""
     from .combat.monster_utils import has_active_attack

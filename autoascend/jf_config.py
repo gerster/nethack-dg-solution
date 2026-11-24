@@ -1077,6 +1077,7 @@ DECISION1_PROJECTILE_LAUNCH_COVER = False  # use an observed firing square after
 DECISION1_RAY_REPLY_BEFORE_PRAYER = False  # use a ready shot against a damaging ray when an HP prayer is uncertain
 DECISION1_CALENDAR_PRAYER = False  # use the public calendar when admitting a first prayer
 DECISION1_FAST_WARD_EXIT = False  # hold a verified ward before stepping into fast melee reach
+DECISION1_CONTACT_WARD_EXIT = False  # hold against recent fast engulfment or contact blasts
 DECISION1_FAST_MELEE_SPACING = False  # prefer a known step away from fast melee in a losing early fight
 DECISION1_THIEF_WARD_EXIT = False  # retain a verified ward before walking into item-theft reach
 DECISION1_SLEEP_BITE_WARD = False  # cover a nearby sleep bite when another hostile can follow up
