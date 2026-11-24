@@ -4,6 +4,7 @@ BotHack sokoban.clj:395-409 records pushes independently of solver owner.
 NetHack 3.6.7 hack.c:210-245 and do.c:204-227 consume the boulder when it
 fills a trap. Ordinary pushes leave a boulder on the destination square.
 """
+from contextlib import contextmanager
 import re
 
 import numpy as np
@@ -13,6 +14,33 @@ from . import utils
 
 
 FILLED_TRAP = re.compile(r'\bboulder (?:fills a pit|(?:falls into and |triggers and )?plugs a (?:hole|trap door))\b')
+
+
+@contextmanager
+def track_progress(logic, stance, delta):
+    """Advance the solver's budget clock only after a public push receipt."""
+    agent = logic.agent
+    y, x = stance
+    dy, dx = delta
+    source = y + dy, x + dx
+    destination = y + 2 * dy, x + 2 * dx
+    height, width = agent.glyphs.shape
+    bound = (abs(dy) + abs(dx) == 1 and (agent.blstats.y, agent.blstats.x) == stance
+             and 0 <= destination[0] < height and 0 <= destination[1] < width
+             and agent.glyphs[source] in G.BOULDER and agent.glyphs[destination] not in G.BOULDER)
+    level = agent.current_level().key()
+    message_start = len(agent._message_history)
+    yield
+    if (not bound or agent.current_level().key() != level
+            or (agent.blstats.y, agent.blstats.x) != source):
+        return
+    # hack.c:302-328 moves the object to the next square. hack.c:208-245
+    # and do.c:204-227 remove it when filling a trap. A squeeze can put the
+    # hero on the source without either outcome (hack.c:367-375).
+    landing = agent.glyphs[destination]
+    if (landing in G.BOULDER or (landing not in G.TRAPS and any(
+            FILLED_TRAP.search(message) for message in agent._message_history[message_start:]))):
+        logic._soko_last_push_t = agent.blstats.time
 
 
 def real_boulders(glyph_b, initial, moved, landed):

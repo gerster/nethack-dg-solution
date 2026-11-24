@@ -22,6 +22,7 @@ from .item import Item, flatten_items
 from .item.enchantment import armor_enchantment_targets
 from .item.item_priority_base import ItemPriorityBase
 from .level import Level
+from .soko_push_memory import track_progress
 from .strategy import Strategy
 from .calm_ownership import migrated, legacy_allowed, recovery_ready
 
@@ -910,7 +911,7 @@ class GlobalLogic:
                 if self.agent.bfs()[ty, tx] == -1:
                     return False
                 self.agent.go_to(ty, tx, debug_tiles_args=dict(color=(255, 255, 255), is_path=True))
-                with self.agent.atom_operation():
+                with self.agent.atom_operation(), track_progress(self, (ty, tx), (dy, dx)):
                     direction = self.agent.calc_direction(ty, tx, ty + dy, tx + dx)
                     self.agent.direction(direction)
                     message = self.agent.message
@@ -4183,14 +4184,13 @@ class GlobalLogic:
                     shared_push = capture(agent, (py, px), (dy, dx))
                 history_start = len(agent._message_history)
                 try:
-                    with agent.atom_operation():
+                    with agent.atom_operation(), track_progress(self, (py, px), (dy, dx)):
                         agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
                 finally:
                     squeezed = self._soko_back_out_squeeze((py, px), (py + dy, px + dx), history_start)
                     if shared_push is not None and not squeezed:
                         from .soko_push_memory import confirm
                         confirm(self, shared_push)
-                self._soko_last_push_t = agent.blstats.time
                 # (bug fix 2026-09-29) a refused push ('You try to move the boulder, but in vain.') takes no turn: the
                 # cached plan replayed it ~90k times (dev5/dev1/boh2 seed games at 18 steps per turn). After 5 refusals
                 # drop the plan and give this position up like the search path does.
@@ -4662,7 +4662,7 @@ class GlobalLogic:
             if (agent.blstats.y, agent.blstats.x) != (py, px):
                 agent.go_to(py, px)
                 return False
-            with agent.atom_operation():
+            with agent.atom_operation(), track_progress(self, (py, px), (dy, dx)):
                 agent.direction(agent.calc_direction(py, px, py + dy, px + dx))
             msg = agent.message or ''
             if 'monster behind the boulder' in msg or 'but in vain' in msg:
@@ -4677,7 +4677,6 @@ class GlobalLogic:
                     agent.log(f'SOKO ENDGAME push {(py, px)}+{(dy, dx)} refused {n} times: giving up this position')
                 agent.search()
                 return False
-            self._soko_last_push_t = agent.blstats.time
         except (AgentPanic, AssertionError):
             agent.search()
         return False
@@ -5122,7 +5121,7 @@ class GlobalLogic:
             t_push = agent.blstats.time
             history_start = len(agent._message_history)
             try:
-                with agent.atom_operation():
+                with agent.atom_operation(), track_progress(self, (ay - 1, ax), (uy, ux)):
                     agent.direction(agent.calc_direction(ay - 1, ax, by - 1, bx))
             finally:
                 if had and self._soko_back_out_squeeze((ay - 1, ax), (by - 1, bx), history_start):
@@ -5380,7 +5379,6 @@ class GlobalLogic:
                             return r
                         self._soko_recover_mode.discard(lv.key())
                     self._soko_drop(f'BotHack {tag} n={n}: move {(ax, ay)}->{(bx, by)} blocked for 300 turns')
-            self._soko_last_push_t = agent.blstats.time
             return False
         agent.log(f'SOKO BOTHACK {tag}: no more moves for {n} boulders')
         if (jf_config.SOKO_TABLE_EXHAUST_RECOVER
@@ -5942,7 +5940,6 @@ class GlobalLogic:
             return False
         if push_bolder(ty, tx, dy, dx):
             self._soko_done_k[lv.key()] = k
-            self._soko_last_push_t = agent.blstats.time
             n_done = sum(real_push[:k + 1])
             if n_done % 20 == 0 or k == len(answer) - 1:
                 agent.log(f'SOKO STRICT {lv.key()} progress: step {k + 1}/{len(answer)} ({n_done}/{sum(real_push)} pushes)')
