@@ -415,11 +415,11 @@ class GlobalLogic:
         # There, allow SOKO_TOP_EXTRA more turns while pushes still happen (last push < 2000 turns ago)
         if self.agent.current_level().key() == (Level.SOKOBAN, 1) and (
                 t - max(since, getattr(self, '_soko_last_push_t', since)) < 2000 or
-                (jf_config.SOKO_SOLVE_RECOVERY_V2 and self._soko_top_solved())):
+                (jf_config.SOKO_SOLVE_RECOVERY_V2 and self.agent._soko_top_solved())):
             cap += jf_config.SOKO_TOP_EXTRA
         if os.environ.get("JF_SOKO_IDLE_BUDGET") == "1":
             last = max(since, getattr(self, '_soko_last_push_t', since))
-            if jf_config.SOKO_SOLVE_RECOVERY_V2 and self._soko_top_solved():
+            if jf_config.SOKO_SOLVE_RECOVERY_V2 and self.agent._soko_top_solved():
                 return t - since > max(cap, 25000)
             return (t - since > cap and t - last > 2000) or t - since > 25000
         return t - since > cap

@@ -494,9 +494,9 @@ class TestSokoSolveRecoveryV2(unittest.TestCase):
         gl.agent = SimpleNamespace(
             blstats=SimpleNamespace(time=10000),
             current_level=lambda: SimpleNamespace(key=lambda: (Level.SOKOBAN, 1)),
+            _soko_top_solved=lambda: True,
         )
         gl._soko_last_push_t = 5000  # >2000 turns since last push (all holes already filled!)
-        gl._soko_top_solved = lambda: True
         orig = jf_config.SOKO_SOLVE_RECOVERY_V2
         try:
             jf_config.SOKO_SOLVE_RECOVERY_V2 = False
