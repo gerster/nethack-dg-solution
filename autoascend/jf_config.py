@@ -884,12 +884,12 @@ NO_DIG_UNDER_ATTACK = True   # no pick digging with an adjacent hostile that ign
 # Same-source controls for source-correct ward behavior and the prize-floor
 # ammo policy; no change to model, call caps or ordinary missile safety.
 SOKO_TOP_AMMO_USE = True
-SOKO_TOP_AMMO_AFTER_FILL = False  # Release the ordinary reserve after the top puzzle is solved.
+SOKO_TOP_AMMO_AFTER_FILL = True   # Release the ordinary reserve after the top puzzle is solved (promoted).
 SOKO_DEFER_CORPSE_AFTER_GAZE = False  # Leave optional corpse meals to a calm turn.
-ELBERETH_BREAK_NONADJ_DAMAGE = False  # Break Elbereth holds on fiery gaze or repeated non-adjacent HP loss.
-SOKO_ZOO_STALL_HANDOFF = False  # Shorten solved-4:1 contactless fight stalls and yield bounded doorway steps.
-SAFE_CUBE_MELEE_GUARD = False  # Refuse passive-paralysis gelatinous cube melee while another mobile hostile is within 2.
-SOKO_TOP_STAIR_ESCAPE = False  # Descend > from 4:1 when standing on stairs under losing or cube-corner pressure.
+ELBERETH_BREAK_NONADJ_DAMAGE = True   # Break Elbereth holds on fiery gaze or repeated non-adjacent HP loss (promoted).
+SOKO_ZOO_STALL_HANDOFF = True         # Shorten solved-4:1 contactless fight stalls and yield bounded doorway steps (promoted).
+SAFE_CUBE_MELEE_GUARD = True          # Refuse passive-paralysis gelatinous cube melee while another mobile hostile is within 2 (promoted).
+SOKO_TOP_STAIR_ESCAPE = True          # Descend > from 4:1 when standing on stairs under losing or cube-corner pressure (promoted).
 
 # Recorded corner-spare resource prerequisite; OFF pending native handoff and
 # transfer qualification. No model puzzle/tactics delegation.
@@ -899,10 +899,10 @@ SOKO_CORNER_AMMO = False
 SHOP_ROOM_BOUNDARIES = False  # Public bounded/rebuilt shop regions; native/full-game gates pending.
 SOKO_EARTH_REPAIR = False  # Persistent solver-owned earth repair; native/full-game gates pending.
 SOKO_SHARED_PUSH_MEMORY = False  # Native recovery push/table-memory qualification pending.
-SOKO_DIAGONAL_DOORS = False  # Explicit diagonal prize-door access; native/full-game gate pending.
+SOKO_DIAGONAL_DOORS = True   # Explicit diagonal prize-door access (promoted after promo_gate24).
 SOKO_FIXED_ITEM_INFERENCE = False  # Source-bound first-visit knowledge; native/full-game gates pending.
 SOKO_PRIZE_OWNER = False  # Bounded solved-top approach; native/full-game qualification pending.
-SOKO_PRIZE_HANDOFF = False  # Qualify solved-top scheduler handoff before default enablement.
+SOKO_PRIZE_HANDOFF = True   # Solved-top scheduler handoff (promoted after promo_gate24).
 SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.
 ELBERETH_LAWFUL_MINIONS = True
 
@@ -984,7 +984,7 @@ SUSTENANCE_PLAN = False  # experimental persistent urgent-food acquisition and c
 # Staged shared Decision1 calm intent selector; native/full-game qualification required.
 DECISION1_FOOD_DISCOVERY = False  # one fresh arbitration for newly admitted underfoot food
 SOKO_NAV_UNKNOWN_OVERSHOT = False  # experimental bounds-backed return route below D10
-ITEM_USE_CRITICAL_ELBERETH = False  # retain working critical-HP hold before offensive item use
+ITEM_USE_CRITICAL_ELBERETH = True  # retain working critical-HP hold before offensive item use (promoted after py24 + promo_gate24)
 DECISION1_MAIN_ARMOR_CHECKPOINT = False  # first calm admitted armor review per main-dungeon floor
 DECISION1_SOKO_ARMOR_CHECKPOINT = False  # first calm armor review per Soko floor; routine Decision1 unchanged
 DECISION1_SHARED_ARMOR_EXPERT = False  # exact ordinary-armor review, separate canonical authority
@@ -1003,7 +1003,7 @@ DECISION1_CALM_FOUNTAIN = False  # explicit bounded fountain approach / separate
 DECISION1_CALM_ARMOR_VALUE = False  # explicit conditional AC/MC/property/cost facts, no action ranking
 
 TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off 10 turns or changed position/condition
-SOKO_SOLVE_RECOVERY_V2 = False  # opt-in: 1-missing-boulder reference suffix solver, solved-4:1 solve-budget guard, endgame junk-throw parity
+SOKO_SOLVE_RECOVERY_V2 = True  # 1-missing-boulder reference suffix solver, solved-4:1 solve-budget guard, endgame junk-throw parity (promoted)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

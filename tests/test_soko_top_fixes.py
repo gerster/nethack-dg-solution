@@ -96,10 +96,15 @@ def _make_agent(level, y=15, x=50, hp=100, hpmax=100, time=18000, monsters=(),
 
 class TestElberethGazeAndNonAdjDamage(unittest.TestCase):
     def test_defaults_preserved(self):
-        self.assertFalse(jf_config.ELBERETH_BREAK_NONADJ_DAMAGE)
-        self.assertFalse(jf_config.SOKO_ZOO_STALL_HANDOFF)
-        self.assertFalse(jf_config.SAFE_CUBE_MELEE_GUARD)
-        self.assertFalse(jf_config.SOKO_TOP_STAIR_ESCAPE)
+        self.assertTrue(jf_config.ELBERETH_BREAK_NONADJ_DAMAGE)
+        self.assertTrue(jf_config.SOKO_ZOO_STALL_HANDOFF)
+        self.assertTrue(jf_config.SAFE_CUBE_MELEE_GUARD)
+        self.assertTrue(jf_config.SOKO_TOP_STAIR_ESCAPE)
+        self.assertTrue(jf_config.SOKO_TOP_AMMO_AFTER_FILL)
+        self.assertTrue(jf_config.ITEM_USE_CRITICAL_ELBERETH)
+        self.assertTrue(jf_config.SOKO_SOLVE_RECOVERY_V2)
+        self.assertTrue(jf_config.SOKO_PRIZE_HANDOFF)
+        self.assertTrue(jf_config.SOKO_DIAGONAL_DOORS)
 
     def test_fiery_gaze_breaks_shot_recently_when_enabled(self):
         lv = _make_level()
@@ -117,12 +122,13 @@ class TestElberethGazeAndNonAdjDamage(unittest.TestCase):
         pyro = (3, 17, 46, _mon('pyrolisk', mmove=6), 1)
         ag, _, dive = _make_agent(lv, y=15, x=48, hp=55, hpmax=91, time=20210, monsters=[pyro])
 
-        # Default OFF: non-adjacent pyrolisk damage does NOT trigger _elbereth_rest_damage_blocked
+        # When OFF: non-adjacent pyrolisk damage does NOT trigger _elbereth_rest_damage_blocked
         dive._rest_hp_prev = (lv.key(), 15, 48), 64, 20209
-        self.assertFalse(dive._elbereth_rest_damage_blocked([pyro]))
-        ag.blstats.time = 20211
-        ag.blstats.hitpoints = 46
-        self.assertFalse(dive._elbereth_rest_damage_blocked([pyro]))
+        with mock.patch.object(jf_config, 'ELBERETH_BREAK_NONADJ_DAMAGE', False):
+            self.assertFalse(dive._elbereth_rest_damage_blocked([pyro]))
+            ag.blstats.time = 20211
+            ag.blstats.hitpoints = 46
+            self.assertFalse(dive._elbereth_rest_damage_blocked([pyro]))
 
         # Opt-in ON: 2 non-adjacent HP drops within 10 turns on the same square break Elbereth
         dive._rest_hits = []
@@ -214,8 +220,9 @@ class TestCubeMeleeGuardAndStairEscape(unittest.TestCase):
         ogre = (2, 5, 29, _mon('ogre lord', mmove=12), 402)
         ag, _, _ = _make_agent(lv, y=5, x=27, hp=79, hpmax=101, time=21281, monsters=[cube, ogre])
         ag._adjacent_since = {'gelatinous cube': (21270, 21280)}
-        # Legacy allows fatal passive-paralysis melee next to ogre lord
-        self.assertTrue(monster_utils.consider_melee_only_ranged_if_hp_full(ag, cube))
+        # Legacy OFF allows fatal passive-paralysis melee next to ogre lord
+        with mock.patch.object(jf_config, 'SAFE_CUBE_MELEE_GUARD', False):
+            self.assertTrue(monster_utils.consider_melee_only_ranged_if_hp_full(ag, cube))
         # Guarded refuses cube melee while ogre lord is within 2
         with mock.patch.object(jf_config, 'SAFE_CUBE_MELEE_GUARD', True):
             self.assertFalse(monster_utils.consider_melee_only_ranged_if_hp_full(ag, cube))
