@@ -886,6 +886,10 @@ NO_DIG_UNDER_ATTACK = True   # no pick digging with an adjacent hostile that ign
 SOKO_TOP_AMMO_USE = True
 SOKO_TOP_AMMO_AFTER_FILL = False  # Release the ordinary reserve after the top puzzle is solved.
 SOKO_DEFER_CORPSE_AFTER_GAZE = False  # Leave optional corpse meals to a calm turn.
+ELBERETH_BREAK_NONADJ_DAMAGE = False  # Break Elbereth holds on fiery gaze or repeated non-adjacent HP loss.
+SOKO_ZOO_STALL_HANDOFF = False  # Shorten solved-4:1 contactless fight stalls and yield bounded doorway steps.
+SAFE_CUBE_MELEE_GUARD = False  # Refuse passive-paralysis gelatinous cube melee while another mobile hostile is within 2.
+SOKO_TOP_STAIR_ESCAPE = False  # Descend > from 4:1 when standing on stairs under losing or cube-corner pressure.
 
 # Recorded corner-spare resource prerequisite; OFF pending native handoff and
 # transfer qualification. No model puzzle/tactics delegation.

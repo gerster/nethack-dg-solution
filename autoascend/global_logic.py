@@ -658,8 +658,38 @@ class GlobalLogic:
         agent = self.agent
         bl = agent.blstats
         lv0 = agent.current_level()
-        if not jf_config.SOKO_TOP_RETREAT or self.milestone != Milestone.SOLVE_SOKOBAN or \
-                lv0.key() != (Level.SOKOBAN, 1):
+        if self.milestone != Milestone.SOLVE_SOKOBAN or lv0.key() != (Level.SOKOBAN, 1):
+            yield False
+        if (jf_config.SOKO_TOP_STAIR_ESCAPE
+                and bl.time >= getattr(self, '_soko_stair_escape_until', -1)
+                and not agent.character.prop.polymorph and not agent.character.prop.blind
+                and bl.carrying_capacity < 4
+                and lv0.objects[bl.y, bl.x] in G.STAIR_DOWN):
+            # NetHack 3.6.7 mondata.c:930-945, dog.c:590: only adjacent M2_STALK followers
+            # follow across stairs. Standing on > on 4:1 while losing or crowded by a cube
+            # lets the hero reset onto the solved 4:2 floor instead of stepping into a corner.
+            from .glyph.monflag import M2_STALK
+            y0, x0 = int(bl.y), int(bl.x)
+            near2 = [m for m in agent.get_visible_monsters()
+                     if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 2
+                     and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+            adj = [m for m in near2 if utils.adjacent((int(m[1]), int(m[2])), (y0, x0))]
+            stalker_adj = any(getattr(m[3], 'mflags2', 0) & M2_STALK for m in adj)
+            cube_near = any(m[3].mname == 'gelatinous cube' for m in near2)
+            cube_adj = any(m[3].mname == 'gelatinous cube' for m in adj)
+            corner_pressure = cube_near and len(near2) >= 2 and (cube_adj or bl.hitpoints * 20 < bl.max_hitpoints * 17)
+            if near2 and not stalker_adj and (agent.losing_fight() or corner_pressure):
+                yield True
+                self._soko_stair_escape_until = int(bl.time) + 50
+                agent.log(f'SOKO_TOP_STAIR_ESCAPE descending > at {(y0, x0)} hp {bl.hitpoints}/{bl.max_hitpoints} '
+                          f'near2={[m[3].mname for m in near2]}')
+                try:
+                    agent.move('>')
+                    self._soko_heal_below = agent.blstats.time
+                except (AgentPanic, AssertionError):
+                    agent.search()
+                return
+        if not jf_config.SOKO_TOP_RETREAT:
             yield False
         no_pray = agent.last_prayer_turn is not None and bl.time - agent.last_prayer_turn < 1000
         if lv0.key() == (Level.SOKOBAN, 1) and \
@@ -720,9 +750,20 @@ class GlobalLogic:
         # died there -- tiger, centaur, pit viper, black pudding -- three with the prayer already used). The level below
         # is solved and quiet: go back down, heal to 90% there (on Elbereth), then come back up
         lv0 = agent.current_level()
-        if jf_config.SOKO_TOP_RETREAT:
+        if jf_config.SOKO_TOP_RETREAT or jf_config.SOKO_TOP_STAIR_ESCAPE:
             heal = getattr(self, '_soko_heal_below', None)
             if heal is not None and lv0.key() == (Level.SOKOBAN, 2):
+                carried_food = ([i for i in agent.edible_carried_food()
+                                 if not agent.inventory.tin_eating_blocked(i)]
+                                if jf_config.SOKO_TOP_STAIR_ESCAPE and bl.hunger_state >= Hunger.HUNGRY else [])
+                if carried_food:
+                    yield True
+                    agent.log(f'SOKO_TOP_STAIR_ESCAPE eating {carried_food[0].text!r} safely on 4:2 before healing')
+                    try:
+                        agent.inventory.eat(carried_food[0])
+                    except (AgentPanic, AssertionError):
+                        agent.search()
+                    return
                 if bl.hitpoints >= 0.9 * bl.max_hitpoints or bl.time - heal > 1500 or bl.hunger_state >= Hunger.HUNGRY:
                     agent.log(f'SOKO_TOP_RETREAT healed to {bl.hitpoints}/{bl.max_hitpoints}: back up')
                     self._soko_heal_below = None
@@ -861,10 +902,10 @@ class GlobalLogic:
                 # sleeper, underfoot pickup and outer survival/combat precedence.
                 # Acquisition, not filling holes, sets the goal: invent.c:853-856.
                 yield True
-                if jf_config.SOKO_PRIZE_OWNER:
+                if jf_config.SOKO_PRIZE_OWNER and not getattr(self, '_soko_prize_owner_bypass', False):
                     self._soko_prize_owner_step()
                 else:
-                    self._soko_bothack_step()
+                    self._soko_bothack_step(allow_prize_owner=not getattr(self, '_soko_prize_owner_bypass', False))
                 return
             yield False
         yield True
@@ -4217,7 +4258,7 @@ class GlobalLogic:
         self.agent.log(f'SOKO PRIZE owner {status} target={owner.target}')
         return status
 
-    def _soko_bothack_step(self):
+    def _soko_bothack_step(self, *, allow_prize_owner=True):
         """(ours) JF_SOKO_BOTHACK: one action of BotHack's Sokoban solver. Its solutions are keyed by the number of
         boulders left: a list of straight player walks (src -> dest) that each push one boulder ahead. A walk is
         done when a boulder stands just past its dest, or when both its ends were pushed through, in order, after
@@ -4248,7 +4289,7 @@ class GlobalLogic:
         if jf_config.SOKO_NETHACK_MEMORY:
             agent._soko_terrain_refresh(lv, push_boundary=True)
         if not self._soko_puzzle_open(lv):
-            if (jf_config.SOKO_PRIZE_OWNER and jf_config.SOKO_PRIZE_HANDOFF
+            if (allow_prize_owner and jf_config.SOKO_PRIZE_OWNER and jf_config.SOKO_PRIZE_HANDOFF
                     and lv.key() == (Level.SOKOBAN, 1)
                     and self.__dict__.get('_bh_tags', {}).get(lv.key()) in ('soko-4a', 'soko-4b')):
                 self._soko_prize_owner_step()
@@ -4268,13 +4309,24 @@ class GlobalLogic:
                 left = [q for q in prize if q not in walked]
                 if left:
                     tries = self.__dict__.setdefault('_bh_prize_tries', {})
-                    tries[left[0]] = tries.get(left[0], 0) + 1
-                    if tries[left[0]] > 400:
-                        walked.add(left[0])   # give up on that square
-                        return False
-                    px, py = left[0]
-                    if agent.bfs()[py - 1, px] != -1:
-                        agent.log(f'SOKO BOTHACK prize square {left[0]}') if tries[left[0]] == 1 else None
+                    if jf_config.SOKO_ZOO_STALL_HANDOFF:
+                        # NetHack 3.6.7 dat/sokoban.des:524-536 places the reward on one of the
+                        # three closet squares. Never mark an unvisited square as walked after 400
+                        # blocked tries; prefer any currently reachable unvisited closet first.
+                        bfs = agent.bfs()
+                        reachable = [q for q in left if bfs[q[1] - 1, q[0]] != -1]
+                        target = min(reachable, key=lambda q: int(bfs[q[1] - 1, q[0]])) if reachable else left[0]
+                        tries[target] = tries.get(target, 0) + 1
+                    else:
+                        target = left[0]
+                        tries[target] = tries.get(target, 0) + 1
+                        if tries[target] > 400:
+                            walked.add(target)   # give up on that square
+                            return False
+                        bfs = agent.bfs()
+                    px, py = target
+                    if bfs[py - 1, px] != -1:
+                        agent.log(f'SOKO BOTHACK prize square {target}') if tries[target] == 1 else None
                         try:
                             agent.go_to(py - 1, px)
                         except (AgentPanic, AssertionError):
@@ -6357,7 +6409,14 @@ class GlobalLogic:
                     and self._soko_prize_priority_ready()):
                 # Keep legacy blocker/sleeper handling when bounded navigation
                 # cannot issue an operation, not ahead of a viable prize route.
-                self.solve_sokoban_strategy().run()
+                if jf_config.SOKO_ZOO_STALL_HANDOFF:
+                    self._soko_prize_owner_bypass = True
+                    try:
+                        self.solve_sokoban_strategy().run()
+                    finally:
+                        self._soko_prize_owner_bypass = False
+                else:
+                    self.solve_sokoban_strategy().run()
         # A blocked route is a wait, not permission for a competing exploration
         # goal to undo the previous step. Higher survival/combat callbacks still
         # preempt this ordinary SEARCH. No repeated zero-input strategy spin.

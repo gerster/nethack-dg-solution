@@ -4158,6 +4158,19 @@ class Agent:
                 and (bl.y, bl.x) == (y, x) and 0 <= bl.time - turn <= 1
                 and bl.hunger_state < Hunger.HUNGRY and self._hurt_recently(2))
 
+    def _soko_top_solved(self):
+        """Cached public check that all official top-board Sokoban holes are floor.
+
+        NetHack 3.6.7 src/hack.c:224-240 removes the hole trap on a successful push.
+        Never issues a terrain command from combat or strategy conditions.
+        """
+        level = self.current_level()
+        if level.key() != (Level.SOKOBAN, 1):
+            return False
+        board = getattr(self.global_logic, '_soko_official', {}).get(level.key())
+        holes = board[3] if board else None
+        return bool(holes and all(level.objects[square] in G.FLOOR for square in holes))
+
     def _fight_stall_turns(self):
         """jf_config.FIGHT_STALL_TURNS; in the Valley of the Dead (GEHENNOM_DIVE) VALLEY_FIGHT_STALL_TURNS when that
         is 0: its graveyards' sleeping undead, seen across their boundaries, held fight2 dancing between two
@@ -4178,6 +4191,19 @@ class Agent:
         monsters = self.get_visible_monsters()
         # the Valley's graveyards: their sleepers are left alone unless they attack (dive.VALLEY_GRAVE_FILTER)
         monsters = self.global_logic.dive.valley_fight_filter(monsters)
+        bl = self.blstats
+        if jf_config.SOKO_ZOO_STALL_HANDOFF:
+            yield_until = getattr(self, '_soko_zoo_stall_yield_until', -1)
+            if bl.time <= yield_until:
+                adj_any = any(utils.adjacent((bl.y, bl.x), (m[1], m[2])) for m in monsters)
+                gaze_visible = any(m[3].mname == 'pyrolisk' for m in monsters)
+                impaired = bool(getattr(bl, 'prop_mask', 0)) or self.character.prop.hallu or self.character.prop.blind
+                if (not self._soko_top_solved() or impaired or adj_any or gaze_visible
+                        or bl.hitpoints * 5 < bl.max_hitpoints * 4
+                        or self._hurt_recently(2) or self.global_logic.dive.shot_recently()):
+                    self._soko_zoo_stall_yield_until = -1
+                else:
+                    return []
         if self._fight_stall_turns() <= 0 or not self._fight_ignored:
             return monsters
         bl = self.blstats
@@ -4258,9 +4284,21 @@ class Agent:
         # the tour's grind (spawn-limited: its turns cost little) only lets go of the long stalls: the dance trigger
         # there fired on molds and floating eyes within ~40 turns and just reshuffled games (6 of 15 public games)
         diving = self.global_logic.dive.diving
-        if not diving:
-            dance = False
-        if not dance and bl.time - st[0] < (self._fight_stall_turns() if diving else jf_config.FIGHT_STALL_TOUR_TURNS):
+        solved_top = jf_config.SOKO_ZOO_STALL_HANDOFF and self._soko_top_solved()
+        if solved_top:
+            # NetHack 3.6.7 hack.c:2562-2580, monmove.c:209: stealthy heroes can see
+            # sleeping/stationary zoo monsters through the open gate without waking them.
+            # Do not apply the early-game 400-turn grind cap on a solved top board.
+            short_moves = self._fight_moves[-10:]
+            short_dance = (len(short_moves) >= 10 and len({m[1:] for m in short_moves}) <= 3
+                           and bl.time - short_moves[0][0] >= 5)
+            dance = dance or short_dance
+            stall_limit = 40
+        else:
+            if not diving:
+                dance = False
+            stall_limit = self._fight_stall_turns() if diving else jf_config.FIGHT_STALL_TOUR_TURNS
+        if not dance and bl.time - st[0] < stall_limit:
             return
         until = bl.time + jf_config.FIGHT_IGNORE_TURNS
         let_go = []
@@ -4271,6 +4309,15 @@ class Agent:
                 again = (key, glyph) in self._fight_ignored
                 self._fight_ignored[(key, glyph)] = [int(y), int(x), until, again]
                 let_go.append((mon.mname, int(y), int(x)))
+        impaired = bool(getattr(bl, 'prop_mask', 0)) or self.character.prop.hallu or self.character.prop.blind
+        if (solved_top and not impaired and bl.hitpoints * 5 >= bl.max_hitpoints * 4
+                and not self._hurt_recently(3) and not self.global_logic.dive.shot_recently()
+                and not any(utils.adjacent((bl.y, bl.x), (m[1], m[2])) for m in monsters)
+                and not any(m[3].mname == 'pyrolisk' for m in monsters)):
+            # Bounded handoff so the prize router can cross the open doorway without fight2
+            # immediately reversing north on the next visible species in the 20+ monster zoo.
+            self._soko_zoo_stall_yield_until = bl.time + 12
+            self.log(f'SOKO_ZOO_STALL_HANDOFF yielding non-adjacent combat for 12 turns at T{bl.time}')
         self.log(f'FIGHT stalled ({"dance" if dance else f"{bl.time - st[0]} turns"}, no contact, kill or damage): '
                  f'letting go of {let_go}')
         self._fight_stall = None

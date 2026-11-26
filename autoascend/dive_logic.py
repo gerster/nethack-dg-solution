@@ -746,7 +746,8 @@ class DiveLogic:
             if start > len(hist):
                 start = 0
             self._ranged_seen = len(hist)
-            m = self._RANGED_HIT.search(' '.join(hist[start:] + [agent.message]))
+            pattern = self._RANGED_HIT_GAZE if jf_config.ELBERETH_BREAK_NONADJ_DAMAGE else self._RANGED_HIT
+            m = pattern.search(' '.join(hist[start:] + [agent.message]))
             if m:
                 if turn - self._ranged_hit_turn > jf_config.RANGED_BREAK_TURNS:
                     agent.log(f'RANGED hit: holds and Elbereth waits off for {jf_config.RANGED_BREAK_TURNS} turns')
@@ -1544,6 +1545,8 @@ class DiveLogic:
     # mthrowu.c thitu: 'You are hit by <missile>'; buzz()/mbhitm: 'The bolt of lightning hits you!', 'The wand
     # hits you!'. Melee hits read 'The <monster> hits!' (no 'you').
     _RANGED_HIT = re.compile(r"You are hit by |\bhits you[!.]")
+    # NetHack 3.6.7 mhitu.c:2286-2309: pyrolisk fiery gaze checks couldsee() with no Elbereth check.
+    _RANGED_HIT_GAZE = re.compile(r"You are hit by |\bhits you[!.]|\battacks you with a fiery gaze!")
 
     def shot_recently(self):
         """RANGED_ON_ELB: a missile, wand or ray hit us within RANGED_BREAK_TURNS. Elbereth stops only melee
@@ -1644,8 +1647,12 @@ class DiveLogic:
         here = (agent.current_level().key(), bl.y, bl.x)
         prev = getattr(self, '_rest_hp_prev', None)
         adj_h = [m for m in near if max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 1]
+        # NetHack 3.6.7 monmove.c:164-184, mhitu.c:2286-2309: Elbereth does not stop
+        # non-adjacent gaze, ranged, or unseen damage. When ELBERETH_BREAK_NONADJ_DAMAGE
+        # is enabled, repeated HP drops on the same square trigger the backoff even with no adjacent hostile.
+        has_source = bool(adj_h) or jf_config.ELBERETH_BREAK_NONADJ_DAMAGE
         if prev is not None and prev[0] == here and bl.hitpoints < prev[1] and \
-                adj_h and bl.time - prev[2] <= 3:
+                has_source and bl.time - prev[2] <= 3:
             hits = [t for t in self.__dict__.setdefault('_rest_hits', []) if bl.time - t <= 10] + [bl.time]
             self._rest_hits = hits
             if len(hits) >= 2:
@@ -1653,8 +1660,9 @@ class DiveLogic:
                 self._rest_hits = []
                 self._elbereth_resting = False
                 self._rest_hp_prev = None
+                names = [m[3].mname for m in (adj_h or near)]
                 agent.log(f'ELBERETH not protecting us ({len(hits)} hits in 10 turns at {bl.hitpoints}/'
-                          f'{bl.max_hitpoints} HP, {[m[3].mname for m in adj_h]}): fighting instead')
+                          f'{bl.max_hitpoints} HP, {names}): fighting instead')
                 agent.log(f'ELBERETH shared failed-rest handoff: {mode} yields to survival control')
                 return True
         self._rest_hp_prev = (here, bl.hitpoints, bl.time)

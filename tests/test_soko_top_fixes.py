@@ -1,0 +1,332 @@
+"""Focused unit & regression tests for the Sokoban top-board combat/retreat fixes.
+
+Zero paid calls, public observations only, default-off preservation verified.
+"""
+import contextlib
+import types
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from autoascend import jf_config
+from autoascend.agent import Agent
+from autoascend.combat import monster_utils
+from autoascend.combat.public_threat import (
+    PYROLISK_GAZE_DPT,
+    couldsee_clear_path,
+    score_projected_action,
+)
+from autoascend.dive_logic import DiveLogic
+from autoascend.global_logic import GlobalLogic, Milestone
+from autoascend.glyph import G, MON, SS
+from autoascend.glyph.monflag import M2_STALK
+from autoascend.level import Level
+
+
+def _mon(name, mmove=12, mflags2=0):
+    return types.SimpleNamespace(mname=name, mmove=mmove, mflags2=mflags2)
+
+
+def _make_level(key=(Level.SOKOBAN, 1), holes_filled=True):
+    lv = types.SimpleNamespace()
+    lv.dungeon_number, lv.level_number = key
+    lv.key = lambda: key
+    lv.objects = np.full((21, 79), SS.S_room, dtype=int)
+    if not holes_filled:
+        lv.objects[4, 48] = next(iter(G.TRAPS))
+    return lv
+
+
+def _make_agent(level, y=15, x=50, hp=100, hpmax=100, time=18000, monsters=(),
+                hp_history=None, message='', diving=False, shot_recent=False,
+                losing=False):
+    ag = Agent.__new__(Agent)
+    ag.env = types.SimpleNamespace(debug_log=lambda *a, **kw: contextlib.nullcontext())
+    ag.blstats = types.SimpleNamespace(
+        y=y, x=x, hitpoints=hp, max_hitpoints=hpmax, time=time,
+        experience_points=500, carrying_capacity=0, hunger_state=1,
+        armor_class=0, depth=4, dungeon_number=level.dungeon_number,
+        level_number=level.level_number,
+    )
+    ag.character = types.SimpleNamespace(
+        role=0, VALKYRIE=0,
+        prop=types.SimpleNamespace(blind=False, hallu=False, polymorph=False),
+    )
+    ag.character.VALKYRIE = 0
+    ag.current_level = lambda: level
+    ag.message = message
+    ag._message_history = []
+    ag._fight_stall = None
+    ag._fight_ignored = {}
+    ag._fight_moves = []
+    ag._elbereth_block = None
+    ag.logs = []
+    ag.log = ag.logs.append
+    ag.moves = []
+    ag.move = lambda d: ag.moves.append(d)
+    ag.searches = 0
+    ag.search = lambda n=1: setattr(ag, 'searches', ag.searches + n)
+    ag.losing_fight = lambda: losing
+    ag.monster_tracker = types.SimpleNamespace(
+        peaceful_monster_mask=np.zeros((21, 79), dtype=bool),
+    )
+    ag.get_visible_monsters = lambda: list(monsters)
+
+    dive = DiveLogic.__new__(DiveLogic)
+    dive.agent = ag
+    dive.diving = diving
+    dive._hp_history = list(hp_history or [(time - 2, hp), (time - 1, hp), (time, hp)])
+    dive._ranged_hit_turn = time if shot_recent else -10**9
+    dive._ranged_seen = 0
+    dive._elbereth_resting = True
+    dive._rest_hp_prev = None
+    dive._rest_hits = []
+    dive.valley_fight_filter = lambda ms: ms
+    dive.in_valley = lambda: False
+
+    gl = GlobalLogic.__new__(GlobalLogic)
+    gl.agent = ag
+    gl.dive = dive
+    gl.milestone = Milestone.SOLVE_SOKOBAN
+    gl._soko_official = {(Level.SOKOBAN, 1): ('soko-4b', 0, 0, frozenset({(4, 48), (4, 47)}))}
+    ag.global_logic = gl
+    return ag, gl, dive
+
+
+class TestElberethGazeAndNonAdjDamage(unittest.TestCase):
+    def test_defaults_preserved(self):
+        self.assertFalse(jf_config.ELBERETH_BREAK_NONADJ_DAMAGE)
+        self.assertFalse(jf_config.SOKO_ZOO_STALL_HANDOFF)
+        self.assertFalse(jf_config.SAFE_CUBE_MELEE_GUARD)
+        self.assertFalse(jf_config.SOKO_TOP_STAIR_ESCAPE)
+
+    def test_fiery_gaze_breaks_shot_recently_when_enabled(self):
+        lv = _make_level()
+        ag, _, dive = _make_agent(lv, message='The pyrolisk attacks you with a fiery gaze!')
+        # Legacy pattern misses fiery gaze
+        self.assertIsNone(dive._RANGED_HIT.search(ag.message))
+        # Enabled pattern catches fiery gaze (NetHack 3.6.7 mhitu.c:2294)
+        self.assertIsNotNone(dive._RANGED_HIT_GAZE.search(ag.message))
+        with mock.patch.object(jf_config, 'ELBERETH_BREAK_NONADJ_DAMAGE', True):
+            pattern = dive._RANGED_HIT_GAZE if jf_config.ELBERETH_BREAK_NONADJ_DAMAGE else dive._RANGED_HIT
+            self.assertTrue(bool(pattern.search(ag.message)))
+
+    def test_non_adjacent_repeated_damage_breaks_elbereth_hold(self):
+        lv = _make_level()
+        pyro = (3, 17, 46, _mon('pyrolisk', mmove=6), 1)
+        ag, _, dive = _make_agent(lv, y=15, x=48, hp=55, hpmax=91, time=20210, monsters=[pyro])
+
+        # Default OFF: non-adjacent pyrolisk damage does NOT trigger _elbereth_rest_damage_blocked
+        dive._rest_hp_prev = (lv.key(), 15, 48), 64, 20209
+        self.assertFalse(dive._elbereth_rest_damage_blocked([pyro]))
+        ag.blstats.time = 20211
+        ag.blstats.hitpoints = 46
+        self.assertFalse(dive._elbereth_rest_damage_blocked([pyro]))
+
+        # Opt-in ON: 2 non-adjacent HP drops within 10 turns on the same square break Elbereth
+        dive._rest_hits = []
+        dive._rest_hp_prev = (lv.key(), 15, 48), 64, 20209
+        ag.blstats.time = 20210
+        ag.blstats.hitpoints = 55
+        with mock.patch.object(jf_config, 'ELBERETH_BREAK_NONADJ_DAMAGE', True):
+            self.assertFalse(dive._elbereth_rest_damage_blocked([pyro]))  # 1st hit
+            ag.blstats.time = 20211
+            ag.blstats.hitpoints = 46
+            self.assertTrue(dive._elbereth_rest_damage_blocked([pyro]))   # 2nd hit -> backoff!
+            self.assertIsNotNone(ag._elbereth_block)
+
+    def test_no_hp_loss_does_not_break_elbereth(self):
+        lv = _make_level()
+        pyro = (3, 17, 46, _mon('pyrolisk', mmove=6), 1)
+        ag, _, dive = _make_agent(lv, y=15, x=48, hp=55, hpmax=91, time=20210, monsters=[pyro])
+        with mock.patch.object(jf_config, 'ELBERETH_BREAK_NONADJ_DAMAGE', True):
+            dive._rest_hp_prev = (lv.key(), 15, 48), 55, 20209
+            self.assertFalse(dive._elbereth_rest_damage_blocked([pyro]))
+            ag.blstats.time = 20211
+            self.assertFalse(dive._elbereth_rest_damage_blocked([pyro]))
+            self.assertIsNone(ag._elbereth_block)
+
+
+class TestSokoZooStallHandoff(unittest.TestCase):
+    def test_solved_4_1_short_dance_yields_bounded_window(self):
+        lv = _make_level(holes_filled=True)
+        bee = (3, 16, 47, _mon('killer bee', mmove=18), 101)
+        wolf = (3, 14, 48, _mon('winter wolf', mmove=12), 102)
+        ag, _, _ = _make_agent(lv, y=15, x=50, hp=104, hpmax=104, time=17680, monsters=[bee, wolf])
+        with mock.patch.object(jf_config, 'SOKO_ZOO_STALL_HANDOFF', True):
+            for i in range(11):
+                ag.blstats.time = 17680 + i
+                ag.blstats.y = 15 if i % 2 == 0 else 14
+                ag._note_fight_stall(('move', -1, 0), [bee, wolf])
+            self.assertGreaterEqual(getattr(ag, '_soko_zoo_stall_yield_until', -1), 17690)
+            # Non-adjacent zoo monsters yield so PrizeApproach can cross the gate
+            self.assertEqual(ag.fight_monsters(), [])
+
+    def test_negative_control_adjacent_sergeant_cancels_yield(self):
+        lv = _make_level(holes_filled=True)
+        sgt = (1, 16, 48, _mon('sergeant', mmove=12), 201)
+        ag, _, _ = _make_agent(lv, y=16, x=49, hp=92, hpmax=115, time=26502, monsters=[sgt])
+        ag._soko_zoo_stall_yield_until = 26520
+        with mock.patch.object(jf_config, 'SOKO_ZOO_STALL_HANDOFF', True):
+            kept = ag.fight_monsters()
+            self.assertEqual(len(kept), 1)
+            self.assertEqual(ag._soko_zoo_stall_yield_until, -1)
+
+    def test_negative_control_recent_damage_or_pyrolisk_cancels_yield(self):
+        lv = _make_level(holes_filled=True)
+        pyro = (3, 17, 46, _mon('pyrolisk', mmove=6), 301)
+        ag, _, _ = _make_agent(lv, y=16, x=49, hp=82, hpmax=91, time=20180,
+                               monsters=[pyro], hp_history=[(20179, 91), (20180, 82)])
+        ag._soko_zoo_stall_yield_until = 20195
+        with mock.patch.object(jf_config, 'SOKO_ZOO_STALL_HANDOFF', True):
+            kept = ag.fight_monsters()
+            self.assertEqual(len(kept), 1)
+            self.assertEqual(ag._soko_zoo_stall_yield_until, -1)
+
+    def test_negative_control_hallucination_or_blind_cancels_yield(self):
+        lv = _make_level(holes_filled=True)
+        bee = (3, 16, 47, _mon('killer bee', mmove=18), 101)
+        ag, _, _ = _make_agent(lv, y=15, x=50, hp=104, hpmax=104, time=19450, monsters=[bee])
+        ag._soko_zoo_stall_yield_until = 19465
+        ag.character.prop.hallu = True
+        with mock.patch.object(jf_config, 'SOKO_ZOO_STALL_HANDOFF', True):
+            kept = ag.fight_monsters()
+            self.assertEqual(len(kept), 1)
+            self.assertEqual(ag._soko_zoo_stall_yield_until, -1)
+
+    def test_unsolved_board_does_not_trigger_short_handoff(self):
+        lv = _make_level(holes_filled=False)
+        bee = (3, 16, 47, _mon('killer bee', mmove=18), 101)
+        ag, _, _ = _make_agent(lv, y=15, x=50, hp=104, hpmax=104, time=17680, monsters=[bee])
+        with mock.patch.object(jf_config, 'SOKO_ZOO_STALL_HANDOFF', True):
+            for i in range(15):
+                ag.blstats.time = 17680 + i
+                ag.blstats.y = 15 if i % 2 == 0 else 14
+                ag._note_fight_stall(('move', -1, 0), [bee])
+            self.assertEqual(getattr(ag, '_soko_zoo_stall_yield_until', -1), -1)
+
+
+class TestCubeMeleeGuardAndStairEscape(unittest.TestCase):
+    def test_cube_melee_blocked_when_ogre_lord_within_2(self):
+        lv = _make_level()
+        cube = (1, 4, 27, _mon('gelatinous cube', mmove=6), 401)
+        ogre = (2, 5, 29, _mon('ogre lord', mmove=12), 402)
+        ag, _, _ = _make_agent(lv, y=5, x=27, hp=79, hpmax=101, time=21281, monsters=[cube, ogre])
+        ag._adjacent_since = {'gelatinous cube': (21270, 21280)}
+        # Legacy allows fatal passive-paralysis melee next to ogre lord
+        self.assertTrue(monster_utils.consider_melee_only_ranged_if_hp_full(ag, cube))
+        # Guarded refuses cube melee while ogre lord is within 2
+        with mock.patch.object(jf_config, 'SAFE_CUBE_MELEE_GUARD', True):
+            self.assertFalse(monster_utils.consider_melee_only_ranged_if_hp_full(ag, cube))
+        # Alone with the cube (no other mobile hostile within 2): still allowed when cornered
+        ag.get_visible_monsters = lambda: [cube]
+        with mock.patch.object(jf_config, 'SAFE_CUBE_MELEE_GUARD', True):
+            self.assertTrue(monster_utils.consider_melee_only_ranged_if_hp_full(ag, cube))
+
+    def test_soko_top_stair_escape_on_stairs_with_cube_and_ogre_lord(self):
+        lv = _make_level()
+        lv.objects[4, 27] = next(iter(G.STAIR_DOWN))
+        cube = (1, 5, 28, _mon('gelatinous cube', mmove=6), 401)
+        ogre = (2, 5, 29, _mon('ogre lord', mmove=12), 402)
+        ag, gl, _ = _make_agent(lv, y=4, x=27, hp=78, hpmax=101, time=21280, monsters=[cube, ogre])
+        with mock.patch.object(jf_config, 'SOKO_TOP_STAIR_ESCAPE', True):
+            it = gl.soko_top_retreat().strategy()
+            self.assertTrue(next(it))
+            try:
+                next(it)
+            except StopIteration:
+                pass
+            self.assertEqual(ag.moves, ['>'])
+
+    def test_soko_top_stair_escape_refuses_adjacent_stalker(self):
+        lv = _make_level()
+        lv.objects[4, 27] = next(iter(G.STAIR_DOWN))
+        stalker = (1, 4, 28, _mon('wraith', mmove=12, mflags2=M2_STALK), 403)
+        cube = (1, 5, 28, _mon('gelatinous cube', mmove=6), 401)
+        ag, gl, _ = _make_agent(lv, y=4, x=27, hp=50, hpmax=101, time=21280,
+                                monsters=[stalker, cube], losing=True)
+        with mock.patch.object(jf_config, 'SOKO_TOP_STAIR_ESCAPE', True):
+            it = gl.soko_top_retreat().strategy()
+            self.assertFalse(next(it))
+            self.assertEqual(ag.moves, [])
+
+
+class TestPublicThreatAndVisionLOS(unittest.TestCase):
+    def _soko_4a_gate_opaque(self):
+        # 4a zoo wall on col 49 with open doorway at (16, 49)
+        opaque = np.zeros((21, 79), dtype=bool)
+        for r in range(12, 20):
+            opaque[r, 49] = True
+        opaque[16, 49] = False  # open zoo gate
+        return opaque
+
+    def test_exact_nethack_los_for_4a_pyrolisk_cover(self):
+        opaque = self._soko_4a_gate_opaque()
+        # From (16, 50) straight east of open gate: sees (17, 46) and (16, 46)
+        self.assertTrue(couldsee_clear_path(opaque, (16, 50), (17, 46)))
+        self.assertTrue(couldsee_clear_path(opaque, (16, 50), (16, 46)))
+        # From (15, 50): blocked from (16, 46) by wall (15, 49), but (17, 46) still peers through (16, 49)
+        self.assertFalse(couldsee_clear_path(opaque, (15, 50), (16, 46)))
+        self.assertTrue(couldsee_clear_path(opaque, (15, 50), (17, 46)))
+        # From (14, 50): true wall cover from (17, 46) as well!
+        self.assertFalse(couldsee_clear_path(opaque, (14, 50), (17, 46)))
+
+    def test_hero_glyph_excluded_on_quiet_move(self):
+        opaque = np.zeros((21, 79), dtype=bool)
+        # Simulate caller passing raw glyph scan that still contains hero at (4, 31)
+        hero_phantom = (4, 31, _mon('valkyrie'))
+        risk = score_projected_action(
+            hero_pos=(4, 31),
+            projected_pos=(5, 30),
+            intent='move',
+            monsters=[hero_phantom],
+            opaque_mask=opaque,
+            armor_class=0,
+            dpt_fn=lambda name, ac: 7.2,
+        )
+        self.assertEqual(risk.estimated_hp, 0.0)
+        self.assertEqual(risk.sources, ())
+
+    def test_corner_cube_melee_flags_passive_paralysis_and_followup_dpt(self):
+        opaque = np.zeros((21, 79), dtype=bool)
+        monsters = [
+            (4, 27, _mon('gelatinous cube')),
+            (5, 28, _mon('gelatinous cube')),
+            (5, 29, _mon('ogre lord')),
+        ]
+        dpts = {'gelatinous cube': 1.75, 'ogre lord': 12.0}
+        hold = score_projected_action(
+            hero_pos=(5, 27), projected_pos=(5, 27), intent='hold',
+            monsters=monsters, opaque_mask=opaque, armor_class=0,
+            dpt_fn=lambda n, ac: dpts[n],
+        )
+        melee = score_projected_action(
+            hero_pos=(5, 27), projected_pos=(5, 27), intent='melee',
+            target_pos=(4, 27), monsters=monsters, opaque_mask=opaque, armor_class=0,
+            dpt_fn=lambda n, ac: dpts[n],
+        )
+        self.assertFalse(hold.passive_paralysis_risk)
+        self.assertTrue(melee.passive_paralysis_risk)
+        self.assertEqual(melee.paralysis_followup_dpt, 12.0)
+
+    def test_gaze_cover_ranks_14_50_strictly_below_16_50(self):
+        opaque = self._soko_4a_gate_opaque()
+        pyro = (17, 46, _mon('pyrolisk'))
+        lane = score_projected_action(
+            hero_pos=(16, 49), projected_pos=(16, 50), intent='move',
+            monsters=[pyro], opaque_mask=opaque, armor_class=0,
+            dpt_fn=lambda n, ac: 0.0,
+        )
+        cover = score_projected_action(
+            hero_pos=(16, 49), projected_pos=(14, 50), intent='move',
+            monsters=[pyro], opaque_mask=opaque, armor_class=0,
+            dpt_fn=lambda n, ac: 0.0,
+        )
+        self.assertEqual(lane.ranged_gaze_hp, PYROLISK_GAZE_DPT)
+        self.assertEqual(cover.ranged_gaze_hp, 0.0)
+        self.assertLess(cover.estimated_hp, lane.estimated_hp)
+
+
+if __name__ == '__main__':
+    unittest.main()
