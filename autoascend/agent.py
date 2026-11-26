@@ -813,6 +813,11 @@ class Agent:
 
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
+        if (jf_config.SOKO_DEFER_CORPSE_AFTER_GAZE
+                and b' attacks you with a fiery gaze!' in observation['message'].tobytes()):
+            stats = observation['blstats']
+            if (stats[nh.NLE_BL_DNUM], stats[nh.NLE_BL_DLEVEL]) == (Level.SOKOBAN, 1):
+                self._soko_gaze_exposure = tuple(int(stats[i]) for i in (nh.NLE_BL_TIME, nh.NLE_BL_Y, nh.NLE_BL_X))
         if jf_config.SOKO_LIGHTNING_RETREAT:
             if not hasattr(self, '_soko_lightning_retreat'):
                 from .combat.soko_lightning_retreat import LightningRetreat
@@ -4139,6 +4144,20 @@ class Agent:
         recent = [hp for t, hp in hist if t >= now - turns]
         return bool(recent) and max(recent) > self.blstats.hitpoints
 
+    def _defer_soko_corpse(self):
+        # NetHack 3.6.7 mhitu.c:2286-2307: a visible fire gaze can damage
+        # from across the room and interrupt a meal (stop_occupation()).
+        if not jf_config.SOKO_DEFER_CORPSE_AFTER_GAZE:
+            return False
+        exposure = getattr(self, '_soko_gaze_exposure', None)
+        if exposure is None:
+            return False
+        turn, y, x = exposure
+        bl = self.blstats
+        return (self.current_level().key() == (Level.SOKOBAN, 1)
+                and (bl.y, bl.x) == (y, x) and 0 <= bl.time - turn <= 1
+                and bl.hunger_state < Hunger.HUNGRY and self._hurt_recently(2))
+
     def _fight_stall_turns(self):
         """jf_config.FIGHT_STALL_TURNS; in the Valley of the Dead (GEHENNOM_DIVE) VALLEY_FIGHT_STALL_TURNS when that
         is 0: its graveyards' sleeping undead, seen across their boundaries, held fight2 dancing between two
@@ -5615,6 +5634,8 @@ class Agent:
     def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None, only_ids=None, *, _target=None):
         if _target is None and not legacy_allowed(self,'eat_corpses_from_ground'):
             yield False
+        if self._defer_soko_corpse():
+            yield False
         # max_dist / max_age (CLAIM_CORPSES): only fresh corpses a few steps away
         if self.blstats.time < getattr(self, '_eat_blocked_until', -1):
             yield False
@@ -5708,6 +5729,8 @@ class Agent:
                     self.log(f'EATTRACE go_to ({target_y},{target_x}) interrupted: {str(e)[:80]}')
                 raise
 
+        if self._defer_soko_corpse():
+            return
         # TODO: checking level.corpses_to_eat again (moving to non-existing corpses often)
         if (target_y, target_x) in level.corpses_to_eat and monster_id in level.corpses_to_eat[target_y, target_x]:
             corpse_age = level.corpses_to_eat[target_y, target_x][monster_id]
