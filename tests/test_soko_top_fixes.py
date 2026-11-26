@@ -328,5 +328,135 @@ class TestPublicThreatAndVisionLOS(unittest.TestCase):
         self.assertLess(cover.estimated_hp, lane.estimated_hp)
 
 
+class TestWandDangerElberethAndAltarFallback(unittest.TestCase):
+    def _make_wand_agent(self, *, engraving='Elbereth', wand_name='striking', dungeon=4):
+        from types import SimpleNamespace
+        import nle.nethack as nh
+        lvl = SimpleNamespace(
+            dungeon_number=dungeon,
+            level_number=1,
+            key=lambda: (dungeon, 1),
+            shop=np.zeros((21, 80), dtype=bool),
+            shop_interior=np.zeros((21, 80), dtype=bool),
+        )
+        wand = SimpleNamespace(
+            category=nh.WAND_CLASS,
+            text=f'a wand of {wand_name}',
+            object=SimpleNamespace(name=wand_name),
+            is_unambiguous=lambda: True,
+            is_wand=lambda: True,
+            is_ray_wand=lambda: wand_name in ('cold', 'fire', 'lightning', 'magic missile', 'sleep'),
+            comment='',
+        )
+        troll = _mon('rock troll', mmove=12)
+        troll.mlevel = 9
+        inv = SimpleNamespace(
+            items=[wand],
+            engraving_below_me=engraving,
+            is_known_empty=lambda _w: False,
+        )
+        dive = SimpleNamespace(
+            _hp_history=[(99, 21), (100, 21)],
+            _near_hostiles=lambda radius=3: [(1, 10, 11, troll)],
+            _ignores_elbereth=lambda _m: False,
+            in_valley=lambda: False,
+            _wand_last=-999,
+        )
+        agent = SimpleNamespace(
+            blstats=SimpleNamespace(y=10, x=10, time=100, hitpoints=21, max_hitpoints=123, depth=6, armor_class=0),
+            character=SimpleNamespace(
+                role='Valkyrie',
+                prop=SimpleNamespace(blind=False, hallu=False, polymorph=False),
+            ),
+            inventory=inv,
+            current_level=lambda: lvl,
+            _critically_low_hp=lambda: True,
+            _hurt_recently=lambda _n: False,
+            global_logic=SimpleNamespace(dive=dive),
+            logs=[],
+            log=lambda msg: None,
+        )
+        agent.log = lambda msg: agent.logs.append(msg)
+        return agent, dive
+
+    def test_preserve_critical_elbereth_blocks_wand_danger_strike_on_intact_elbereth(self):
+        from autoascend.combat.fight_heur import preserve_critical_elbereth
+        from autoascend.dive_logic import DiveLogic
+        import inspect
+        agent, _ = self._make_wand_agent(engraving='Elbereth')
+        orig = jf_config.ITEM_USE_CRITICAL_ELBERETH
+        orig_trust = jf_config.LR_TRUST_ELBERETH
+        try:
+            jf_config.LR_TRUST_ELBERETH = True
+            jf_config.ITEM_USE_CRITICAL_ELBERETH = False
+            self.assertFalse(preserve_critical_elbereth(agent, losing=True))
+            jf_config.ITEM_USE_CRITICAL_ELBERETH = True
+            self.assertTrue(preserve_critical_elbereth(agent, losing=True))
+        finally:
+            jf_config.ITEM_USE_CRITICAL_ELBERETH = orig
+            jf_config.LR_TRUST_ELBERETH = orig_trust
+        # Verify DiveLogic.wand_danger calls preserve_critical_elbereth for non-digging wands
+        src = inspect.getsource(DiveLogic)
+        self.assertIn("if order[0] != 'digging':", src)
+        self.assertIn("preserve_critical_elbereth(agent, losing=True)", src)
+
+    def test_altar_unknown_falls_back_to_tested_without_native_interface(self):
+        # Without native_interface_enabled, implicit_uncursed wands like 'a wand of digging (0:3)'
+        # must respect _altar_tested instead of looping infinitely.
+        from types import SimpleNamespace
+        import nle.nethack as nh
+        from autoascend.global_logic import GlobalLogic
+        from autoascend.item import Item
+        wand = SimpleNamespace(
+            text='a wand of digging (0:3)',
+            glyphs=[2200],
+            status=Item.UNCURSED,
+            buc_seen=False,
+            category=nh.WAND_CLASS,
+            can_be_dropped_from_inventory=lambda: True,
+            is_container=lambda: False,
+        )
+        items_obj = SimpleNamespace(
+            __iter__=lambda self: iter([wand]),
+            get_letter=lambda _i: 'a',
+        )
+        lvl = SimpleNamespace(
+            objects=np.zeros((21, 80), dtype=np.int16),
+            shop_interior=np.zeros((21, 80), dtype=bool),
+        )
+        lvl.objects[10, 10] = 2386  # altar glyph placeholder
+        from autoascend.glyph import G
+        altar_g = next(iter(G.ALTAR))
+        lvl.objects[10, 10] = altar_g
+        dis = np.full((21, 80), -1, dtype=int)
+        dis[10, 10] = 0
+        import contextlib
+        agent = SimpleNamespace(
+            env=SimpleNamespace(native_interface_enabled=False, debug_log=lambda **kw: contextlib.nullcontext()),
+            blstats=SimpleNamespace(y=10, x=10),
+            current_level=lambda: lvl,
+            bfs=lambda: dis,
+            inventory=SimpleNamespace(items=[wand]),
+        )
+        gl = GlobalLogic.__new__(GlobalLogic)
+        gl.agent = agent
+        gl._altar_tested = {2200}
+        orig_native = jf_config.ITEM_ID_NATIVE_INVENTORY
+        orig_buc = jf_config.ALTAR_BUC_SEEN
+        try:
+            jf_config.ITEM_ID_NATIVE_INVENTORY = True
+            jf_config.ALTAR_BUC_SEEN = True
+            # Already in _altar_tested -> must NOT trigger altar testing loop!
+            strat = gl.identify_items_on_altar()
+            self.assertFalse(strat.check_condition())
+            # Not yet in _altar_tested -> SHOULD trigger altar testing!
+            gl._altar_tested.clear()
+            strat2 = gl.identify_items_on_altar()
+            self.assertTrue(strat2.check_condition())
+        finally:
+            jf_config.ITEM_ID_NATIVE_INVENTORY = orig_native
+            jf_config.ALTAR_BUC_SEEN = orig_buc
+
+
 if __name__ == '__main__':
     unittest.main()

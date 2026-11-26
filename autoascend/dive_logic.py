@@ -2339,6 +2339,16 @@ class DiveLogic:
             order = ['digging'] + order
         if not order:
             yield False
+        if order[0] != 'digging':
+            # mon.c:2895-2913: attacking an Elbereth-respecting monster while standing
+            # on Elbereth erases the engraving immediately ("You feel like a hypocrite.").
+            from .combat.fight_heur import preserve_critical_elbereth
+            if preserve_critical_elbereth(agent, losing=True):
+                if getattr(self, '_wand_elbereth_notice', None) != bl.time:
+                    self._wand_elbereth_notice = bl.time
+                    agent.log('WAND danger deferred offensive wand: intact Elbereth during critical or losing fight')
+                yield False
+                return
         yield True
         self._wand_last = bl.time
         wand = wands[order[0]]

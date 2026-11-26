@@ -1156,7 +1156,7 @@ class GlobalLogic:
         def unknown(item):
             if not jf_config.ALTAR_BUC_SEEN:
                 return item.status == Item.UNKNOWN
-            if jf_config.ITEM_ID_NATIVE_INVENTORY:
+            if jf_config.ITEM_ID_NATIVE_INVENTORY and getattr(self.agent.env, 'native_interface_enabled', False):
                 # do.c:271-295 learns BUC per object, not per appearance.
                 # Current public inventory categories also retain implicit
                 # uncursed knowledge that doname can omit from the text.
