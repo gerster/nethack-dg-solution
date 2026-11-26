@@ -6365,6 +6365,8 @@ class GlobalLogic:
             self.agent.search()
 
     def global_strategy(self):
+        from .combat.soko_lightning_retreat import retreat_from_lightning
+
         base = (
             self.current_strategy().repeat()
             .preempt(self.agent, [self.food_excursion.strategy().condition(lambda: not self._strategic_progression_owns())])
@@ -6592,6 +6594,7 @@ class GlobalLogic:
                 self.dive.castle.crossing_strategy(),
             ])
             .preempt(self.agent, [self.agent.inventory.meal_equipment.strategy().repeat()])
+            .preempt(self.agent, [retreat_from_lightning(self.agent).condition(lambda: jf_config.SOKO_LIGHTNING_RETREAT)])
             .preempt(self.agent, [
                 self.agent.engulfed_fight(),
             ])

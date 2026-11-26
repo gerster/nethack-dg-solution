@@ -704,6 +704,7 @@ SOKO_TABLE_EXHAUST_RECOVER = False  # Native recovery before dropping an exhaust
 
 # SOKO_TOP_RETREAT (2026-09-30): Sokoban top level below 40% HP (55% with the prayer used) -> heal on the solved level below
 SOKO_TOP_RETREAT = False   # off: dbg138 fired 2x in 4 games, the stairs are mostly too far from the zoo; 10337 died sooner
+SOKO_LIGHTNING_RETREAT = False  # Retrace recently walked tiles to cover after blinding lightning.
 
 # SOKO_CLEAR_SLEEPERS (2026-09-30): solved top level -> attack monsters that haven't moved for 50 turns (zoo sleepers)
 SOKO_CLEAR_SLEEPERS = True

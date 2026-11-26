@@ -813,6 +813,11 @@ class Agent:
 
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
+        if jf_config.SOKO_LIGHTNING_RETREAT:
+            if not hasattr(self, '_soko_lightning_retreat'):
+                from .combat.soko_lightning_retreat import LightningRetreat
+                self._soko_lightning_retreat = LightningRetreat()
+            self._soko_lightning_retreat.observe(observation)
         from .item_id_hero_context import observe as observe_attributes
         observe_attributes(self, observation)
         if jf_config.ESCAPE_ZAPPERS:
