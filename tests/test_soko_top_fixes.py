@@ -458,5 +458,75 @@ class TestWandDangerElberethAndAltarFallback(unittest.TestCase):
             jf_config.ALTAR_BUC_SEEN = orig_buc
 
 
+class TestSokoSolveRecoveryV2(unittest.TestCase):
+    def test_skip_missing_solves_all_4a_and_4b_single_boulder_removals(self):
+        import json
+        from pathlib import Path
+        from autoascend import sokorecover
+        from autoascend.sokorecover import checker
+        ref_path = Path(sokorecover.__file__).with_name('data') / 'references.json'
+        data = json.loads(ref_path.read_text())
+        for pi, label in ((6, 'soko1-1'), (7, 'soko1-2')):
+            plan = data['plans'][pi]
+            self.assertEqual(plan['fixture'], label)
+            c0 = plan['checkpoints'][0]
+            rows = plan['geometry']
+            doors = [{'position': [x, y], 'state': 'closed'}
+                     for y, r in enumerate(rows) for x, ch in enumerate(r) if ch == '+']
+            base_b = [list(x) for x in c0['boulders']]
+            px, py = next((x, y) for y, r in enumerate(rows) for x, ch in enumerate(r) if ch == '>')
+            lim = sokorecover.Limits(seconds=2.0, states=200000, expansions=100000, memory_mb=512)
+            for idx in range(len(base_b)):
+                rem_b = [b for j, b in enumerate(base_b) if j != idx]
+                obs = {'schema': 1, 'level_id': f'{label}-drop-{idx}', 'terrain': rows,
+                       'player': [px, py], 'boulders': rem_b, 'traps': c0['traps'], 'doors': doors,
+                       'runtime': {'profile': 'ordinary_grounded_v1', 'ready': True, 'sokoban_rules': True,
+                                   'threats': [], 'prompt': None, 'temporary_obstructions': []}}
+                res = sokorecover.solve(obs, lim, skip_missing=True)
+                self.assertEqual(res.get('status'), 'solved', f'{label} removal {idx} failed: {res.get("reason")}')
+                checker.replay(obs, res['commands'], require_complete=True)
+
+    def test_solved_top_board_does_not_hit_solve_budget_prematurely(self):
+        from types import SimpleNamespace
+        from autoascend.global_logic import GlobalLogic
+        from autoascend.level import Level
+        gl = GlobalLogic.__new__(GlobalLogic)
+        gl.agent = SimpleNamespace(
+            blstats=SimpleNamespace(time=10000),
+            current_level=lambda: SimpleNamespace(key=lambda: (Level.SOKOBAN, 1)),
+        )
+        gl._soko_last_push_t = 5000  # >2000 turns since last push (all holes already filled!)
+        gl._soko_top_solved = lambda: True
+        orig = jf_config.SOKO_SOLVE_RECOVERY_V2
+        try:
+            jf_config.SOKO_SOLVE_RECOVERY_V2 = False
+            self.assertTrue(gl._soko_budget_expired(1000))
+            jf_config.SOKO_SOLVE_RECOVERY_V2 = True
+            self.assertFalse(gl._soko_budget_expired(1000))
+        finally:
+            jf_config.SOKO_SOLVE_RECOVERY_V2 = orig
+
+    def test_soko_junk_throw_item_filters_good_gear_and_picks_junk(self):
+        from types import SimpleNamespace
+        import nle.nethack as nh
+        from autoascend.global_logic import GlobalLogic
+        from autoascend.item import Item
+        shield = SimpleNamespace(
+            equipped=False, objs=[SimpleNamespace(name='small shield')],
+            is_unambiguous=lambda: True, shop_status=0, category=nh.ARMOR_CLASS,
+            status=Item.UNCURSED, text='an uncursed +3 small shield', unit_weight=lambda: 30,
+            object=SimpleNamespace(name='small shield'),
+        )
+        key = SimpleNamespace(
+            equipped=False, objs=[SimpleNamespace(name='skeleton key')],
+            is_unambiguous=lambda: True, shop_status=0, category=nh.TOOL_CLASS,
+            status=Item.UNCURSED, text='a skeleton key', unit_weight=lambda: 3,
+            object=SimpleNamespace(name='skeleton key'),
+        )
+        gl = GlobalLogic.__new__(GlobalLogic)
+        gl.agent = SimpleNamespace(inventory=SimpleNamespace(items=[shield, key]))
+        self.assertIs(gl._soko_junk_throw_item(), key)
+
+
 if __name__ == '__main__':
     unittest.main()

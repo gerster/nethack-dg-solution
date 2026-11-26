@@ -413,11 +413,14 @@ class GlobalLogic:
         cap = int(os.environ.get("JF_SOKO_SOLVE_TURNS", 8000))
         # (2026-09-29) the top level holds the prize and comes last: 3 of 6 sok3 games that reached it quit on the budget.
         # There, allow SOKO_TOP_EXTRA more turns while pushes still happen (last push < 2000 turns ago)
-        if self.agent.current_level().key() == (Level.SOKOBAN, 1) and \
-                t - max(since, getattr(self, '_soko_last_push_t', since)) < 2000:
+        if self.agent.current_level().key() == (Level.SOKOBAN, 1) and (
+                t - max(since, getattr(self, '_soko_last_push_t', since)) < 2000 or
+                (jf_config.SOKO_SOLVE_RECOVERY_V2 and self._soko_top_solved())):
             cap += jf_config.SOKO_TOP_EXTRA
         if os.environ.get("JF_SOKO_IDLE_BUDGET") == "1":
             last = max(since, getattr(self, '_soko_last_push_t', since))
+            if jf_config.SOKO_SOLVE_RECOVERY_V2 and self._soko_top_solved():
+                return t - since > max(cap, 25000)
             return (t - since > cap and t - last > 2000) or t - since > 25000
         return t - since > cap
 
@@ -3834,6 +3837,10 @@ class GlobalLogic:
                                 agent.inventory.mark_empty(w)
                             return False
                         ammo = agent.inventory.get_best_ranged_set()[1] or agent._feye_junk()
+                        if ammo is None and jf_config.SOKO_SOLVE_RECOVERY_V2 and os.environ.get("JF_SOKO_JUNK") == "1":
+                            # Parity with _soko_bothack_step (dothrow.c): throw spare candles, extra unicorn horn,
+                            # light unenchanted armor, or mundane tools over the boulder before dropping endgame.
+                            ammo = self._soko_junk_throw_item()
                         if ammo is not None:
                             agent.log(f'SOKO_THROW_BLOCKER throwing {ammo.text!r} over the boulder at the monster at '
                                       f'{beyond} ({n_ref} refusals)')
@@ -3844,6 +3851,28 @@ class GlobalLogic:
                             n = self.__dict__.setdefault('_endgame_refused', {})
                             n[fail_key] = n_ref + 1
                             return False
+                        if jf_config.SOKO_SOLVE_RECOVERY_V2 and os.environ.get("JF_SOKO_KILL2") == "1" and \
+                                agent.can_engrave() and not agent.character.prop.blind:
+                            from .castle_power import _untested_wands
+                            tested = self.__dict__.setdefault('_bh_etested', set())
+                            cand = [w for w in _untested_wands(agent) if w.glyphs[0] not in tested]
+                            if cand:
+                                w = cand[0]
+                                tested.add(w.glyphs[0])
+                                im = agent.inventory.item_manager
+                                try:
+                                    with agent.atom_operation():
+                                        types = agent.inventory._engrave_single_wand(w)
+                                    if types is not None:
+                                        im._glyph_to_possible_wand_types[w.glyphs[0]] = types
+                                        im._already_engraved_glyphs.add(w.glyphs[0])
+                                        im.possible_objects_from_glyph(w.glyphs[0])
+                                    agent.inventory.items.update(force=True)
+                                    agent.log(f'SOKO_THROW_BLOCKER engrave-tested {w.text!r}: '
+                                              f'{None if types is None else [o.name for o in types]}')
+                                except (AgentPanic, AssertionError) as e:
+                                    agent.log(f'SOKO_THROW_BLOCKER engrave test of {w.text!r} failed: {e}')
+                                return False
                         if exit_to is None and self._soko_prepare_recovery_ammo(
                                 (py, px), (py + dy, px + dx), agent.blstats.time - t_ref):
                             # Keep the board-bound cached plan. The same owner
@@ -4831,6 +4860,25 @@ class GlobalLogic:
                 agent.log(f'SOKO table exhausted: native recovery owns {key}')
                 return recovered
         self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
+
+    def _soko_junk_throw_item(self):
+        """Return a safe non-weapon throwable item for clearing a pinned Sokoban blocker (dothrow.c)."""
+        agent = self.agent
+        junk_tools = ('skeleton key', 'lock pick', 'credit card', 'tin opener', 'leash', 'wax candle',
+                      'tallow candle', 'expensive camera', 'tinning kit', 'can of grease')
+        horns = [i for i in agent.inventory.items if i.objs and i.is_unambiguous() and
+                 i.object.name == 'unicorn horn' and i.status != Item.CURSED]
+        ammo = next((i for i in agent.inventory.items if not i.equipped and i.objs and
+                     i.shop_status != Item.UNPAID and i.category == nh.TOOL_CLASS and
+                     all(o.name in ('wax candle', 'tallow candle') for o in i.objs)), None)
+        if ammo is None and len(horns) > 1:
+            ammo = next((i for i in horns if not i.equipped), None)
+        return ammo or next((i for i in agent.inventory.items if not i.equipped and i.objs and
+                             i.shop_status != Item.UNPAID and i.is_unambiguous() and
+                             ((i.category == nh.ARMOR_CLASS and i.status != Item.CURSED and
+                               'shield' not in i.text and not re.search(r'\+[1-9]', i.text)) or
+                              (i.category == nh.TOOL_CLASS and i.object.name in junk_tools)) and
+                             i.unit_weight() <= 120), None)
 
     def _soko_clearable_eye_after_break(self, gone):
         """Melee-based clearance is forbidden, so it cannot justify a break."""

@@ -74,6 +74,32 @@ class BoundReference:
         # blocking effect is established during suffix simulation, never assumed.
         return [c for c in self.by_goals.get(goals,()) if not c.required&~boxes]
 
+    def candidates_missing(self,boxes,goals,max_missing=1):
+        # Reference checkpoints with at most max_missing required boulders absent
+        # (e.g., after breaking a boulder with pick-axe / wand of striking while a
+        # spare boulder remains on the board). Soundness is enforced by replay.
+        return [c for c in self.by_goals.get(goals,()) if 1<=(c.required&~boxes).bit_count()<=max_missing]
+
+    def simulate_skip_missing(self,engine,state,checkpoint):
+        """Replay reference pushes skipping absent sources (broken or early-consumed boulders)."""
+        s=state;out=[];b=engine.b
+        for source,target,support,key in self.pushes[checkpoint.index:]:
+            engine.check()
+            if not s[2]:break
+            if not s[1]&b.bits[source]:continue
+            if s[1]&b.bits[target]:return None
+            if not b.floor&b.bits[target] or not b.floor&b.bits[support]:return None
+            reachable,parents=engine.reach(*s,paths=True)
+            if support not in parents:return None
+            walking=[];cursor=support
+            while parents[cursor] is not None:cursor,k=parents[cursor];walking.append(k)
+            out.extend(reversed(walking));out.append(key)
+            boxes=s[1]^b.bits[source];goals=s[2]
+            if goals&b.bits[target]:goals^=b.bits[target]
+            else:boxes|=b.bits[target]
+            s=(source,boxes,goals)
+        return ''.join(out),s
+
     def simulate(self,engine,state,checkpoint):
         """Plan is a sequence of absolute pushes; every walk is replanned."""
         s=state;out=[];b=engine.b

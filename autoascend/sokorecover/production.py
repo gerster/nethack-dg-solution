@@ -31,6 +31,42 @@ class RecoveryEngine(Engine):
                     self.reference_used=True;self.reference_checkpoint=cp.index;self.reference_source=ref.source
                     return accepted
         return None
+    def tail_skip_missing(self,state,prefix,max_missing=1):
+        """Try reference suffix skipping <= max_missing broken boulders, then finish 1-2 residual holes."""
+        if not state[2] or state[1].bit_count()<state[2].bit_count():
+            return None
+        b=self.b
+        for ref in self.references:
+            for cp in ref.candidates_missing(state[1],state[2],max_missing=max_missing):
+                self.check()
+                if self.reference_attempts>=2048:return None
+                self.reference_attempts+=1
+                suffix=ref.simulate_skip_missing(self,state,cp)
+                if suffix is None:continue
+                ref_keys,rem_state=suffix
+                rem_h=rem_state[2].bit_count()
+                rem_b=rem_state[1].bit_count()
+                if rem_h==0:
+                    commands=self.commands((b.player,b.boxes,b.goals),prefix)+ref_keys
+                    accepted=self.accept(commands)
+                    if accepted is not None:
+                        self.reference_used=True;self.reference_checkpoint=cp.index;self.reference_source=ref.source
+                        return accepted
+                elif rem_h<=max_missing+1 and rem_b>=rem_h:
+                    rem_s=max(0.2,min(2.0,self.limits.seconds-(time.monotonic()-self.start)))
+                    b_list=[[i%b.width,i//b.width] for i in indices(rem_state[1])]
+                    h_list=[{'position':[i%b.width,i//b.width],'kind':'hole'} for i in indices(rem_state[2])]
+                    sub_obs=dict(b.observation,player=[rem_state[0]%b.width,rem_state[0]//b.width],
+                                 boulders=b_list,traps=h_list)
+                    sub=solve(sub_obs,Limits(seconds=rem_s,states=200000,expansions=100000,memory_mb=512),
+                              references=False,skip_missing=False)
+                    if sub.get('status')=='solved' and sub.get('commands'):
+                        commands=self.commands((b.player,b.boxes,b.goals),prefix)+ref_keys+sub['commands']
+                        accepted=self.accept(commands)
+                        if accepted is not None:
+                            self.reference_used=True;self.reference_checkpoint=cp.index;self.reference_source=ref.source
+                            return accepted
+        return None
     def accept(self,commands):
         try:v=checker.replay(self.b.observation,commands,require_complete=True,check=self.check)
         except checker.IllegalCommand:
@@ -127,7 +163,7 @@ class RecoveryEngine(Engine):
             reference_error=self.reference_error)
 
 
-def solve(observation,limits=None,accelerator=True,cancel=None,references=True,reference_fraction=0.5):
+def solve(observation,limits=None,accelerator=True,cancel=None,references=True,reference_fraction=0.5,skip_missing=False):
     """Recover from current JSON. No network, initial-position input or history."""
     limits=limits or Limits()
     try:
@@ -155,6 +191,8 @@ def solve(observation,limits=None,accelerator=True,cancel=None,references=True,r
                 except (OSError,ValueError,TypeError,KeyError,IndexError) as error:engine.reference_error=str(error)
                 if engine.references:
                     answer=engine.tail(origin,[])
+                    if answer is None and skip_missing:
+                        answer=engine.tail_skip_missing(origin,[],max_missing=1)
                     if answer is None and reference_fraction:
                         remaining=max(0,limits.seconds-(time.monotonic()-engine.start))
                         reference_deadline=time.monotonic()+remaining*reference_fraction

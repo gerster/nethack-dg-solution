@@ -1003,6 +1003,7 @@ DECISION1_CALM_FOUNTAIN = False  # explicit bounded fountain approach / separate
 DECISION1_CALM_ARMOR_VALUE = False  # explicit conditional AC/MC/property/cost facts, no action ranking
 
 TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off 10 turns or changed position/condition
+SOKO_SOLVE_RECOVERY_V2 = False  # opt-in: 1-missing-boulder reference suffix solver, solved-4:1 solve-budget guard, endgame junk-throw parity
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
