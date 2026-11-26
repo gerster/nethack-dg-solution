@@ -7,6 +7,7 @@ dokick.c:838-846 likewise accepts the chosen adjacent direction.
 import json
 from nle import nethack as nh
 from . import jf_config,utils
+from .command_protocol import at_command_boundary
 from .glyph import G,Hunger
 
 
@@ -47,6 +48,25 @@ def enforce_zoo_entry(agent,door,command):
     if not state['ready']:
         from .exceptions import AgentPanic
         raise AgentPanic('Sokoban zoo entry readiness changed; defer door action')
+
+
+def freshly_opened_zoo_gate(agent):
+    """Return the clear, cardinal entrance for one immediate movement."""
+    # lock.c:719-727 reports the successful open. hack.c:820-832
+    # excludes diagonal movement through an intact doorway.
+    if (agent.message or '').strip() != 'The door opens.':
+        return None
+    bl = agent.blstats
+    gate = (int(bl.y), int(bl.x) - 1)
+    state = zoo_entry_state(agent, gate)
+    if (state is None or not state['ready'] or bl.prop_mask
+            or bl.hunger_state >= Hunger.WEAK or bl.hitpoints * 20 < bl.max_hitpoints * 19
+            or not getattr(agent.env, 'native_interface_enabled', False)
+            or not at_command_boundary(agent)
+            or agent.glyphs[gate] not in G.DOOR_OPENED or agent.monster_tracker.monster_mask[gate]
+            or agent._hurt_recently() or agent.hostile_near(1)):
+        return None
+    return gate
 
 
 def diagonal_allowed(agent,level):

@@ -6304,6 +6304,20 @@ class GlobalLogic:
         yield True
         strategy.run()
 
+    @Strategy.wrap
+    def soko_enter_fresh_zoo_gate(self):
+        if not jf_config.SOKO_FRESH_ZOO_ENTRY or self.milestone != Milestone.SOLVE_SOKOBAN:
+            yield False
+            return
+        from .door_reach import freshly_opened_zoo_gate
+        gate = freshly_opened_zoo_gate(self.agent)
+        if gate is None:
+            yield False
+            return
+        yield True
+        self.agent.log(f'SOKO fresh zoo gate: stepping into {gate}')
+        self.agent.move(*gate)
+
     def _soko_prize_priority_ready(self):
         # Admission reads cached public state only; never refresh terrain from
         # a Strategy condition. The ordinary solver handles unfinished holes.
@@ -6473,6 +6487,7 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.agent.fight2(),
             ])
+            .preempt(self.agent, [self.soko_enter_fresh_zoo_gate()])
             .preempt(self.agent, [self.finish_sokoban_overshot_stair()])
             .preempt(self.agent, [
                 # Public admission allows only passive eyes; outer emergency,

@@ -811,6 +811,7 @@ READ_KNOWN_IDENTIFY = True   # idscr2 smoke: 3 identify reads, each identified a
 SPARE_COALIGNED_UNICORN = True   # never melee the co-aligned unicorn (-5 Luck)
 SINK_SELECTIVE = True   # sink only duplicate / trial-silent / cursed / 100 zm rings
 SOKO_ZOO_READY = True   # open the Sokoban zoo only at >= 95% HP with the prayer available (waits <= 1500 turns)
+SOKO_FRESH_ZOO_ENTRY = False  # One cardinal step into a freshly opened, clear gate when ready.
 QUIET_UNLOCK = True   # unlock locked doors with a key/lock pick instead of kicking (soko zoo wakes on a kick)
 ESCAPE_CROWD = True   # escape decision counts hostiles within 2 squares; fires at any HP when the fight is lost (test overnight)
 ITEM_USE = True
