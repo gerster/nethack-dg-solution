@@ -835,11 +835,18 @@ def _soko_reserve_holds(agent):
     gl = agent.global_logic
     from ..global_logic import Milestone
     from ..level import Level
-    # Preserve ammunition for lower-floor blockers, then spend it in the top
-    # floor's prize fight. Keeping it until the prize suppressed those shots
-    # until HP fell below half. Best/wielded melee exclusions remain intact.
-    if jf_config.SOKO_TOP_AMMO_USE and agent.current_level().key() == (Level.SOKOBAN, 1):
-        return False
+    # Keep the existing top-floor release unless the puzzle must be solved
+    # first. Use the solver's cached official hole positions and public
+    # terrain. A missing match or an unobserved square cannot prove a fill.
+    # NetHack 3.6.7 src/hack.c:224-240 removes the trap on a successful push.
+    level = agent.current_level()
+    if jf_config.SOKO_TOP_AMMO_USE and level.key() == (Level.SOKOBAN, 1):
+        if not jf_config.SOKO_TOP_AMMO_AFTER_FILL:
+            return False
+        board = getattr(gl, '_soko_official', {}).get(level.key())
+        holes = board[3] if board else None
+        if holes and all(level.objects[square] in G.FLOOR for square in holes):
+            return False
     if gl.milestone > Milestone.SOLVE_SOKOBAN or getattr(agent, '_soko_prize_logged', False):
         return False
     bl = agent.blstats

@@ -884,6 +884,7 @@ NO_DIG_UNDER_ATTACK = True   # no pick digging with an adjacent hostile that ign
 # Same-source controls for source-correct ward behavior and the prize-floor
 # ammo policy; no change to model, call caps or ordinary missile safety.
 SOKO_TOP_AMMO_USE = True
+SOKO_TOP_AMMO_AFTER_FILL = False  # Release the ordinary reserve after the top puzzle is solved.
 
 # Recorded corner-spare resource prerequisite; OFF pending native handoff and
 # transfer qualification. No model puzzle/tactics delegation.
