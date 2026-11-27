@@ -195,9 +195,10 @@ class SokoZooCommander:
                     continue
                 dlab = _dir_label(dy, dx)
                 if dlab not in dir_targets:
-                    dir_targets[dlab] = (dvec, pm.mname, int(dist))
+                    dir_targets[dlab] = (dvec, pm.mname, int(dist), pm)
 
             if dir_targets:
+                from .combat.wand_safety import wand_affects_species
                 for item in a.inventory.items:
                     if not item.is_wand() or not item.is_unambiguous():
                         continue
@@ -213,7 +214,9 @@ class SokoZooCommander:
                     if not letter:
                         continue
                     # Offer best 2 lined-up directions per wand to keep menu compact
-                    for dlab, (dvec, tname, tdist) in list(dir_targets.items())[:2]:
+                    for dlab, (dvec, tname, tdist, tpm) in list(dir_targets.items())[:2]:
+                        if jf_config.L1_COMBAT_WAND_FIX_V1 and not wand_affects_species(wname, tpm):
+                            continue
                         mid = f'zap_wand:{letter}:{dlab}'
                         menu[mid] = {
                             'kind': 'zap_wand',

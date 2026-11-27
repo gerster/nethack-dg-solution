@@ -5144,7 +5144,15 @@ class Agent:
                 self.character.prop.polymorph:
             yield False
         engr = (self.inventory.engraving_below_me or '').lower()
-        if engr != 'elbereth' and not self.elbereth_blocked() and self.can_engrave():
+        unseen_impaired = False
+        if jf_config.L1_COMBAT_WAND_FIX_V1:
+            # engrave.c:1055-1057 & invent.c:3573: dust Elbereth while blind/hallu/stun/conf fails
+            # 60%-99.6%, and blind verification defers ':' look so engr stays '' and loops under attack.
+            pmask = int(getattr(bl, 'prop_mask', 0))
+            unseen_impaired = bool(self.character.prop.blind or self.character.prop.hallu) or bool(
+                pmask & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN)
+            )
+        if engr != 'elbereth' and not unseen_impaired and not self.elbereth_blocked() and self.can_engrave():
             yield True
             self.log(f'UNSEEN threat at {bl.hitpoints}/{bl.max_hitpoints}: engraving Elbereth')
             self.engrave('Elbereth')

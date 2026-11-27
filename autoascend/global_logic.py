@@ -1447,6 +1447,13 @@ class GlobalLogic:
         cold_ok = jf_config.WAND_HP_TRIGGER and agent.character.role == agent.character.VALKYRIE
         wands = [w for w in sorted(wands, key=lambda w: pref.index(w.object.name))
                  if w.object.name == 'striking' or (w.object.name == 'cold' and cold_ok) or self._ray_safe(dy, dx)]
+        if jf_config.L1_COMBAT_WAND_FIX_V1 and wands:
+            from .combat.wand_safety import safe_striking_path, wand_affects_species
+            in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
+            safe_str = (not in_soko) or safe_striking_path(agent, dy, dx)
+            wands = [w for w in wands
+                     if wand_affects_species(w.object.name, threat[3])
+                     and (w.object.name != 'striking' or safe_str)]
         if not wands or agent.current_level().shop[bl.y, bl.x]:
             yield False
         # Healing/escape/speed above retain priority. Only defer an offensive

@@ -877,5 +877,150 @@ class TestStep4EventDrivenAndNeonCommander(unittest.TestCase):
             self.assertNotIn('engrave_elbereth', menu_full)
 
 
+class TestL1CombatWandFixV1(unittest.TestCase):
+    def test_flag_defaults_off(self):
+        self.assertFalse(jf_config.L1_COMBAT_WAND_FIX_V1)
+
+    def test_wand_affects_species_nethack_immunities(self):
+        import nle.nethack as nh
+        from autoascend.combat.wand_safety import wand_affects_species
+
+        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
+        # MR_SLEEP (zap.c:3656, monflag.h:52)
+        for immune in ('elf-lord', 'Green-elf', 'glass golem', 'human mummy', 'orange dragon'):
+            self.assertFalse(wand_affects_species('sleep', by_name[immune]), immune)
+        for vuln in ('owlbear', 'mumak', 'soldier ant'):
+            self.assertTrue(wand_affects_species('sleep', by_name[vuln]), vuln)
+        # MR_FIRE / MR_COLD
+        self.assertFalse(wand_affects_species('fire', by_name['fire ant']))
+        self.assertFalse(wand_affects_species('fire', by_name['pyrolisk']))
+        self.assertTrue(wand_affects_species('fire', by_name['troll']))
+        self.assertFalse(wand_affects_species('cold', by_name['winter wolf']))
+        self.assertFalse(wand_affects_species('cold', by_name['ice troll']))
+        self.assertTrue(wand_affects_species('cold', by_name['mumak']))
+        # ZT_DEATH (zap.c:3671-3674, mondata.h:203-205)
+        for immune in ('human mummy', 'vampire', 'water demon', 'glass golem', 'energy vortex', 'gray dragon'):
+            self.assertFalse(wand_affects_species('death', by_name[immune]), immune)
+        for vuln in ('owlbear', 'elf-lord', 'mumak'):
+            self.assertTrue(wand_affects_species('death', by_name[vuln]), vuln)
+        # Unknown/dummy mon fails open
+        self.assertTrue(wand_affects_species('sleep', types.SimpleNamespace(mname='unknown')))
+
+    def test_impaired_elbereth_guards_in_rest_and_unseen_threat(self):
+        import nle.nethack as nh
+        lv = _make_level(key=(Level.SOKOBAN, 1))
+        owlbear = (1, 10, 11, _mon('owlbear', mmove=12), 701)
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=40, hpmax=100, time=21542, monsters=[owlbear], losing=True)
+        ag.character.prop.blind = True
+        ag.blstats.prop_mask = 0
+        ag._unseen_hit_t = 21542
+        ag.message = 'Something hits you!'
+        ag.inventory = types.SimpleNamespace(engraving_below_me='', items=[])
+        ag.can_engrave = lambda: True
+        ag.elbereth_blocked = lambda: False
+        ag._instant_escape_ok = lambda: False
+        ag.engrave = mock.MagicMock()
+
+        # OFF: unseen_threat attempts blind dust Elbereth
+        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
+             mock.patch.object(jf_config, 'UNSEEN_LOSING', True):
+            it = ag.unseen_threat().strategy()
+            self.assertTrue(next(it))
+
+        # ON: unseen_threat skips blind dust Elbereth (prevents 973293118 blind loop)
+        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True), \
+             mock.patch.object(jf_config, 'UNSEEN_LOSING', True):
+            it = ag.unseen_threat().strategy()
+            self.assertFalse(next(it))
+
+        # elbereth_rest blocks dust engraving while hallucinating / confused / stunned
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = True
+        ag.elbereth_rest_flag = False
+        dive._near_hostiles = lambda radius=2: [owlbear]
+        dive._ignores_elbereth = lambda _m: False
+        dive._dig_escape_action = lambda: None
+        dive._fast_hp_loss = lambda: True
+        dive._ttd_low = lambda: True
+        dive.shot_recently = lambda: False
+        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
+            it = dive.elbereth_rest().strategy()
+            self.assertFalse(next(it))
+        ag.character.prop.hallu = False
+        ag.blstats.prop_mask = nh.BL_MASK_STUN
+        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
+            it = dive.elbereth_rest().strategy()
+            self.assertFalse(next(it))
+
+    def test_wand_danger_skips_sleep_on_elf_lord_and_unlocks_tp_on_solved_4_1(self):
+        import os
+        import nle.nethack as nh
+        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
+        elf = (1, 10, 11, by_name['elf-lord'], 702)
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        for _y in range(21):
+            for _x in range(79):
+                lv.items[_y, _x] = []
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=15, hpmax=90, time=19057, monsters=[elf], losing=True)
+        ag.blstats.armor_class = 2
+        ag.blstats.experience_level = 9
+        ag.blstats.depth = 6
+        ag._hurt_recently = lambda _n: False
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=int)
+        ag._soko_top_solved = lambda: False
+        sleep_wand = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of sleep',
+            object=types.SimpleNamespace(name='sleep'),
+            is_unambiguous=lambda: True, is_wand=lambda: True, is_ray_wand=lambda: True,
+            is_container=lambda: False,
+            objs=[types.SimpleNamespace(name='sleep')],
+        )
+        ag.inventory = types.SimpleNamespace(
+            items=[sleep_wand], engraving_below_me='', is_known_empty=lambda _w: False,
+        )
+        dive._wand_last = -999
+        dive._ignores_elbereth = lambda _m: False
+        dive.in_valley = lambda: False
+        with mock.patch.dict(os.environ, {'JF_WAND_SMART': '1', 'JF_WAND_BOUNCE': '0', 'JF_WAND_NOSLEEP': '0'}):
+            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False):
+                self.assertTrue(next(dive.wand_danger().strategy()))
+            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
+                self.assertFalse(next(dive.wand_danger().strategy()))
+
+        # Solved 4:1 unlocks wand of teleportation against lethal multi-attacker crowd
+        owlbear = (1, 10, 11, by_name['owlbear'], 703)
+        warhorse = (1, 10, 9, by_name['warhorse'], 704)
+        ag2, _, dive2 = _make_agent(lv, y=10, x=10, hp=28, hpmax=92, time=21545,
+                                    monsters=[owlbear, warhorse], losing=True)
+        ag2.blstats.armor_class = -1
+        ag2.blstats.experience_level = 10
+        ag2.blstats.depth = 3
+        ag2._hurt_recently = lambda _n: False
+        ag2.glyphs = np.full((21, 79), SS.S_room, dtype=int)
+        ag2._soko_top_solved = lambda: True
+        tp_wand = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of teleportation',
+            object=types.SimpleNamespace(name='teleportation'),
+            is_unambiguous=lambda: True, is_wand=lambda: True, is_ray_wand=lambda: False,
+            is_container=lambda: False,
+            objs=[types.SimpleNamespace(name='teleportation')],
+        )
+        ag2.inventory = types.SimpleNamespace(
+            items=[tp_wand], engraving_below_me='', is_known_empty=lambda _w: False,
+        )
+        dive2._wand_last = -999
+        dive2._ignores_elbereth = lambda _m: False
+        dive2.in_valley = lambda: False
+        with mock.patch.dict(os.environ, {'JF_WAND_SMART': '1', 'JF_WAND_BOUNCE': '0'}):
+            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False):
+                self.assertFalse(next(dive2.wand_danger().strategy()))
+            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
+                self.assertTrue(next(dive2.wand_danger().strategy()))
+
+
 if __name__ == '__main__':
     unittest.main()

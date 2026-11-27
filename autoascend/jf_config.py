@@ -1012,6 +1012,7 @@ HUNGER_PRAYER_FLOOR_V2 = False  # rejected after soko_step3_py24 (6/24 -> 1/24):
 ITEM_ID_EVENT_DRIVEN = False    # opt-in: suppress take_off-only & unchanged actionable menus for 5-10x fewer Decision 1 polls
 GEMINI_NEON_EXPERT = False      # opt-in: direct Google models/gemini-4-neon expert + deterministic rare-expert escalation
 GEMINI_NEON_ZOO_COMMANDER = False  # opt-in: bounded-menu models/gemini-4-neon Zoo Tactical Commander on solved 4:1
+L1_COMBAT_WAND_FIX_V1 = False      # opt-in: species-immune wand filter (zap.c:3624-3674), impaired-Elbereth guard (engrave.c:1055-1057), solved-4:1 teleport wand unlock
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

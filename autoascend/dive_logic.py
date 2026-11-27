@@ -1795,8 +1795,15 @@ class DiveLogic:
             yield False
         # (2026-09-30) blind is fine on our own BURNED Elbereth (lightning blinds; monsters still see the engraving)
         burned_here = getattr(agent, '_burned_elbereth', None) == (agent.current_level().key(), bl.y, bl.x)
+        impaired_engrave = False
+        if jf_config.L1_COMBAT_WAND_FIX_V1 and not burned_here:
+            # engrave.c:1055-1057: dust Elbereth fails 99.6% while hallu, 90% while stunned, 71% while confused.
+            pmask = int(getattr(bl, 'prop_mask', 0))
+            impaired_engrave = bool(agent.character.prop.hallu) or bool(
+                pmask & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN)
+            )
         if not near or any(self._ignores_elbereth(m[3]) for m in near) or \
-                (agent.character.prop.blind and not burned_here) or agent.character.prop.polymorph:
+                (agent.character.prop.blind and not burned_here) or impaired_engrave or agent.character.prop.polymorph:
             self._elbereth_resting = False
             yield False
         engraving = (agent.inventory.engraving_below_me or '').lower()
@@ -2320,6 +2327,21 @@ class DiveLogic:
             if not order:
                 yield False
         level = agent.current_level()
+        solved_soko_top = (
+            jf_config.L1_COMBAT_WAND_FIX_V1
+            and level.key() == (Level.SOKOBAN, 1)
+            and hasattr(agent, '_soko_top_solved')
+            and bool(agent._soko_top_solved())
+        )
+        if solved_soko_top and not early_only and 'teleportation' in wands and 'teleportation' not in order:
+            # On solved 4:1 zoo (zero holes left), allow teleportation wand against lethal crowds/hitters.
+            if (total > 0 and bl.hitpoints / total < 2.5) or len(adj) >= 2:
+                order = ['teleportation'] + order
+        if jf_config.L1_COMBAT_WAND_FIX_V1:
+            from .combat.wand_safety import wand_affects_species
+            order = [w for w in order if wand_affects_species(w, target[3])]
+            if not order:
+                yield False
         if os.environ.get("JF_WAND_SMART") == "1" and level.dungeon_number == Level.SOKOBAN:
             # (ours) zap.c bhit(): an IMMEDIATE bolt doesn't stop at the monster (range -= 3) and bhitpile() applies
             # it to every object on its path -- striking fractures a boulder, polymorph/teleportation/make
@@ -2327,7 +2349,8 @@ class DiveLogic:
             from .combat.wand_safety import safe_striking_path, striking_affects_species
             dy, dx = target[1] - bl.y, target[2] - bl.x
             safe_striking = safe_striking_path(agent, dy, dx) and striking_affects_species(target[3])
-            order = [w for w in order if w not in ('teleportation', 'polymorph', 'make invisible')
+            allow_soko_tp = solved_soko_top and (safe_striking_path(agent, dy, dx) or bl.hitpoints < 0.5 * bl.max_hitpoints)
+            order = [w for w in order if (w not in ('teleportation', 'polymorph', 'make invisible') or (w == 'teleportation' and allow_soko_tp))
                      and (w != 'striking' or safe_striking)]
             if not order:
                 yield False

@@ -73,3 +73,41 @@ def elemental_ray_affects_species(item, mon):
     if known_resists is None:
         return True
     return not (resistance and int(known_resists) & resistance)
+
+
+def wand_affects_species(wand_name, mon):
+    """Species-level wand immunity check from NetHack 3.6.7 public monster data.
+
+    - zap.c:3624-3627 (ZT_FIRE): resists_fire (MR_FIRE=0x01) breaks before damage.
+    - zap.c:3644-3647 (ZT_COLD): resists_cold (MR_COLD=0x02) breaks before damage.
+    - zap.c:3656-3660, monflag.h:52 (ZT_SLEEP): resists_sleep (MR_SLEEP=0x04)
+      (elves, undead, golems, elementals, jellies/puddings, orange dragons).
+    - zap.c:3663-3674, mondata.h:115-117,203-205 (ZT_DEATH): nonliving
+      (is_undead, manes, golem, vortex), is_demon, Death, or resists_magm.
+    - mondata.c:114-125 (striking): striking_affects_species (AD_MAGM immunity).
+    Always returns True when species metadata is unavailable (unknown/dummy mon).
+    """
+    from ..glyph.monflag import MR_FIRE, MR_COLD, MR_SLEEP, M2_UNDEAD, M2_DEMON
+
+    if mon is None:
+        return True
+    if wand_name == 'striking':
+        return striking_affects_species(mon)
+    known_resists = getattr(mon, 'mresists', None)
+    if wand_name == 'fire':
+        return known_resists is None or not (int(known_resists) & MR_FIRE)
+    if wand_name == 'cold':
+        return known_resists is None or not (int(known_resists) & MR_COLD)
+    if wand_name == 'sleep':
+        return known_resists is None or not (int(known_resists) & MR_SLEEP)
+    if wand_name == 'death':
+        if not striking_affects_species(mon):
+            return False
+        mflags2 = getattr(mon, 'mflags2', None)
+        if mflags2 is not None and (int(mflags2) & (M2_UNDEAD | M2_DEMON)):
+            return False
+        mname = getattr(mon, 'mname', '') or ''
+        if mname in ('Death', 'manes') or mname.endswith(' golem') or mname.endswith(' vortex'):
+            return False
+        return True
+    return True
