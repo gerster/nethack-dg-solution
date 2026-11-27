@@ -1558,7 +1558,7 @@ class DiveLogic:
         lv = agent.current_level()
         bl = agent.blstats
         objs = np.asarray(lv.objects, dtype=np.int16)
-        glyphs = np.asarray(agent.glyphs, dtype=np.int16)
+        glyphs = np.asarray(getattr(agent, 'glyphs', objs), dtype=np.int16)
         opaque = (
             (~lv.walkable & ~utils.isin(objs, G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.TRAPS))
             | utils.isin(objs, G.DOOR_CLOSED)

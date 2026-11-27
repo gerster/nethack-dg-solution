@@ -523,7 +523,7 @@ def in_gehennom(agent):
 def elbereth_action(agent, monsters):
     if agent.inventory.engraving_below_me.lower() == 'elbereth':
         return []
-    if in_gehennom(agent):
+    if in_gehennom(agent) or agent.elbereth_blocked():
         return []
     step = _engrave_step_needed(agent)
     if not agent.can_engrave() and not step:

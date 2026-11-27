@@ -1,17 +1,22 @@
-"""Bounded-menu Zoo Tactical Commander on solved Sokoban 4:1 using models/gemini-4-neon.
+"""Rich-context bounded-menu Zoo Tactical Commander on solved Sokoban 4:1 using models/gemini-4-neon.
 
-Strict public observations only. Python constructs and pre-validates every
-offered tactical option against NetHack 3.6.7 mechanics (couldsee LOS, intact
-Elbereth, passive-paralysis, M2_STALK stair-follow, bounce safety) and executes
-the validated choice natively. Falls back cleanly to fight2 on fight_choke or
-any transport/parse error.
+Strict public observations only. Gives Gemini 4 Neon full local tactical vision
+(13x27 ASCII map crop, complete carried inventory, monster DPT/specials/LOS,
+recent messages, HP trajectory, intrinsics, recent decisions) and a Python-
+validated bounded action menu (fight_choke, step:<dir>, zap_wand:<slot>:<dir>,
+use_item:<slot>, engrave_elbereth, pray, retreat_stairs) grounded in NetHack
+3.6.7 mechanics (couldsee LOS, wand species immunity, Sokoban noteleport,
+intact Elbereth, M2_STALK stair-follow, bounce safety).
+Falls back cleanly to fight2 on fight_choke or any transport/parse error.
 """
 import json
+import numpy as np
 from nle import nethack as nh
 
 from . import jf_config, utils
 from .combat.fight_heur import preserve_critical_elbereth
 from .combat.public_threat import couldsee_clear_path
+from .combat.wand_safety import safe_striking_path, wand_affects_species
 from .gemini_neon_expert import call_gemini_neon_json
 from .glyph import G, MON
 from .glyph.monflag import M2_STALK
@@ -26,32 +31,73 @@ ZOO_HIGH_DANGER = frozenset({
     'vampire', 'vampire lord', 'mumak', 'winter wolf', 'hell hound',
     'mountain nymph', 'wood nymph', 'water nymph', 'mind flayer',
     'master mind flayer', 'shocking sphere', 'flaming sphere', 'freezing sphere',
+    'gray dragon', 'red dragon', 'black dragon', 'blue dragon', 'white dragon',
+    'green dragon', 'orange dragon', 'yellow dragon', 'silver dragon',
 })
 
+# NetHack 3.6.7 teleport.c:1296: Sokoban has level.flags.noteleport=1, so wand
+# of teleportation fails on Sokoban monsters ("A mysterious force prevents...").
 SAFE_OFFENSIVE_WANDS = frozenset({
     'cold', 'fire', 'lightning', 'magic missile', 'sleep', 'death',
-    'teleportation', 'cancellation',
+    'striking', 'slow monster', 'cancellation',
 })
 
 EMERGENCY_POTIONS = frozenset({'full healing', 'extra healing', 'healing', 'speed'})
 
+MONSTER_SPECIAL_NOTES = {
+    'pyrolisk': 'fiery_gaze_2d6_ignores_elbereth_any_couldsee_LOS',
+    'fire elemental': 'passive_fire_8d4_on_melee_and_3d6_claw',
+    'chickatrice': 'stoning_touch_and_hiss',
+    'cockatrice': 'stoning_touch_and_hiss',
+    'gelatinous cube': 'passive_paralysis_on_melee',
+    'floating eye': 'passive_paralysis_on_melee_never_melee',
+    'mountain nymph': 'steals_armor_or_items',
+    'wood nymph': 'steals_armor_or_items',
+    'water nymph': 'steals_armor_or_items',
+    'quantum mechanic': 'high_dmg_teleport_and_speed_toggle',
+    'leocrotta': 'speed_18_heavy_melee_burst',
+    'mumak': 'heavy_melee_burst',
+    'troll': 'heavy_melee_regenerates_revives',
+    'rock troll': 'heavy_melee_regenerates_revives',
+    'ice troll': 'heavy_melee_cold_res_regenerates_revives',
+    'mind flayer': 'brain_suck_and_psychic_blast',
+    'master mind flayer': 'brain_suck_and_psychic_blast',
+}
+
 ZOO_SYSTEM_PROMPT = (
-    "You are the Tactical Commander for a lawful dwarven Valkyrie clearing the "
-    "solved NetHack 3.6.7 Sokoban top-level (4:1) treasure zoo.\n"
+    "You are the Grandmaster Tactical Commander for a lawful dwarven Valkyrie "
+    "clearing the solved NetHack 3.6.7 Sokoban top-level (4:1) treasure zoo.\n"
+    "You receive the exact local ASCII map (`local_map`, `@` is hero), full "
+    "public inventory, visible hostiles with NetHack 3.6.7 DPT & special notes, "
+    "hero state, recent messages, and recent decisions.\n"
     "You MUST choose exactly ONE option ID from `offered_menu`.\n"
-    "Priorities:\n"
-    "1. Survive multi-threat combos (pyrolisk fiery gaze, chickatrice/cockatrice "
-    "stoning, gelatinous cube passive paralysis with follow-up hitters, quantum "
-    "mechanic/nymph/elven/elemental burst).\n"
-    "2. Never waste an intact Elbereth ward unnecessarily; engrave Elbereth "
-    "when swarmed by Elbereth-respecting threats and no ranged/gaze damage is landing.\n"
-    "3. Use high-value wands (sleep/death/cold/fire/lightning/magic missile/"
-    "teleportation) decisively against lethal zoo threats with clear LOS.\n"
-    "4. Drink healing/speed or retreat down '>' stairs when overwhelmed and "
-    "stalker-free.\n"
-    "5. Choose `fight_choke` when standard melee/ranged fighting in the choke is best.\n"
+    "Key NetHack 3.6.7 tactical principles:\n"
+    "1. Survive multi-threat combos: pyrolisk fiery gaze (ignores Elbereth at "
+    "any clear LOS — break LOS with `step:<dir>` around a corner/boulder or "
+    "zap/blind it with lightning/cold/striking!), fire elemental (passive 8d4 "
+    "fire on melee without fire res — zap cold for bonus 6d6+6d3 or ranged!), "
+    "chickatrice/cockatrice stoning, gelatinous cube/floating eye paralysis, "
+    "nymph gear theft (snipe before adjacent!), leocrotta/troll/mumak burst.\n"
+    "2. Positioning is huge: use `step:<dir>` when stepping 1 tile breaks "
+    "pyrolisk LOS, pulls back into a 1-wide corridor choke, or cuts adjacent "
+    "attackers from 2-3 down to 1.\n"
+    "3. Use high-value wands decisively (especially multi-target beams or "
+    "eliminating nymphs/pyrolisks/fire elementals/dragons/chickatrices). "
+    "Valkyries have intrinsic cold resistance (cold rays never hurt hero).\n"
+    "4. Engrave Elbereth when swarmed by Elbereth-respecting threats AND not "
+    "exposed to pyrolisk gaze or adjacent Elbereth-ignorers; never break an "
+    "intact critical Elbereth unnecessarily.\n"
+    "5. Drink healing/speed, `pray` at critical HP when safe, or `retreat_stairs` "
+    "when overwhelmed and stalker-free.\n"
+    "6. Choose `fight_choke` when standard melee/ranged fighting in place is best.\n"
     'Respond ONLY with strict JSON: {"choice": "<exact_menu_id>", "reason": "<brief>"}'
 )
+
+_DIR_VECS = {
+    'N': (-1, 0), 'S': (1, 0), 'W': (0, -1), 'E': (0, 1),
+    'NW': (-1, -1), 'NE': (-1, 1), 'SW': (1, -1), 'SE': (1, 1),
+}
+_VEC_TO_DIR = {v: k for k, v in _DIR_VECS.items()}
 
 
 def _cardinal_or_diag_dir(y0, x0, y1, x1):
@@ -68,17 +114,53 @@ def _cardinal_or_diag_dir(y0, x0, y1, x1):
 
 
 def _dir_label(dy, dx):
-    return {
-        (-1, 0): 'N', (1, 0): 'S', (0, -1): 'W', (0, 1): 'E',
-        (-1, -1): 'NW', (-1, 1): 'NE', (1, -1): 'SW', (1, 1): 'SE',
-    }[(dy, dx)]
+    return _VEC_TO_DIR[(dy, dx)]
+
+
+def _extract_local_map(agent, y0, x0, radius_y=6, radius_x=13):
+    """Build a compact strictly-public ASCII map crop centered on hero (y0, x0)."""
+    obs = getattr(agent, 'last_observation', None)
+    chars = obs.get('chars') if isinstance(obs, dict) else None
+    lv = agent.current_level()
+    h, w = lv.walkable.shape
+    y_min = max(0, y0 - radius_y)
+    y_max = min(h, y0 + radius_y + 1)
+    x_min = max(0, x0 - radius_x)
+    x_max = min(w, x0 + radius_x + 1)
+    rows = []
+    if chars is not None and getattr(chars, 'shape', None) == (h, w):
+        for y in range(y_min, y_max):
+            line = ''.join(chr(int(c)) if 32 <= int(c) <= 126 else ' ' for c in chars[y, x_min:x_max])
+            rows.append(f'r{y:02d}:{line}')
+    else:
+        # Fallback from public walkable/objects/monsters (used in lightweight unit tests)
+        mon_pos = {(int(m[1]), int(m[2])): m[3].mname[0] for m in agent.get_visible_monsters()}
+        for y in range(y_min, y_max):
+            buf = []
+            for x in range(x_min, x_max):
+                if (y, x) == (y0, x0):
+                    buf.append('@')
+                elif (y, x) in mon_pos:
+                    buf.append(mon_pos[(y, x)])
+                elif lv.objects[y, x] in G.STAIR_DOWN:
+                    buf.append('>')
+                elif lv.objects[y, x] in G.STAIR_UP:
+                    buf.append('<')
+                elif lv.objects[y, x] in G.DOOR_CLOSED:
+                    buf.append('+')
+                elif lv.walkable[y, x]:
+                    buf.append('.')
+                else:
+                    buf.append('#')
+            rows.append(f'r{y:02d}:{"".join(buf)}')
+    return {'origin': [y_min, x_min], 'rows': rows}
 
 
 class SokoZooCommander:
-    """Bounded-menu tactical commander for solved 4:1 zoo fights."""
+    """Rich-context bounded-menu tactical commander for solved 4:1 zoo fights."""
 
-    COOLDOWN_TURNS = 8
-    MAX_CALLS_PER_GAME = 20
+    COOLDOWN_TURNS = 6
+    MAX_CALLS_PER_GAME = None  # uncapped
 
     def __init__(self, agent, *, call_fn=call_gemini_neon_json):
         self.agent = agent
@@ -87,13 +169,14 @@ class SokoZooCommander:
         self.last_call_turn = -10**9
         self.last_hp_frac = 1.0
         self.last_danger_names = frozenset()
+        self.recent_decisions = []
 
     def should_consult(self):
         """Return visible hostiles list if 4:1 zoo pressure warrants consultation, else None."""
         a = self.agent
         if not jf_config.GEMINI_NEON_ZOO_COMMANDER:
             return None
-        if self.calls >= self.MAX_CALLS_PER_GAME:
+        if self.MAX_CALLS_PER_GAME is not None and self.calls >= self.MAX_CALLS_PER_GAME:
             return None
         lv = a.current_level()
         if lv.key() != (Level.SOKOBAN, 1):
@@ -109,80 +192,173 @@ class SokoZooCommander:
             return None
         bl = a.blstats
         y0, x0 = int(bl.y), int(bl.x)
-        near4_danger = frozenset(
+        near5_danger = frozenset(
             m[3].mname for m in mons
-            if m[3].mname in ZOO_HIGH_DANGER and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 4
+            if m[3].mname in ZOO_HIGH_DANGER and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 5
         )
         hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
         losing = bool(a.losing_fight())
-        # Consult only under real tactical threat (never burn the 20-call budget at 100% HP
-        # against ordinary zoo trash where fight2 already dominates).
-        under_pressure = losing or (hp_frac < 0.75) or bool(near4_danger)
+        under_pressure = losing or (hp_frac < 0.75) or bool(near5_danger)
         if not under_pressure:
             return None
         dt = int(bl.time) - self.last_call_turn
         hp_drop = self.last_hp_frac - hp_frac >= 0.15
-        new_danger = bool(near4_danger - self.last_danger_names)
-        if dt < self.COOLDOWN_TURNS and not hp_drop and not new_danger:
+        new_danger = bool(near5_danger - self.last_danger_names)
+        critical = hp_frac < 0.35
+        if dt < self.COOLDOWN_TURNS and not hp_drop and not new_danger and not (critical and dt >= 2):
             return None
         return mons
 
     def build_menu_and_context(self, mons):
-        """Build strictly public tactical snapshot and pre-validated bounded menu."""
+        """Build rich strictly-public tactical snapshot and pre-validated bounded menu."""
         a = self.agent
         bl = a.blstats
         lv = a.current_level()
         dive = a.global_logic.dive
         y0, x0 = int(bl.y), int(bl.x)
-        opaque = ~lv.walkable & ~utils.isin(lv.objects, G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.TRAPS)
+        h, w = lv.walkable.shape
+        objs = np.asarray(lv.objects, dtype=np.int16)
+        glyphs = np.asarray(getattr(a, 'glyphs', objs), dtype=np.int16)
+        opaque = (
+            (~lv.walkable & ~utils.isin(objs, G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.TRAPS))
+            | utils.isin(objs, G.DOOR_CLOSED)
+            | utils.isin(glyphs, G.BOULDER)
+        )
         engr = (a.inventory.engraving_below_me or '').lower()
         intact_elb = engr == 'elbereth'
+        hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
+        losing_now = bool(a.losing_fight())
+        pyro_exposed = bool(dive.pyrolisk_gaze_exposed()) if hasattr(dive, 'pyrolisk_gaze_exposed') else False
+
+        try:
+            import escalation
+            dpt_fn = lambda nm: round(float(escalation.their_dpt(nm, bl.armor_class)), 1)
+        except Exception:
+            dpt_fn = lambda _nm: 0.0
+
+        obs = getattr(a, 'last_observation', None)
+        chars = obs.get('chars') if isinstance(obs, dict) else None
 
         mon_rows = []
-        for dist, my, mx, pm, _ in sorted(mons, key=lambda m: m[0])[:12]:
+        pyro_positions = []
+        for dist, my, mx, pm, _ in sorted(mons, key=lambda m: m[0])[:16]:
             my, mx = int(my), int(mx)
             los = bool(couldsee_clear_path(opaque, (y0, x0), (my, mx)))
-            mon_rows.append({
+            dvec = _cardinal_or_diag_dir(y0, x0, my, mx)
+            dlab = _dir_label(*dvec) if dvec else 'off-axis'
+            if pm.mname == 'pyrolisk':
+                pyro_positions.append((my, mx))
+            ch = ''
+            if chars is not None and getattr(chars, 'shape', None) == (h, w):
+                cval = int(chars[my, mx])
+                ch = chr(cval) if 32 <= cval <= 126 else ''
+            row = {
                 'name': pm.mname,
+                'char': ch,
                 'dist': int(dist),
                 'pos': [my, mx],
+                'dir': dlab,
                 'speed': int(getattr(pm, 'mmove', 12)),
+                'dpt': dpt_fn(pm.mname),
                 'ignores_elbereth': bool(dive._ignores_elbereth(pm)),
                 'los_clear': los,
                 'danger': pm.mname in ZOO_HIGH_DANGER,
-            })
+            }
+            note = MONSTER_SPECIAL_NOTES.get(pm.mname)
+            if note:
+                row['special'] = note
+            mon_rows.append(row)
 
         menu = {
             'fight_choke': {'kind': 'fight_choke', 'desc': 'Delegate turn to standard fight2 melee/ranged/choke.'},
         }
 
-        # 1. engrave_elbereth (never waste turns engraving at >=85% HP unless fight outlook is losing)
-        hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
-        losing_now = bool(a.losing_fight())
+        dis = a.bfs()
+        downs = [p for p in zip(*utils.isin(objs, G.STAIR_DOWN).nonzero()) if dis[p] >= 0]
+        stair_pos = min(downs, key=lambda p: int(dis[p])) if downs else None
+        stair_dist = int(dis[stair_pos]) if stair_pos is not None else None
+
+        # 1. Tactical 1-step movement: step:<dir> (break pyrolisk LOS, enter choke, cut adjacent count)
+        adj_now = sum(1 for m in mons if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 1)
+        here_pyro_los = bool(pyro_positions) and any(couldsee_clear_path(opaque, (y0, x0), pp) for pp in pyro_positions)
+        step_cands = []
+        mon_mask = getattr(a.monster_tracker, 'monster_mask', None)
+        mon_coords = {(int(m[1]), int(m[2])) for m in mons}
+        for dlab, (dy, dx) in _DIR_VECS.items():
+            ny, nx = y0 + dy, x0 + dx
+            if not (0 <= ny < h and 0 <= nx < w):
+                continue
+            occupied = bool(mon_mask[ny, nx]) if mon_mask is not None else ((ny, nx) in mon_coords)
+            if not lv.walkable[ny, nx] or occupied:
+                continue
+            if objs[ny, nx] in G.DOOR_CLOSED or objs[ny, nx] in G.TRAPS or glyphs[ny, nx] in G.BOULDER:
+                continue
+            # Sokoban diagonal squeeze check (doors or boulders/walls on both sides)
+            if dy and dx:
+                if objs[y0, x0] in G.DOORS or objs[ny, nx] in G.DOORS:
+                    continue
+                if ((not lv.walkable[y0 + dy, x0] or glyphs[y0 + dy, x0] in G.BOULDER)
+                        and (not lv.walkable[y0, x0 + dx] or glyphs[y0, x0 + dx] in G.BOULDER)):
+                    continue
+            adj_after = sum(1 for m in mons if max(abs(int(m[1]) - ny), abs(int(m[2]) - nx)) <= 1)
+            new_pyro_los = bool(pyro_positions) and any(couldsee_clear_path(opaque, (ny, nx), pp) for pp in pyro_positions)
+            breaks_pyro = here_pyro_los and not new_pyro_los
+            walk_nbrs = sum(
+                1 for ddy, ddx in _DIR_VECS.values()
+                if 0 <= ny + ddy < h and 0 <= nx + ddx < w and lv.walkable[ny + ddy, nx + ddx]
+            )
+            choke = walk_nbrs <= 2
+            closer_stair = (
+                stair_pos is not None
+                and abs(ny - stair_pos[0]) + abs(nx - stair_pos[1]) < abs(y0 - stair_pos[0]) + abs(x0 - stair_pos[1])
+            )
+            score = (4 if breaks_pyro else 0) + max(0, adj_now - adj_after) * 2 + (2 if choke else 0) + (1 if closer_stair else 0)
+            if score > 0 or (hp_frac < 0.65 and adj_after <= adj_now):
+                tags = []
+                if breaks_pyro:
+                    tags.append('breaks pyrolisk LOS')
+                if adj_after < adj_now:
+                    tags.append(f'adj {adj_now}->{adj_after}')
+                elif adj_after > 0:
+                    tags.append(f'adj={adj_after}')
+                if choke:
+                    tags.append('choke tile')
+                if closer_stair:
+                    tags.append('toward > stairs')
+                step_cands.append((score, -adj_after, dlab, (ny, nx), ', '.join(tags) or 'reposition'))
+        for _, _, dlab, (ny, nx), tag_str in sorted(step_cands, reverse=True)[:3]:
+            menu[f'step:{dlab}'] = {
+                'kind': 'step',
+                'pos': [ny, nx],
+                'desc': f'Step {dlab} to {(ny, nx)} ({tag_str}).',
+            }
+
+        # 2. engrave_elbereth (never when pyrolisk gaze exposed, blocked, or >=85% HP unless losing)
         near4 = [m for m in mons if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 4]
         respecting = [m for m in near4 if not dive._ignores_elbereth(m[3])]
-        if ((hp_frac < 0.85 or losing_now) and not intact_elb and a.can_engrave()
-                and not a.elbereth_blocked() and not dive.shot_recently() and respecting):
+        adj_ignorer = any(
+            max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 1 and dive._ignores_elbereth(m[3])
+            for m in mons
+        )
+        if ((hp_frac < 0.85 or losing_now) and not intact_elb and not pyro_exposed
+                and not adj_ignorer and a.can_engrave() and not a.elbereth_blocked()
+                and not dive.shot_recently() and respecting):
             menu['engrave_elbereth'] = {
                 'kind': 'engrave_elbereth',
                 'desc': f'Write Elbereth in dust here (scares {[m[3].mname for m in respecting[:4]]}).',
             }
 
-        # 2. zap_wand:<letter>:<dir>
+        # 3. zap_wand:<letter>:<dir> (all aligned targets per direction + species immunity check)
         critical_elb = intact_elb and preserve_critical_elbereth(a, losing=losing_now)
         if not (critical_elb and hp_frac < 0.50):
-            # Find clear-LOS aligned targets within 8 squares
-            dir_targets = {}
+            dir_lines = {}
             for dist, my, mx, pm, _ in sorted(mons, key=lambda m: m[0]):
                 my, mx = int(my), int(mx)
                 if max(abs(my - y0), abs(mx - x0)) > 8:
                     continue
                 dvec = _cardinal_or_diag_dir(y0, x0, my, mx)
-                if dvec is None:
+                if dvec is None or not couldsee_clear_path(opaque, (y0, x0), (my, mx)):
                     continue
-                if not couldsee_clear_path(opaque, (y0, x0), (my, mx)):
-                    continue
-                # Never fire through a peaceful monster
                 dy, dx = dvec
                 cy, cx = y0 + dy, x0 + dx
                 peaceful_in_line = False
@@ -194,11 +370,18 @@ class SokoZooCommander:
                 if peaceful_in_line:
                     continue
                 dlab = _dir_label(dy, dx)
-                if dlab not in dir_targets:
-                    dir_targets[dlab] = (dvec, pm.mname, int(dist), pm)
+                dir_lines.setdefault(dlab, {'vec': dvec, 'targets': []})['targets'].append((int(dist), pm))
 
-            if dir_targets:
-                from .combat.wand_safety import wand_affects_species
+            if dir_lines:
+                # Rank directions by multi-target value & danger
+                ranked_dirs = sorted(
+                    dir_lines.items(),
+                    key=lambda kv: (
+                        sum(2 if pm.mname in ZOO_HIGH_DANGER else 1 for _, pm in kv[1]['targets']),
+                        -kv[1]['targets'][0][0],
+                    ),
+                    reverse=True,
+                )
                 for item in a.inventory.items:
                     if not item.is_wand() or not item.is_unambiguous():
                         continue
@@ -207,26 +390,35 @@ class SokoZooCommander:
                         continue
                     if a.inventory.is_known_empty(item) or item.comment == 'EMPT':
                         continue
-                    # Bounce safety: fire/lightning/magic missile only at >= 60% HP unless cold (Valkyrie cold-res)
-                    if wname in ('fire', 'lightning', 'magic missile') and hp_frac < 0.60:
+                    # Bounce safety: Valkyrie is cold-resistant; fire/lightning/mm require >=50% HP
+                    if wname in ('fire', 'lightning', 'magic missile') and hp_frac < 0.50:
                         continue
                     letter = a.inventory.items.get_letter(item)
                     if not letter:
                         continue
-                    # Offer best 2 lined-up directions per wand to keep menu compact
-                    for dlab, (dvec, tname, tdist, tpm) in list(dir_targets.items())[:2]:
-                        if jf_config.L1_COMBAT_WAND_FIX_V1 and not wand_affects_species(wname, tpm):
+                    offered_for_wand = 0
+                    for dlab, info in ranked_dirs:
+                        if offered_for_wand >= 3:
+                            break
+                        dvec = info['vec']
+                        # Filter targets that this wand actually affects (zap.c:3624-3674)
+                        eff = [(d, pm) for d, pm in info['targets'] if wand_affects_species(wname, pm)]
+                        if not eff:
                             continue
+                        if wname == 'striking' and not safe_striking_path(a, dvec[0], dvec[1]):
+                            continue
+                        tlist = ', '.join(f'{pm.mname}(d{d})' for d, pm in eff[:4])
                         mid = f'zap_wand:{letter}:{dlab}'
                         menu[mid] = {
                             'kind': 'zap_wand',
                             'letter': letter,
                             'wand_name': wname,
                             'dir': list(dvec),
-                            'desc': f'Zap {item.text} {dlab} at {tname} (dist {tdist}).',
+                            'desc': f'Zap {item.text} {dlab} hitting [{tlist}].',
                         }
+                        offered_for_wand += 1
 
-        # 3. use_item:<letter> (healing/speed potions, unicorn horn when impaired, scare monster)
+        # 4. use_item:<letter> (healing/speed potions, unicorn horn when impaired, scare monster)
         impaired = bool(int(getattr(bl, 'prop_mask', 0)) & (
             nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_TERMILL | nh.BL_MASK_FOODPOIS
         ))
@@ -258,26 +450,55 @@ class SokoZooCommander:
                     'desc': f'Apply {item.text} to cure impairment.',
                 }
 
-        # 4. retreat_stairs (only if > reachable <= 12 steps and no adjacent M2_STALK)
+        # 5. pray at critical HP (pray.c: uhp <= max/7 or uhp <= 5) when safe
+        low_hp_trouble = (bl.hitpoints * 7 <= bl.max_hitpoints) or (bl.hitpoints <= 5)
+        safe_pray = False
+        try:
+            safe_pray = bool(not a.prayer_failed and a.is_safe_to_pray(limit=1000))
+        except Exception:
+            safe_pray = False
+        if low_hp_trouble and safe_pray:
+            menu['pray'] = {
+                'kind': 'pray',
+                'desc': f'Pray to Tyr for critical-HP emergency full heal (hp {bl.hitpoints}/{bl.max_hitpoints}).',
+            }
+
+        # 6. retreat_stairs (only if > reachable <= 16 steps and no adjacent M2_STALK)
         adj_stalker = any(
             max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 1
             and bool(getattr(m[3], 'mflags2', 0) & M2_STALK)
             for m in mons
         )
-        dis = a.bfs()
-        downs = [p for p in zip(*utils.isin(lv.objects, G.STAIR_DOWN).nonzero()) if dis[p] >= 0 and dis[p] <= 12]
-        stair_dist = None
-        if downs and not adj_stalker:
-            sy, sx = min(downs, key=lambda p: int(dis[p]))
-            stair_dist = int(dis[sy, sx])
+        if stair_pos is not None and stair_dist <= 16 and not adj_stalker:
+            sy, sx = int(stair_pos[0]), int(stair_pos[1])
             menu['retreat_stairs'] = {
                 'kind': 'retreat_stairs',
-                'pos': [int(sy), int(sx)],
+                'pos': [sy, sx],
                 'dist': stair_dist,
-                'desc': f'Descend > now (dist 0)' if stair_dist == 0 else f'Retreat toward > stairs at {(int(sy), int(sx))} (dist {stair_dist}).',
+                'desc': 'Descend > now (dist 0).' if stair_dist == 0 else f'Retreat toward > stairs at {(sy, sx)} (dist {stair_dist}).',
             }
 
+        # Full compact public inventory summary so Neon sees all gear/resources
+        inv_summary = []
+        for item in a.inventory.items:
+            try:
+                ltr = a.inventory.items.get_letter(item)
+            except Exception:
+                ltr = '?'
+            inv_summary.append(f'{ltr}: {item.text}')
+
         pray_gap = None if a.last_prayer_turn is None else int(bl.time - a.last_prayer_turn)
+        hp_hist = [[int(t), int(hp)] for t, hp in getattr(dive, '_hp_history', [])[-6:]]
+        recent_msgs = [str(m)[:140] for m in getattr(a, '_message_history', [])[-6:] if m]
+        intrinsics = sorted(
+            k for k, v in getattr(a.character.prop, 'observed_passive_intrinsics', {}).items() if v
+        )
+        try:
+            outlook_val = a.fight_outlook([m for m in mons if m[0] <= 4])
+            outlook_val = round(float(outlook_val), 2) if outlook_val is not None else None
+        except Exception:
+            outlook_val = None
+
         context = {
             'turn': int(bl.time),
             'hp': int(bl.hitpoints),
@@ -285,13 +506,26 @@ class SokoZooCommander:
             'ac': int(bl.armor_class),
             'xl': int(bl.experience_level),
             'hunger_state': int(bl.hunger_state),
+            'carrying_capacity': int(getattr(bl, 'carrying_capacity', 0)),
             'prayer_gap': pray_gap,
             'prayer_failed': bool(a.prayer_failed),
+            'safe_to_pray': safe_pray,
             'intact_elbereth': intact_elb,
-            'losing_fight': bool(a.losing_fight()),
+            'engraving_below_me': engr,
+            'shot_recently': bool(dive.shot_recently()),
+            'pyrolisk_gaze_exposed': pyro_exposed,
+            'losing_fight': losing_now,
+            'fight_outlook': outlook_val,
+            'observed_intrinsics': intrinsics,
             'pos': [y0, x0],
             'stair_dist': stair_dist,
+            'stair_pos': [int(stair_pos[0]), int(stair_pos[1])] if stair_pos is not None else None,
+            'hp_history_last6': hp_hist,
+            'local_map': _extract_local_map(a, y0, x0),
             'visible_hostiles': mon_rows,
+            'inventory': inv_summary[:52],
+            'recent_messages': recent_msgs,
+            'recent_decisions': self.recent_decisions[-4:],
             'offered_menu': {k: v['desc'] for k, v in menu.items()},
         }
         return menu, context
@@ -305,7 +539,6 @@ class SokoZooCommander:
         a = self.agent
         bl = a.blstats
         menu, context = self.build_menu_and_context(mons)
-        # If only fight_choke is legal, no reason to spend an API call!
         if len(menu) <= 1:
             return None
 
@@ -315,7 +548,7 @@ class SokoZooCommander:
         self.last_hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
         self.last_danger_names = frozenset(
             m[3].mname for m in mons
-            if m[3].mname in ZOO_HIGH_DANGER and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 4
+            if m[3].mname in ZOO_HIGH_DANGER and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 5
         )
 
         try:
@@ -328,7 +561,7 @@ class SokoZooCommander:
             )
             parsed = json.loads(text)
             choice = parsed.get('choice') if isinstance(parsed, dict) else None
-            reason = str(parsed.get('reason', ''))[:160] if isinstance(parsed, dict) else ''
+            reason = str(parsed.get('reason', ''))[:180] if isinstance(parsed, dict) else ''
         except Exception as err:
             a.log(f'ZOO_COMMANDER error ({type(err).__name__}): {err}')
             return None
@@ -338,6 +571,12 @@ class SokoZooCommander:
             return None
 
         spec = menu[choice]
+        self.recent_decisions.append({
+            'turn': int(bl.time), 'hp': context['hp'], 'choice': choice, 'reason': reason[:100],
+        })
+        if len(self.recent_decisions) > 8:
+            self.recent_decisions = self.recent_decisions[-8:]
+
         a.log('ZOO_COMMANDER decision ' + json.dumps({
             'call': self.calls, 'choice': choice, 'reason': reason,
             'latency_s': meta.get('latency_s'), 'in_tok': meta.get('input_tokens'),
@@ -362,6 +601,10 @@ class SokoZooCommander:
         kind = spec['kind']
         if kind == 'fight_choke':
             return False
+        if kind == 'step':
+            ny, nx = spec['pos']
+            a.move(ny, nx)
+            return True
         if kind == 'engrave_elbereth':
             a.engrave('Elbereth')
             return True
@@ -391,6 +634,10 @@ class SokoZooCommander:
                 return False
             a.inventory.apply(item)
             return True
+        if kind == 'pray':
+            a._pray_reason = 'zoo_commander_low_hp'
+            a.pray()
+            return True
         if kind == 'retreat_stairs':
             sy, sx = spec['pos']
             if (int(bl.y), int(bl.x)) == (sy, sx):
@@ -401,6 +648,8 @@ class SokoZooCommander:
         return False
 
     def decide_and_execute(self, mons):
-        """Consult models/gemini-4-neon and execute the chosen action."""
+        """Backward-compatible wrapper: choose() then execute()."""
         spec = self.choose(mons)
-        return self.execute(spec) if spec is not None else False
+        if spec is None:
+            return False
+        return self.execute(spec)

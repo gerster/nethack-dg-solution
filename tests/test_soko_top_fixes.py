@@ -826,8 +826,14 @@ class TestStep4EventDrivenAndNeonCommander(unittest.TestCase):
             ctx = json.loads(kw['user_prompt'])
             self.assertIn('zap_wand:z:W', ctx['offered_menu'])
             self.assertIn('use_item:q', ctx['offered_menu'])
-            self.assertIn('engrave_elbereth', ctx['offered_menu'])
+            # Pyrolisk at (15,47) has clear LOS to (15,50), so dust Elbereth is properly suppressed
+            self.assertNotIn('engrave_elbereth', ctx['offered_menu'])
             self.assertIn('retreat_stairs', ctx['offered_menu'])
+            # Rich v3 context fields present
+            self.assertIn('local_map', ctx)
+            self.assertIn('inventory', ctx)
+            self.assertIn('recent_messages', ctx)
+            self.assertIn('observed_intrinsics', ctx)
             return json.dumps({'choice': 'zap_wand:z:W', 'reason': 'blast troll and pyrolisk'}), {'latency_s': 0.2, 'input_tokens': 100, 'output_tokens': 20}, {}
 
         cmd = SokoZooCommander(ag, call_fn=fake_call)
@@ -1115,6 +1121,91 @@ class TestPyroliskGazeCoverV1(unittest.TestCase):
             # (9, 10) is behind the wall at (9, 11) (covered); (11, 10) is still in pyrolisk LOS (exposed)
             self.assertGreater(prio[9, 10], prio[10, 10])
             self.assertGreater(prio[9, 10], prio[11, 10])
+
+
+class TestZooCommanderV3RichContext(unittest.TestCase):
+    def test_v3_offers_step_cover_pray_no_teleport_and_elbereth_action_respects_block(self):
+        import nle.nethack as nh
+        from autoascend.soko_zoo_commander import SokoZooCommander
+        from autoascend.combat.fight_heur import elbereth_action
+        from autoascend.item import Item
+
+        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.walkable[9, 11] = False
+        lv.objects[9, 11] = next(iter(G.WALL))
+        lv.walkable[9, 12] = False
+        lv.objects[9, 12] = next(iter(G.WALL))
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        for _y in range(21):
+            for _x in range(79):
+                lv.items[_y, _x] = []
+
+        pyro = (5, 10, 15, by_name['pyrolisk'], 901)
+        elf = (1, 10, 11, by_name['elf-lord'], 902)
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=10, hpmax=90, time=21000,
+                                  monsters=[elf, pyro], losing=True)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.glyphs[9, 11] = lv.objects[9, 11]
+        ag.glyphs[9, 12] = lv.objects[9, 12]
+        ag.last_observation = {'misc': [0, 0, 0]}
+        ag.last_prayer_turn = 18000
+        ag.prayer_failed = False
+        ag.is_safe_to_pray = lambda limit=1000: True
+        ag._message_history = ['The pyrolisk attacks you with a fiery gaze!']
+        ag.character.prop.observed_passive_intrinsics = {}
+        ag.blstats.prop_mask = 0
+        ag.blstats.experience_level = 9
+        ag.blstats.armor_class = -2
+        ag.can_engrave = lambda: True
+        ag.elbereth_blocked = lambda: True
+        ag._soko_top_solved = lambda: True
+        ag.bfs = lambda: np.full((21, 79), 5, dtype=int)
+        dive.shot_recently = lambda: False
+
+        # elbereth_action in fight_heur must respect elbereth_blocked()
+        ag.inventory = types.SimpleNamespace(engraving_below_me='', items=[])
+        self.assertEqual(elbereth_action(ag, [pyro]), [])
+
+        # Wands: sleep (immune on elf-lord!), teleportation (banned in noteleport Sokoban!), cold (valid!)
+        w_sleep = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of sleep', object=types.SimpleNamespace(name='sleep'),
+            is_wand=lambda: True, is_unambiguous=lambda: True, status=Item.UNCURSED, comment='',
+        )
+        w_tp = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of teleportation', object=types.SimpleNamespace(name='teleportation'),
+            is_wand=lambda: True, is_unambiguous=lambda: True, status=Item.UNCURSED, comment='',
+        )
+        w_cold = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of cold', object=types.SimpleNamespace(name='cold'),
+            is_wand=lambda: True, is_unambiguous=lambda: True, status=Item.UNCURSED, comment='',
+        )
+        class _Items(list):
+            def get_letter(self, it):
+                return {id(w_sleep): 'a', id(w_tp): 'b', id(w_cold): 'c'}[id(it)]
+        ag.inventory = types.SimpleNamespace(
+            items=_Items([w_sleep, w_tp, w_cold]), engraving_below_me='',
+            is_known_empty=lambda _w: False,
+        )
+        cmd = SokoZooCommander(ag, call_fn=lambda **kw: ('{"choice":"step:N","reason":"cover"}', {}, {}))
+        menu, ctx = cmd.build_menu_and_context([elf, pyro])
+        # Step N breaks pyrolisk LOS behind wall (9,11)
+        self.assertIn('step:N', menu)
+        self.assertIn('breaks pyrolisk LOS', menu['step:N']['desc'])
+        # Critical HP safe prayer offered
+        self.assertIn('pray', menu)
+        # No teleportation wand in Sokoban (noteleport); cold hits both elf-lord & pyrolisk!
+        self.assertFalse(any(k.startswith('zap_wand:b:') for k in menu))
+        self.assertIn('zap_wand:c:E', menu)
+        self.assertIn('pyrolisk', menu['zap_wand:c:E']['desc'])
+        # Rich context fields populated
+        self.assertTrue(len(ctx['local_map']['rows']) > 0)
+        self.assertEqual(len(ctx['inventory']), 3)
+        self.assertIn('The pyrolisk attacks you with a fiery gaze!', ctx['recent_messages'])
 
 
 if __name__ == '__main__':
