@@ -3293,8 +3293,14 @@ class Agent:
         from the square still erases any Elbereth, so the gain is while resting."""
         if os.environ.get("JF_ELBERETH_BURN") != "1" or self.character.prop.blind:
             return None
-        # ELBERETH_DIG_WAND (test): False keeps the digging wand's charges for the last resort's dig-down escape
+        # ELBERETH_DIG_WAND (test): False keeps the digging wand's charges for the last resort's dig-down escape.
+        # In Sokoban, dig.c:222,582 (!Can_dig_down) forbids digging down anyway, while engrave.c:749-756
+        # lets WAN_DIGGING carve zero-smudge ENGRAVE Elbereth during Sokoban combat emergencies.
         names = ('digging', 'fire') if jf_config.ELBERETH_DIG_WAND else ('fire',)
+        if (jf_config.SOKO_WAND_CONSERVE_V1 and 'digging' not in names
+                and self.current_level().dungeon_number == Level.SOKOBAN
+                and (self.blstats.hitpoints < 0.60 * self.blstats.max_hitpoints or self.losing_fight())):
+            names = names + ('digging',)
         if jf_config.ELBERETH_LIGHTNING and self.blstats.hitpoints < 0.5 * self.blstats.max_hitpoints:
             # (2026-09-30, David) lightning burns too (engrave.c), but blinds for up to 50 turns: only in an emergency;
             # the rest keeps going blind on our own burned square (dive_logic elbereth_rest, _burned_elbereth)

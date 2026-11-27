@@ -402,15 +402,35 @@ def simulate_wand_path(agent, wand, monsters, dy, dx):
         yield y, x, hit_object, expected_hit_count
 
 
+_WAND_CONSERVE_RAYS = frozenset({
+    'fire', 'lightning', 'cold', 'magic missile', 'sleep', 'death',
+})
+_WAND_WORTHY_THREATS = frozenset({
+    'pyrolisk', 'fire elemental', 'air elemental', 'water elemental', 'floating eye',
+    'cockatrice', 'chickatrice', 'mountain nymph', 'wood nymph', 'water nymph',
+    'soldier ant', 'leocrotta', 'winged gargoyle', 'mumak', 'troll', 'rock troll',
+    'ice troll', 'minotaur', 'owlbear', 'gelatinous cube', 'quantum mechanic',
+    'wraith', 'vampire', 'vampire lord', 'mind flayer', 'master mind flayer',
+    'hill giant', 'stone giant', 'ettin', 'ogre lord', 'captain', 'lieutenant', 'sergeant',
+})
+
+
 def get_potential_wand_usages(agent, monsters, dy, dx):
     ret = []
     if missiles_risk_the_watch(agent):
         return ret
     player_hp_ratio = agent.blstats.hitpoints / agent.blstats.max_hitpoints
+    conserve_rays = (
+        jf_config.SOKO_WAND_CONSERVE_V1
+        and not getattr(agent, '_soko_prize_logged', False)
+        and player_hp_ratio >= 0.70
+        and not agent.losing_fight()
+    )
     # TODO: also get items recursively from bags
     for item in agent.inventory.items:
         targeted_monsters = set()
         unsafe_spore_blast = False
+        has_worthy_target = False
         # Striking is immediate, not a bouncing ray. Previously absent from
         # ordinary combat and blanket-banned by the Sokoban emergency path.
         from ..level import Level
@@ -420,6 +440,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
                          safe_striking_path(agent, dy, dx))
         if not (item.is_offensive_usable_wand() or soko_striking) or agent.inventory.is_known_empty(item):
             continue
+        wand_name = item.object.name if item.is_unambiguous() else None
         priority = 0
         # print('--------------', dy, dx)
         for y, x, monster, p in simulate_wand_path(agent, item, monsters, dy, dx):
@@ -449,6 +470,9 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
                     continue
                 if mon.mname == 'gas spore' and spore_self_blast_unsafe(agent, y, x) and p > 0:
                     unsafe_spore_blast = True
+                if (is_dangerous_monster(monster) or getattr(mon, 'mlevel', 0) >= 6
+                        or mon.mname in _WAND_WORTHY_THREATS):
+                    has_worthy_target = True
                 if mon.mname in WEAK_MONSTERS:
                     priority += min(p, 1) * 1
                 elif is_dangerous_monster(monster):
@@ -456,6 +480,8 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
                 else:
                     priority += min(p, 1) * 10
                 targeted_monsters.add((y, x, monster))
+        if conserve_rays and wand_name in _WAND_CONSERVE_RAYS and not has_worthy_target:
+            continue
         if targeted_monsters and not unsafe_spore_blast:
             # priority = priority * (1 - player_hp_ratio) - 10
             priority = priority - 15

@@ -1307,5 +1307,70 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
             self.assertIsNotNone(cmd.should_consult())
 
 
+class TestSokoWandConserveV1(unittest.TestCase):
+    def test_conserves_ray_wands_off_weak_trash_allows_soko_dig_elbereth_and_top_budget(self):
+        import os
+        import nle.nethack as nh
+        from autoascend.combat.fight_heur import get_potential_wand_usages
+        from autoascend.item import Item
+
+        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 3))
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        j1 = (2, 10, 12, by_name['jackal'], 951)
+        j2 = (3, 10, 13, by_name['jackal'], 952)
+        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=80, hpmax=80, time=10000, monsters=[j1, j2], losing=False)
+        gl.minetown_level = None
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.blstats.armor_class = 0
+        ag._soko_prize_logged = False
+        w_fire = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of fire', object=types.SimpleNamespace(name='fire'),
+            is_wand=lambda: True, is_unambiguous=lambda: True, is_offensive_usable_wand=lambda: True,
+            is_ray_wand=lambda: True, status=Item.UNCURSED, comment='', uses=None,
+        )
+        w_dig = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of digging', object=types.SimpleNamespace(name='digging'),
+            is_wand=lambda: True, is_unambiguous=lambda: True, is_offensive_usable_wand=lambda: False,
+            is_ray_wand=lambda: True, status=Item.UNCURSED, comment='', uses=None,
+        )
+        ag.inventory = types.SimpleNamespace(items=[w_fire, w_dig], engraving_below_me='', is_known_empty=lambda _w: False)
+
+        # 1. OFF: zaps fire wand at 2 jackals at 100% HP; ON: conserves fire wand!
+        with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', False):
+            self.assertTrue(len(get_potential_wand_usages(ag, [j1, j2], 0, 1)) > 0)
+        with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True):
+            self.assertEqual(get_potential_wand_usages(ag, [j1, j2], 0, 1), [])
+            # Still fires at genuine threats (e.g., soldier ant) even at 100% HP!
+            ant = (2, 10, 12, by_name['soldier ant'], 953)
+            self.assertTrue(len(get_potential_wand_usages(ag, [ant], 0, 1)) > 0)
+            # Still fires when <70% HP or losing!
+            ag.blstats.hitpoints = 50
+            self.assertTrue(len(get_potential_wand_usages(ag, [j1, j2], 0, 1)) > 0)
+
+        # 2. _elbereth_wand: digging wand stays reserved on Dlvl 3, enabled in Sokoban under pressure
+        ag.inventory.items = [w_dig]
+        ag.blstats.hitpoints = 40
+        with mock.patch.dict(os.environ, {'JF_ELBERETH_BURN': '1'}), \
+             mock.patch.object(jf_config, 'ELBERETH_DIG_WAND', False), \
+             mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True):
+            self.assertIsNone(ag._elbereth_wand())
+            lv_soko = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+            ag.current_level = lambda: lv_soko
+            self.assertIs(ag._elbereth_wand(), w_dig)
+
+        # 3. _soko_budget_expired: solved 4:1 does NOT abort at 12,500 turns even without JF_SOKO_IDLE_BUDGET
+        ag._soko_top_solved = lambda: True
+        ag.blstats.time = 25000
+        with mock.patch.dict(os.environ, {'JF_SOKO_IDLE_BUDGET': '0', 'JF_SOKO_SOLVE_TURNS': '8000'}):
+            with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', False):
+                self.assertTrue(gl._soko_budget_expired(12500))  # 12500 > 12000 -> aborts!
+            with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True):
+                self.assertFalse(gl._soko_budget_expired(12500))  # 12500 <= 25000 -> keeps clearing zoo!
+                ag.blstats.time = 25001
+                self.assertTrue(gl._soko_budget_expired(0))
+
+
 if __name__ == '__main__':
     unittest.main()
