@@ -2556,11 +2556,18 @@ class Agent:
                       A.CompassDirection.NE: (-1, 1), A.CompassDirection.NW: (-1, -1),
                       A.CompassDirection.SE: (1, 1), A.CompassDirection.SW: (1, -1)}
         if (getattr(self, '_farlook_cursor_active', False)
+                or (jf_config.FEYE_VETO_FIX_V1 and getattr(self, '_non_melee_direction_active', False))
                 or action not in directions or getattr(self, 'blstats', None) is None):
             return None
         obs = getattr(self, '_observation', None)
         if obs is None or (any(obs['misc']) and not getattr(self, '_eye_attack_command', False)):
             return None
+        if jf_config.FEYE_VETO_FIX_V1 and not getattr(self, '_eye_attack_command', False):
+            env = getattr(self, 'env', None)
+            if getattr(env, 'native_interface_enabled', False) and callable(getattr(env, 'native_request', None)):
+                req = env.native_request()
+                if req is not None and req.get('kind') != 'command':
+                    return None
         y, x = self.blstats.y, self.blstats.x
         dy, dx = directions[action]
         if self._is_floating_eye_at(y + dy, x + dx):
@@ -2696,7 +2703,12 @@ class Agent:
                 self.step(A.Command.ESC)
                 raise AgentPanic('zap: no such wand in the inventory')
             if 'In what direction?' in (self.single_message or self.message):
-                self.direction(direction)
+                if jf_config.FEYE_VETO_FIX_V1:
+                    self._non_melee_direction_active = True
+                try:
+                    self.direction(direction)
+                finally:
+                    self._non_melee_direction_active = False
                 # (2026-10-10) 11 mid-game deaths zapped empty wands again and again: a known wand that does nothing
                 # is (almost always) out of charges
                 if 'You feel a tingling' not in (self.message or '') and \
@@ -2740,7 +2752,15 @@ class Agent:
                 self.step(A.Command.ESC)
                 raise AgentPanic('throw: expected item prompt missing')
             self.type_text(letter)
-            self.direction(direction)
+            non_melee = (jf_config.FEYE_VETO_FIX_V1
+                         and 'In what direction?' in (self.single_message or self.message or ''))
+            if non_melee:
+                self._non_melee_direction_active = True
+            try:
+                self.direction(direction)
+            finally:
+                if non_melee:
+                    self._non_melee_direction_active = False
         return True
 
     def cast(self, spell_name, direction):
@@ -4099,7 +4119,14 @@ class Agent:
                         ok = True
                         break
                     dy, dx = int(np.sign(y - py)), int(np.sign(x - px))
-                    self.direction(self.calc_direction(py, px, py + dy, px + dx))
+                    if jf_config.FEYE_VETO_FIX_V1:
+                        self._non_melee_direction_active = True
+                    try:
+                        self.direction(self.calc_direction(py, px, py + dy, px + dx))
+                    finally:
+                        self._non_melee_direction_active = False
+                    if jf_config.FEYE_VETO_FIX_V1 and self.cursor_pos == (py, px):
+                        break  # Refused cursor move or canceled travel: never send keys at command input.
                 if ok:
                     self.direction('.')
             finally:
@@ -4113,7 +4140,12 @@ class Agent:
             py, px = self.cursor_pos
             while py != y or px != x:
                 dy, dx = np.sign(y - py), np.sign(x - px)
-                self.direction(self.calc_direction(py, px, py + dy, px + dx))
+                if jf_config.FEYE_VETO_FIX_V1:
+                    self._non_melee_direction_active = True
+                try:
+                    self.direction(self.calc_direction(py, px, py + dy, px + dx))
+                finally:
+                    self._non_melee_direction_active = False
                 py += dy
                 px += dx
                 assert (py, px) == self.cursor_pos
@@ -4837,10 +4869,11 @@ class Agent:
         # (bug fix 2026-09-30) not while resting/fainting next to it (that isn't 'pinned'), and only with HP to spare and
         # no mobile hostile within 7 that can walk up while we're frozen: dev103 s10317 (39/78 HP, bats + homunculus +
         # rock mole about) and s10284 (fainting, kitten + rock mole) were killed during the paralysis
-        if bl.hunger_state >= Hunger.WEAK or bl.hitpoints < 0.75 * bl.max_hitpoints or \
+        if ((not jf_config.FEYE_VETO_FIX_V1 and bl.hunger_state >= Hunger.WEAK)
+                or bl.hitpoints < 0.75 * bl.max_hitpoints or \
                 any(m[3].mname not in self._FIGHT_PASSIVE and getattr(m[3], 'mmove', 12) > 3 and
                     not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] and
-                    max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons):
+                    max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons)):
             yield False
         _, y, x, _, _ = eyes[0]
         # Admission must be read-only. A blocker with no executable ranged
@@ -4898,7 +4931,7 @@ class Agent:
                     continue
                 if wi.uses and ':' in wi.uses and wi.uses.split(':')[1].isdigit() and int(wi.uses.split(':')[1]) <= 0:
                     continue
-                if len(wi.objs) == 1 and wi.objs[0].name != 'teleportation' and not wi.is_offensive_usable_wand():
+                if callable(getattr(wi, 'has_known_empty_charges', None)) and wi.has_known_empty_charges():
                     continue
                 wand_fallback = wi
                 break

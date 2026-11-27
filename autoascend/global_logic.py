@@ -4661,51 +4661,45 @@ class GlobalLogic:
                 # the walk back to the push square below undid every approach (dev66-68 s10308: ~650 steps between
                 # (11,32) and (12,33), not one blow, solvable soko3-2 dropped)
                 _, (qy, qx), (my, mx), t0 = sf
-                tg = agent.glyphs[my, mx]
-                seen_mon = MON.is_monster(tg)
-                if seen_mon:
-                    self._bh_side_revealed = sf
-                present = seen_mon
-                # (bug fix 2026-09-30) killed: its corpse now shows there (an object, so the 'unrevealed item = the mimic'
-                # rule below kept the hold attacking empty air for 80 turns -- dbg161 s10369, then 41 walk-backs, the
-                # table abandoned, a 55 s search timed out and the untouched top level was dropped; 5 games in dev160)
-                # (2026-09-30, David: read the game's messages, not the floor) the hold is over when the game said we
-                # killed something since this fight began ('You kill/destroy ...', 'It is killed!' -> agent.log EV KILL
-                # sets _last_kill_t) -- we were hitting that square. A corpse lying there proves nothing (dbg164 s10348:
-                # an older corpse ended every fight at once, 41 walk-backs, level dropped)
-                killed = getattr(agent, '_last_kill_t', -10 ** 9) >= t0 or getattr(self, '_bh_side_killed', None) == sf
-                if killed:
-                    self._bh_side_killed = sf
-                if not seen_mon and not killed and nh.glyph_is_object(int(tg)) and tg not in G.BOULDER and \
-                        getattr(self, '_bh_side_revealed', None) != sf:
-                    # not revealed yet: Far Look only reads the disguise ('an iron wand', dbg77) -- an item that
-                    # refuses a boulder IS the mimic; attack it
-                    present = True
-                elif not seen_mon and (tg in G.INVISIBLE_MON or nh.glyph_is_object(int(tg))):
-                    # ask the game what is there (Far Look), at most every 5 turns: an 'I' may be stale after the kill
-                    # and an 'item' may be a mimic or the corpse
-                    lk = getattr(self, '_bh_side_look', (None, -99, ''))
-                    if lk[0] != sf or agent.blstats.time - lk[1] >= 5:
-                        txt = agent.farlook(my, mx)
-                        lk = (sf, agent.blstats.time, txt)
-                        self._bh_side_look = lk
-                    txt = lk[2].lower()
-                    present = ('mimic' in txt and 'corpse' not in txt or
-                               ('remembered' in txt and agent.blstats.time - t0 < 10)) and not killed
-                if present and agent.blstats.time - t0 < 80:
-                    try:
-                        if (agent.blstats.y, agent.blstats.x) != (qy, qx):
-                            agent.go_to(qy, qx)
-                        else:
-                            with agent.atom_operation():
-                                agent.step(A.Command.FIGHT)
-                                agent.direction(agent.calc_direction(qy, qx, my, mx))
-                    except (AgentPanic, AssertionError):
-                        agent.search()
-                    return False
-                agent.log(f'SOKO BOTHACK {tag}: side fight at {(my, mx)} over '
-                          f'({"gone" if not present else "80 turns"})')
-                self._bh_side_fight = None
+                if jf_config.FEYE_VETO_FIX_V1 and agent._is_floating_eye_at(my, mx):
+                    agent.log(f'SOKO BOTHACK {tag}: aborting melee side fight on floating eye at {(my, mx)}')
+                    self._bh_side_fight = None
+                    sf = None
+                if sf is not None:
+                    tg = agent.glyphs[my, mx]
+                    seen_mon = MON.is_monster(tg)
+                    if seen_mon:
+                        self._bh_side_revealed = sf
+                    present = seen_mon
+                    killed = getattr(agent, '_last_kill_t', -10 ** 9) >= t0 or getattr(self, '_bh_side_killed', None) == sf
+                    if killed:
+                        self._bh_side_killed = sf
+                    if not seen_mon and not killed and nh.glyph_is_object(int(tg)) and tg not in G.BOULDER and \
+                            getattr(self, '_bh_side_revealed', None) != sf:
+                        present = True
+                    elif not seen_mon and (tg in G.INVISIBLE_MON or nh.glyph_is_object(int(tg))):
+                        lk = getattr(self, '_bh_side_look', (None, -99, ''))
+                        if lk[0] != sf or agent.blstats.time - lk[1] >= 5:
+                            txt = agent.farlook(my, mx)
+                            lk = (sf, agent.blstats.time, txt)
+                            self._bh_side_look = lk
+                        txt = lk[2].lower()
+                        present = ('mimic' in txt and 'corpse' not in txt or
+                                   ('remembered' in txt and agent.blstats.time - t0 < 10)) and not killed
+                    if present and agent.blstats.time - t0 < 80:
+                        try:
+                            if (agent.blstats.y, agent.blstats.x) != (qy, qx):
+                                agent.go_to(qy, qx)
+                            else:
+                                with agent.atom_operation():
+                                    agent.step(A.Command.FIGHT)
+                                    agent.direction(agent.calc_direction(qy, qx, my, mx))
+                        except (AgentPanic, AssertionError):
+                            agent.search()
+                        return False
+                    agent.log(f'SOKO BOTHACK {tag}: side fight at {(my, mx)} over '
+                              f'({"gone" if not present else "80 turns"})')
+                    self._bh_side_fight = None
             if me != (ax, ay):
                 try:
                     agent.go_to(ay - 1, ax)
@@ -4771,7 +4765,13 @@ class GlobalLogic:
                     # had 1-3 junk items to throw and nothing else.
                     my, mx = int(gy), int(gx)
                     sides = self.__dict__.setdefault('_bh_side', {})
-                    if sides.get(tk, 0) < 60:
+                    if jf_config.FEYE_VETO_FIX_V1 and agent._is_floating_eye_at(my, mx):
+                        # Never force-fight ('F') a floating eye: try ranged if adjacent, else fall through to throw/ray.
+                        if (utils.adjacent((agent.blstats.y, agent.blstats.x), (my, mx))
+                                and not agent._mobile_hostile_adjacent()
+                                and agent._feye_safe_attack(my, mx)):
+                            return False
+                    elif sides.get(tk, 0) < 60:
                         dis = agent.bfs()
                         Hh, Ww = dis.shape
                         traps = utils.isin(lv.objects, G.TRAPS)

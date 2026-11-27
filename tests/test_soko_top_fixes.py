@@ -1821,8 +1821,13 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
         with mock.patch.object(jf_config, 'FEYE_PINNED_WAND_V1', False):
             it = ag.feye_blocker().strategy()
             self.assertFalse(next(it))
-        # ON: zaps wand of striking at (3, 37)
-        with mock.patch.object(jf_config, 'FEYE_PINNED_WAND_V1', True):
+        # ON: zaps wand of striking at (3, 37), even when engrave-narrowed (is_offensive_usable_wand=False)
+        # and even when Fainting (hunger_state=4) under FEYE_VETO_FIX_V1
+        wand.is_offensive_usable_wand = lambda: False
+        wand.has_known_empty_charges = lambda: False
+        ag.blstats.hunger_state = 4
+        with mock.patch.object(jf_config, 'FEYE_PINNED_WAND_V1', True), \
+             mock.patch.object(jf_config, 'FEYE_VETO_FIX_V1', True):
             it = ag.feye_blocker().strategy()
             self.assertTrue(next(it))
             try:
@@ -1830,6 +1835,36 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
             except StopIteration:
                 pass
             self.assertEqual(zapped, [('a wand of striking', (0, 1))])
+
+    def test_feye_veto_fix_v1_allows_throw_zap_travel_but_vetoes_melee_and_fight(self):
+        from nle.nethack import actions as A
+        lv = _make_level(key=(Level.SOKOBAN, 1))
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        eye_glyph = MON.from_name('floating eye')
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=80, hpmax=80, time=17000, diving=False)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=int)
+        ag.glyphs[10, 11] = eye_glyph
+        ag._observation = {'misc': [0, 0, 0], 'blstats': np.zeros(27, dtype=int)}
+        ag._eye_attack_command = False
+        ag.env = types.SimpleNamespace(native_interface_enabled=True,
+                                       native_request=lambda: {'kind': 'command'})
+
+        with mock.patch.object(jf_config, 'FEYE_VETO_FIX_V1', True):
+            # 1. Direct move into adjacent eye at command prompt -> MUST VETO
+            self.assertEqual(ag._floating_eye_melee_reason(A.CompassDirection.E), 'known target')
+            # 2. Forced FIGHT ('F') direction prompt -> MUST STILL VETO even when native kind != command
+            ag._eye_attack_command = True
+            ag.env.native_request = lambda: {'kind': 'getdir'}
+            self.assertEqual(ag._floating_eye_melee_reason(A.CompassDirection.E), 'known target')
+            # 3. Non-attack getdir (THROW / ZAP) -> MUST ALLOW
+            ag._eye_attack_command = False
+            self.assertIsNone(ag._floating_eye_melee_reason(A.CompassDirection.E))
+            # 4. Non-native mode with _non_melee_direction_active (soko_travel / fire / zap) -> MUST ALLOW
+            ag.env.native_interface_enabled = False
+            self.assertEqual(ag._floating_eye_melee_reason(A.CompassDirection.E), 'known target')
+            ag._non_melee_direction_active = True
+            self.assertIsNone(ag._floating_eye_melee_reason(A.CompassDirection.E))
+            ag._non_melee_direction_active = False
 
 
 if __name__ == '__main__':
