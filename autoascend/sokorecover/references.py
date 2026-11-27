@@ -136,10 +136,11 @@ class BoundReference:
         return None
 
 
-def bind(board,check):
+def bind(board,check,*,include_bothack=False):
     check();rows,offset=geometry(board.rows);plans=[]
     data=_data();check()
     for plan in data['plans']:
+        if not include_bothack and plan.get('source',{}).get('origin')=='bothack':continue
         if tuple(plan['geometry'])==rows:plans.append(BoundReference(plan,board,offset))
         check()
     return plans

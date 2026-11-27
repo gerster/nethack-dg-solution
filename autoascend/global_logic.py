@@ -334,7 +334,7 @@ class ItemPriority(ItemPriorityBase):
         for item in sorted(items, key=lambda i: i.unit_weight(with_content=False)):
             if item.category in categories and not isinstance(item.objs[0], O.Container) and not item.is_corpse():
                 if item.status == Item.UNKNOWN:
-                    if jf_config.SOKO_LOCAL_ROCKS and item.is_unambiguous() and item.object.name == 'rock':
+                    if (jf_config.SOKO_LOCAL_ROCKS or jf_config.SOKO_AMMO_HOARD_V2) and item.is_unambiguous() and item.object.name == 'rock':
                         continue  # The bounded reserve below owns even unknown-BUC plain rocks.
                     to_bag = O.from_name('cancellation', nh.WAND_CLASS) not in item.objs and \
                              not item.is_offensive_usable_wand()
@@ -345,13 +345,14 @@ class ItemPriority(ItemPriorityBase):
         # The old global JF_SOKO_ROCKS experiment changed early combat. Keep
         # this reserve inside Sokoban and allocate it LAST, never over food or
         # escape equipment. zap.c:4740-4743 creates usable plain-rock fragments.
-        if jf_config.SOKO_LOCAL_ROCKS and self.agent.blstats.dungeon_number == Level.SOKOBAN and \
+        if (jf_config.SOKO_LOCAL_ROCKS or jf_config.SOKO_AMMO_HOARD_V2) and self.agent.blstats.dungeon_number == Level.SOKOBAN and \
                 self.agent.global_logic.milestone <= Milestone.SOLVE_SOKOBAN:
             rocks = [i for i in items if i.is_unambiguous() and i.object.name == 'rock' and
                      i.shop_status == Item.NOT_SHOP]
             held = sum(n for i, n in ret_inv.items() if i.is_thrown_projectile() or
-                       i.is_unambiguous() and i.object.name == 'rock')
-            left = max(0, 8 - held)
+                       (i.is_unambiguous() and i.object.name == 'rock'))
+            target_total = 12 if jf_config.SOKO_AMMO_HOARD_V2 else 8
+            left = min(8, max(0, target_total - held))
             for item in rocks:
                 if left <= 0:
                     break
@@ -549,17 +550,21 @@ class GlobalLogic:
     @utils.debug_log('soko_rocks')
     @Strategy.wrap
     def soko_rocks(self):
-        """Pick only an approved underfoot fragment reserve; never detour."""
+        """Pick only an approved underfoot fragment/projectile reserve; never detour."""
         agent = self.agent
         bl = agent.blstats
         inv = agent.inventory
-        if not jf_config.SOKO_LOCAL_ROCKS or bl.dungeon_number != Level.SOKOBAN or \
-                self.milestone > Milestone.SOLVE_SOKOBAN or bl.hitpoints != bl.max_hitpoints or \
-                bl.hunger_state > Hunger.NOT_HUNGRY or bl.prop_mask or bl.carrying_capacity or \
+        v2 = bool(jf_config.SOKO_AMMO_HOARD_V2)
+        if not (jf_config.SOKO_LOCAL_ROCKS or v2) or bl.dungeon_number != Level.SOKOBAN or \
+                self.milestone > Milestone.SOLVE_SOKOBAN or \
+                (bl.hitpoints * 4 < bl.max_hitpoints * 3 if v2 else bl.hitpoints != bl.max_hitpoints) or \
+                (bl.hunger_state > Hunger.HUNGRY if v2 else bl.hunger_state > Hunger.NOT_HUNGRY) or \
+                bl.prop_mask or bl.carrying_capacity or \
                 agent.character.prop.polymorph or any(agent._observation['misc']):
             yield False
         below = inv.items_below_me or []
-        rocks = [i for i in below if i.is_unambiguous() and i.object.name == 'rock' and
+        rocks = [i for i in below if i.is_unambiguous() and
+                 (i.object.name == 'rock' or (v2 and i.is_thrown_projectile())) and
                  i.shop_status == Item.NOT_SHOP and not inv.dropped_here(i)]
         if not rocks or any(i.category == nh.FOOD_CLASS and i.shop_status == Item.NOT_SHOP for i in below):
             yield False
@@ -579,7 +584,7 @@ class GlobalLogic:
         if not chosen:
             yield False
         yield True
-        agent.log(f'SOKO local rock reserve: pickup {[n for _, n in chosen]} after food/gear priority')
+        agent.log(f'SOKO local ammo reserve: pickup {[(i.object.name, n) for i, n in chosen]} after food/gear priority')
         inv.pickup([i for i, _ in chosen], counts=[n for _, n in chosen])
 
     @utils.debug_log('soko_food')
@@ -3601,8 +3606,8 @@ class GlobalLogic:
 
     def _soko_resource_owner(self):
         preparation = getattr(self, '_resource_preparation', None)
-        if preparation is None and (jf_config.SOKO_CORNER_AMMO or jf_config.SOKO_OBSERVED_AMMO):
-            if jf_config.SOKO_OBSERVED_AMMO:
+        if preparation is None and (jf_config.SOKO_CORNER_AMMO or jf_config.SOKO_OBSERVED_AMMO or jf_config.SOKO_AMMO_HOARD_V2):
+            if jf_config.SOKO_OBSERVED_AMMO or jf_config.SOKO_AMMO_HOARD_V2:
                 from .soko_observed_ammo import ObservedAmmoPreparation
                 preparation = ObservedAmmoPreparation(self)
             else:
@@ -3612,7 +3617,7 @@ class GlobalLogic:
         return preparation
 
     def _soko_prepare_recovery_ammo(self, stance, front, waited):
-        if not jf_config.SOKO_OBSERVED_AMMO:
+        if not (jf_config.SOKO_OBSERVED_AMMO or jf_config.SOKO_AMMO_HOARD_V2):
             return False
         preparation = self._soko_resource_owner()
         # Recovery has no aggregate throw cap. Twelve is this existing counted

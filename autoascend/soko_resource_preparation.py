@@ -83,7 +83,8 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
     if ((a.current_level().key()[0]!=Level.SOKOBAN if observed_supply else a.current_level().key()!=(Level.SOKOBAN,1))or not at_command_boundary(a)
         or a.in_atom_operation or getattr(a,'_haiku_item_transaction',False)or any(a.last_observation['misc'])
         or not getattr(inv.items,'_inventory_valid',False)
-        or b.hitpoints*4<b.max_hitpoints*3 or b.hunger_state>=Hunger.HUNGRY
+        or b.hitpoints*4<b.max_hitpoints*3
+        or (b.hunger_state>=Hunger.WEAK if (observed_supply and jf_config.SOKO_AMMO_HOARD_V2) else b.hunger_state>=Hunger.HUNGRY)
         or b.carrying_capacity > burden_limit + int(allow_rollback_burden)
         or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
         or a.character.prop.polymorph or a.hostile_near(3)
@@ -92,7 +93,7 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
         # (pickup.c:1487-1557; hack.c:344-375; trap.c:5435-5442).
         or (not observed_supply and b.time<getattr(a,'_luck_penalty_until',-1)
             and getattr(a,'_luck_penalty_until',-1)!=own_luck_lock)
-        or inv.carried_nutrition()<600):return False
+        or (not (observed_supply and jf_config.SOKO_AMMO_HOARD_V2) and inv.carried_nutrition()<600)):return False
     # Unidentified gray stones could prevent negative Luck from timing out.
     if any(i.category==nh.GEM_CLASS and any(o.name in ('luckstone','loadstone','touchstone','flint')for o in i.objs)
            and not(i.is_unambiguous()and i.object.name in ('touchstone','flint'))for i in inv.items):return False

@@ -5284,7 +5284,7 @@ class Agent:
                                 and ammo in self.inventory.items and not getattr(self, '_soko_prize_logged', False)
                                 and self.blstats.hitpoints >= 0.5 * self.blstats.max_hitpoints
                                 and sum(i.count for i in self.inventory.items if i.is_thrown_projectile())
-                                <= jf_config.SOKO_AMMO_RESERVE)
+                                <= (max(jf_config.SOKO_AMMO_RESERVE, 12) if jf_config.SOKO_AMMO_HOARD_V2 else jf_config.SOKO_AMMO_RESERVE))
                 reserve_letter = self.inventory.items.get_letter(ammo) if reserve_shot else None
                 reserve_text = ammo.text
                 range_bounds = self.character.get_range_bounds(launcher, ammo)

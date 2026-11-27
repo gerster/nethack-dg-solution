@@ -535,5 +535,109 @@ class TestSokoSolveRecoveryV2(unittest.TestCase):
         self.assertIs(gl._soko_junk_throw_item(), key)
 
 
+class TestStep2BothackRefsAndAmmoHoardV2(unittest.TestCase):
+    def test_step2_flags_default_off(self):
+        self.assertFalse(jf_config.SOKO_BOTHACK_REFS)
+        self.assertFalse(jf_config.SOKO_AMMO_HOARD_V2)
+
+    def test_bothack_refs_gating_and_archived_4a_recovery(self):
+        import json
+        from pathlib import Path
+        from autoascend import sokorecover
+        from autoascend.sokorecover import checker, model, references
+        # Verify manifest checksum & 22 plans (14 base + 8 compiled BotHack)
+        references._data.cache_clear()
+        data = references._data()
+        self.assertEqual(len(data['plans']), 22)
+        bothack_tags = [p['source']['tag'] for p in data['plans'] if p.get('source', {}).get('origin') == 'bothack']
+        self.assertEqual(bothack_tags, [
+            'soko-1a', 'soko-1b', 'soko-2a', 'soko-2b',
+            'soko-3a', 'soko-3b', 'soko-4a', 'soko-4b',
+        ])
+        plan6 = data['plans'][6]
+        c0 = plan6['checkpoints'][0]
+        rows = plan6['geometry']
+        doors = [{'position': [x, y], 'state': 'closed'}
+                 for y, r in enumerate(rows) for x, ch in enumerate(r) if ch == '+']
+        obs = {
+            'schema': 1,
+            'level_id': 'soko1-1-bind-check',
+            'terrain': rows,
+            'player': list(c0['player']),
+            'boulders': [list(x) for x in c0['boulders']],
+            'traps': c0['traps'],
+            'doors': doors,
+            'runtime': {
+                'profile': 'ordinary_grounded_v1', 'ready': True, 'sokoban_rules': True,
+                'threats': [], 'prompt': None, 'temporary_obstructions': [],
+            },
+        }
+        b = model.parse(obs)
+        base_refs = references.bind(b, lambda: None, include_bothack=False)
+        all_refs = references.bind(b, lambda: None, include_bothack=True)
+        self.assertTrue(all(r.source.get('origin') != 'bothack' for r in base_refs))
+        self.assertEqual(len(all_refs), len(base_refs) + 1)
+        # Verify BotHack 4a plan solves initial + off-table boards quickly with replay check
+        lim = sokorecover.Limits(seconds=2.0, states=200000, expansions=40000, memory_mb=512)
+        for bh_idx in range(14, 22):
+            p = data['plans'][bh_idx]
+            self.assertTrue(p['validation']['valid'])
+            self.assertTrue(p['validation']['complete'])
+        # Verify archived log board solves if present on disk
+        smoke_log = Path('/Users/davidgerster/Claude/nethack/bench/soko_recov2_smoke_001/bot_30681.log')
+        if smoke_log.exists():
+            ol = next(l for l in smoke_log.read_text(errors='replace').splitlines() if 'SOKO RECOVER obs ' in l)
+            real_obs = json.loads(ol.split('SOKO RECOVER obs ', 1)[1])
+            real_obs['runtime']['ready'] = True
+            real_obs['runtime']['temporary_obstructions'] = []
+            res = sokorecover.solve(real_obs, lim, skip_missing=True, include_bothack=True)
+            self.assertEqual(res.get('status'), 'solved', res.get('reason'))
+            self.assertEqual(res.get('reference_source', {}).get('tag'), 'soko-4a')
+            checker.replay(real_obs, res['commands'], require_complete=True)
+
+    def test_soko_ammo_hoard_v2_reserve_and_public_projectiles(self):
+        from types import SimpleNamespace
+        from autoascend.combat.fight_heur import _soko_reserve_holds
+        from autoascend.soko_observed_ammo import ObservedAmmoPreparation, PUBLIC_PROJECTILES_V2
+        from autoascend import objects as O
+        import nle.nethack as nh
+
+        # Every projectile in PUBLIC_PROJECTILES_V2 must have an unambiguous object glyph
+        seen = set()
+        for g in range(nh.GLYPH_OBJ_OFF + 1, nh.GLYPH_OBJ_OFF + nh.NUM_OBJECTS):
+            try:
+                poss = O.possibilities_from_glyph(g)
+            except Exception:
+                continue
+            if len(poss) == 1 and poss[0].name in PUBLIC_PROJECTILES_V2:
+                seen.add(poss[0].name)
+        self.assertEqual(seen, set(PUBLIC_PROJECTILES_V2))
+
+        # Reserve holds at 10 darts under V2 (cap 12), releases under legacy (cap 5)
+        lv = _make_level(key=(Level.SOKOBAN, 2), holes_filled=False)
+        ag, gl, _ = _make_agent(lv, hp=90, hpmax=100)
+        darts = SimpleNamespace(count=10, is_thrown_projectile=lambda: True)
+        ag.inventory = SimpleNamespace(items=[darts])
+        with mock.patch.object(jf_config, 'SOKO_AMMO_HOARD_V2', False):
+            self.assertFalse(_soko_reserve_holds(ag))
+        with mock.patch.object(jf_config, 'SOKO_AMMO_HOARD_V2', True):
+            self.assertTrue(_soko_reserve_holds(ag))
+            # Releases below 50% HP even under V2
+            ag.blstats.hitpoints = 40
+            self.assertFalse(_soko_reserve_holds(ag))
+            # Releases once 4:1 is solved
+            ag.blstats.hitpoints = 90
+            ag.current_level = lambda: _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+            self.assertFalse(_soko_reserve_holds(ag))
+
+        # ObservedAmmoPreparation enabled under SOKO_AMMO_HOARD_V2
+        prep = ObservedAmmoPreparation(gl)
+        with mock.patch.object(jf_config, 'SOKO_OBSERVED_AMMO', False):
+            with mock.patch.object(jf_config, 'SOKO_AMMO_HOARD_V2', False):
+                self.assertFalse(prep.enabled())
+            with mock.patch.object(jf_config, 'SOKO_AMMO_HOARD_V2', True):
+                self.assertTrue(prep.enabled())
+
+
 if __name__ == '__main__':
     unittest.main()

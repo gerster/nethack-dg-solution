@@ -11,11 +11,17 @@ from nle import nethack as nh
 
 
 PUBLIC_PROJECTILES = frozenset(('rock', 'knife', 'dart', 'shuriken'))
+# NetHack 3.6.7 src/objects.c:127-172,1118: all unambiguous-glyph thrown projectiles
+PUBLIC_PROJECTILES_V2 = PUBLIC_PROJECTILES | frozenset((
+    'dagger', 'orcish dagger', 'elven dagger', 'silver dagger', 'athame',
+    'stiletto', 'scalpel', 'javelin', 'spear', 'orcish spear', 'elven spear',
+    'dwarvish spear', 'silver spear',
+))
 
 
 class ObservedAmmoPreparation(ResourcePreparation):
     def enabled(self):
-        return jf_config.SOKO_OBSERVED_AMMO
+        return bool(jf_config.SOKO_OBSERVED_AMMO or jf_config.SOKO_AMMO_HOARD_V2)
 
     def burden_limit(self,j):
         return j.get('baseline_burden',0)
@@ -39,7 +45,8 @@ class ObservedAmmoPreparation(ResourcePreparation):
             return None
         if not self.enabled():return decline('feature_not_qualified')
         if self.job:return decline('preparation_already_owned')
-        if waited<60 or remaining_throws<1:return decline('persistent_blocker_and_remaining_throw_budget')
+        min_wait = 25 if jf_config.SOKO_AMMO_HOARD_V2 else 60
+        if waited<min_wait or remaining_throws<1:return decline('persistent_blocker_and_remaining_throw_budget')
         burden=int(a.blstats.carrying_capacity)
         if burden not in (0,1)or not safe(a,observed_supply=True,burden_limit=burden):return decline('calm_fed_public_state')
         key=a.current_level().key();binding=(key,tuple(stance),tuple(front))
@@ -51,12 +58,13 @@ class ObservedAmmoPreparation(ResourcePreparation):
         target=(front[0]+dy,front[1]+dx)
         if not(0<=front[0]<boxes.shape[0]and 0<=front[1]<boxes.shape[1]and boxes[tuple(front)]and 0<=target[0]<boxes.shape[0]and 0<=target[1]<boxes.shape[1]):return decline('bound_boulder_and_target')
         if a.monster_tracker.peaceful_monster_mask[target]or not(int(a.glyphs[target])in G.INVISIBLE_MON or nh.glyph_is_monster(int(a.glyphs[target]))):return decline('observed_nonpeaceful_blocker')
+        allowed_projectiles = PUBLIC_PROJECTILES_V2 if jf_config.SOKO_AMMO_HOARD_V2 else PUBLIC_PROJECTILES
         candidates=[]
         for y,x in zip(*walk.nonzero()):
             y,x=int(y),int(x);glyph=int(a.glyphs[y,x])
             if not nh.glyph_is_object(glyph):continue
             possible=O.possibilities_from_glyph(glyph)
-            if len(possible)!=1 or possible[0].name not in PUBLIC_PROJECTILES:continue
+            if len(possible)!=1 or possible[0].name not in allowed_projectiles:continue
             if headroom(a,burden)<int(possible[0].wt):continue
             route=path_to(walk,here,(y,x),walls|boxes)
             if route is not None and len(route)<=21:candidates.append((len(route),y,x,possible[0].name))

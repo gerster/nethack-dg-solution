@@ -228,7 +228,8 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
                                  expansions=jf_config.DET_SOKO_EXP_LONG if long_ else jf_config.DET_SOKO_EXP,
                                  memory_mb=1536 if long_ else 1024)
         try:
-            r = sokorecover.solve(obs, lim, skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2))
+            r = sokorecover.solve(obs, lim, skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
+                                  include_bothack=bool(jf_config.SOKO_BOTHACK_REFS))
         except (AgentPanic, AgentChangeStrategy, AgentFinished):
             # arena_adapter.AgentHang is an AgentPanic: preserve scheduler recovery,
             # not a solver "no plan" verdict (agent.py handle_exception).
@@ -245,7 +246,8 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
             raise _DetDone
         r = sokorecover.solve(obs, sokorecover.Limits(seconds=seconds, states=2_000_000, expansions=1_000_000,
                                                       memory_mb=1024),
-                              skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2))
+                              skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
+                              include_bothack=bool(jf_config.SOKO_BOTHACK_REFS))
         if r.get('status') == 'search_limit':
             # (2026-09-30) a timeout is 'unknown', not 'unsolvable' -- one longer try before the caller gives the board
             # up (dev33 s10300: a 20 s timeout on the top level dropped it)
@@ -266,7 +268,8 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
                 log(f'SOKO RECOVER search_limit at {seconds}s: retrying with {retry:.0f}s')
                 r = sokorecover.solve(obs, sokorecover.Limits(seconds=retry, states=6_000_000, expansions=3_000_000,
                                                               memory_mb=1536),
-                                      skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2))
+                                      skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
+                                      include_bothack=bool(jf_config.SOKO_BOTHACK_REFS))
     except _DetDone:
         pass
     except (AgentPanic, AgentChangeStrategy, AgentFinished):

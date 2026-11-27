@@ -853,7 +853,8 @@ def _soko_reserve_holds(agent):
     if bl.hitpoints < 0.5 * bl.max_hitpoints:
         return False
     n = sum(i.count for i in agent.inventory.items if i.is_thrown_projectile())
-    return n <= jf_config.SOKO_AMMO_RESERVE
+    reserve = max(jf_config.SOKO_AMMO_RESERVE, 12) if jf_config.SOKO_AMMO_HOARD_V2 else jf_config.SOKO_AMMO_RESERVE
+    return n <= reserve
 
 
 def preserve_critical_elbereth(agent, *, losing=False):
