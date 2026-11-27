@@ -505,13 +505,16 @@ class TestSokoSolveRecoveryV2(unittest.TestCase):
         )
         gl._soko_last_push_t = 5000  # >2000 turns since last push (all holes already filled!)
         orig = jf_config.SOKO_SOLVE_RECOVERY_V2
+        orig_wc = jf_config.SOKO_WAND_CONSERVE_V1
         try:
             jf_config.SOKO_SOLVE_RECOVERY_V2 = False
+            jf_config.SOKO_WAND_CONSERVE_V1 = False
             self.assertTrue(gl._soko_budget_expired(1000))
             jf_config.SOKO_SOLVE_RECOVERY_V2 = True
             self.assertFalse(gl._soko_budget_expired(1000))
         finally:
             jf_config.SOKO_SOLVE_RECOVERY_V2 = orig
+            jf_config.SOKO_WAND_CONSERVE_V1 = orig_wc
 
     def test_soko_junk_throw_item_filters_good_gear_and_picks_junk(self):
         from types import SimpleNamespace
