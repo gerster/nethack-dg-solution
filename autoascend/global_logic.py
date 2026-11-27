@@ -5519,6 +5519,7 @@ class GlobalLogic:
             self._soko_pit_walk = lv
             self._pw_start = self.agent.blstats.time
             self._pw_stuck = 0
+            self._pw_breaks = 0
             self.agent.log(f'SOKO PIT_WALK instead of dropping the entry level ({reason}): walking through the pits to <')
             raise AgentPanic('sokoban pit walk')
         row = self._soko_screen_row(y if y is not None else self.agent.blstats.y)
@@ -5595,6 +5596,10 @@ class GlobalLogic:
                 prev[n] = c
                 q.append(n)
         if goal is None:
+            if jf_config.SOKO_PIT_WALK_BREAK_V1:
+                res = self._soko_pit_walk_break_step(ups, walls, here)
+                if res is not None:
+                    return res
             agent.log(f'SOKO PIT_WALK no path to {sorted(ups)}')
             return None
         c = goal
@@ -5602,6 +5607,100 @@ class GlobalLogic:
             c = prev[c]
         agent.direction(agent.calc_direction(here[0], here[1], c[0], c[1]))
         self._pw_stuck = 0 if (int(agent.blstats.y), int(agent.blstats.x)) != here else self._pw_stuck + 1
+        return False
+
+    def _soko_pit_walk_break_step(self, ups, walls, here):
+        """SOKO_PIT_WALK_BREAK_V1: when 4:4 PIT_WALK has no boulder-free path to < (which would
+        otherwise drop all of Sokoban), run a 4-way 0-1 BFS allowing <=2 boulder breaks with an
+        uncursed pick-axe/mattock (dig.c:218, sokoban_guilt() -1 Luck)."""
+        from collections import deque
+        agent = self.agent
+        lv = agent.current_level()
+        bl = agent.blstats
+        pw_breaks = getattr(self, '_pw_breaks', 0)
+        if pw_breaks >= 2 or bl.hunger_state >= Hunger.WEAK:
+            return None
+        pick = self._bt_pick()
+        if pick is None:
+            return None
+        boulders = utils.isin(agent.glyphs, G.BOULDER)
+        passable_b = ~walls & (lv.walkable | utils.isin(lv.objects, G.TRAPS) |
+                               utils.isin(lv.objects, G.STAIR_UP) | boulders | (lv.objects == -1))
+        hh, ww = passable_b.shape
+        dist = {here: 0}
+        prev = {here: None}
+        q = deque([here])
+        goal = None
+        while q:
+            c = q.popleft()
+            if c in ups:
+                goal = c
+                break
+            d0 = dist[c]
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                ny, nx = c[0] + dy, c[1] + dx
+                if not (0 <= ny < hh and 0 <= nx < ww) or not passable_b[ny, nx]:
+                    continue
+                w = 1 if boulders[ny, nx] else 0
+                nd = d0 + w
+                if nd > 2 - pw_breaks:
+                    continue
+                n = (ny, nx)
+                if nd < dist.get(n, 10**9):
+                    dist[n] = nd
+                    prev[n] = c
+                    if w == 0:
+                        q.appendleft(n)
+                    else:
+                        q.append(n)
+        if goal is None or dist[goal] < 1:
+            return None
+        c = goal
+        while prev[c] != here:
+            c = prev[c]
+        ny, nx = c
+        if not boulders[ny, nx]:
+            if agent.monster_tracker.monster_mask[ny, nx]:
+                agent.search()
+                return False
+            agent.direction(agent.calc_direction(here[0], here[1], ny, nx))
+            self._pw_stuck = 0 if (int(agent.blstats.y), int(agent.blstats.x)) != here else self._pw_stuck + 1
+            return False
+        shield = agent.inventory.items.off_hand
+        if pick.object.name == 'dwarvish mattock' and shield is not None and shield.is_armor() and shield.equipped:
+            agent.inventory.takeoff(shield)
+            agent.inventory.items.update(force=True)
+        d = agent.calc_direction(here[0], here[1], ny, nx)
+        agent.log(f'SOKO PIT_WALK breaking blocking boulder at {(ny, nx)} with {pick.object.name} '
+                  f'(need {dist[goal]} break(s) to <)')
+        self._pw_breaks = pw_breaks + 1
+        agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1),
+                                        (bl.time // 600 + self._pw_breaks) * 600 + 2)
+        try:
+            with agent.atom_operation():
+                agent.step(A.Command.APPLY)
+                agent.type_text(agent.inventory.items.get_letter(pick))
+                for _ in range(4):
+                    m = agent.single_message or ''
+                    if 'In what direction do you want to dig' in m:
+                        agent.direction(d)
+                        break
+                    if 'You are now wielding' in m or '--More--' in m or agent._observation['misc'][2]:
+                        agent.type_text(' ')
+                    else:
+                        break
+        except (AgentPanic, AssertionError) as e:
+            agent.log(f'SOKO PIT_WALK dig failed: {e}')
+        if 'welded to your hand' in (agent.message or ''):
+            agent._pick_unusable = True
+        if agent.glyphs[ny, nx] not in G.BOULDER and lv.objects[ny, nx] in G.BOULDER:
+            lv.objects[ny, nx] = SS.S_room
+        agent.inventory.items.update(force=True)
+        try:
+            agent.wield_best_melee_weapon()
+        except (AgentPanic, AssertionError):
+            pass
+        self._pw_stuck = 0
         return False
 
     def _soko_bt_plan_path(self):

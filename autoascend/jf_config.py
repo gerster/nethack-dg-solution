@@ -1017,7 +1017,9 @@ PYROLISK_GAZE_COVER_V1 = True      # range-aware pyrolisk LOS Elbereth break + f
 SOKO_WAND_CONSERVE_V1 = True       # conserve ray wands off weak pre-Soko trash at >=70% HP, allow Sokoban digging-wand Elbereth (dig.c:222, engrave.c:749), fix solved-4:1 25k budget dead code (promoted after soko_wand_conserve_py24: entries +1, solved L1 +1, soko_budget 2->0, perm burns 0->12)
 PRE_SOKO_SURVIVAL_V1 = False       # rejected after soko_pre_surv_py24 (4/24 -> 3/24 prizes, 3/24 invariance: broad corpse-eat guard & 4000t stag7 perturbed winning seeds)
 SOKO_TOP_RESCUE_V1 = True          # 4:1 0-1 BFS hole-free breakthrough + doorway melee unstick after SOKO_ZOO_STALL_HANDOFF (promoted after soko_top_rescue_py24: 5/24 -> 6/24 prizes, +4.2 +- 4.2 pp, 23/24 identical, +[805] -[])
-ELBERETH_RETRY_UNIMPAIRED_V1 = False  # raise ELBERETH_RETRY_CAP 2->4 only on genuine unimpaired dust typos against Elbereth-respecting hostiles (engrave.c:1055-1057, monmove.c:175-181)
+ELBERETH_RETRY_UNIMPAIRED_V1 = False  # rejected after soko_elb_retry_py24 (7/24 -> 6/24 prizes, +[] -[919]; entries 14->15)
+SOKO_PIT_WALK_BREAK_V1 = False        # 4:4 PIT_WALK fallback: 0-1 BFS boulder break (<=2) with uncursed pick/mattock before dropping all of Sokoban (dig.c:218)
+PRE_SOKO_STAG_LUCK_V1 = False         # high-invariance pre-Soko guards: hunt_dwarf -1 Luck prayer hold (mon.c:2473) + 6500t XL7 / 11000t pre-XL7 stagnant grind exit
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

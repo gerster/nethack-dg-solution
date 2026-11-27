@@ -1517,5 +1517,82 @@ class TestElberethRetryUnimpairedV1(unittest.TestCase):
         self.assertEqual(run_tries([leo], flag=True, ret=False), 2)
 
 
+class TestSokoPitWalkBreakAndStagLuckV1(unittest.TestCase):
+    def test_pit_walk_break_breaks_blocking_boulder_on_4_4_and_sets_luck_hold(self):
+        from autoascend.item import Item
+        lv = _make_level(key=(Level.SOKOBAN, 4), holes_filled=False)
+        lv.walkable = np.zeros((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
+        lv.intact_doors = np.zeros((21, 79), dtype=bool)
+        # 1-wide pit corridor: (13, 39)=hero, (13, 38)=boulder, (13, 37)=pit, (13, 36)=upstairs
+        lv.walkable[13, 36:40] = True
+        lv.objects[13, 36] = next(iter(G.STAIR_UP))
+        lv.objects[13, 37] = next(iter(G.TRAPS))
+        lv.objects[13, 38] = SS.S_room
+        lv.objects[13, 39] = SS.S_room
+        ag, gl, _ = _make_agent(lv, y=13, x=39, hp=90, hpmax=93, time=15701)
+        ag.glyphs = lv.objects.copy()
+        ag.glyphs[13, 38] = next(iter(G.BOULDER))
+        ag.hands_welded = lambda: False
+        ag.single_message = 'In what direction do you want to dig?'
+        ag._observation = {'misc': [0, 0, 0]}
+        ag.message = 'The boulder breaks.'
+        pick = types.SimpleNamespace(
+            status=Item.UNCURSED,
+            object=types.SimpleNamespace(name='pick-axe'),
+            is_unambiguous=lambda: True,
+        )
+        class _Items(list):
+            off_hand = None
+            def get_letter(self, _it): return 'p'
+            def update(self, force=False): pass
+        ag.inventory = types.SimpleNamespace(items=_Items([pick]))
+        dug = []
+        ag.atom_operation = lambda: mock.MagicMock(__enter__=lambda s: None, __exit__=lambda s, *a: None)
+        ag.step = lambda cmd: dug.append(('step', cmd))
+        ag.type_text = lambda txt: dug.append(('text', txt))
+        ag.calc_direction = lambda y0, x0, y1, x1: 'w'
+        ag.direction = lambda d: dug.append(('dir', d))
+        ag.wield_best_melee_weapon = lambda: None
+        gl._pw_start = 15700
+        gl._pw_stuck = 0
+        gl._pw_breaks = 0
+
+        # OFF: returns None (would drop all of Sokoban)
+        with mock.patch.object(jf_config, 'SOKO_PIT_WALK_BREAK_V1', False):
+            self.assertIsNone(gl._soko_pit_walk_step())
+
+        # ON: breaks blocking boulder, increments _pw_breaks, sets _luck_penalty_until
+        with mock.patch.object(jf_config, 'SOKO_PIT_WALK_BREAK_V1', True):
+            r = gl._soko_pit_walk_step()
+            self.assertIs(r, False)
+            self.assertEqual(gl._pw_breaks, 1)
+            self.assertGreater(ag._luck_penalty_until, 15701)
+            self.assertIn(('dir', 'w'), dug)
+
+    def test_stag_luck_v1_thresholds_protect_normal_xl7_and_exit_trapped_grinds(self):
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=80, hpmax=80, time=10000)
+        ag.blstats.experience_level = 7
+        dive.fed_for_dive = lambda: True
+        dive.prayer_ready_for_dive = lambda: True
+        dive.hp_ready_for_dive = lambda: True
+        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', False), \
+             mock.patch.object(jf_config, 'PRE_SOKO_STAG_LUCK_V1', True), \
+             mock.patch.object(jf_config, 'GRIND_END_XL', 8):
+            # 6000t at XL7: still grinds (protects winning 6093t runs)
+            self.assertFalse(dive.first_level_done())
+            ag.blstats.time = 16000
+            self.assertFalse(dive.first_level_done())
+            # 6500t at XL7: exits stagnant grind
+            ag.blstats.time = 16500
+            self.assertTrue(dive.first_level_done())
+            # XL 5 at t=11000: exits trapped grind
+            ag.blstats.experience_level = 5
+            ag.blstats.time = 11000
+            dive._grind_exit_logged = False
+            self.assertTrue(dive.first_level_done())
+
+
 if __name__ == '__main__':
     unittest.main()
