@@ -5741,6 +5741,9 @@ class GlobalLogic:
                 c = prev[c]
         ny, nx = path[-1]
         if not boulders[ny, nx]:
+            if jf_config.SOKO_TOP_RESCUE_V1 and agent.monster_tracker.monster_mask[ny, nx]:
+                agent.search()
+                return False
             if jf_config.SOKO_TOP_RESCUE_V1 and lv.objects[ny, nx] in G.DOOR_CLOSED:
                 try:
                     agent.go_to(ny, nx)
