@@ -1375,5 +1375,67 @@ class TestSokoWandConserveV1(unittest.TestCase):
                 self.assertTrue(gl._soko_budget_expired(0))
 
 
+class TestPreSokoSurvivalV1(unittest.TestCase):
+    def test_dwarf_hunt_luck_guard_safe_corpse_eat_and_stagnant_xl7(self):
+        import nle.nethack as nh
+        from autoascend.glyph import Hunger, MON
+        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        ant = (1, 10, 11, by_name['soldier ant'], 961)
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=80, hpmax=80, time=10000, monsters=[ant], losing=False)
+        ag.blstats.hunger_state = Hunger.HUNGRY
+        ag.blstats.experience_level = 7
+        ag.nutrition = lambda: 120
+        dive.diving = False
+        dive.fed_for_dive = lambda: True
+        dive.prayer_ready_for_dive = lambda: True
+        dive.hp_ready_for_dive = lambda: True
+
+        # 1. _hunt_fit blocks peaceful dwarf hunt when Hungry or nutrition < 300
+        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', False):
+            self.assertTrue(dive._hunt_fit())
+        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', True):
+            self.assertFalse(dive._hunt_fit())
+            ag.blstats.hunger_state = Hunger.NOT_HUNGRY
+            self.assertFalse(dive._hunt_fit())  # nutrition 120 < 300
+            ag.nutrition = lambda: 400
+            self.assertTrue(dive._hunt_fit())
+
+        # 2. Stagnant XL 7 grind exits BE_ON_FIRST_LEVEL after 4000 turns
+        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', True), \
+             mock.patch.object(jf_config, 'GRIND_END_XL', 8):
+            ag.blstats.time = 10000
+            self.assertFalse(dive.first_level_done())
+            ag.blstats.time = 13999
+            self.assertFalse(dive.first_level_done())
+            ag.blstats.time = 14000
+            self.assertTrue(dive.first_level_done())
+
+        # 3. eat_corpses_from_ground defers when NOT_HUNGRY and hostile within dist 2
+        lv.corpses_to_eat = {(10, 10): {MON.id_from_name('rock piercer'): 9998}}
+        ag.blstats.hunger_state = Hunger.NOT_HUNGRY
+        ag._defer_soko_corpse = lambda: False
+        ag._eat_blocked_until = -1
+        ag.reserve_corpse = lambda _mid: False
+        ag._is_corpse_editable = lambda _mid, _age: True
+        ag.bfs = lambda: np.zeros((21, 79), dtype=int)
+        piercer_id = MON.id_from_name('rock piercer')
+        ag.inventory = types.SimpleNamespace(
+            items_below_me=[types.SimpleNamespace(is_corpse=lambda: True, monster_id=piercer_id, count=1)],
+            get_items_below_me=lambda: None,
+        )
+        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', True):
+            it = ag.eat_corpses_from_ground(only_below_me=True).strategy()
+            self.assertFalse(next(it))
+            # When actually Hungry, still allowed
+            ag.blstats.hunger_state = Hunger.HUNGRY
+            ag.get_visible_monsters = lambda: []
+            it2 = ag.eat_corpses_from_ground(only_below_me=True).strategy()
+            self.assertTrue(next(it2))
+
+
 if __name__ == '__main__':
     unittest.main()

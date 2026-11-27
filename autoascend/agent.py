@@ -5789,6 +5789,15 @@ class Agent:
         # max_dist / max_age (CLAIM_CORPSES): only fresh corpses a few steps away
         if self.blstats.time < getattr(self, '_eat_blocked_until', -1):
             yield False
+        if (jf_config.PRE_SOKO_SURVIVAL_V1 and only_ids is None and _target is None
+                and self.blstats.hunger_state <= Hunger.NOT_HUNGRY):
+            mons = self.get_visible_monsters()
+            if mons:
+                y0, x0 = int(self.blstats.y), int(self.blstats.x)
+                near2 = any(max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 2 for m in mons)
+                low_hp = self.blstats.hitpoints < 0.65 * max(1, self.blstats.max_hitpoints)
+                if near2 or low_hp:
+                    yield False
         yielded = False
         level = self.current_level()
         to_eat = []  # (y, x, monster_id)

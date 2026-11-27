@@ -4132,12 +4132,22 @@ class DiveLogic:
     def first_level_done(self):
         """The tour's Dlvl 1 grind ends at XL 8 (DT6A), or earlier for a tool run."""
         xl = self.agent.blstats.experience_level
+        target_xl = int(jf_config.GRIND_END_XL)
+        stagnant_xl7 = False
+        if jf_config.PRE_SOKO_SURVIVAL_V1 and xl == target_xl - 1 and target_xl >= 8:
+            t = int(self.agent.blstats.time)
+            since = getattr(self, '_grind_xl7_since', None)
+            if since is None:
+                self._grind_xl7_since = t
+            elif t - since >= 4000:
+                stagnant_xl7 = True
         # DIVE_FED / DIVE_PRAYER_GAP hold the grind (the milestone would otherwise move on to the Mines tour)
-        ready = (xl >= int(jf_config.GRIND_END_XL) or (TOOL_RUN_XL is not None and xl >= TOOL_RUN_XL)) and self.fed_for_dive() and \
+        ready = (xl >= target_xl or stagnant_xl7 or (TOOL_RUN_XL is not None and xl >= TOOL_RUN_XL)) and self.fed_for_dive() and \
             self.prayer_ready_for_dive() and self.hp_ready_for_dive()
         if ready and not getattr(self, '_grind_exit_logged', False):
             self._grind_exit_logged = True
-            self.agent.log(f'TOUR grind exit ready: XL {xl}, target {jf_config.GRIND_END_XL}; food/prayer/HP gates passed')
+            note = f' (stagnant {int(self.agent.blstats.time) - self._grind_xl7_since}t at XL {xl})' if stagnant_xl7 else ''
+            self.agent.log(f'TOUR grind exit ready: XL {xl}, target {jf_config.GRIND_END_XL}{note}; food/prayer/HP gates passed')
         return ready
 
     def hp_ready_for_dive(self):
@@ -4450,6 +4460,13 @@ class DiveLogic:
     def _hunt_fit(self):
         """The health gate for hunting and searching dwarves (the one place for phase exceptions, e.g. a rescue)."""
         bl = self.agent.blstats
+        if jf_config.PRE_SOKO_SURVIVAL_V1 and not self.diving:
+            # NetHack 3.6.7 mon.c:2473-2474: killing a peaceful monster has a 50% chance of
+            # change_luck(-1), which angers Tyr on #pray until the next moves % 600 == 0 timeout.
+            # Never hunt a peaceful dwarf when already Hungry or low on nutrition.
+            est = self.agent.nutrition() if hasattr(self.agent, 'nutrition') else None
+            if bl.hunger_state >= Hunger.HUNGRY or (est is not None and est < 300):
+                return False
         return bl.hitpoints >= 0.7 * bl.max_hitpoints and bl.hunger_state < Hunger.WEAK
 
     def _tool_blocked(self):
@@ -4876,6 +4893,11 @@ class DiveLogic:
         digger = self._is_digger(agent.current_level().key(), (y, x)) if DIGGER_FIRST else None
         agent.log(f'DIVE attacking a peaceful dwarf at {(y, x)} for its digging tool'
                   + (f' (digger={digger}, align~{self._align_est})' if (DIGGER_FIRST or ALIGN_BUDGET) else ''))
+        if jf_config.PRE_SOKO_SURVIVAL_V1:
+            # NetHack 3.6.7 mon.c:2473-2474: 50% chance of -1 Luck if slain while peaceful;
+            # hold prayers until the next timeout.c moves % 600 == 0 boundary.
+            t0 = int(agent.blstats.time)
+            agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1), (t0 // 600 + 1) * 600 + 2)
         self._hunting = True
         with agent.atom_operation():
             agent.step(A.Command.FIGHT)
