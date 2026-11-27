@@ -2615,6 +2615,36 @@ class Agent:
 
     _GAZE_PROTECT = ('amulet of reflection', 'shield of reflection', 'silver dragon scale mail',
                      'silver dragon scales', 'free action')
+    _REFLECTION_ITEMS = ('amulet of reflection', 'shield of reflection', 'silver dragon scale mail',
+                         'silver dragon scales')
+    _LR_USEFUL_WANDS = frozenset((
+        'death', 'sleep', 'cold', 'fire', 'lightning', 'magic missile', 'striking',
+        'teleportation', 'polymorph', 'slow monster', 'digging', 'cancellation', 'make invisible',
+    ))
+
+    def has_reflection(self):
+        """Publicly known equipped reflection gear."""
+        return any(i.equipped and i.objs and len(i.objs) == 1 and i.objs[0].name in self._REFLECTION_ITEMS
+                   for i in self.inventory.items)
+
+    def wand_ray_self_safe(self, wand, wname, dy, dx, monsters=None):
+        """True if zapping wand (name wname) along (dy, dx) won't dangerously bounce back onto us."""
+        if wname == 'striking':
+            return True
+        if wname == 'cold' and self.character.role == self.character.VALKYRIE:
+            return True
+        if self.has_reflection():
+            return True
+        if not callable(getattr(wand, 'is_ray_wand', None)) or not wand.is_ray_wand():
+            return True
+        try:
+            vis = self.get_visible_monsters() if monsters is None else monsters
+            self_p = sum(p for _, _, h, p in combat.fight_heur.simulate_wand_path(self, wand, vis, dy, dx)
+                         if h == 'self')
+        except Exception:  # noqa: BLE001
+            return False
+        limit = 0.01 if wname in ('death', 'sleep') else 0.05
+        return self_p < limit
 
     def _gaze_protected(self):
         """(ours) uhitm.c passive() AD_PLYS: meleeing a floating eye freezes us only if we can see it, it can see,
@@ -6477,9 +6507,62 @@ class Agent:
                         not any(self.global_logic.dive._ignores_elbereth(m[3]) for m in self.get_visible_monsters()
                                 if max(abs(m[1] - y), abs(m[2] - x)) <= 1):
                     watch = True   # suppresses the zap and read loops below; potions stay allowed
+                if jf_config.SOKO_COMBAT_WAND_V1 and not watch:
+                    from .combat.wand_safety import safe_striking_path, wand_affects_species
+                    try:
+                        import escalation
+                        lr_target = max(
+                            adjacent,
+                            key=lambda m: (
+                                bool(dive._melee_ignores_elbereth(m[3])),
+                                escalation.their_dpt(getattr(m[3], 'mname', ''), self.blstats.armor_class),
+                            ),
+                        )
+                    except Exception:  # noqa: BLE001
+                        lr_target = max(adjacent, key=lambda m: bool(dive._melee_ignores_elbereth(m[3])))
+                    _, my, mx, lr_mon, _ = lr_target
+                    dy_lr, dx_lr = int(my - y), int(mx - x)
+                    in_soko_lr = level.dungeon_number == Level.SOKOBAN
+                    safe_str_lr = (not in_soko_lr) or safe_striking_path(self, dy_lr, dx_lr)
+                    lr_pref = ('death', 'cold', 'fire', 'lightning', 'magic missile', 'striking', 'sleep')
+                    vis_lr = self.get_visible_monsters()
+                    known_cands = []
+                    for item in items:
+                        if (item.category != nh.WAND_CLASS or self.inventory.is_known_empty(item)
+                                or item.comment == 'EMPT'
+                                or (callable(getattr(item, 'has_known_empty_charges', None))
+                                    and item.has_known_empty_charges())):
+                            continue
+                        if item.is_unambiguous():
+                            wname = item.object.name
+                            if wname not in lr_pref:
+                                continue
+                            if not wand_affects_species(wname, lr_mon):
+                                continue
+                            if wname == 'striking' and not safe_str_lr:
+                                continue
+                            if not self.wand_ray_self_safe(item, wname, dy_lr, dx_lr, vis_lr):
+                                continue
+                            known_cands.append((lr_pref.index(wname), item))
+                        elif item.objs and {o.name for o in item.objs} <= {'death', 'sleep'}:
+                            if not (wand_affects_species('death', lr_mon) or wand_affects_species('sleep', lr_mon)):
+                                continue
+                            if not self.wand_ray_self_safe(item, 'death', dy_lr, dx_lr, vis_lr):
+                                continue
+                            known_cands.append((lr_pref.index('sleep'), item))
+                    if known_cands:
+                        known_cands.sort(key=lambda pair: pair[0])
+                        chosen = known_cands[0][1]
+                        yield True
+                        self.log(f'LAST RESORT: zapping known {chosen.text!r} at {getattr(lr_mon, "mname", "?")}')
+                        self.zap(chosen, self.calc_direction(y, x, my, mx))
+                        return
                 for item in items:
                     if item.category == nh.WAND_CLASS and not item.is_unambiguous() and not watch and \
                             not self.inventory.is_known_empty(item) and item.comment != 'EMPT':
+                        if (jf_config.SOKO_COMBAT_WAND_V1 and item.objs
+                                and not any(o.name in self._LR_USEFUL_WANDS for o in item.objs)):
+                            continue
                         # LR_WAND_ONCE: an attack wand names itself when zapped at a monster (zap.c learn_it),
                         # so one still unknown after a zap does nothing useful here -- a castle guard game zapped
                         # the same uranium wand 7 times at 2-3 HP and never reached its potions

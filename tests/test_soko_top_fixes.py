@@ -971,6 +971,10 @@ class TestL1CombatWandFixV1(unittest.TestCase):
         lv.shop = np.zeros((21, 79), dtype=bool)
         lv.shop_interior = np.zeros((21, 79), dtype=bool)
         lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
+        lv.items = np.empty((21, 79), dtype=object)
         for _y in range(21):
             for _x in range(79):
                 lv.items[_y, _x] = []
@@ -995,7 +999,8 @@ class TestL1CombatWandFixV1(unittest.TestCase):
         dive._ignores_elbereth = lambda _m: False
         dive.in_valley = lambda: False
         with mock.patch.dict(os.environ, {'JF_WAND_SMART': '1', 'JF_WAND_BOUNCE': '0', 'JF_WAND_NOSLEEP': '0'}):
-            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False):
+            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
+                 mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', False):
                 self.assertTrue(next(dive.wand_danger().strategy()))
             with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
                 self.assertFalse(next(dive.wand_danger().strategy()))
@@ -1144,6 +1149,10 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
         lv.shop = np.zeros((21, 79), dtype=bool)
         lv.shop_interior = np.zeros((21, 79), dtype=bool)
         lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
+        lv.items = np.empty((21, 79), dtype=object)
         for _y in range(21):
             for _x in range(79):
                 lv.items[_y, _x] = []
@@ -1225,6 +1234,10 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
         lv.objects[15, 49:54] = SS.S_corr
         lv.shop = np.zeros((21, 79), dtype=bool)
         lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
         lv.items = np.empty((21, 79), dtype=object)
         for _y in range(21):
             for _x in range(79):
@@ -1865,6 +1878,126 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
             ag._non_melee_direction_active = True
             self.assertIsNone(ag._floating_eye_melee_reason(A.CompassDirection.E))
             ag._non_melee_direction_active = False
+
+    def test_soko_combat_wand_v1_combat_items_death_cold_and_species_filter(self):
+        import nle.nethack as nh
+        from autoascend.character import Character
+        lv = _make_level(key=(Level.SOKOBAN, 1))
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
+        rock_troll = (1, 10, 11, _mon('rock troll', mmove=12), 801)
+        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=30, hpmax=100, time=25940, monsters=[rock_troll], diving=False)
+        ag.character.role = Character.VALKYRIE
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=int)
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.losing_fight = lambda: True
+        ag._instant_escape_ok = lambda: False
+        death_w = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of death',
+            objs=[types.SimpleNamespace(name='death')],
+            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='death'),
+            is_ray_wand=lambda: True, has_known_empty_charges=lambda: False,
+            comment='', equipped=False,
+        )
+        striking_w = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of striking',
+            objs=[types.SimpleNamespace(name='striking')],
+            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='striking'),
+            is_ray_wand=lambda: False, has_known_empty_charges=lambda: False,
+            comment='', equipped=False,
+        )
+        ag.inventory = types.SimpleNamespace(
+            items=[striking_w, death_w],
+            engraving_below_me='',
+            is_known_empty=lambda _w: False,
+        )
+        ag.wand_ray_self_safe = lambda w, wn, dy, dx, vis=None: True
+        ag.calc_direction = lambda y0, x0, y1, x1: (y1 - y0, x1 - x0)
+        zapped = []
+        ag.zap = lambda w, d: zapped.append((w.text, d))
+        gl._ray_safe = lambda dy, dx: False  # short Sokoban room: legacy _ray_safe rejects!
+
+        # ON: picks wand of death over striking even when 7-tile _ray_safe is False
+        with mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', True), \
+             mock.patch.object(jf_config, 'ITEM_USE', True), \
+             mock.patch.object(jf_config, 'ITEM_USE_V3', False), \
+             mock.patch.object(jf_config, 'ITEM_USE_ESCAPE', False), \
+             mock.patch.object(jf_config, 'ITEM_USE_CRITICAL_ELBERETH', False):
+            it = gl.combat_items().strategy()
+            self.assertTrue(next(it))
+            try:
+                next(it)
+            except StopIteration:
+                pass
+            self.assertEqual(zapped, [('a wand of death', (0, 1))])
+
+        # Against a clay golem (nonliving -> death ineffective): must NOT zap wand of death
+        zapped.clear()
+        gl._iu_turn = -1
+        golem = (1, 10, 11, _mon('clay golem', mmove=7), 802)
+        ag.get_visible_monsters = lambda: [golem]
+        ag.inventory.items = [death_w]
+        with mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', True), \
+             mock.patch.object(jf_config, 'ITEM_USE', True), \
+             mock.patch.object(jf_config, 'ITEM_USE_V3', False), \
+             mock.patch.object(jf_config, 'ITEM_USE_ESCAPE', False), \
+             mock.patch.object(jf_config, 'ITEM_USE_CRITICAL_ELBERETH', False):
+            it = gl.combat_items().strategy()
+            self.assertFalse(next(it))
+
+    def test_soko_combat_wand_v1_skips_sessile_mold_ray_and_prefers_cold_in_lr(self):
+        import nle.nethack as nh
+        from autoascend.combat import fight_heur
+        lv = _make_level(key=(Level.SOKOBAN, 2))
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        mold = (2, 10, 12, MON.permonst(MON.from_name('green mold')), 803)
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=43, hpmax=74, time=23705, monsters=[mold], diving=False)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=int)
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.losing_fight = lambda: False
+        cold_w = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of cold',
+            objs=[types.SimpleNamespace(name='cold')],
+            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='cold'),
+            is_ray_wand=lambda: True, is_offensive_usable_wand=lambda: True,
+            has_known_empty_charges=lambda: False, comment='', equipped=False,
+        )
+        ag.inventory = types.SimpleNamespace(
+            items=[cold_w],
+            engraving_below_me='',
+            is_known_empty=lambda _w: False,
+        )
+        with mock.patch.object(fight_heur, 'missiles_risk_the_watch', return_value=False), \
+             mock.patch.object(fight_heur, 'simulate_wand_path', return_value=[(10, 12, mold, 1.0)]):
+            with mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', True):
+                self.assertEqual(fight_heur.get_potential_wand_usages(ag, [mold], 0, 1), [])
+            with mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', False), \
+                 mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', False):
+                self.assertTrue(len(fight_heur.get_potential_wand_usages(ag, [mold], 0, 1)) > 0)
+        # Also: wand of death must NOT be wasted on large dog, killer bee, or floating eye at >=50% HP
+        death_w = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of death',
+            objs=[types.SimpleNamespace(name='death')],
+            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='death'),
+            is_ray_wand=lambda: True, is_offensive_usable_wand=lambda: True,
+            has_known_empty_charges=lambda: False, comment='', equipped=False,
+        )
+        ag.inventory.items = [death_w]
+        ag.blstats.hitpoints = 74
+        dog = (2, 10, 12, MON.permonst(MON.from_name('large dog')), 804)
+        eye = (2, 10, 12, MON.permonst(MON.from_name('floating eye')), 805)
+        bee = (2, 10, 12, MON.permonst(MON.from_name('killer bee')), 806)
+        for trash in (dog, eye, bee):
+            with mock.patch.object(fight_heur, 'missiles_risk_the_watch', return_value=False), \
+                 mock.patch.object(fight_heur, 'simulate_wand_path', return_value=[(10, 12, trash, 1.0)]), \
+                 mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True), \
+                 mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', True):
+                self.assertEqual(fight_heur.get_potential_wand_usages(ag, [trash], 0, 1), [])
 
 
 if __name__ == '__main__':

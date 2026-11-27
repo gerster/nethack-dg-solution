@@ -2347,7 +2347,9 @@ class DiveLogic:
 
             def _self_hits(w):
                 wi = wands[w]
-                if not wi.is_ray_wand() or (w == 'cold' and agent.character.role == Character.VALKYRIE):
+                if (not wi.is_ray_wand()
+                        or (w == 'cold' and agent.character.role == Character.VALKYRIE)
+                        or (jf_config.SOKO_COMBAT_WAND_V1 and callable(getattr(agent, 'has_reflection', None)) and agent.has_reflection())):
                     return 0.0
                 try:
                     return sum(p for _, _, h, p in simulate_wand_path(agent, wi, vis, ddy, ddx) if h == 'self')
@@ -2376,10 +2378,10 @@ class DiveLogic:
             # On solved 4:1 zoo (zero holes left), allow teleportation wand against lethal crowds/hitters.
             if (total > 0 and bl.hitpoints / total < 2.5) or len(adj) >= 2:
                 order = ['teleportation'] + order
-        if jf_config.L1_COMBAT_WAND_FIX_V1:
+        if jf_config.L1_COMBAT_WAND_FIX_V1 or jf_config.SOKO_COMBAT_WAND_V1:
             from .combat.wand_safety import wand_affects_species
             order = [w for w in order if wand_affects_species(w, target[3])]
-            if not order:
+            if not order and not jf_config.SOKO_COMBAT_WAND_V1:
                 yield False
         if os.environ.get("JF_WAND_SMART") == "1" and level.dungeon_number == Level.SOKOBAN:
             # (ours) zap.c bhit(): an IMMEDIATE bolt doesn't stop at the monster (range -= 3) and bhitpile() applies

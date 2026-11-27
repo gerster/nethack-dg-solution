@@ -405,6 +405,15 @@ def simulate_wand_path(agent, wand, monsters, dy, dx):
 _WAND_CONSERVE_RAYS = frozenset({
     'fire', 'lightning', 'cold', 'magic missile', 'sleep', 'death',
 })
+_WAND_TRASH_MLEVEL6 = frozenset({
+    'large dog', 'large cat', 'warhorse', 'horse', 'pony', 'floating eye',
+})
+_DEATH_WAND_THREATS = frozenset({
+    'minotaur', 'elf-lord', 'rock troll', 'troll', 'ice troll', 'mumak', 'leocrotta',
+    'owlbear', 'mind flayer', 'master mind flayer', 'ettin', 'titan', 'captain',
+    'lieutenant', 'sergeant', 'hill giant', 'stone giant', 'ogre lord', 'winged gargoyle',
+    'pyrolisk', 'cockatrice', 'chickatrice',
+})
 _WAND_WORTHY_THREATS = frozenset({
     'pyrolisk', 'fire elemental', 'air elemental', 'water elemental', 'floating eye',
     'cockatrice', 'chickatrice', 'mountain nymph', 'wood nymph', 'water nymph',
@@ -431,6 +440,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
         targeted_monsters = set()
         unsafe_spore_blast = False
         has_worthy_target = False
+        has_death_worthy_target = False
         # Striking is immediate, not a bouncing ray. Previously absent from
         # ordinary combat and blanket-banned by the Sokoban emergency path.
         from ..level import Level
@@ -473,6 +483,9 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
                 if (is_dangerous_monster(monster) or getattr(mon, 'mlevel', 0) >= 6
                         or mon.mname in _WAND_WORTHY_THREATS):
                     has_worthy_target = True
+                if jf_config.SOKO_COMBAT_WAND_V1 and (
+                        getattr(mon, 'mlevel', 0) >= 8 or mon.mname in _DEATH_WAND_THREATS):
+                    has_death_worthy_target = True
                 if mon.mname in WEAK_MONSTERS:
                     priority += min(p, 1) * 1
                 elif is_dangerous_monster(monster):
@@ -481,6 +494,14 @@ def get_potential_wand_usages(agent, monsters, dy, dx):
                     priority += min(p, 1) * 10
                 targeted_monsters.add((y, x, monster))
         if conserve_rays and wand_name in _WAND_CONSERVE_RAYS and not has_worthy_target:
+            continue
+        if (jf_config.SOKO_COMBAT_WAND_V1 and wand_name == 'death'
+                and player_hp_ratio >= 0.50 and not agent.losing_fight()
+                and not has_death_worthy_target):
+            continue
+        if (jf_config.SOKO_COMBAT_WAND_V1 and wand_name in _WAND_CONSERVE_RAYS
+                and targeted_monsters and not agent.losing_fight()
+                and all(getattr(m[3], 'mmove', 12) == 0 for _, _, m in targeted_monsters)):
             continue
         if targeted_monsters and not unsafe_spore_blast:
             # priority = priority * (1 - player_hp_ratio) - 10

@@ -1416,9 +1416,16 @@ class GlobalLogic:
             agent.inventory.quaff(pot)
             return
         # 2) attack wand at the most dangerous adjacent monster
+        on_elb = (agent.inventory.engraving_below_me or '').lower() == 'elbereth'
         try:
             import escalation
-            threat = max(adj, key=lambda m: escalation.their_dpt(m[3].mname, bl.armor_class))
+            if jf_config.SOKO_COMBAT_WAND_V1 and on_elb:
+                threat = max(adj, key=lambda m: (
+                    bool(self.dive._melee_ignores_elbereth(m[3])),
+                    escalation.their_dpt(m[3].mname, bl.armor_class),
+                ))
+            else:
+                threat = max(adj, key=lambda m: escalation.their_dpt(m[3].mname, bl.armor_class))
             tdpt = escalation.their_dpt(threat[3].mname, bl.armor_class)
         except Exception:  # noqa: BLE001
             threat, tdpt = adj[0], 0
@@ -1443,21 +1450,53 @@ class GlobalLogic:
                 agent.inventory.quaff(agent.inventory.move_to_inventory(sp[0]))
                 return
         dy, dx = threat[1] - bl.y, threat[2] - bl.x
-        wands = self._known(nh.WAND_CLASS, ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile'), wand=True,
-                            top=True)
-        pref = ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile') if not jf_config.ITEM_USE_WAND_V1 else \
-            ('striking', 'sleep', 'cold', 'fire', 'lightning', 'magic missile')
-        # a Valkyrie is cold resistant: a bouncing cold ray can't hurt her (role.c: Valkyries start with cold res)
-        cold_ok = jf_config.WAND_HP_TRIGGER and agent.character.role == agent.character.VALKYRIE
-        wands = [w for w in sorted(wands, key=lambda w: pref.index(w.object.name))
-                 if w.object.name == 'striking' or (w.object.name == 'cold' and cold_ok) or self._ray_safe(dy, dx)]
-        if jf_config.L1_COMBAT_WAND_FIX_V1 and wands:
+        if jf_config.SOKO_COMBAT_WAND_V1:
             from .combat.wand_safety import safe_striking_path, wand_affects_species
             in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
             safe_str = (not in_soko) or safe_striking_path(agent, dy, dx)
-            wands = [w for w in wands
-                     if wand_affects_species(w.object.name, threat[3])
-                     and (w.object.name != 'striking' or safe_str)]
+            pref = ('death', 'cold', 'fire', 'lightning', 'magic missile', 'sleep', 'striking')
+            vis = agent.get_visible_monsters()
+            cands = []
+            for w in agent.inventory.items:
+                if (w.category != nh.WAND_CLASS or agent.inventory.is_known_empty(w)
+                        or w.comment == 'EMPT'
+                        or (callable(getattr(w, 'has_known_empty_charges', None)) and w.has_known_empty_charges())):
+                    continue
+                if w.is_unambiguous():
+                    wn = w.object.name
+                    if wn not in pref:
+                        continue
+                    if not wand_affects_species(wn, threat[3]):
+                        continue
+                    if wn == 'striking' and not safe_str:
+                        continue
+                    if not (self._ray_safe(dy, dx) or agent.wand_ray_self_safe(w, wn, dy, dx, vis)):
+                        continue
+                    cands.append((pref.index(wn), w))
+                elif w.objs and {o.name for o in w.objs} <= {'death', 'sleep'}:
+                    if not (wand_affects_species('death', threat[3]) or wand_affects_species('sleep', threat[3])):
+                        continue
+                    if not (self._ray_safe(dy, dx) or agent.wand_ray_self_safe(w, 'death', dy, dx, vis)):
+                        continue
+                    cands.append((pref.index('sleep'), w))
+            cands.sort(key=lambda pair: pair[0])
+            wands = [w for _, w in cands]
+        else:
+            wands = self._known(nh.WAND_CLASS, ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile'), wand=True,
+                                top=True)
+            pref = ('sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile') if not jf_config.ITEM_USE_WAND_V1 else \
+                ('striking', 'sleep', 'cold', 'fire', 'lightning', 'magic missile')
+            # a Valkyrie is cold resistant: a bouncing cold ray can't hurt her (role.c: Valkyries start with cold res)
+            cold_ok = jf_config.WAND_HP_TRIGGER and agent.character.role == agent.character.VALKYRIE
+            wands = [w for w in sorted(wands, key=lambda w: pref.index(w.object.name))
+                     if w.object.name == 'striking' or (w.object.name == 'cold' and cold_ok) or self._ray_safe(dy, dx)]
+            if jf_config.L1_COMBAT_WAND_FIX_V1 and wands:
+                from .combat.wand_safety import safe_striking_path, wand_affects_species
+                in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
+                safe_str = (not in_soko) or safe_striking_path(agent, dy, dx)
+                wands = [w for w in wands
+                         if wand_affects_species(w.object.name, threat[3])
+                         and (w.object.name != 'striking' or safe_str)]
         if not wands or agent.current_level().shop[bl.y, bl.x]:
             yield False
         # Healing/escape/speed above retain priority. Only defer an offensive
