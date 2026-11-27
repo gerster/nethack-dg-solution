@@ -1970,14 +1970,22 @@ class Agent:
         if not self.global_logic.dive.diving:
             by_xl = self._tour_gaps_by_xl()
             if by_xl is not None:
-                return by_xl[1]
-            if jf_config.TOUR_WEAK_PRAYER_GAP:
-                return jf_config.TOUR_WEAK_PRAYER_GAP
+                gap = by_xl[1]
+            elif jf_config.TOUR_WEAK_PRAYER_GAP:
+                gap = jf_config.TOUR_WEAK_PRAYER_GAP
+            else:
+                gap = jf_config.WEAK_PRAYER_GAP
         elif self._dive_tool_hunger_gap():
-            return self._dive_tool_hunger_gap()
+            gap = self._dive_tool_hunger_gap()
         elif jf_config.DIVE_WEAK_PRAYER_GAP and self.blstats.depth >= jf_config.DIVE_GAP_MIN_DEPTH:
-            return jf_config.DIVE_WEAK_PRAYER_GAP
-        return jf_config.WEAK_PRAYER_GAP
+            gap = jf_config.DIVE_WEAK_PRAYER_GAP
+        else:
+            gap = jf_config.WEAK_PRAYER_GAP
+        if jf_config.HUNGER_PRAYER_FLOOR_V2:
+            # NetHack 3.6.7 pray.c:1220,1819-1821: u.ublesscnt = rnz(350); major trouble needs <= 200.
+            # Avoid repeated 900-1000 gap rnz(350) failures; STARVE_DEADLINE still guards true starvation.
+            return max(gap, 1250)
+        return gap
 
     def _dive_tool_hunger_gap(self):
         """DIVE_TOOL_HUNGER_GAP: the Weak and Fainting prayer gap while digging down (a digging tool carried).
@@ -2004,14 +2012,22 @@ class Agent:
         if not self.global_logic.dive.diving:
             by_xl = self._tour_gaps_by_xl()
             if by_xl is not None:
-                return by_xl[2]
-            if jf_config.TOUR_FAINT_PRAYER_GAP:
-                return jf_config.TOUR_FAINT_PRAYER_GAP
+                gap = by_xl[2]
+            elif jf_config.TOUR_FAINT_PRAYER_GAP:
+                gap = jf_config.TOUR_FAINT_PRAYER_GAP
+            else:
+                gap = jf_config.FAINT_PRAYER_GAP
         elif self._dive_tool_hunger_gap():
-            return self._dive_tool_hunger_gap()
+            gap = self._dive_tool_hunger_gap()
         elif jf_config.DIVE_FAINT_PRAYER_GAP and self.blstats.depth >= jf_config.DIVE_GAP_MIN_DEPTH:
-            return jf_config.DIVE_FAINT_PRAYER_GAP
-        return jf_config.FAINT_PRAYER_GAP
+            gap = jf_config.DIVE_FAINT_PRAYER_GAP
+        else:
+            gap = jf_config.FAINT_PRAYER_GAP
+        if jf_config.HUNGER_PRAYER_FLOOR_V2:
+            # NetHack 3.6.7 pray.c:1220,1819-1821 & eat.c:2989,3004: dwarf Con 16-18 gives
+            # 260-280 turns of fainting runway; wait past the 900-1050 rnz(350) failure cliff.
+            return max(gap, 1150)
+        return gap
     PRAYER_FAILURE_WAIT = 2000
     PRAYER_SUCCESS_MESSAGES = ('is well-pleased', 'is pleased.', 'is satisfied', 'hopeful feeling',
                                'You feel much better', 'stomach feels content')
@@ -2327,7 +2343,69 @@ class Agent:
         return any(item.category == nh.FOOD_CLASS and not item.is_glob() and item.objs[0].name != 'sprig of wolfsbane' and
                    not item.is_corpse() for item in flatten_items(self.inventory.items))
 
+    def _step_off_cross_altar_before_pray(self):
+        """Step off a non-coaligned (or unknown-alignment) altar before praying.
+
+        NetHack 3.6.7 src/pray.c:1799 sets p_aligntyp = a_align(u.ux, u.uy) on an altar:
+        - Neutral altar for a lawful hero (pray.c:938-940): prints well-pleased and
+          returns without fixing hunger/HP, while consuming the prayer cooldown.
+        - Opposite-alignment altar (pray.c:1812-1824): flips alignment negative and
+          forces prayer failure + divine anger.
+        """
+        if not jf_config.PRAY_OFF_CROSS_ALTAR:
+            return False
+        bl = self.blstats
+        y0, x0 = int(bl.y), int(bl.x)
+        level = self.current_level()
+        on_altar = (y0, x0) in level.altars or level.objects[y0, x0] in G.ALTAR
+        if not on_altar:
+            return False
+        altar_align = level.altars.get((y0, x0), Character.UNKNOWN)
+        if altar_align == self.character.alignment and altar_align != Character.UNKNOWN:
+            return False  # co-aligned altar gives a prayer bonus (pray.c:979)
+        if self.character.prop.hallu or (int(getattr(bl, 'prop_mask', 0)) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN)):
+            return False
+        H, W = level.walkable.shape
+        mt = self.monster_tracker
+        mons = list(self.get_visible_monsters())
+        cands = []
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                ny, nx = y0 + dy, x0 + dx
+                if not (0 <= ny < H and 0 <= nx < W):
+                    continue
+                if not level.walkable[ny, nx]:
+                    continue
+                if (ny, nx) in level.altars or level.objects[ny, nx] in G.ALTAR:
+                    continue
+                if level.objects[ny, nx] in G.TRAPS:
+                    continue
+                if mt.monster_mask[ny, nx] or int(self.glyphs[ny, nx]) in G.INVISIBLE_MON or int(self.glyphs[ny, nx]) in G.BOULDER:
+                    continue
+                if dy and dx and (level.objects[y0, x0] in G.DOORS or level.objects[ny, nx] in G.DOORS):
+                    continue
+                if dy and dx and level.dungeon_number == Level.SOKOBAN:
+                    if (not level.walkable[y0 + dy, x0] or int(self.glyphs[y0 + dy, x0]) in G.BOULDER) and \
+                            (not level.walkable[y0, x0 + dx] or int(self.glyphs[y0, x0 + dx]) in G.BOULDER):
+                        continue
+                adj_hostiles = sum(1 for _, my, mx, _, _ in mons if max(abs(int(my) - ny), abs(int(mx) - nx)) <= 1)
+                is_diag = int(bool(dy and dx))
+                cands.append((adj_hostiles, is_diag, ny, nx))
+        if not cands:
+            return False
+        _, _, ny, nx = min(cands)
+        self.log(f'PRAY stepping off non-coaligned altar {(y0, x0)} (align={altar_align}) -> {(ny, nx)}')
+        try:
+            self.move(ny, nx)
+            return (int(self.blstats.y), int(self.blstats.x)) != (y0, x0)
+        except (AgentPanic, AssertionError) as e:
+            self.log(f'PRAY step off altar aborted: {e}')
+            return False
+
     def pray(self):
+        self._step_off_cross_altar_before_pray()
         self._last_prayer_left_hungry_turn = None  # interrupted/unclear prayers never inherit eligibility
         hunger0 = self.blstats.hunger_state
         gap = None if self.last_prayer_turn is None else self.blstats.time - self.last_prayer_turn
@@ -2366,9 +2444,18 @@ class Agent:
             self._escape_threats = threats0
             self.log(f'ESCAPE window after low-HP prayer: avoid {sorted(threats0)} until t{self._escape_until}')
         messages = ' '.join(self._message_history[history_len:] + [self.message])
+        wrong_deity = (
+            jf_config.PRAY_OFF_CROSS_ALTAR
+            and self.character.role == Character.VALKYRIE
+            and self.character.alignment == Character.LAWFUL
+            and ('You begin praying to Odin' in messages or 'You begin praying to Loki' in messages)
+        )
         if any(msg in messages for msg in self.PRAYER_FAILURE_MESSAGES):
             self.prayer_failed = True
             outcome = 'FAILED'
+        elif wrong_deity:
+            # pray.c:938-940: neutral/opposite altar deity does not fix hunger/HP
+            outcome = 'wrong_deity'
         elif any(msg in messages for msg in self.PRAYER_SUCCESS_MESSAGES):
             self.prayer_failed = False  # pleased() only runs with the god appeased and Luck >= 0
             outcome = 'ok'
@@ -4284,6 +4371,8 @@ class Agent:
         # the tour's grind (spawn-limited: its turns cost little) only lets go of the long stalls: the dance trigger
         # there fired on molds and floating eyes within ~40 turns and just reshuffled games (6 of 15 public games)
         diving = self.global_logic.dive.diving
+        from .global_logic import Milestone
+        travel_stall = diving or (jf_config.SOKO_FIND_STALL_FIX and self.global_logic.milestone == Milestone.FIND_SOKOBAN)
         solved_top = jf_config.SOKO_ZOO_STALL_HANDOFF and self._soko_top_solved()
         if solved_top:
             # NetHack 3.6.7 hack.c:2562-2580, monmove.c:209: stealthy heroes can see
@@ -4295,9 +4384,9 @@ class Agent:
             dance = dance or short_dance
             stall_limit = 40
         else:
-            if not diving:
+            if not travel_stall:
                 dance = False
-            stall_limit = self._fight_stall_turns() if diving else jf_config.FIGHT_STALL_TOUR_TURNS
+            stall_limit = self._fight_stall_turns() if travel_stall else jf_config.FIGHT_STALL_TOUR_TURNS
         if not dance and bl.time - st[0] < stall_limit:
             return
         until = bl.time + jf_config.FIGHT_IGNORE_TURNS

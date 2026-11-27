@@ -639,5 +639,104 @@ class TestStep2BothackRefsAndAmmoHoardV2(unittest.TestCase):
                 self.assertTrue(prep.enabled())
 
 
+class TestStep3PreSokoFixes(unittest.TestCase):
+    def test_step3_flags_default_off(self):
+        self.assertFalse(jf_config.PRAY_OFF_CROSS_ALTAR)
+        self.assertFalse(jf_config.SOKO_FIND_STALL_FIX)
+        self.assertFalse(jf_config.HUNGER_PRAYER_FLOOR_V2)
+
+    def test_pray_steps_off_neutral_chaotic_and_unknown_altars_only(self):
+        from autoascend.character import Character
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        altar_g = next(iter(G.ALTAR))
+        lv.objects[10, 10] = altar_g
+        lv.altars = {(10, 10): Character.NEUTRAL}
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=60, hpmax=60)
+        ag.character.alignment = Character.LAWFUL
+        ag.blstats.prop_mask = 0
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=int)
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        moved_to = []
+        def _mv(ny, nx):
+            moved_to.append((ny, nx))
+            ag.blstats.y, ag.blstats.x = ny, nx
+        ag.move = _mv
+
+        # OFF: does not step off neutral altar
+        with mock.patch.object(jf_config, 'PRAY_OFF_CROSS_ALTAR', False):
+            self.assertFalse(ag._step_off_cross_altar_before_pray())
+            self.assertEqual(moved_to, [])
+
+        # ON + neutral altar: steps off onto cardinal non-altar square
+        with mock.patch.object(jf_config, 'PRAY_OFF_CROSS_ALTAR', True):
+            self.assertTrue(ag._step_off_cross_altar_before_pray())
+            self.assertEqual(len(moved_to), 1)
+            self.assertNotEqual(moved_to[0], (10, 10))
+            self.assertEqual(abs(moved_to[0][0] - 10) + abs(moved_to[0][1] - 10), 1)
+
+        # ON + confirmed co-aligned (LAWFUL) altar: stays on altar for bonus
+        moved_to.clear()
+        ag.blstats.y, ag.blstats.x = 10, 10
+        lv.altars = {(10, 10): Character.LAWFUL}
+        with mock.patch.object(jf_config, 'PRAY_OFF_CROSS_ALTAR', True):
+            self.assertFalse(ag._step_off_cross_altar_before_pray())
+            self.assertEqual(moved_to, [])
+
+        # ON + unknown alignment altar: steps off safely
+        lv.altars = {(10, 10): Character.UNKNOWN}
+        with mock.patch.object(jf_config, 'PRAY_OFF_CROSS_ALTAR', True):
+            self.assertTrue(ag._step_off_cross_altar_before_pray())
+            self.assertEqual(len(moved_to), 1)
+
+    def test_soko_find_stall_fix_breaks_dance_in_find_sokoban_only(self):
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 5))
+        lep = (3, 10, 15, _mon('leprechaun', mmove=15), 501)
+        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=84, hpmax=84, time=18700, monsters=[lep], diving=False)
+        gl.milestone = Milestone.FIND_SOKOBAN
+        # Legacy OFF: 30-move dance in FIND_SOKOBAN does NOT ignore leprechaun
+        with mock.patch.object(jf_config, 'SOKO_FIND_STALL_FIX', False):
+            for i in range(32):
+                ag.blstats.time = 18700 + i
+                ag.blstats.x = 10 if i % 2 == 0 else 11
+                ag._note_fight_stall(('move', 0, 1), [lep])
+            self.assertEqual(ag._fight_ignored, {})
+        # Enabled ON: 30-move dance in FIND_SOKOBAN breaks stall and ignores leprechaun
+        ag._fight_stall = None
+        ag._fight_moves = []
+        ag._fight_ignored = {}
+        with mock.patch.object(jf_config, 'SOKO_FIND_STALL_FIX', True):
+            for i in range(32):
+                ag.blstats.time = 18800 + i
+                ag.blstats.x = 10 if i % 2 == 0 else 11
+                ag._note_fight_stall(('move', 0, 1), [lep])
+            self.assertIn((lv.key(), 501), ag._fight_ignored)
+        # Enabled ON during BE_ON_FIRST_LEVEL grind: still preserves grind behavior (does NOT break 30-move dance)
+        gl.milestone = Milestone.BE_ON_FIRST_LEVEL
+        ag._fight_stall = None
+        ag._fight_moves = []
+        ag._fight_ignored = {}
+        with mock.patch.object(jf_config, 'SOKO_FIND_STALL_FIX', True):
+            for i in range(32):
+                ag.blstats.time = 18900 + i
+                ag.blstats.x = 10 if i % 2 == 0 else 11
+                ag._note_fight_stall(('move', 0, 1), [lep])
+            self.assertEqual(ag._fight_ignored, {})
+
+    def test_hunger_prayer_floor_v2_clamps_aggressive_900_1000_gaps(self):
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
+        ag, _, _ = _make_agent(lv, diving=False)
+        ag.blstats.experience_level = 6
+        with mock.patch.object(jf_config, 'TOUR_FAINT_PRAYER_GAP', 900), \
+             mock.patch.object(jf_config, 'TOUR_WEAK_PRAYER_GAP', 1000), \
+             mock.patch.object(jf_config, 'TOUR_GAPS_BY_XL', []):
+            with mock.patch.object(jf_config, 'HUNGER_PRAYER_FLOOR_V2', False):
+                self.assertEqual(ag._faint_prayer_gap(), 900)
+                self.assertEqual(ag.SAFE_HUNGER_PRAYER_GAP, 1000)
+            with mock.patch.object(jf_config, 'HUNGER_PRAYER_FLOOR_V2', True):
+                self.assertEqual(ag._faint_prayer_gap(), 1150)
+                self.assertEqual(ag.SAFE_HUNGER_PRAYER_GAP, 1250)
+
+
 if __name__ == '__main__':
     unittest.main()
