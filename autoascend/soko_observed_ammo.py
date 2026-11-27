@@ -28,7 +28,8 @@ class ObservedAmmoPreparation(ResourcePreparation):
 
     def job_safe(self,j,allow_rollback=False):
         return safe(self.logic.agent,observed_supply=True,burden_limit=self.burden_limit(j),
-                    allow_rollback_burden=allow_rollback,ignore_target=j.get('blocked_target'))
+                    allow_rollback_burden=allow_rollback,ignore_target=j.get('blocked_target'),
+                    last_resort=bool(j.get('last_resort')))
 
     def wait_for_supply(self,goal):
         a=self.logic.agent
@@ -39,7 +40,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
             return True
         return False
 
-    def propose(self,stance,front,waited,remaining_throws):
+    def propose(self,stance,front,waited,remaining_throws,*,last_resort=False):
         a=self.logic.agent
         def decline(reason):
             self.assessment=dict(objective='replenish_blocker_ammunition',available=False,missing_public_prerequisite=reason)
@@ -51,9 +52,9 @@ class ObservedAmmoPreparation(ResourcePreparation):
         burden=int(a.blstats.carrying_capacity)
         dy,dx=front[0]-stance[0],front[1]-stance[1]
         target=(front[0]+dy,front[1]+dx)
-        if burden not in (0,1)or not safe(a,observed_supply=True,burden_limit=burden,ignore_target=target):return decline('calm_fed_public_state')
+        if burden not in (0,1)or not safe(a,observed_supply=True,burden_limit=burden,ignore_target=target,last_resort=last_resort):return decline('calm_fed_public_state')
         key=a.current_level().key();binding=(key,tuple(stance),tuple(front))
-        if binding in self.attempted:return decline('already_failed_for_this_blocker')
+        if not last_resort and binding in self.attempted:return decline('already_failed_for_this_blocker')
         if a._feye_junk()is not None or a.inventory.get_best_ranged_set()[1]is not None:return decline('use_existing_ammunition_first')
         if a.inventory.items.free_slots()<1 or headroom(a,burden)<1:return decline('same_burden_pack_capacity')
         walls,walk,boxes,holes=_maps(a);here=(int(a.blstats.y),int(a.blstats.x))
@@ -61,21 +62,24 @@ class ObservedAmmoPreparation(ResourcePreparation):
         if not(0<=front[0]<boxes.shape[0]and 0<=front[1]<boxes.shape[1]and boxes[tuple(front)]and 0<=target[0]<boxes.shape[0]and 0<=target[1]<boxes.shape[1]):return decline('bound_boulder_and_target')
         if a.monster_tracker.peaceful_monster_mask[target]or not(int(a.glyphs[target])in G.INVISIBLE_MON or nh.glyph_is_monster(int(a.glyphs[target]))):return decline('observed_nonpeaceful_blocker')
         allowed_projectiles = PUBLIC_PROJECTILES_V2 if jf_config.SOKO_AMMO_HOARD_V2 else PUBLIC_PROJECTILES
+        lr_failed = self.__dict__.setdefault('_lr_failed_corners', set())
         candidates=[]
         for y,x in zip(*walk.nonzero()):
             y,x=int(y),int(x);glyph=int(a.glyphs[y,x])
+            if last_resort and (key, y, x) in lr_failed:continue
             if not nh.glyph_is_object(glyph):continue
             possible=O.possibilities_from_glyph(glyph)
             if len(possible)!=1 or possible[0].name not in allowed_projectiles:continue
             if headroom(a,burden)<int(possible[0].wt):continue
             route=path_to(walk,here,(y,x),walls|boxes)
             if route is not None and len(route)<=21:candidates.append((len(route),y,x,possible[0].name,21))
-        if not candidates and jf_config.SOKO_PINNED_SCAVENGE_V1 and waited>=35:
+        if not candidates and ((jf_config.SOKO_PINNED_SCAVENGE_V1 and waited>=35) or last_resort):
             # NetHack 3.6.7 dothrow.c: any weapon (<=60 wt) flies 4+ tiles over a boulder and
             # agent._feye_junk() throws all non-digging WEAPON_CLASS items. Also allow longer
             # Sokoban routes (<=45) when close known projectiles are absent.
             for y,x in zip(*walk.nonzero()):
                 y,x=int(y),int(x);glyph=int(a.glyphs[y,x])
+                if last_resort and (key, y, x) in lr_failed:continue
                 if not nh.glyph_is_object(glyph):continue
                 possible=O.possibilities_from_glyph(glyph)
                 if not possible:continue
@@ -103,6 +107,8 @@ class ObservedAmmoPreparation(ResourcePreparation):
                    costs='Walking and counted pickup only; no fracture or Luck cost; quantity unknown until inspected.')
         if max_route > 21:
             job['max_route'] = max_route
+        if last_resort:
+            job['last_resort'] = True
         return job
 
     def _finish(self,outcome):
@@ -112,3 +118,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
             # Each subsequent trip still requires actual ammo exhaustion and a
             # positive remaining solver throw budget. Failed jobs stay blocked.
             self.attempted.discard((tuple(j['level']),tuple(j['return_stance']),tuple(j['essential_front'])))
+        elif j and j.get('last_resort'):
+            self.__dict__.setdefault('_lr_failed_corners', set()).add(
+                (tuple(j['level']), int(j['corner'][0]), int(j['corner'][1]))
+            )

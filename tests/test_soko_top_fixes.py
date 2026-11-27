@@ -1666,6 +1666,63 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
             self.assertEqual(prop['corner'], [4, 15])
             self.assertEqual(prop['max_route'], 45)
 
+        # V2 last-resort mode: OFF when last_resort=False (100% invariant on non-drop seeds),
+        # ON when last_resort=True (right before SOKO DROP after 300t SOKO_RECOVER fails).
+        with mock.patch.object(jf_config, 'SOKO_PINNED_SCAVENGE_V1', False), \
+             mock.patch.object(jf_config, 'SOKO_PINNED_SCAVENGE_V2', True):
+            self.assertIsNone(prep.propose((4, 42), (4, 43), waited=40, remaining_throws=10))
+            prop_lr = prep.propose((4, 42), (4, 43), waited=905, remaining_throws=10, last_resort=True)
+            self.assertIsNotNone(prop_lr)
+            self.assertEqual(prop_lr['supply_name'], '__weapon__')
+            self.assertEqual(prop_lr['corner'], [4, 15])
+            self.assertTrue(prop_lr['last_resort'])
+            self.assertTrue(prep.start(prop_lr))
+            self.assertIsNotNone(prep.job)
+
+    def test_soko_prize_sweep_v1_picks_floor_amulet_and_blocks_premature_exit(self):
+        import nle.nethack as nh
+        from autoascend import objects as O
+
+        # Find an amulet glyph
+        am_glyph = None
+        for g in range(nh.GLYPH_OBJ_OFF + 1, nh.GLYPH_OBJ_OFF + nh.NUM_OBJECTS):
+            try:
+                ps = O.possibilities_from_glyph(g)
+            except Exception:
+                continue
+            if ps and any(isinstance(o, O.Amulet) for o in ps):
+                am_glyph = g
+                break
+        self.assertIsNotNone(am_glyph)
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag, gl, _ = _make_agent(lv, y=15, x=42, hp=100, hpmax=100, time=28000)
+        ag.glyphs = lv.objects.copy()
+        ag.glyphs[4, 41] = am_glyph  # monster dropped prize amulet on top corridor (973294215)
+        ag.bfs = lambda: np.full((21, 79), 5, dtype=int)
+        gl._soko_over_budget = lambda: False
+
+        moved = []
+        picked = []
+        ag.go_to = lambda y, x: moved.append((y, x))
+        am_item = types.SimpleNamespace(text='a triangular amulet', shop_status=0)
+        ag.inventory = types.SimpleNamespace(
+            items_below_me=[am_item],
+            get_items_below_me=lambda: None,
+            pickup=lambda items: picked.extend(items),
+        )
+        # Step 1: walks to floor amulet at (4, 41)
+        self.assertTrue(gl._soko_prize_floor_sweep(lv))
+        self.assertEqual(moved, [(4, 41)])
+        # Step 2: once standing at (4, 41), picks it up and marks square done
+        ag.blstats.y, ag.blstats.x = 4, 41
+        self.assertTrue(gl._soko_prize_floor_sweep(lv))
+        self.assertEqual(picked, [am_item])
+        # Step 3: no remaining un-swept amulets/bags -> returns False
+        self.assertFalse(gl._soko_prize_floor_sweep(lv))
+
 
 if __name__ == '__main__':
     unittest.main()

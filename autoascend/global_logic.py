@@ -3362,6 +3362,85 @@ class GlobalLogic:
         return [i for i in (self.agent.inventory.items_below_me or []) if i.text and
                 (' bag' in i.text or 'amulet' in i.text) and i.shop_status != Item.UNPAID]
 
+    def _soko_prize_floor_sweep(self, lv):
+        """After all 3 prize closets were walked without a verified prize receipt, sweep
+        visible reachable 4:1 floor amulets/bags (a zoo monster can loot and drop the prize
+        outside the closet, e.g. 973294215, 973292707). Bounded and public-observation only."""
+        agent = self.agent
+        bl = agent.blstats
+        if (lv.key() != (Level.SOKOBAN, 1)
+                or self._soko_over_budget()
+                or bl.hitpoints * 10 < bl.max_hitpoints * 6
+                or bl.hunger_state >= Hunger.WEAK):
+            return False
+        start = self.__dict__.setdefault('_soko_sweep_start', int(bl.time))
+        done = self.__dict__.setdefault('_soko_sweep_done', set())
+        tries = self.__dict__.setdefault('_soko_sweep_tries', {})
+        if int(bl.time) - start > 400 or len(done) >= 8:
+            return False
+
+        def _is_prize_glyph(g):
+            g = int(g)
+            if not nh.glyph_is_object(g):
+                return False
+            try:
+                ps = O.possibilities_from_glyph(g)
+            except Exception:
+                return False
+            return bool(ps) and any(isinstance(o, O.Amulet) or o.name == 'bag of holding' for o in ps)
+
+        bfs = agent.bfs()
+        H, W = bfs.shape
+        cands = []
+        blocked_cands = []
+        for y in range(H):
+            for x in range(W):
+                if (y, x) in done:
+                    continue
+                if _is_prize_glyph(agent.glyphs[y, x]) or _is_prize_glyph(lv.objects[y, x]):
+                    if bfs[y, x] >= 0:
+                        cands.append((int(bfs[y, x]), y, x))
+                    elif lv.walkable[y, x]:
+                        blocked_cands.append((y, x))
+        if not cands:
+            if blocked_cands:
+                bwait = self.__dict__.setdefault('_soko_sweep_bwait', 0)
+                if bwait < 60:
+                    self._soko_sweep_bwait = bwait + 1
+                    if bwait == 0:
+                        agent.log(f'SOKO_PRIZE_SWEEP corridor temporarily blocked for {blocked_cands[:3]}: waiting')
+                    agent.search()
+                    return True
+            return False
+        self._soko_sweep_bwait = 0
+        cands.sort()
+        here = (int(bl.y), int(bl.x))
+        for dist, ty, tx in cands:
+            if (ty, tx) == here:
+                try:
+                    agent.inventory.get_items_below_me()
+                    pitems = [i for i in (agent.inventory.items_below_me or []) if i.text and
+                              (' bag' in i.text or 'amulet' in i.text) and i.shop_status != Item.UNPAID]
+                    if pitems:
+                        agent.log(f'SOKO_PRIZE_SWEEP picking up {[i.text for i in pitems]} at {here}')
+                        agent.inventory.pickup(pitems)
+                except (AgentPanic, AssertionError) as e:
+                    agent.log(f'SOKO_PRIZE_SWEEP pickup failed at {here}: {e}')
+                done.add(here)
+                return True
+        dist, ty, tx = cands[0]
+        tries[(ty, tx)] = tries.get((ty, tx), 0) + 1
+        if tries[(ty, tx)] > 25:
+            done.add((ty, tx))
+            return True
+        if tries[(ty, tx)] == 1:
+            agent.log(f'SOKO_PRIZE_SWEEP walking to {(ty, tx)} (dist={dist})')
+        try:
+            agent.go_to(ty, tx)
+        except (AgentPanic, AssertionError):
+            agent.search()
+        return True
+
     def _soko_door_to_stairs(self, lv):
         """A solved Sokoban level whose up stairs we can't reach: ((door y, x), stand square) of a closed door we can
         stand orthogonally next to, nearest first; None otherwise (top level: no up stairs)."""
@@ -4350,6 +4429,8 @@ class GlobalLogic:
                 walked = self.__dict__.setdefault('_bh_prize_walked', set())
                 here = (agent.blstats.x, agent.blstats.y + 1)
                 if here in prize:
+                    if jf_config.SOKO_PRIZE_SWEEP_V1 and self._soko_prize_below(lv):
+                        return False
                     walked.add(here)
                 left = [q for q in prize if q not in walked]
                 if left:
@@ -4391,6 +4472,10 @@ class GlobalLogic:
                             agent.search(20)
                         else:
                             agent.exploration.explore1(None).run()   # the zoo's doors: exploring opens them
+                    return False
+                if (jf_config.SOKO_PRIZE_SWEEP_V1
+                        and not getattr(agent, '_soko_prize_logged', False)
+                        and self._soko_prize_floor_sweep(lv)):
                     return False
                 self._soko_bh_done = True
                 agent.log('SOKO BOTHACK top level solved and prize squares walked')
@@ -4857,6 +4942,24 @@ class GlobalLogic:
                         if r is not None:
                             return r
                         self._soko_recover_mode.discard(lv.key())
+                    if (jf_config.SOKO_PINNED_SCAVENGE_V2 and preparation is not None
+                            and thrown.get(tk, 0) < tcap):
+                        lr_trips = self.__dict__.setdefault('_soko_lr_scavenge_trips', {})
+                        if lr_trips.get(tk, 0) < 6:
+                            proposal = preparation.propose(
+                                (ay - 1, ax), (by - 1, bx),
+                                t - since, tcap - thrown.get(tk, 0),
+                                last_resort=True,
+                            )
+                            if proposal is not None:
+                                lr_trips[tk] = lr_trips.get(tk, 0) + 1
+                                agent.log(
+                                    f'SOKO_PINNED_SCAVENGE_V2 rescuing drop ({lr_trips[tk]}/6): '
+                                    f'fetching {proposal["supply_name"]} at {proposal["corner"]}'
+                                )
+                                preparation.start(proposal)
+                                preparation.advance()
+                                return False
                     self._soko_drop(f'BotHack {tag} n={n}: move {(ax, ay)}->{(bx, by)} blocked for 300 turns')
             self._soko_last_push_t = agent.blstats.time
             return False
@@ -6166,7 +6269,9 @@ class GlobalLogic:
                                      os.environ.get("JF_SOKO_BOTHACK") != "1") or \
                     getattr(self, '_soko_bh_done', False) or \
                     (getattr(self.agent, '_soko_prize_logged', False) and
-                     self.agent.current_level().key() == (Level.SOKOBAN, 1)) or \
+                     self.agent.current_level().key() == (Level.SOKOBAN, 1) and
+                     (not jf_config.SOKO_PRIZE_SWEEP_V1 or
+                      not self._soko_prize_below(self.agent.current_level()))) or \
                     (vcap and self._soko_budget_expired(since_v) and self._soko_budget_out())
                 # (2026-09-30) the prize in the pack ends Sokoban too: a replay of s10308 held the bag from T16470 and
                 # walked the top level until the 8000-turn budget (T21760)

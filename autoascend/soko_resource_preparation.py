@@ -78,9 +78,9 @@ def headroom(a, burden_limit=0):
     return max(0,cap-int(a.inventory.items.total_weight))
 
 
-def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=False,burden_limit=0,ignore_target=None):
+def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=False,burden_limit=0,ignore_target=None,last_resort=False):
     b=a.blstats;inv=a.inventory
-    scavenge_v1 = bool(observed_supply and jf_config.SOKO_PINNED_SCAVENGE_V1)
+    scavenge_v1 = bool(observed_supply and (jf_config.SOKO_PINNED_SCAVENGE_V1 or last_resort))
     if ignore_target is not None and scavenge_v1:
         ty, tx = ignore_target
         near_hostile = any(
@@ -216,8 +216,9 @@ class ResourcePreparation:
 
     def start(self,proposal):
         if self.job is not None:return False
+        kw = {'last_resort': True} if proposal.get('last_resort') else {}
         fresh=self.propose(tuple(proposal['return_stance']),tuple(proposal['essential_front']),
-                           proposal['waited'],proposal['remaining_throws'])
+                           proposal['waited'],proposal['remaining_throws'],**kw)
         if fresh!=proposal:return False
         self.job=copy.deepcopy(proposal)
         self.attempted.add((tuple(proposal['level']),tuple(proposal['return_stance']),tuple(proposal['essential_front'])))
