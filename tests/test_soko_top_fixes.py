@@ -845,6 +845,37 @@ class TestStep4EventDrivenAndNeonCommander(unittest.TestCase):
         with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
             self.assertFalse(cmd2.decide_and_execute([pyro, troll]))
 
+        # Strategy yields False (zero preemption) when model returns fight_choke
+        gl._soko_zoo_commander = SokoZooCommander(
+            ag, call_fn=lambda **kw: ('{"choice":"fight_choke","reason":"melee ok"}', {}, {})
+        )
+        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
+            it = gl.soko_zoo_commander_step().strategy()
+            self.assertFalse(next(it))
+
+        # Full HP vs ordinary non-danger zoo monsters does NOT consult; full HP suppresses Elbereth
+        rat1 = (2, 15, 48, _mon('sewer rat', mmove=12), 603)
+        rat2 = (3, 15, 47, _mon('jackal', mmove=12), 604)
+        ag2, _, dive2 = _make_agent(lv, y=15, x=50, hp=100, hpmax=100, time=20500,
+                                    monsters=[rat1, rat2], losing=False)
+        ag2.last_observation = {'misc': [0, 0, 0]}
+        ag2.last_prayer_turn = 18000
+        ag2.prayer_failed = False
+        ag2.blstats.prop_mask = 0
+        ag2.blstats.experience_level = 9
+        ag2.can_engrave = lambda: True
+        ag2.elbereth_blocked = lambda: False
+        ag2._soko_top_solved = lambda: True
+        ag2.bfs = lambda: np.full((21, 79), 2, dtype=int)
+        ag2.inventory = ag.inventory
+        dive2._ignores_elbereth = lambda _m: False
+        dive2.shot_recently = lambda: False
+        cmd3 = SokoZooCommander(ag2, call_fn=fake_call)
+        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
+            self.assertIsNone(cmd3.should_consult())
+            menu_full, _ = cmd3.build_menu_and_context([pyro, troll])
+            self.assertNotIn('engrave_elbereth', menu_full)
+
 
 if __name__ == '__main__':
     unittest.main()

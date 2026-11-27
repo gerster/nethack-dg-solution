@@ -6423,11 +6423,13 @@ class GlobalLogic:
         mons = commander.should_consult()
         if not mons:
             yield False
-        menu, _ = commander.build_menu_and_context(mons)
-        if len(menu) <= 1:
+        spec = commander.choose(mons)
+        if spec is None:
+            # Pure non-interference: fight_choke or transient API error yields False
+            # so fight2's active generator is never preempted or reset.
             yield False
         yield True
-        commander.decide_and_execute(mons)
+        commander.execute(spec)
 
     @Strategy.wrap
     def soko_enter_fresh_zoo_gate(self):

@@ -25,7 +25,7 @@ ZOO_HIGH_DANGER = frozenset({
     'black unicorn', 'sergeant', 'lieutenant', 'captain', 'wraith',
     'vampire', 'vampire lord', 'mumak', 'winter wolf', 'hell hound',
     'mountain nymph', 'wood nymph', 'water nymph', 'mind flayer',
-    'master mind flayer',
+    'master mind flayer', 'shocking sphere', 'flaming sphere', 'freezing sphere',
 })
 
 SAFE_OFFENSIVE_WANDS = frozenset({
@@ -77,7 +77,7 @@ def _dir_label(dy, dx):
 class SokoZooCommander:
     """Bounded-menu tactical commander for solved 4:1 zoo fights."""
 
-    COOLDOWN_TURNS = 6
+    COOLDOWN_TURNS = 8
     MAX_CALLS_PER_GAME = 20
 
     def __init__(self, agent, *, call_fn=call_gemini_neon_json):
@@ -109,16 +109,20 @@ class SokoZooCommander:
             return None
         bl = a.blstats
         y0, x0 = int(bl.y), int(bl.x)
-        near5 = [m for m in mons if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 5]
-        danger_names = frozenset(m[3].mname for m in mons if m[3].mname in ZOO_HIGH_DANGER)
+        near4_danger = frozenset(
+            m[3].mname for m in mons
+            if m[3].mname in ZOO_HIGH_DANGER and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 4
+        )
         hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
         losing = bool(a.losing_fight())
-        under_pressure = (len(near5) >= 2) or losing or (hp_frac < 0.70) or bool(danger_names)
+        # Consult only under real tactical threat (never burn the 20-call budget at 100% HP
+        # against ordinary zoo trash where fight2 already dominates).
+        under_pressure = losing or (hp_frac < 0.75) or bool(near4_danger)
         if not under_pressure:
             return None
         dt = int(bl.time) - self.last_call_turn
         hp_drop = self.last_hp_frac - hp_frac >= 0.15
-        new_danger = bool(danger_names - self.last_danger_names)
+        new_danger = bool(near4_danger - self.last_danger_names)
         if dt < self.COOLDOWN_TURNS and not hp_drop and not new_danger:
             return None
         return mons
@@ -152,19 +156,20 @@ class SokoZooCommander:
             'fight_choke': {'kind': 'fight_choke', 'desc': 'Delegate turn to standard fight2 melee/ranged/choke.'},
         }
 
-        # 1. engrave_elbereth
+        # 1. engrave_elbereth (never waste turns engraving at >=85% HP unless fight outlook is losing)
+        hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
+        losing_now = bool(a.losing_fight())
         near4 = [m for m in mons if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 4]
         respecting = [m for m in near4 if not dive._ignores_elbereth(m[3])]
-        if (not intact_elb and a.can_engrave() and not a.elbereth_blocked()
-                and not dive.shot_recently() and respecting):
+        if ((hp_frac < 0.85 or losing_now) and not intact_elb and a.can_engrave()
+                and not a.elbereth_blocked() and not dive.shot_recently() and respecting):
             menu['engrave_elbereth'] = {
                 'kind': 'engrave_elbereth',
                 'desc': f'Write Elbereth in dust here (scares {[m[3].mname for m in respecting[:4]]}).',
             }
 
         # 2. zap_wand:<letter>:<dir>
-        hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
-        critical_elb = intact_elb and preserve_critical_elbereth(a, losing=bool(a.losing_fight()))
+        critical_elb = intact_elb and preserve_critical_elbereth(a, losing=losing_now)
         if not (critical_elb and hp_frac < 0.50):
             # Find clear-LOS aligned targets within 8 squares
             dir_targets = {}
@@ -288,22 +293,27 @@ class SokoZooCommander:
         }
         return menu, context
 
-    def decide_and_execute(self, mons):
-        """Consult models/gemini-4-neon and execute the chosen action.
+    def choose(self, mons):
+        """Pure read-only consultation returning an executable action spec, or None to defer to fight2.
 
-        Returns True if a tactical action was executed, False to fall through to fight2.
+        Calling this BEFORE Strategy.wrap yields True ensures fight_choke and
+        transient errors never preempt or perturb fight2's generator state.
         """
         a = self.agent
         bl = a.blstats
         menu, context = self.build_menu_and_context(mons)
         # If only fight_choke is legal, no reason to spend an API call!
         if len(menu) <= 1:
-            return False
+            return None
 
+        y0, x0 = int(bl.y), int(bl.x)
         self.calls += 1
         self.last_call_turn = int(bl.time)
         self.last_hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
-        self.last_danger_names = frozenset(m[3].mname for m in mons if m[3].mname in ZOO_HIGH_DANGER)
+        self.last_danger_names = frozenset(
+            m[3].mname for m in mons
+            if m[3].mname in ZOO_HIGH_DANGER and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 4
+        )
 
         try:
             text, meta, _ = self.call_fn(
@@ -318,11 +328,11 @@ class SokoZooCommander:
             reason = str(parsed.get('reason', ''))[:160] if isinstance(parsed, dict) else ''
         except Exception as err:
             a.log(f'ZOO_COMMANDER error ({type(err).__name__}): {err}')
-            return False
+            return None
 
         if choice not in menu:
             a.log(f'ZOO_COMMANDER invalid_choice={choice!r} offered={sorted(menu)}')
-            return False
+            return None
 
         spec = menu[choice]
         a.log('ZOO_COMMANDER decision ' + json.dumps({
@@ -331,6 +341,17 @@ class SokoZooCommander:
             'out_tok': meta.get('output_tokens'), 'hp': context['hp'],
             'hpmax': context['hpmax'], 'n_hostiles': len(mons),
         }, sort_keys=True))
+
+        if spec['kind'] == 'fight_choke':
+            return None
+        return spec
+
+    def execute(self, spec):
+        """Execute a validated non-choke action spec natively."""
+        if spec is None:
+            return False
+        a = self.agent
+        bl = a.blstats
 
         def _item_by_letter(letter):
             return next((i for i in a.inventory.items if a.inventory.items.get_letter(i) == letter), None)
@@ -375,3 +396,8 @@ class SokoZooCommander:
                 a.go_to(sy, sx)
             return True
         return False
+
+    def decide_and_execute(self, mons):
+        """Consult models/gemini-4-neon and execute the chosen action."""
+        spec = self.choose(mons)
+        return self.execute(spec) if spec is not None else False
