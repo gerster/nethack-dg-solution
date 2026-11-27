@@ -1024,7 +1024,7 @@ SOKO_ZOO_MELEE_UNSTICK_V2 = True      # generalize 4:1 post-handoff melee unstic
 SOKO_PINNED_SCAVENGE_V1 = False       # rejected after soko_targets_py24 (4/24 -> 3/24 prizes, -[973294203] gelatinous cube scavenge perturbation, 0 prizes gained)
 SOKO_PRIZE_SWEEP_V1 = True            # don't exit SOLVE_SOKOBAN while a bag/amulet remains underfoot on a prize closet square (973294121 PRIZE False->True), and sweep visible 4:1 floor amulets/bags if all 3 closets were empty (promoted after soko_sweep_scav2_py24: 8/24->8/24, 24/24 identical, 0 regressions)
 SOKO_PINNED_SCAVENGE_V2 = True        # last-resort <=45-step floor weapon scavenge ONLY right before SOKO DROP after 300t SOKO_RECOVER fails (promoted after soko_sweep_scav2_py24: 8/24->8/24, 24/24 identical, 100% invariant on non-drop seeds including 973294203)
-NO_RESCUE_DIVE_SOKO_V1 = False        # opt-in: keep failed pre-Soko prayers on JF_SOKO_ROUTE instead of hijacking into RESCUE_DIVE (100% invariant when prayer_failed=False)
+NO_RESCUE_DIVE_SOKO_V1 = False        # neutral/not promoted after soko_no_rescue_diag4 + soko_no_rescue_py24 (973294401-424: 11/24->11/24 entries, 3/24->3/24 prizes, 21/24 identical; eliminated 7/7 rescue dives and lived +300..1170t longer on 5/7, but 0/7 recovered to Sokoban once prayer failed)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
