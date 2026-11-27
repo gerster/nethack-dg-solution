@@ -165,10 +165,10 @@ class SokoZooCommander:
     """Rich-context bounded-menu tactical commander for solved 4:1 zoo fights."""
 
     COOLDOWN_TURNS = 6
-    CALM_COOLDOWN_TURNS = 18
+    CALM_COOLDOWN_TURNS = 25
     ELBERETH_REST_COOLDOWN_TURNS = 15
     CHOKE_HOLD_TURNS = 4
-    STEP_LOOP_WINDOW_TURNS = 25
+    STEP_LOOP_WINDOW_TURNS = 40
     MAX_CALLS_PER_GAME = None  # uncapped
 
     def __init__(self, agent, *, call_fn=call_gemini_neon_json):
@@ -178,6 +178,7 @@ class SokoZooCommander:
         self.last_call_turn = -10**9
         self.last_hp_frac = 1.0
         self.last_danger_names = frozenset()
+        self.seen_danger_names = set()
         self.last_pyro_exposed = False
         self.recent_decisions = []
         self._hold_tile = None
@@ -281,7 +282,8 @@ class SokoZooCommander:
         # Never waste API latency against a single non-danger trash monster at >=45% HP
         if len(mons) == 1 and not near5_danger and not losing and not pyro_exposed and hp_frac >= 0.45:
             return None
-        under_pressure = losing or (hp_frac < 0.75) or bool(near5_danger) or pyro_exposed or (adj_now >= 2)
+        # Do not trigger solely from adj_now>=2 when healthy & winning (avoids sleeping/weak monster loops)
+        under_pressure = losing or (hp_frac < 0.75) or bool(near5_danger) or pyro_exposed
         if not under_pressure:
             return None
         dt = int(bl.time) - self.last_call_turn
@@ -295,7 +297,7 @@ class SokoZooCommander:
             intact_elb and not pyro_exposed and not adj_ignorer
             and not dive.shot_recently() and (hp_frac >= self.last_hp_frac - 0.01)
         )
-        calm_healthy = (hp_frac >= 0.75) and not losing and not pyro_exposed and (adj_now <= 1)
+        calm_healthy = (hp_frac >= 0.75) and not losing and not pyro_exposed
         if safe_elb_rest:
             effective_cd = self.ELBERETH_REST_COOLDOWN_TURNS
         elif calm_healthy:
@@ -303,7 +305,10 @@ class SokoZooCommander:
         else:
             effective_cd = self.COOLDOWN_TURNS
         hp_drop = self.last_hp_frac - hp_frac >= 0.15
-        new_danger = bool(near5_danger - self.last_danger_names) or (pyro_exposed and not self.last_pyro_exposed)
+        # Only break cooldown early for a genuinely NEW danger species never seen before in this zoo
+        # (prevents shuffling zoo monsters from resetting calm cooldown every 6-10 turns at full HP).
+        truly_new_danger = bool(near5_danger - self.seen_danger_names)
+        new_danger = (truly_new_danger and (not calm_healthy or dt >= 6)) or (pyro_exposed and not self.last_pyro_exposed)
         critical = (hp_frac < 0.35) and not safe_elb_rest
         if dt < effective_cd and not hp_drop and not new_danger and not (critical and dt >= 2):
             return None
@@ -407,13 +412,15 @@ class SokoZooCommander:
             adj_after = sum(1 for m in mons if max(abs(int(m[1]) - ny), abs(int(m[2]) - nx)) <= 1)
             new_pyro_los = bool(pyro_positions) and any(couldsee_clear_path(opaque, (ny, nx), pp) for pp in pyro_positions)
             breaks_pyro = here_pyro_los and not new_pyro_los
-            # Anti-oscillation guard: suppress repeating the exact same step within STEP_LOOP_WINDOW_TURNS
-            # unless it breaks pyrolisk LOS or cuts adjacent attackers.
-            repeated_step = any(
-                (cur_turn - st) <= self.STEP_LOOP_WINDOW_TURNS and fr == (y0, x0) and to == (ny, nx)
-                for st, fr, to in self._recent_steps
+            # Anti-oscillation guard: if we already took this exact step (from -> to) within
+            # STEP_LOOP_WINDOW_TURNS and did not break pyrolisk LOS, suppress repeating it
+            # (at >=70% HP after 1 repeat — defeats sleeping-monster doorway ping-pong even when
+            # adj_after < adj_now; at <70% HP after 2 repeats).
+            repeat_count = sum(
+                1 for st, fr, to in self._recent_steps
+                if (cur_turn - st) <= self.STEP_LOOP_WINDOW_TURNS and fr == (y0, x0) and to == (ny, nx)
             )
-            if repeated_step and not breaks_pyro and adj_after >= adj_now:
+            if not breaks_pyro and ((hp_frac >= 0.70 and repeat_count >= 1) or repeat_count >= 2):
                 continue
             walk_nbrs = sum(
                 1 for ddy, ddx in _DIR_VECS.values()
@@ -663,6 +670,7 @@ class SokoZooCommander:
         self.last_call_turn = int(bl.time)
         self.last_hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
         self.last_danger_names = self._near_danger_names(mons, y0, x0, opaque)
+        self.seen_danger_names.update(self.last_danger_names)
         self.last_pyro_exposed = bool(context['pyrolisk_gaze_exposed'])
 
         try:

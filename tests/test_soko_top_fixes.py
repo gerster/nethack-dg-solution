@@ -1268,17 +1268,20 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
             ag.get_visible_monsters = lambda: [(1, 15, 49, by_name['rock troll'], 910)]
             self.assertIsNone(cmd.pending_hold_spec())
 
-            # 2. Ping-pong suppression: stepping back to (15, 49) within 25 turns suppresses repeat step:E
+            # 2. Ping-pong suppression: stepping back to (15, 49) within 40 turns suppresses repeat step:E
+            # even if monsters are adjacent (defeats sleeping-monster doorway ping-pong at >=70% HP)
             ag.blstats.y, ag.blstats.x = 15, 49
             ag.blstats.time = 26810
-            ag.get_visible_monsters = lambda: [troll]
-            menu, _ = cmd.build_menu_and_context([troll])
+            adj_troll = (1, 15, 48, by_name['rock troll'], 910)
+            ag.get_visible_monsters = lambda: [adj_troll]
+            menu, _ = cmd.build_menu_and_context([adj_troll])
             self.assertNotIn('step:E', menu)
 
-            # 3. Calm healthy cooldown is 18 turns (not 6)
-            ag.blstats.time = 26808
-            self.assertIsNone(cmd.should_consult())
+            # 3. Calm healthy cooldown is 25 turns (not 6), and does not reset on already-seen danger
+            ag.get_visible_monsters = lambda: [troll]
             ag.blstats.time = 26818
+            self.assertIsNone(cmd.should_consult())
+            ag.blstats.time = 26825
             self.assertIsNotNone(cmd.should_consult())
 
             # 4. Wall-occluded danger monster at dist 3 behind solid wall does NOT trigger at full HP
