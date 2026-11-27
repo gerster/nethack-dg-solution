@@ -4260,6 +4260,8 @@ class Agent:
         level = self.current_level()
         if level.key() != (Level.SOKOBAN, 1):
             return False
+        if jf_config.SOKO_TOP_RESCUE_V1 and getattr(self.global_logic, '_soko_breakthrough', None) == (Level.SOKOBAN, 1):
+            return True
         board = getattr(self.global_logic, '_soko_official', {}).get(level.key())
         holes = board[3] if board else None
         return bool(holes and all(level.objects[square] in G.FLOOR for square in holes))
@@ -4412,6 +4414,7 @@ class Agent:
             # Bounded handoff so the prize router can cross the open doorway without fight2
             # immediately reversing north on the next visible species in the 20+ monster zoo.
             self._soko_zoo_stall_yield_until = bl.time + 12
+            self._soko_zoo_stall_last_t = bl.time
             self.log(f'SOKO_ZOO_STALL_HANDOFF yielding non-adjacent combat for 12 turns at T{bl.time}')
         self.log(f'FIGHT stalled ({"dance" if dance else f"{bl.time - st[0]} turns"}, no contact, kill or damage): '
                  f'letting go of {let_go}')
@@ -4651,6 +4654,23 @@ class Agent:
                 continue
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
+            if (jf_config.SOKO_TOP_RESCUE_V1
+                    and best_action is not None
+                    and best_action[0] == 'move' and best_action[2] > 0
+                    and self.current_level().key() == (Level.SOKOBAN, 1)
+                    and (int(self.blstats.y), int(self.blstats.x)) in ((15, 49), (16, 49))
+                    and self.blstats.time - getattr(self, '_soko_zoo_stall_last_t', -999) <= 20
+                    and self.blstats.hitpoints * 10 >= self.blstats.max_hitpoints * 7
+                    and not self.losing_fight()):
+                # movement_priority.py:164 sums -9 per adjacent monster, so 2-3 sleeping zoo
+                # monsters behind the 4:1 doorway give +18..+32 to step east out of the doorway,
+                # beating melee (+16) and causing 50-180x bounce loops until starvation.
+                melees = [a for a in actions if a[1][0] == 'melee' and a[0] >= 10]
+                if melees:
+                    priority, best_action = max(melees, key=lambda a: (a[1][1] == 0 and a[1][2] == -1, a[0]))
+                    self.log(f'SOKO_TOP_RESCUE doorway melee {best_action} instead of retreating east '
+                             f'at {(int(self.blstats.y), int(self.blstats.x))} '
+                             f'hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
             if jf_config.SLOW_MONSTER_PREPARATION and best_action[0] in ('move', 'go_to', 'wait'):
                 from .combat.slow_preparation import SlowPreparation
                 owner=getattr(self,'_slow_preparation',None)
