@@ -640,9 +640,9 @@ class TestStep2BothackRefsAndAmmoHoardV2(unittest.TestCase):
 
 
 class TestStep3PreSokoFixes(unittest.TestCase):
-    def test_step3_flags_default_off(self):
-        self.assertFalse(jf_config.PRAY_OFF_CROSS_ALTAR)
-        self.assertFalse(jf_config.SOKO_FIND_STALL_FIX)
+    def test_step3_flag_defaults(self):
+        self.assertTrue(jf_config.PRAY_OFF_CROSS_ALTAR)
+        self.assertTrue(jf_config.SOKO_FIND_STALL_FIX)
         self.assertFalse(jf_config.HUNGER_PRAYER_FLOOR_V2)
 
     def test_pray_steps_off_neutral_chaotic_and_unknown_altars_only(self):

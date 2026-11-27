@@ -1006,9 +1006,9 @@ TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off
 SOKO_SOLVE_RECOVERY_V2 = True  # 1-missing-boulder reference suffix solver, solved-4:1 solve-budget guard, endgame junk-throw parity (promoted)
 SOKO_BOTHACK_REFS = True   # compiled BotHack push-order plans in sokorecover/data/references.json (promoted after soko_step2_py24: 4/24 -> 5/24 prizes)
 SOKO_AMMO_HOARD_V2 = True  # deeper pre-Soko thrown-ammo reserve (12), underfoot Soko projectile pickup, expanded blocked-push scavenging (promoted after soko_step2_py24)
-PRAY_OFF_CROSS_ALTAR = False    # opt-in: step off neutral/chaotic/unknown altars before #pray (pray.c:938-940, 1799-1827)
-SOKO_FIND_STALL_FIX = False     # opt-in: enable dive fight-stall dance/150-turn breaker during FIND_SOKOBAN
-HUNGER_PRAYER_FLOOR_V2 = False  # opt-in: enforce >=1150 Fainting / >=1250 Weak prayer gap floor (pray.c:1220, 1819-1821; eat.c:3004)
+PRAY_OFF_CROSS_ALTAR = True     # step off neutral/chaotic/unknown altars before #pray (pray.c:938-940, 1799-1827; promoted after soko_altar_stall_py24)
+SOKO_FIND_STALL_FIX = True      # enable dive fight-stall dance/150-turn breaker during FIND_SOKOBAN (promoted after soko_altar_stall_py24: 2/24 -> 4/24 prizes)
+HUNGER_PRAYER_FLOOR_V2 = False  # rejected after soko_step3_py24 (6/24 -> 1/24): 900->1150 Fainting gap added fainting deaths & soko_budget_skip
 ITEM_ID_EVENT_DRIVEN = False    # opt-in: suppress take_off-only & unchanged actionable menus for 5-10x fewer Decision 1 polls
 GEMINI_NEON_EXPERT = False      # opt-in: direct Google models/gemini-4-neon expert + deterministic rare-expert escalation
 GEMINI_NEON_ZOO_COMMANDER = False  # opt-in: bounded-menu models/gemini-4-neon Zoo Tactical Commander on solved 4:1
