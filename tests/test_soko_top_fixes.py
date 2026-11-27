@@ -1723,6 +1723,31 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
         # Step 3: no remaining un-swept amulets/bags -> returns False
         self.assertFalse(gl._soko_prize_floor_sweep(lv))
 
+    def test_no_rescue_dive_soko_v1_preserves_sokoban_route_after_failed_prayer(self):
+        import os
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=78, hpmax=78, time=11682, diving=False)
+        ag.blstats.experience_level = 7
+        ag.blstats.hunger_state = 4  # Hunger.FAINTING
+        ag.prayer_failed = True
+        ag.edible_carried_food = lambda: []
+        gl.milestone = Milestone.BE_ON_FIRST_LEVEL
+
+        with mock.patch.dict(os.environ, {'JF_SOKO_ROUTE': '1', 'JF_NO_RESCUE_DIVE': '0'}):
+            # OFF: rescue dive hijacks self.diving = True and abandons Sokoban
+            with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', False):
+                self.assertTrue(dive.should_dive())
+                self.assertTrue(dive.diving)
+            # Reset & ON: stays on Sokoban route (should_dive=False)
+            dive.diving = False
+            dive.rescue = False
+            with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', True):
+                self.assertFalse(dive.should_dive())
+                self.assertFalse(dive.diving)
+                gl.milestone = Milestone.FIND_SOKOBAN
+                self.assertFalse(dive.should_dive())
+                self.assertFalse(dive.diving)
+
 
 if __name__ == '__main__':
     unittest.main()

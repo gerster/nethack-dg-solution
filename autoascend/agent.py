@@ -886,7 +886,7 @@ class Agent:
             self._eat_blocked_until = int(self.blstats.time) + 30   # overloaded (a small were form): unload first
         # RECOVER_SACRIFICE: pray.c dosacrifice -- 'You have a feeling of reconciliation' / 'seems mollified' = anger 0;
         # Luck -3 from the failure times out at +1 per 600 turns (no luckstone) -> hold prayers ~1800 turns more
-        if jf_config.RECOVER_SACRIFICE and getattr(self, 'blstats', None) is not None and self.prayer_failed and \
+        if (jf_config.RECOVER_SACRIFICE or jf_config.NO_RESCUE_DIVE_SOKO_V1) and getattr(self, 'blstats', None) is not None and self.prayer_failed and \
                 not getattr(self, '_public_divine_anger', False) and \
                 ('seems mollified' in (self.single_message or '') or
                  'feeling of reconciliation' in (self.single_message or '')):

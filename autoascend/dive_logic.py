@@ -1108,7 +1108,10 @@ class DiveLogic:
             agent.blstats.hunger_state >= Hunger.WEAK and not agent.edible_carried_food()
         rescue = rescue or (EARLY_DIVE and gl.milestone == Milestone.BE_ON_FIRST_LEVEL and
                             agent.blstats.time >= EARLY_DIVE_TURN)
-        if os.environ.get("JF_NO_RESCUE_DIVE") == "1" and agent.prayer_failed:
+        if (os.environ.get("JF_NO_RESCUE_DIVE") == "1"
+                or (jf_config.NO_RESCUE_DIVE_SOKO_V1
+                    and os.environ.get("JF_SOKO_ROUTE") == "1"
+                    and gl.milestone < Milestone.FIND_MINES_END)) and agent.prayer_failed:
             # (ours) after a failed hunger prayer (pray.c p_type 0: timeout +rnz(250), Luck -3, god upset -- no more
             # prayers) the rescue dive took a starving, fainting bot down to harder levels: 12 of 14 clean72
             # failures never ate again, 9 died within 23-314 turns. Stay on this level and eat what is there
@@ -2083,7 +2086,12 @@ class DiveLogic:
         # FAINT_GUARD_RESCUE: after a failed prayer (the rescue dive) no prayer is coming, but a faint next to a
         # monster still kills before starvation does (base2-jf25 s0/s3: fainted on Dlvl 2-3 of the rescue among
         # a wererat pack / a dwarf zombie and kobold mummy); hold only while the threat is close (no idle hold)
-        rescue_guard = jf_config.FAINT_GUARD_RESCUE and agent.prayer_failed and self.rescue
+        rescue_guard = (jf_config.FAINT_GUARD_RESCUE and agent.prayer_failed and self.rescue) or (
+            jf_config.NO_RESCUE_DIVE_SOKO_V1
+            and agent.prayer_failed
+            and os.environ.get("JF_SOKO_ROUTE") == "1"
+            and not self.diving
+        )
         # CAMP_GUARD: a tool-less planned dive (the Mines camp) is guarded like the grind, idle hold included
         camp_guard = jf_config.CAMP_GUARD and self.diving and not self.rescue and not agent.prayer_failed and \
             self.digging_tool() is None

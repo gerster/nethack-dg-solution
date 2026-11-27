@@ -3100,7 +3100,7 @@ class GlobalLogic:
         # (2026-10-10) RECOVER_SACRIFICE: after a failed prayer the god stays angry (pray.c gods_upset) and every later
         # prayer fails -- 27% of games had one, those games ran 9k turns shorter and held every starvation. A sacrifice
         # lowers u.ugangr ('seems mollified' at 0), so keep offering after the gift while the god is angry
-        if self._got_artifact and not (jf_config.RECOVER_SACRIFICE and self.agent.prayer_failed):
+        if self._got_artifact and not ((jf_config.RECOVER_SACRIFICE or jf_config.NO_RESCUE_DIVE_SOKO_V1) and self.agent.prayer_failed):
             yield False
 
         altars = [p for p, alignment in self.agent.current_level().altars.items()
