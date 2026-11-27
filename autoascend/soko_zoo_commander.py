@@ -82,7 +82,10 @@ ZOO_SYSTEM_PROMPT = (
     "pyrolisk LOS, pulls back into a 1-wide corridor choke, or cuts adjacent "
     "attackers from 2-3 down to 1. Use `wait_choke` when already in a safe "
     "1-wide corridor choke with no adjacent monster and you want monsters to "
-    "funnel into the doorway instead of `fight_choke` stepping into the open room.\n"
+    "funnel into the doorway instead of `fight_choke` stepping into the open room. "
+    "Both `wait_choke` and stepping into a choke automatically hold the choke for "
+    "up to 4 turns (until a monster steps adjacent or danger changes) — if monsters "
+    "are asleep/distant and won't come out, choose `fight_choke` to advance.\n"
     "3. Use high-value wands decisively (especially multi-target beams or "
     "eliminating nymphs/pyrolisks/fire elementals/dragons/chickatrices). "
     "Valkyries have intrinsic cold resistance (cold rays never hurt hero).\n"
@@ -162,6 +165,10 @@ class SokoZooCommander:
     """Rich-context bounded-menu tactical commander for solved 4:1 zoo fights."""
 
     COOLDOWN_TURNS = 6
+    CALM_COOLDOWN_TURNS = 18
+    ELBERETH_REST_COOLDOWN_TURNS = 15
+    CHOKE_HOLD_TURNS = 4
+    STEP_LOOP_WINDOW_TURNS = 25
     MAX_CALLS_PER_GAME = None  # uncapped
 
     def __init__(self, agent, *, call_fn=call_gemini_neon_json):
@@ -171,7 +178,76 @@ class SokoZooCommander:
         self.last_call_turn = -10**9
         self.last_hp_frac = 1.0
         self.last_danger_names = frozenset()
+        self.last_pyro_exposed = False
         self.recent_decisions = []
+        self._hold_tile = None
+        self._hold_until = -1
+        self._hold_hp = 0
+        self._recent_steps = []
+
+    def _opaque_grid(self):
+        a = self.agent
+        lv = a.current_level()
+        objs = np.asarray(lv.objects, dtype=np.int16)
+        glyphs = np.asarray(getattr(a, 'glyphs', objs), dtype=np.int16)
+        opaque = (
+            (~lv.walkable & ~utils.isin(objs, G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.TRAPS))
+            | utils.isin(objs, G.DOOR_CLOSED)
+            | utils.isin(glyphs, G.BOULDER)
+        )
+        return objs, glyphs, opaque
+
+    def _near_danger_names(self, mons, y0, x0, opaque):
+        names = set()
+        for m in mons:
+            nm = m[3].mname
+            if nm not in ZOO_HIGH_DANGER:
+                continue
+            my, mx = int(m[1]), int(m[2])
+            cdist = max(abs(my - y0), abs(mx - x0))
+            if cdist <= 1 or (cdist <= 5 and couldsee_clear_path(opaque, (y0, x0), (my, mx))):
+                names.add(nm)
+        return frozenset(names)
+
+    def pending_hold_spec(self):
+        """Return a zero-API-call choke-hold wait spec while honoring a recent Neon choke decision."""
+        if self._hold_tile is None:
+            return None
+        a = self.agent
+        if not jf_config.GEMINI_NEON_ZOO_COMMANDER:
+            self._hold_tile = None
+            return None
+        lv = a.current_level()
+        if lv.key() != (Level.SOKOBAN, 1) or getattr(a, '_soko_prize_logged', False) or not a._soko_top_solved():
+            self._hold_tile = None
+            return None
+        if a.character.prop.blind or a.character.prop.hallu or a.character.prop.polymorph:
+            self._hold_tile = None
+            return None
+        if any(a.last_observation['misc']):
+            self._hold_tile = None
+            return None
+        bl = a.blstats
+        y0, x0 = int(bl.y), int(bl.x)
+        if (y0, x0) != self._hold_tile or int(bl.time) > self._hold_until:
+            self._hold_tile = None
+            return None
+        if int(getattr(bl, 'hunger_state', 1)) >= 3:
+            self._hold_tile = None
+            return None
+        mons = list(a.get_visible_monsters())
+        if not mons:
+            self._hold_tile = None
+            return None
+        adj_now = sum(1 for m in mons if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 1)
+        dive = a.global_logic.dive
+        pyro_exposed = bool(dive.pyrolisk_gaze_exposed()) if hasattr(dive, 'pyrolisk_gaze_exposed') else False
+        if adj_now > 0 or pyro_exposed or dive.shot_recently() or int(bl.hitpoints) < self._hold_hp - 3:
+            self._hold_tile = None
+            return None
+        if int(bl.hitpoints) > self._hold_hp:
+            self._hold_hp = int(bl.hitpoints)
+        return {'kind': 'wait_choke', 'from_hold': True}
 
     def should_consult(self):
         """Return visible hostiles list if 4:1 zoo pressure warrants consultation, else None."""
@@ -193,24 +269,42 @@ class SokoZooCommander:
         if not mons:
             return None
         bl = a.blstats
+        dive = a.global_logic.dive
         y0, x0 = int(bl.y), int(bl.x)
-        near5_danger = frozenset(
-            m[3].mname for m in mons
-            if m[3].mname in ZOO_HIGH_DANGER and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 5
-        )
+        _, _, opaque = self._opaque_grid()
+        near5_danger = self._near_danger_names(mons, y0, x0, opaque)
+        pyro_exposed = bool(dive.pyrolisk_gaze_exposed()) if hasattr(dive, 'pyrolisk_gaze_exposed') else False
+        adj_now = sum(1 for m in mons if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 1)
         hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
         losing = bool(a.losing_fight())
         # Never waste API latency against a single non-danger trash monster at >=45% HP
-        if len(mons) == 1 and not near5_danger and not losing and hp_frac >= 0.45:
+        if len(mons) == 1 and not near5_danger and not losing and not pyro_exposed and hp_frac >= 0.45:
             return None
-        under_pressure = losing or (hp_frac < 0.75) or bool(near5_danger)
+        under_pressure = losing or (hp_frac < 0.75) or bool(near5_danger) or pyro_exposed or (adj_now >= 2)
         if not under_pressure:
             return None
         dt = int(bl.time) - self.last_call_turn
+        engr = (a.inventory.engraving_below_me or '').lower()
+        intact_elb = engr == 'elbereth'
+        adj_ignorer = any(
+            max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 1 and dive._ignores_elbereth(m[3])
+            for m in mons
+        )
+        safe_elb_rest = (
+            intact_elb and not pyro_exposed and not adj_ignorer
+            and not dive.shot_recently() and (hp_frac >= self.last_hp_frac - 0.01)
+        )
+        calm_healthy = (hp_frac >= 0.75) and not losing and not pyro_exposed and (adj_now <= 1)
+        if safe_elb_rest:
+            effective_cd = self.ELBERETH_REST_COOLDOWN_TURNS
+        elif calm_healthy:
+            effective_cd = self.CALM_COOLDOWN_TURNS
+        else:
+            effective_cd = self.COOLDOWN_TURNS
         hp_drop = self.last_hp_frac - hp_frac >= 0.15
-        new_danger = bool(near5_danger - self.last_danger_names)
-        critical = hp_frac < 0.35
-        if dt < self.COOLDOWN_TURNS and not hp_drop and not new_danger and not (critical and dt >= 2):
+        new_danger = bool(near5_danger - self.last_danger_names) or (pyro_exposed and not self.last_pyro_exposed)
+        critical = (hp_frac < 0.35) and not safe_elb_rest
+        if dt < effective_cd and not hp_drop and not new_danger and not (critical and dt >= 2):
             return None
         return mons
 
@@ -222,13 +316,7 @@ class SokoZooCommander:
         dive = a.global_logic.dive
         y0, x0 = int(bl.y), int(bl.x)
         h, w = lv.walkable.shape
-        objs = np.asarray(lv.objects, dtype=np.int16)
-        glyphs = np.asarray(getattr(a, 'glyphs', objs), dtype=np.int16)
-        opaque = (
-            (~lv.walkable & ~utils.isin(objs, G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.TRAPS))
-            | utils.isin(objs, G.DOOR_CLOSED)
-            | utils.isin(glyphs, G.BOULDER)
-        )
+        objs, glyphs, opaque = self._opaque_grid()
         engr = (a.inventory.engraving_below_me or '').lower()
         intact_elb = engr == 'elbereth'
         hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
@@ -292,12 +380,13 @@ class SokoZooCommander:
         if adj_now == 0 and here_walk_nbrs <= 2 and not pyro_exposed and not dive.shot_recently():
             menu['wait_choke'] = {
                 'kind': 'wait_choke',
-                'desc': f'Hold position 1 turn in this 1-wide choke at {(y0, x0)} so monsters funnel in instead of stepping into the open room.',
+                'desc': f'Hold position up to {self.CHOKE_HOLD_TURNS + 1} turns in this 1-wide choke at {(y0, x0)} until a monster steps adjacent.',
             }
         here_pyro_los = bool(pyro_positions) and any(couldsee_clear_path(opaque, (y0, x0), pp) for pp in pyro_positions)
         step_cands = []
         mon_mask = getattr(a.monster_tracker, 'monster_mask', None)
         mon_coords = {(int(m[1]), int(m[2])) for m in mons}
+        cur_turn = int(bl.time)
         for dlab, (dy, dx) in _DIR_VECS.items():
             ny, nx = y0 + dy, x0 + dx
             if not (0 <= ny < h and 0 <= nx < w):
@@ -317,6 +406,14 @@ class SokoZooCommander:
             adj_after = sum(1 for m in mons if max(abs(int(m[1]) - ny), abs(int(m[2]) - nx)) <= 1)
             new_pyro_los = bool(pyro_positions) and any(couldsee_clear_path(opaque, (ny, nx), pp) for pp in pyro_positions)
             breaks_pyro = here_pyro_los and not new_pyro_los
+            # Anti-oscillation guard: suppress repeating the exact same step within STEP_LOOP_WINDOW_TURNS
+            # unless it breaks pyrolisk LOS or cuts adjacent attackers.
+            repeated_step = any(
+                (cur_turn - st) <= self.STEP_LOOP_WINDOW_TURNS and fr == (y0, x0) and to == (ny, nx)
+                for st, fr, to in self._recent_steps
+            )
+            if repeated_step and not breaks_pyro and adj_after >= adj_now:
+                continue
             walk_nbrs = sum(
                 1 for ddy, ddx in _DIR_VECS.values()
                 if 0 <= ny + ddy < h and 0 <= nx + ddx < w and lv.walkable[ny + ddy, nx + ddx]
@@ -339,11 +436,14 @@ class SokoZooCommander:
                     tags.append('choke tile')
                 if closer_stair:
                     tags.append('toward > stairs')
-                step_cands.append((score, -adj_after, dlab, (ny, nx), ', '.join(tags) or 'reposition'))
-        for _, _, dlab, (ny, nx), tag_str in sorted(step_cands, reverse=True)[:3]:
+                hold_after = bool((choke or breaks_pyro) and adj_after == 0 and not new_pyro_los)
+                step_cands.append((score, -adj_after, dlab, (ny, nx), hold_after, ', '.join(tags) or 'reposition'))
+        for _, _, dlab, (ny, nx), hold_after, tag_str in sorted(step_cands, reverse=True)[:3]:
             menu[f'step:{dlab}'] = {
                 'kind': 'step',
                 'pos': [ny, nx],
+                'from_pos': [y0, x0],
+                'hold_after': hold_after,
                 'desc': f'Step {dlab} to {(ny, nx)} ({tag_str}).',
             }
 
@@ -557,13 +657,12 @@ class SokoZooCommander:
             return None
 
         y0, x0 = int(bl.y), int(bl.x)
+        _, _, opaque = self._opaque_grid()
         self.calls += 1
         self.last_call_turn = int(bl.time)
         self.last_hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
-        self.last_danger_names = frozenset(
-            m[3].mname for m in mons
-            if m[3].mname in ZOO_HIGH_DANGER and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 5
-        )
+        self.last_danger_names = self._near_danger_names(mons, y0, x0, opaque)
+        self.last_pyro_exposed = bool(context['pyrolisk_gaze_exposed'])
 
         try:
             text, meta, _ = self.call_fn(
@@ -615,14 +714,29 @@ class SokoZooCommander:
 
         kind = spec['kind']
         if kind == 'fight_choke':
+            self._hold_tile = None
             return False
         if kind == 'wait_choke':
+            if not spec.get('from_hold'):
+                self._hold_tile = (int(bl.y), int(bl.x))
+                self._hold_until = int(bl.time) + self.CHOKE_HOLD_TURNS
+                self._hold_hp = int(bl.hitpoints)
             a.search(1)
             return True
         if kind == 'step':
             ny, nx = spec['pos']
+            from_pos = tuple(spec.get('from_pos', (int(bl.y), int(bl.x))))
+            self._recent_steps.append((int(bl.time), from_pos, (int(ny), int(nx))))
+            if len(self._recent_steps) > 12:
+                self._recent_steps = self._recent_steps[-12:]
+            self._hold_tile = None
             a.move(ny, nx)
+            if spec.get('hold_after') and (int(bl.y), int(bl.x)) == (int(ny), int(nx)):
+                self._hold_tile = (int(ny), int(nx))
+                self._hold_until = int(bl.time) + self.CHOKE_HOLD_TURNS
+                self._hold_hp = int(bl.hitpoints)
             return True
+        self._hold_tile = None
         if kind == 'engrave_elbereth':
             a.engrave('Elbereth')
             return True

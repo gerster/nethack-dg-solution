@@ -6427,6 +6427,11 @@ class GlobalLogic:
             from .soko_zoo_commander import SokoZooCommander
             commander = SokoZooCommander(self.agent)
             self._soko_zoo_commander = commander
+        hold_spec = commander.pending_hold_spec()
+        if hold_spec is not None:
+            yield True
+            commander.execute(hold_spec)
+            return
         mons = commander.should_consult()
         if not mons:
             yield False

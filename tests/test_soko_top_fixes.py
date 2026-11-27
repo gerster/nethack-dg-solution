@@ -1207,6 +1207,100 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
         self.assertEqual(len(ctx['inventory']), 3)
         self.assertIn('The pyrolisk attacks you with a fiery gaze!', ctx['recent_messages'])
 
+    def test_v3_1_choke_hold_ping_pong_and_adaptive_cooldown(self):
+        import nle.nethack as nh
+        from autoascend.soko_zoo_commander import SokoZooCommander
+
+        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.walkable = np.zeros((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
+        # Room on left (x=45..48, y=13..17), wall at x=49 with doorway (15,49), 1-wide corridor (15, 50..53)
+        lv.walkable[13:18, 45:49] = True
+        lv.objects[13:18, 45:49] = SS.S_room
+        lv.walkable[15, 49:54] = True
+        lv.objects[15, 49:54] = SS.S_corr
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        for _y in range(21):
+            for _x in range(79):
+                lv.items[_y, _x] = []
+
+        troll = (3, 15, 46, by_name['rock troll'], 910)
+        ag, gl, dive = _make_agent(lv, y=15, x=49, hp=91, hpmax=91, time=26800,
+                                   monsters=[troll], losing=False)
+        ag.glyphs = lv.objects.copy()
+        ag.last_observation = {'misc': [0, 0, 0]}
+        ag.last_prayer_turn = 18000
+        ag.prayer_failed = False
+        ag.blstats.prop_mask = 0
+        ag.blstats.experience_level = 10
+        ag.blstats.armor_class = -4
+        ag.blstats.hunger_state = 1
+        ag.can_engrave = lambda: True
+        ag.elbereth_blocked = lambda: False
+        ag._soko_top_solved = lambda: True
+        ag.bfs = lambda: np.full((21, 79), 5, dtype=int)
+        ag.inventory = types.SimpleNamespace(items=[], engraving_below_me='', is_known_empty=lambda _w: False)
+        dive.shot_recently = lambda: False
+        dive._ignores_elbereth = lambda _m: False
+        searches = []
+        ag.search = lambda n=1: searches.append(n)
+        def _mv(ny, nx):
+            ag.blstats.y, ag.blstats.x = ny, nx
+        ag.move = _mv
+
+        cmd = SokoZooCommander(ag, call_fn=lambda **kw: ('{"choice":"step:E","reason":"choke"}', {}, {}))
+        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
+            # 1. Step east into 1-wide corridor (15, 50) arms zero-API multi-turn choke hold
+            mons = cmd.should_consult()
+            self.assertIsNotNone(mons)
+            self.assertTrue(cmd.decide_and_execute(mons))
+            self.assertEqual((ag.blstats.y, ag.blstats.x), (15, 50))
+            ag.blstats.time = 26801
+            hold = cmd.pending_hold_spec()
+            self.assertIsNotNone(hold)
+            self.assertEqual(hold['kind'], 'wait_choke')
+            cmd.execute(hold)
+            self.assertEqual(searches, [1])
+            # Hold breaks immediately if a monster steps adjacent
+            ag.get_visible_monsters = lambda: [(1, 15, 49, by_name['rock troll'], 910)]
+            self.assertIsNone(cmd.pending_hold_spec())
+
+            # 2. Ping-pong suppression: stepping back to (15, 49) within 25 turns suppresses repeat step:E
+            ag.blstats.y, ag.blstats.x = 15, 49
+            ag.blstats.time = 26810
+            ag.get_visible_monsters = lambda: [troll]
+            menu, _ = cmd.build_menu_and_context([troll])
+            self.assertNotIn('step:E', menu)
+
+            # 3. Calm healthy cooldown is 18 turns (not 6)
+            ag.blstats.time = 26808
+            self.assertIsNone(cmd.should_consult())
+            ag.blstats.time = 26818
+            self.assertIsNotNone(cmd.should_consult())
+
+            # 4. Wall-occluded danger monster at dist 3 behind solid wall does NOT trigger at full HP
+            wall_troll = (6, 12, 52, by_name['rock troll'], 911)
+            ag.blstats.y, ag.blstats.x = 15, 52
+            ag.blstats.time = 26900
+            ag.get_visible_monsters = lambda: [wall_troll]
+            self.assertIsNone(cmd.should_consult())
+
+            # 5. Safe intact-Elbereth resting uses 15-turn cooldown even at <35% HP (no 2-turn spam)
+            ag.blstats.y, ag.blstats.x = 15, 50
+            ag.blstats.hitpoints = 30
+            ag.inventory.engraving_below_me = 'Elbereth'
+            ag.get_visible_monsters = lambda: [troll]
+            cmd.last_call_turn = 26900
+            cmd.last_hp_frac = 29 / 91
+            cmd.last_danger_names = frozenset({'rock troll'})
+            ag.blstats.time = 26904  # dt=4: would fire under old critical dt>=2!
+            self.assertIsNone(cmd.should_consult())
+            ag.blstats.time = 26915  # dt=15: wakes cleanly
+            self.assertIsNotNone(cmd.should_consult())
+
 
 if __name__ == '__main__':
     unittest.main()
