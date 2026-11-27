@@ -536,9 +536,9 @@ class TestSokoSolveRecoveryV2(unittest.TestCase):
 
 
 class TestStep2BothackRefsAndAmmoHoardV2(unittest.TestCase):
-    def test_step2_flags_default_off(self):
-        self.assertFalse(jf_config.SOKO_BOTHACK_REFS)
-        self.assertFalse(jf_config.SOKO_AMMO_HOARD_V2)
+    def test_step2_flags_promoted_on(self):
+        self.assertTrue(jf_config.SOKO_BOTHACK_REFS)
+        self.assertTrue(jf_config.SOKO_AMMO_HOARD_V2)
 
     def test_bothack_refs_gating_and_archived_4a_recovery(self):
         import json

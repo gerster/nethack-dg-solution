@@ -1004,8 +1004,8 @@ DECISION1_CALM_ARMOR_VALUE = False  # explicit conditional AC/MC/property/cost f
 
 TIN_INTERRUPTED_POSITION_GUARD = False  # observed failed slow opening backs off 10 turns or changed position/condition
 SOKO_SOLVE_RECOVERY_V2 = True  # 1-missing-boulder reference suffix solver, solved-4:1 solve-budget guard, endgame junk-throw parity (promoted)
-SOKO_BOTHACK_REFS = False  # opt-in compiled BotHack push-order plans in sokorecover/data/references.json (soko-1a..4b)
-SOKO_AMMO_HOARD_V2 = False  # opt-in deeper pre-Soko thrown-ammo reserve (12), underfoot Soko projectile pickup, and expanded blocked-push floor ammo scavenging
+SOKO_BOTHACK_REFS = True   # compiled BotHack push-order plans in sokorecover/data/references.json (promoted after soko_step2_py24: 4/24 -> 5/24 prizes)
+SOKO_AMMO_HOARD_V2 = True  # deeper pre-Soko thrown-ammo reserve (12), underfoot Soko projectile pickup, expanded blocked-push scavenging (promoted after soko_step2_py24)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
