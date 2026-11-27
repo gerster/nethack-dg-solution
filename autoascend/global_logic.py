@@ -999,7 +999,7 @@ class GlobalLogic:
                         continue
                     self._soko_pit_walk = None
                     self._soko_drop('pit walk failed')
-            if jf_config.SOKO_BREAKTHROUGH and getattr(self, '_soko_breakthrough', None) == self.agent.current_level().key():
+            if (jf_config.SOKO_BREAKTHROUGH or jf_config.SOKO_TOP_RESCUE_V1) and getattr(self, '_soko_breakthrough', None) == self.agent.current_level().key():
                 r = self._soko_breakthrough_step()
                 if r is True:
                     return
@@ -5497,14 +5497,19 @@ class GlobalLogic:
         # (bug fix 2026-09-29) SOKO_BREAKTHROUGH: on the top level, one or two boulders from the prize, don't walk away --
         # b22_0: 11 games reached it, 2 got the prize; 8 dropped it (4 pinned monsters incl. a stationary giant mimic,
         # 4 'no solution' positions). dig.c: a pick fractures a Sokoban boulder (Luck -1 each, trap.c sokoban_guilt).
-        if jf_config.SOKO_BREAKTHROUGH and lv == (Level.SOKOBAN, 1) and \
-                lv not in self.__dict__.get('_bt_failed', set()) and self._bt_pick() is not None and \
+        if (jf_config.SOKO_BREAKTHROUGH or jf_config.SOKO_TOP_RESCUE_V1) and lv == (Level.SOKOBAN, 1) and \
+                lv not in self.__dict__.get('_bt_failed', set()) and \
                 self.__dict__.get('_bh_tags', {}).get(lv) in self._BT_PRIZE:
-            self._soko_breakthrough = lv
-            self._bt_start = self.agent.blstats.time
-            self._bt_breaks = 0
-            self.agent.log(f'SOKO BREAKTHROUGH instead of dropping the top level ({reason})')
-            raise AgentPanic('sokoban breakthrough')
+            can_bt = self._bt_pick() is not None
+            if not can_bt and jf_config.SOKO_TOP_RESCUE_V1:
+                # Even without a pick-axe, rescue if any prize closet is already reachable with 0 boulder breaks!
+                can_bt = self._soko_bt_min_boulders() == 0
+            if can_bt and (jf_config.SOKO_BREAKTHROUGH or self._soko_bt_min_boulders() is not None):
+                self._soko_breakthrough = lv
+                self._bt_start = self.agent.blstats.time
+                self._bt_breaks = 0
+                self.agent.log(f'SOKO BREAKTHROUGH instead of dropping the top level ({reason})')
+                raise AgentPanic('sokoban breakthrough')
         # (2026-09-30) SOKO_PIT_WALK: the entry level's traps are pits, not holes (sokoban.des soko4-*), and a Sokoban pit
         # is crawled out of like any other (trap.c climb_pit; no sokoban_guilt): a dead entry board still leads up. dev50:
         # 3 of 8 'no solution' drops were entry levels (s20802: an ogre lord's scroll of earth walled the pits off)
@@ -5599,6 +5604,69 @@ class GlobalLogic:
         self._pw_stuck = 0 if (int(agent.blstats.y), int(agent.blstats.x)) != here else self._pw_stuck + 1
         return False
 
+    def _soko_bt_plan_path(self):
+        """0-1 BFS (hole-free, boulder-minimizing) from hero to closest unwalked 4:1 prize square.
+
+        Returns (path_excluding_start, n_boulders) or (None, None) if unreachable without crossing holes.
+        """
+        from collections import deque
+        agent = self.agent
+        lv = agent.current_level()
+        bl = agent.blstats
+        tag = self.__dict__.get('_bh_tags', {}).get(lv.key())
+        walked = self.__dict__.setdefault('_bh_prize_walked', set())
+        prize = self._BT_PRIZE.get(tag, [])
+        left = {(row - 1, x) for (x, row) in prize if (x, row) not in walked}
+        if not left:
+            return [], 0
+        holes = utils.isin(lv.objects, G.TRAPS)
+        boulders = utils.isin(agent.glyphs, G.BOULDER)
+        walls = utils.isin(lv.objects, G.WALL) | utils.isin(agent.glyphs, G.WALL) | \
+            utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS)
+        passable = ~walls & ~holes
+        start = (int(bl.y), int(bl.x))
+        if start in left:
+            return [], 0
+        hh, ww = passable.shape
+        dist = {start: 0}
+        prev = {start: None}
+        q = deque([start])
+        goal = None
+        while q:
+            c = q.popleft()
+            if c in left:
+                goal = c
+                break
+            d0 = dist[c]
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                ny, nx = c[0] + dy, c[1] + dx
+                if not (0 <= ny < hh and 0 <= nx < ww) or not passable[ny, nx]:
+                    continue
+                w = 1 if boulders[ny, nx] else 0
+                nd = d0 + w
+                n = (ny, nx)
+                if nd < dist.get(n, 10**9):
+                    dist[n] = nd
+                    prev[n] = c
+                    if w == 0:
+                        q.appendleft(n)
+                    else:
+                        q.append(n)
+        if goal is None:
+            return None, None
+        path = []
+        c = goal
+        while prev[c] is not None:
+            path.append(c)
+            c = prev[c]
+        return path, dist[goal]
+
+    def _soko_bt_min_boulders(self):
+        path, nb = self._soko_bt_plan_path()
+        if path is None or nb > 3:
+            return None
+        return nb
+
     def _soko_breakthrough_step(self):
         """SOKO_BREAKTHROUGH: walk (4-way, never onto a hole) to the prize squares, breaking the boulders in the way with a
         pick (at most 3; Luck -1 each, no prayer until it times out). True: done; False: acted; None: give up."""
@@ -5610,6 +5678,15 @@ class GlobalLogic:
         here = (bl.x, bl.y + 1)
         prize = self._BT_PRIZE.get(tag, [])
         if here in prize:
+            if jf_config.SOKO_TOP_RESCUE_V1:
+                try:
+                    agent.inventory.get_items_below_me()
+                    pitems = self._soko_prize_below(lv)
+                    if pitems:
+                        agent.log(f'SOKO BREAKTHROUGH picking up prize at {here}: {[i.text for i in pitems]}')
+                        agent.inventory.pickup(pitems)
+                except (AgentPanic, AssertionError):
+                    pass
             walked.add(here)
         left = [(row - 1, x) for (x, row) in prize if (x, row) not in walked]
         if not left:
@@ -5620,41 +5697,56 @@ class GlobalLogic:
         if bl.time - self._bt_start > 600:
             agent.log('SOKO BREAKTHROUGH out of time')
             return None
-        holes = utils.isin(lv.objects, G.TRAPS)
         boulders = utils.isin(agent.glyphs, G.BOULDER)
-        # Sokoban is walled in and premapped: anything but a wall, bars or a hole will do (the prize room behind the
-        # unsolved part isn't 'walkable' yet -- its sleepers and items hide the floor; smokesk: 'no path' 4 of 4)
-        walls = utils.isin(lv.objects, G.WALL) | utils.isin(agent.glyphs, G.WALL) | \
-            utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS)
-        passable = ~walls & ~holes
-        from collections import deque
-        start = (bl.y, bl.x)
-        prev = {start: None}
-        q = deque([start])
-        goal = None
-        while q:
-            c = q.popleft()
-            if c in left:
-                goal = c
-                break
-            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                n = (c[0] + dy, c[1] + dx)
-                if n in prev or not (0 <= n[0] < passable.shape[0] and 0 <= n[1] < passable.shape[1]) or \
-                        not passable[n]:
-                    continue
-                prev[n] = c
-                q.append(n)
-        if goal is None:
-            agent.log(f'SOKO BREAKTHROUGH no path to the prize squares {left}')
-            return None
-        path = []
-        c = goal
-        while prev[c] is not None:
-            path.append(c)
-            c = prev[c]
+        if jf_config.SOKO_TOP_RESCUE_V1:
+            path, nb = self._soko_bt_plan_path()
+            if path is None or not path:
+                agent.log(f'SOKO BREAKTHROUGH no path to the prize squares {left}')
+                return None
+            if nb > 3 - self._bt_breaks:
+                agent.log(f'SOKO BREAKTHROUGH needs {nb} breaks (budget left {3 - self._bt_breaks})')
+                return None
+        else:
+            holes = utils.isin(lv.objects, G.TRAPS)
+            # Sokoban is walled in and premapped: anything but a wall, bars or a hole will do (the prize room behind the
+            # unsolved part isn't 'walkable' yet -- its sleepers and items hide the floor; smokesk: 'no path' 4 of 4)
+            walls = utils.isin(lv.objects, G.WALL) | utils.isin(agent.glyphs, G.WALL) | \
+                utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS)
+            passable = ~walls & ~holes
+            from collections import deque
+            start = (bl.y, bl.x)
+            prev = {start: None}
+            q = deque([start])
+            goal = None
+            while q:
+                c = q.popleft()
+                if c in left:
+                    goal = c
+                    break
+                for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    n = (c[0] + dy, c[1] + dx)
+                    if n in prev or not (0 <= n[0] < passable.shape[0] and 0 <= n[1] < passable.shape[1]) or \
+                            not passable[n]:
+                        continue
+                    prev[n] = c
+                    q.append(n)
+            if goal is None:
+                agent.log(f'SOKO BREAKTHROUGH no path to the prize squares {left}')
+                return None
+            path = []
+            c = goal
+            while prev[c] is not None:
+                path.append(c)
+                c = prev[c]
         ny, nx = path[-1]
         if not boulders[ny, nx]:
-            agent.move(ny, nx)
+            if jf_config.SOKO_TOP_RESCUE_V1 and lv.objects[ny, nx] in G.DOOR_CLOSED:
+                try:
+                    agent.go_to(ny, nx)
+                except (AgentPanic, AssertionError):
+                    agent.move(ny, nx)
+            else:
+                agent.move(ny, nx)
             return False
         if self._bt_breaks >= 3 or bl.hunger_state >= Hunger.WEAK:
             agent.log(f'SOKO BREAKTHROUGH stops: {self._bt_breaks} breaks, hunger {bl.hunger_state}')

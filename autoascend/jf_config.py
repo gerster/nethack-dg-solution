@@ -1015,7 +1015,8 @@ GEMINI_NEON_ZOO_COMMANDER = False  # opt-in: bounded-menu models/gemini-4-neon Z
 L1_COMBAT_WAND_FIX_V1 = False      # rejected after soko_l1_combat_py24 (2/24 -> 1/24): impaired-Elbereth guard hurt early hallu survival
 PYROLISK_GAZE_COVER_V1 = True      # range-aware pyrolisk LOS Elbereth break + fight2 couldsee gaze cover (mhitu.c:2286-2309, vision.c:156-184; promoted after soko_pyro_diag2 + soko_pyro_cover_py24)
 SOKO_WAND_CONSERVE_V1 = True       # conserve ray wands off weak pre-Soko trash at >=70% HP, allow Sokoban digging-wand Elbereth (dig.c:222, engrave.c:749), fix solved-4:1 25k budget dead code (promoted after soko_wand_conserve_py24: entries +1, solved L1 +1, soko_budget 2->0, perm burns 0->12)
-PRE_SOKO_SURVIVAL_V1 = False       # peaceful-dwarf Luck guard (mon.c:2473-2474), safe not-hungry corpse eating under hostiles, stagnant XL7 Dlvl2 grind escape
+PRE_SOKO_SURVIVAL_V1 = False       # rejected after soko_pre_surv_py24 (4/24 -> 3/24 prizes, 3/24 invariance: broad corpse-eat guard & 4000t stag7 perturbed winning seeds)
+SOKO_TOP_RESCUE_V1 = False         # before dropping 4:1, 0-1 BFS hole-free path to prize closets (0-boulder walk even without pick, <=3 breaks with pick, opens closed doors & picks up prize)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

@@ -1437,5 +1437,41 @@ class TestPreSokoSurvivalV1(unittest.TestCase):
             self.assertTrue(next(it2))
 
 
+class TestSokoTopRescueV1(unittest.TestCase):
+    def test_0_1_bfs_finds_zero_boulder_path_without_pick_and_rejects_hole_path(self):
+        from autoascend.exceptions import AgentPanic
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        lv.walkable = np.zeros((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
+        # Clear corridor from hero (13, 45) to soko-4b prize closet (13, 42) — row 14 (0-based 13), x=42
+        lv.walkable[13, 42:47] = True
+        lv.objects[13, 42:47] = SS.S_room
+        ag, gl, _ = _make_agent(lv, y=13, x=45, hp=90, hpmax=90, time=24000)
+        ag.glyphs = lv.objects.copy()
+        ag.inventory = types.SimpleNamespace(items=[], get_items_below_me=lambda: None)
+        ag.hands_welded = lambda: False
+        ag.stats_logger = types.SimpleNamespace(log_event=lambda *_a, **_kw: None)
+        gl._bh_tags = {(Level.SOKOBAN, 1): 'soko-4b'}
+        gl._stop_after_soko = lambda: None
+
+        # 1. 0 boulders on path: _soko_bt_min_boulders() == 0 and _soko_drop enters breakthrough even with NO pick!
+        self.assertEqual(gl._soko_bt_min_boulders(), 0)
+        with mock.patch.object(jf_config, 'SOKO_TOP_RESCUE_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_BREAKTHROUGH', False):
+            with self.assertRaises(AgentPanic) as ctx:
+                gl._soko_drop('BotHack soko-4b: no solution for 2 boulders')
+            self.assertIn('breakthrough', str(ctx.exception))
+            self.assertEqual(gl._soko_breakthrough, (Level.SOKOBAN, 1))
+
+        # 2. Blocking path with a hole rejects breakthrough (hole-free invariant!)
+        lv.objects[13, 44] = next(iter(G.TRAPS))
+        self.assertIsNone(gl._soko_bt_min_boulders())
+
+        # 3. Replacing hole with 1 boulder returns nb=1 (requires pick-axe)
+        lv.objects[13, 44] = SS.S_room
+        ag.glyphs[13, 44] = next(iter(G.BOULDER))
+        self.assertEqual(gl._soko_bt_min_boulders(), 1)
+
+
 if __name__ == '__main__':
     unittest.main()
