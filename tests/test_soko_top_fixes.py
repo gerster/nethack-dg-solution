@@ -1748,6 +1748,89 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
                 self.assertFalse(dive.should_dive())
                 self.assertFalse(dive.diving)
 
+    def test_find_soko_no_pingpong_v1_climbs_up_to_skipped_oracle_levels(self):
+        lv10 = _make_level(key=(Level.DUNGEONS_OF_DOOM, 10))
+        lv10.walkable = np.ones((21, 79), dtype=bool)
+        lv10.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv10.objects[5, 5] = next(iter(G.STAIR_UP))
+        lv10.objects[5, 6] = next(iter(G.STAIR_DOWN))
+        lv10.stair_destination = {}
+        ag, gl, _ = _make_agent(lv10, y=5, x=5, hp=90, hpmax=90, time=18000, diving=False)
+        ag.blstats.experience_level = 9
+        gl.milestone = Milestone.FIND_SOKOBAN
+        gl.oracle_level = None
+        ag.bfs = lambda: np.zeros((21, 79), dtype=int)
+        moves = []
+        ag.move = lambda d: moves.append(d)
+        # Step 1: On Dlvl 10 with Oracle unknown and skipped 0:6/0:7 (not in _soko_lvl_since),
+        # flag records _soko_d10_no_oracle=True and climbs '<' instead of ping-ponging.
+        gl._soko_lvl_since = {(Level.DUNGEONS_OF_DOOM, 8): 13041, (Level.DUNGEONS_OF_DOOM, 9): 14784}
+        with mock.patch.object(jf_config, 'FIND_SOKO_NO_PINGPONG_V1', True):
+            it = gl.go_to_sokoban().strategy()
+            self.assertTrue(next(it))
+            try:
+                next(it)
+            except StopIteration:
+                pass
+            self.assertTrue(gl._soko_d10_no_oracle)
+            self.assertEqual(moves, ['<'])
+            # Step 2: Back on Dlvl 9 (where 1500t elapsed), still climbs '<' instead of sending '>' back to 10!
+            lv9 = _make_level(key=(Level.DUNGEONS_OF_DOOM, 9))
+            lv9.walkable = np.ones((21, 79), dtype=bool)
+            lv9.objects = lv10.objects.copy()
+            lv9.stair_destination = {}
+            ag.current_level = lambda: lv9
+            moves.clear()
+            it2 = gl.go_to_sokoban().strategy()
+            self.assertTrue(next(it2))
+            try:
+                next(it2)
+            except StopIteration:
+                pass
+            self.assertEqual(moves, ['<'])
+
+    def test_feye_pinned_wand_v1_zaps_striking_when_out_of_ammo(self):
+        import nle.nethack as nh
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 8))
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        eye = (1, 3, 37, _mon('floating eye', mmove=1), 701)
+        ag, _, _ = _make_agent(lv, y=3, x=36, hp=75, hpmax=75, time=18530, monsters=[eye], diving=False)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=int)
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        ag._feye_block_since = ((*lv.key(), 3, 36), 18200)
+        ag._feye_junk = lambda: None
+        wand = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of striking',
+            objs=[types.SimpleNamespace(name='striking')],
+            is_wand=lambda: True, is_offensive_usable_wand=lambda: True,
+            comment='', uses=None, equipped=False,
+            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='striking'),
+            is_possible_container=lambda: False, is_container=lambda: False,
+            shop_status=0, status=0, unit_weight=lambda with_content=False: 7,
+        )
+        ag.inventory = types.SimpleNamespace(
+            items=[wand],
+            get_best_ranged_set=lambda: (None, None),
+            is_known_empty=lambda _w: False,
+        )
+        zapped = []
+        ag.calc_direction = lambda y0, x0, y1, x1: (y1 - y0, x1 - x0)
+        ag.zap = lambda w, d: (zapped.append((w.text, d)), True)[1]
+
+        # OFF: yields False (would stall 4800 turns)
+        with mock.patch.object(jf_config, 'FEYE_PINNED_WAND_V1', False):
+            it = ag.feye_blocker().strategy()
+            self.assertFalse(next(it))
+        # ON: zaps wand of striking at (3, 37)
+        with mock.patch.object(jf_config, 'FEYE_PINNED_WAND_V1', True):
+            it = ag.feye_blocker().strategy()
+            self.assertTrue(next(it))
+            try:
+                next(it)
+            except StopIteration:
+                pass
+            self.assertEqual(zapped, [('a wand of striking', (0, 1))])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -4885,7 +4885,24 @@ class Agent:
                 break
         fallback_ready = ammo is not None and not behind_friend and \
                 not self.monster_tracker.peaceful_monster_mask[y, x] and self.glyphs[y, x] not in G.PETS
-        if not safe_ranged and not fallback_ready:
+        wand_fallback = None
+        if (jf_config.FEYE_PINNED_WAND_V1 and not safe_ranged and not fallback_ready
+                and not behind_friend
+                and not self.monster_tracker.peaceful_monster_mask[y, x]
+                and self.glyphs[y, x] not in G.PETS):
+            ok_wands = ('striking', 'magic missile', 'cold', 'fire', 'lightning', 'teleportation')
+            for wi in self.inventory.items:
+                if not wi.is_wand() or not wi.objs or self.inventory.is_known_empty(wi) or wi.comment == 'EMPT':
+                    continue
+                if not all(o.name in ok_wands for o in wi.objs):
+                    continue
+                if wi.uses and ':' in wi.uses and wi.uses.split(':')[1].isdigit() and int(wi.uses.split(':')[1]) <= 0:
+                    continue
+                if len(wi.objs) == 1 and wi.objs[0].name != 'teleportation' and not wi.is_offensive_usable_wand():
+                    continue
+                wand_fallback = wi
+                break
+        if not safe_ranged and not fallback_ready and wand_fallback is None:
             yield False
         yield True
         self._feye_block_since = (here, bl.time - 290)
@@ -4895,6 +4912,10 @@ class Agent:
         if fallback_ready:
             self.log(f'FEYE_BLOCKER throwing {ammo.text!r} at the floating eye instead of hitting it')
             if self.fire(ammo, self.calc_direction(self.blstats.y, self.blstats.x, y, x)):
+                return
+        if wand_fallback is not None:
+            self.log(f'FEYE_BLOCKER zapping {wand_fallback.text!r} at the floating eye instead of stalling')
+            if self.zap(wand_fallback, self.calc_direction(self.blstats.y, self.blstats.x, y, x)):
                 return
         self.log('FLOATING_EYE melee veto: blocker has no safe ranged attack')
         self.search()

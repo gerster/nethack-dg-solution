@@ -2493,10 +2493,27 @@ class GlobalLogic:
             # an up staircase that does not lead to the level above is Sokoban's (the entrance level has two)
             soko_ups = [p for p in all_ups if dest(p) != above and (dest(p) is None or dest(p)[0] == Level.SOKOBAN)]
             since = self.__dict__.setdefault('_soko_lvl_since', {}).setdefault(level.key(), agent.blstats.time)
+            if jf_config.FIND_SOKO_NO_PINGPONG_V1:
+                if entry is not None:
+                    self._soko_d10_no_oracle = False
+                elif depth >= 10:
+                    self._soko_d10_no_oracle = True
             if (entry is not None and level.key() == entry) or (len(all_ups) >= 2 and soko_ups):
                 target, direction, why = (soko_ups, '<', 'taking the Sokoban stairs') if soko_ups else (None, None, '')
             elif (entry is not None and depth > entry[1]) or (entry is None and depth > 10):
                 target, direction, why = (all_ups, '<', 'overshot, going back up') if all_ups else (None, None, '')
+            elif (jf_config.FIND_SOKO_NO_PINGPONG_V1 and entry is None
+                  and getattr(self, '_soko_d10_no_oracle', False) and depth >= 5):
+                # Reached Dlvl 10 without finding the Oracle (e.g. skipped 0:5-0:7 via trap door
+                # or digging escape): never push '>' back down into a 0:9<->0:10 ping-pong loop.
+                # Climb up if any shallower candidate level 0:5..0:(depth-1) was skipped; else let
+                # normal exploration search the least-explored candidate level.
+                lvl_since = self.__dict__.get('_soko_lvl_since', {})
+                skipped_above = any((Level.DUNGEONS_OF_DOOM, d) not in lvl_since for d in range(5, depth))
+                if skipped_above and all_ups:
+                    target, direction, why = (all_ups, '<', 'returning up for skipped Oracle candidate')
+                else:
+                    yield False
             elif depth < (entry[1] if entry is not None else 10):
                 if entry is None and 5 <= depth and agent.blstats.time - since < int(jf_config.SOKO_ORACLE_EXPLORE_TURNS):
                     # Oracle not identified yet: explore THIS candidate level a while (her room, fountains). (bug fix
