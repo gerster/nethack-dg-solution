@@ -1277,11 +1277,13 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
             menu, _ = cmd.build_menu_and_context([adj_troll])
             self.assertNotIn('step:E', menu)
 
-            # 3. Calm healthy cooldown is 25 turns (not 6), and does not reset on already-seen danger
+            # 3. Healthy full-HP stall does NOT re-poll already-seen danger (zero full-HP polling),
+            # but DOES fire proactively once when a brand-new danger species enters LOS (e.g. nymph)
             ag.get_visible_monsters = lambda: [troll]
-            ag.blstats.time = 26818
+            ag.blstats.time = 26850
             self.assertIsNone(cmd.should_consult())
-            ag.blstats.time = 26825
+            nymph = (3, 15, 46, by_name['mountain nymph'], 912)
+            ag.get_visible_monsters = lambda: [troll, nymph]
             self.assertIsNotNone(cmd.should_consult())
 
             # 4. Wall-occluded danger monster at dist 3 behind solid wall does NOT trigger at full HP

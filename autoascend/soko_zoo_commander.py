@@ -282,9 +282,13 @@ class SokoZooCommander:
         # Never waste API latency against a single non-danger trash monster at >=45% HP
         if len(mons) == 1 and not near5_danger and not losing and not pyro_exposed and hp_frac >= 0.45:
             return None
-        # Do not trigger solely from adj_now>=2 when healthy & winning (avoids sleeping/weak monster loops)
-        under_pressure = losing or (hp_frac < 0.75) or bool(near5_danger) or pyro_exposed
-        if not under_pressure:
+        truly_new_danger = bool(near5_danger - self.seen_danger_names)
+        # Active pressure: losing, <75% HP, or pyrolisk gaze LOS.
+        # When healthy (>=75% HP, not losing, not pyrolisk-exposed), only consult ONCE when a
+        # brand-new ZOO_HIGH_DANGER species first enters clear LOS/adjacency (e.g., proactive
+        # nymph/cockatrice/fire-elemental snipe) — never continuously poll during full-HP stalls!
+        active_pressure = losing or (hp_frac < 0.75) or pyro_exposed
+        if not active_pressure and not truly_new_danger:
             return None
         dt = int(bl.time) - self.last_call_turn
         engr = (a.inventory.engraving_below_me or '').lower()
@@ -297,18 +301,11 @@ class SokoZooCommander:
             intact_elb and not pyro_exposed and not adj_ignorer
             and not dive.shot_recently() and (hp_frac >= self.last_hp_frac - 0.01)
         )
-        calm_healthy = (hp_frac >= 0.75) and not losing and not pyro_exposed
-        if safe_elb_rest:
-            effective_cd = self.ELBERETH_REST_COOLDOWN_TURNS
-        elif calm_healthy:
-            effective_cd = self.CALM_COOLDOWN_TURNS
-        else:
-            effective_cd = self.COOLDOWN_TURNS
+        effective_cd = self.ELBERETH_REST_COOLDOWN_TURNS if safe_elb_rest else self.COOLDOWN_TURNS
         hp_drop = self.last_hp_frac - hp_frac >= 0.15
-        # Only break cooldown early for a genuinely NEW danger species never seen before in this zoo
-        # (prevents shuffling zoo monsters from resetting calm cooldown every 6-10 turns at full HP).
-        truly_new_danger = bool(near5_danger - self.seen_danger_names)
-        new_danger = (truly_new_danger and (not calm_healthy or dt >= 6)) or (pyro_exposed and not self.last_pyro_exposed)
+        new_danger = (truly_new_danger and (active_pressure or dt >= self.COOLDOWN_TURNS)) or (
+            pyro_exposed and not self.last_pyro_exposed
+        )
         critical = (hp_frac < 0.35) and not safe_elb_rest
         if dt < effective_cd and not hp_drop and not new_danger and not (critical and dt >= 2):
             return None
