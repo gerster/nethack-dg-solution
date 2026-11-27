@@ -1022,8 +1022,8 @@ SOKO_PIT_WALK_BREAK_V1 = True         # 4:4 PIT_WALK fallback: 0-1 BFS boulder b
 PRE_SOKO_STAG_LUCK_V1 = False         # rejected after soko_exp5_py24 (stag exit hurt 973294007 L1 1->0, 0 entries/prizes gained)
 SOKO_ZOO_MELEE_UNSTICK_V2 = True      # generalize 4:1 post-handoff melee unstick across entire zoo interior (y=12..18, x=43..49) to stop (15,48)<->(15,49) bounce loops (promoted after soko_targets_diag3 973294104 PRIZE + isolated soko_zoo_unstick_v2_py24_cand: 4/24->4/24, 23/24 identical, 0 regressions)
 SOKO_PINNED_SCAVENGE_V1 = False       # rejected after soko_targets_py24 (4/24 -> 3/24 prizes, -[973294203] gelatinous cube scavenge perturbation, 0 prizes gained)
-SOKO_PRIZE_SWEEP_V1 = False           # don't exit SOLVE_SOKOBAN while a bag/amulet remains underfoot on a prize closet square (973294121), and sweep visible 4:1 floor amulets/bags if all 3 closets were empty (973294215)
-SOKO_PINNED_SCAVENGE_V2 = False       # last-resort <=45-step floor weapon scavenge ONLY right before SOKO DROP after 300t SOKO_RECOVER fails (100% invariant on non-drop seeds)
+SOKO_PRIZE_SWEEP_V1 = True            # don't exit SOLVE_SOKOBAN while a bag/amulet remains underfoot on a prize closet square (973294121 PRIZE False->True), and sweep visible 4:1 floor amulets/bags if all 3 closets were empty (promoted after soko_sweep_scav2_py24: 8/24->8/24, 24/24 identical, 0 regressions)
+SOKO_PINNED_SCAVENGE_V2 = True        # last-resort <=45-step floor weapon scavenge ONLY right before SOKO DROP after 300t SOKO_RECOVER fails (promoted after soko_sweep_scav2_py24: 8/24->8/24, 24/24 identical, 100% invariant on non-drop seeds including 973294203)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
