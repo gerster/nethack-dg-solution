@@ -1473,5 +1473,49 @@ class TestSokoTopRescueV1(unittest.TestCase):
         self.assertEqual(gl._soko_bt_min_boulders(), 1)
 
 
+class TestElberethRetryUnimpairedV1(unittest.TestCase):
+    def test_unimpaired_dust_typo_allows_4_retries_but_impaired_and_ignorer_stay_at_2(self):
+        import nle.nethack as nh
+        lv = _make_level(key=(Level.SOKOBAN, 1))
+        leo = (1, 10, 11, _mon('leocrotta', mmove=18), 801)
+        elf = (1, 10, 11, _mon('Green-elf', mmove=12), 802)
+
+        def run_tries(mons, *, flag=True, blind=False, hallu=False, prop_mask=0, ret=True, ignorer=False):
+            ag, _, dive = _make_agent(lv, y=10, x=10, hp=45, hpmax=100, time=20000, monsters=mons)
+            ag.character.prop.blind = blind
+            ag.character.prop.hallu = hallu
+            ag.blstats.prop_mask = prop_mask
+            ag._forbidden_engrave_position = None
+            ag._last_engrave_material_refusal = None
+            ag.inventory = types.SimpleNamespace(engraving_below_me='Elberet^')
+            dive._melee_ignores_elbereth = lambda _m: ignorer
+            ag._engrave_impl = lambda _t: ret
+            blocked_at = None
+            with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True), \
+                 mock.patch.object(jf_config, 'ELBERETH_RETRY_LOSING', False), \
+                 mock.patch.object(jf_config, 'ELBERETH_RETRY_UNIMPAIRED_V1', flag):
+                for i in range(1, 6):
+                    ag.blstats.time = 20000 + i
+                    ag._engrave_with_retries('Elbereth')
+                    if ag.elbereth_blocked():
+                        blocked_at = i
+                        break
+            return blocked_at
+
+        # Legacy OFF: blocks at 2
+        self.assertEqual(run_tries([leo], flag=False), 2)
+        # ON + unimpaired + respecting hostile + completed dust write: blocks at 4
+        self.assertEqual(run_tries([leo], flag=True), 4)
+        # ON + impaired (blind / hallu / stunned / confused): still blocks at 2
+        self.assertEqual(run_tries([leo], flag=True, blind=True), 2)
+        self.assertEqual(run_tries([leo], flag=True, hallu=True), 2)
+        self.assertEqual(run_tries([leo], flag=True, prop_mask=nh.BL_MASK_STUN), 2)
+        self.assertEqual(run_tries([leo], flag=True, prop_mask=nh.BL_MASK_CONF), 2)
+        # ON + Elbereth-ignoring hostile adjacent: still blocks at 2
+        self.assertEqual(run_tries([elf], flag=True, ignorer=True), 2)
+        # ON + refused/incomplete engrave (ret=False): still blocks at 2
+        self.assertEqual(run_tries([leo], flag=True, ret=False), 2)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -3342,14 +3342,36 @@ class Agent:
         if text == 'Elbereth' and jf_config.ELBERETH_RETRY_CAP:
             ok = (self.inventory.engraving_below_me or '').lower() == 'elbereth'
             if not ok:
-                adj = any(max(abs(m[1] - self.blstats.y), abs(m[2] - self.blstats.x)) <= 1 and
-                          not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] for m in self.get_visible_monsters())
-                key = (self.current_level().key(), self.blstats.y, self.blstats.x)
-                fails = [t for t in self.__dict__.setdefault('_elb_fails', {}).get(key, []) if self.blstats.time - t <= 10]
-                fails.append(self.blstats.time)
+                bl = self.blstats
+                adj_mons = [m for m in self.get_visible_monsters()
+                            if max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 1
+                            and not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+                adj = bool(adj_mons)
+                key = (self.current_level().key(), bl.y, bl.x)
+                fails = [t for t in self.__dict__.setdefault('_elb_fails', {}).get(key, []) if bl.time - t <= 10]
+                fails.append(bl.time)
                 self._elb_fails[key] = fails
-                if adj and len(fails) >= 2:
-                    self._elbereth_block = (key, self.blstats.time + 20)
+                cap = 2
+                if jf_config.ELBERETH_RETRY_UNIMPAIRED_V1 and adj and ret:
+                    # NetHack 3.6.7 engrave.c:1055-1057: unimpaired dust engraving has
+                    # (24/25)^8 = 72.1% success per try (7.8% chance of 2 typos in a row,
+                    # only 0.6% chance of 4). Do not lock out Elbereth after 2 unlucky dust
+                    # typos when unimpaired and every adjacent hostile respects Elbereth
+                    # (monmove.c:175-181) on an engravable square.
+                    impaired = (self.character.prop.blind or self.character.prop.hallu
+                                or bool(getattr(bl, 'prop_mask', 0) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN)))
+                    dive = self.global_logic.dive
+                    all_respect = not any(dive._melee_ignores_elbereth(m[3]) for m in adj_mons)
+                    engravable = (self._forbidden_engrave_position != (bl.y, bl.x)
+                                  and getattr(self, '_last_engrave_material_refusal', None)
+                                  != (self.current_level().key(), int(bl.y), int(bl.x)))
+                    if not impaired and all_respect and engravable:
+                        cap = 4
+                        if 2 <= len(fails) < cap:
+                            self.log(f'ELBERETH unimpaired dust typo {len(fails)}/{cap} '
+                                     f'({self.inventory.engraving_below_me!r}): allowing retry')
+                if adj and len(fails) >= cap:
+                    self._elbereth_block = (key, bl.time + 20)
                     self.log(f'ELBERETH failed {len(fails)}x here under attack: no more engraving here for 20 turns')
         return ret
 

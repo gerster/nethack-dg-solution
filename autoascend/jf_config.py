@@ -1017,6 +1017,7 @@ PYROLISK_GAZE_COVER_V1 = True      # range-aware pyrolisk LOS Elbereth break + f
 SOKO_WAND_CONSERVE_V1 = True       # conserve ray wands off weak pre-Soko trash at >=70% HP, allow Sokoban digging-wand Elbereth (dig.c:222, engrave.c:749), fix solved-4:1 25k budget dead code (promoted after soko_wand_conserve_py24: entries +1, solved L1 +1, soko_budget 2->0, perm burns 0->12)
 PRE_SOKO_SURVIVAL_V1 = False       # rejected after soko_pre_surv_py24 (4/24 -> 3/24 prizes, 3/24 invariance: broad corpse-eat guard & 4000t stag7 perturbed winning seeds)
 SOKO_TOP_RESCUE_V1 = True          # 4:1 0-1 BFS hole-free breakthrough + doorway melee unstick after SOKO_ZOO_STALL_HANDOFF (promoted after soko_top_rescue_py24: 5/24 -> 6/24 prizes, +4.2 +- 4.2 pp, 23/24 identical, +[805] -[])
+ELBERETH_RETRY_UNIMPAIRED_V1 = False  # raise ELBERETH_RETRY_CAP 2->4 only on genuine unimpaired dust typos against Elbereth-respecting hostiles (engrave.c:1055-1057, monmove.c:175-181)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
