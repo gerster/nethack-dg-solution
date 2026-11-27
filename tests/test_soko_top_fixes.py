@@ -738,5 +738,113 @@ class TestStep3PreSokoFixes(unittest.TestCase):
                 self.assertEqual(ag.SAFE_HUNGER_PRAYER_GAP, 1250)
 
 
+class TestStep4EventDrivenAndNeonCommander(unittest.TestCase):
+    def test_step4_flags_default_off(self):
+        self.assertFalse(jf_config.ITEM_ID_EVENT_DRIVEN)
+        self.assertFalse(jf_config.GEMINI_NEON_EXPERT)
+        self.assertFalse(jf_config.GEMINI_NEON_ZOO_COMMANDER)
+
+    def test_rare_expert_reason_deterministic_routing(self):
+        from autoascend.gemini_neon_expert import rare_expert_reason
+        # Routine take_off or single quaff -> None (stays on Decision 1)
+        self.assertIsNone(rare_expert_reason({
+            'legal_actions': {'continue': {'action': 'continue'}, 'id0': {'action': 'quaff', 'letter': 'b'}},
+            'inventory': [],
+        }))
+        # Magic marker -> escalates
+        self.assertEqual(rare_expert_reason({
+            'legal_actions': {'continue': {'action': 'continue'}, 'id0': {'action': 'write', 'letter': 'm'}},
+            'inventory': [],
+        }), 'rare_magic_marker')
+        # Multi-target identify scroll -> escalates
+        self.assertEqual(rare_expert_reason({
+            'legal_actions': {
+                'continue': {'action': 'continue'},
+                'id0': {'action': 'read', 'letter': 'r', 'identify_target': 'a'},
+                'id1': {'action': 'read', 'letter': 'r', 'identify_target': 'b'},
+            },
+            'inventory': [],
+        }), 'rare_multi_identify')
+        # Shop bundle -> escalates
+        self.assertEqual(rare_expert_reason({
+            'legal_actions': {'continue': {'action': 'continue'}, 'id0': {'action': 'buy_identify'}},
+            'inventory': [],
+        }), 'rare_shop_bundle')
+
+    def test_zoo_commander_menu_validation_and_execution(self):
+        import json
+        import nle.nethack as nh
+        from autoascend.soko_zoo_commander import SokoZooCommander
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.objects = lv.objects.astype(np.int16)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects[15, 52] = next(iter(G.STAIR_DOWN))
+        pyro = (3, 15, 47, _mon('pyrolisk', mmove=6), 601)
+        troll = (1, 15, 49, _mon('rock troll', mmove=12), 602)
+        ag, gl, dive = _make_agent(lv, y=15, x=50, hp=65, hpmax=100, time=20000,
+                                   monsters=[pyro, troll], losing=True)
+        ag.last_observation = {'misc': [0, 0, 0]}
+        ag.last_prayer_turn = 18000
+        ag.prayer_failed = False
+        ag.blstats.prop_mask = 0
+        ag.blstats.experience_level = 9
+        ag.can_engrave = lambda: True
+        ag.elbereth_blocked = lambda: False
+        ag._soko_top_solved = lambda: True
+        ag.bfs = lambda: np.full((21, 79), 2, dtype=int)
+        dive._ignores_elbereth = lambda _m: False
+        dive.shot_recently = lambda: False
+
+        wand = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of cold (0:4)',
+            object=types.SimpleNamespace(name='cold'),
+            is_wand=lambda: True, is_unambiguous=lambda: True,
+            status=Item.UNCURSED, comment='',
+        )
+        pot = types.SimpleNamespace(
+            category=nh.POTION_CLASS, text='a potion of extra healing',
+            object=types.SimpleNamespace(name='extra healing'),
+            is_wand=lambda: False, is_unambiguous=lambda: True,
+            status=Item.UNCURSED, comment='',
+        )
+        class _Items(list):
+            def get_letter(self, item):
+                return 'z' if item is wand else 'q'
+        zapped = []
+        ag.inventory = types.SimpleNamespace(
+            items=_Items([wand, pot]),
+            engraving_below_me='',
+            is_known_empty=lambda _w: False,
+            quaff=lambda it: zapped.append(('quaff', it.object.name)),
+        )
+        ag.calc_direction = lambda y0, x0, y1, x1: (y1 - y0, x1 - x0)
+        ag.zap = lambda it, d: zapped.append(('zap', it.object.name, d))
+
+        def fake_call(**kw):
+            ctx = json.loads(kw['user_prompt'])
+            self.assertIn('zap_wand:z:W', ctx['offered_menu'])
+            self.assertIn('use_item:q', ctx['offered_menu'])
+            self.assertIn('engrave_elbereth', ctx['offered_menu'])
+            self.assertIn('retreat_stairs', ctx['offered_menu'])
+            return json.dumps({'choice': 'zap_wand:z:W', 'reason': 'blast troll and pyrolisk'}), {'latency_s': 0.2, 'input_tokens': 100, 'output_tokens': 20}, {}
+
+        cmd = SokoZooCommander(ag, call_fn=fake_call)
+        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
+            mons = cmd.should_consult()
+            self.assertIsNotNone(mons)
+            acted = cmd.decide_and_execute(mons)
+            self.assertTrue(acted)
+            self.assertEqual(zapped, [('zap', 'cold', (0, -1))])
+            # Cooldown blocks immediate re-consult at same HP & threats
+            self.assertIsNone(cmd.should_consult())
+
+        # Invalid choice fails closed to fight2 (returns False without acting)
+        cmd2 = SokoZooCommander(ag, call_fn=lambda **kw: ('{"choice":"illegal_action"}', {}, {}))
+        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
+            self.assertFalse(cmd2.decide_and_execute([pyro, troll]))
+
+
 if __name__ == '__main__':
     unittest.main()

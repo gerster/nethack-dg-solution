@@ -6409,6 +6409,26 @@ class GlobalLogic:
         yield True
         strategy.run()
 
+    @utils.debug_log('soko_zoo_commander')
+    @Strategy.wrap
+    def soko_zoo_commander_step(self):
+        """Bounded-menu models/gemini-4-neon Zoo Tactical Commander on solved 4:1."""
+        if not jf_config.GEMINI_NEON_ZOO_COMMANDER:
+            yield False
+        commander = getattr(self, '_soko_zoo_commander', None)
+        if commander is None:
+            from .soko_zoo_commander import SokoZooCommander
+            commander = SokoZooCommander(self.agent)
+            self._soko_zoo_commander = commander
+        mons = commander.should_consult()
+        if not mons:
+            yield False
+        menu, _ = commander.build_menu_and_context(mons)
+        if len(menu) <= 1:
+            yield False
+        yield True
+        commander.decide_and_execute(mons)
+
     @Strategy.wrap
     def soko_enter_fresh_zoo_gate(self):
         if not jf_config.SOKO_FRESH_ZOO_ENTRY or self.milestone != Milestone.SOLVE_SOKOBAN:
@@ -6601,6 +6621,7 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.agent.fight2(),
             ])
+            .preempt(self.agent, [self.soko_zoo_commander_step().condition(lambda: jf_config.GEMINI_NEON_ZOO_COMMANDER)])
             .preempt(self.agent, [self.soko_enter_fresh_zoo_gate()])
             .preempt(self.agent, [self.finish_sokoban_overshot_stair()])
             .preempt(self.agent, [

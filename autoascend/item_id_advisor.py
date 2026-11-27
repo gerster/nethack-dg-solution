@@ -162,7 +162,7 @@ class ItemIDAdvisor:
         from .soko_resource_preparation import owns_discretionary_inventory
         if owns_discretionary_inventory(a):return stop('blocked_task_preparation_owned')
         if time.monotonic() < self._followup_retry_at and scheduled_block('service_backoff'):return stop('service_backoff')
-        gap=jf_config.ITEM_ID_MIN_GAP
+        gap=20 if jf_config.ITEM_ID_EVENT_DRIVEN else jf_config.ITEM_ID_MIN_GAP
         if not self._calls_available() and scheduled_block('call_limit'):return stop('call_limit')
         if type(gap)is not int or gap<1:return stop('invalid_min_gap')
         in_gap = int(a.blstats.time)-self.last_turn<gap and not self.handoff.pending_decision and not self.read_replan and not self.trade_replan and not self.plan_replan
@@ -229,6 +229,34 @@ class ItemIDAdvisor:
         actions.extend(charging.candidates(a,e))
         trace['offered_candidates']=deepcopy(actions)
         if not actions:return stop('no_supported_actions')
+        if jf_config.ITEM_ID_EVENT_DRIVEN:
+            # Suppress trivial take_off/remove-only menus and unchanged actionable menus
+            # for up to 1500 turns, cutting redundant Decision 1 polling 5-10x while
+            # reacting immediately to newly acquired items/shops/methods.
+            if all(p.get('action') in ('take_off', 'remove') for p in actions):
+                return stop('event_take_off_only')
+            action_refs = {p.get('letter') for p in actions if p.get('letter')} | {
+                p.get('identify_target') for p in actions if p.get('identify_target')
+            } | {p.get('target') for p in actions if p.get('target')}
+            ev_sig = digest({
+                'actions': [
+                    (p.get('action'), p.get('letter'), p.get('identify_target'), p.get('target'))
+                    for p in actions
+                ],
+                'items': sorted(
+                    (f['ref'], f.get('known_type'), tuple(sorted(f.get('missing') or ())), f.get('buc'))
+                    for f in item_facts if f['ref'] in action_refs
+                ),
+                'level': list(map(int, a.current_level().key())),
+                'in_shop': bool(a.current_level().shop_interior[int(a.blstats.y), int(a.blstats.x)]),
+            })
+            ev_cache = self.__dict__.setdefault('_event_sig_turns', {})
+            prev_t = ev_cache.get(ev_sig)
+            if prev_t is not None and int(a.blstats.time) - prev_t < 1500 and scheduled_block('event_unchanged'):
+                return stop('event_unchanged')
+            trace['event_signature'] = ev_sig
+            if not inspect_schedule and not shadow:
+                ev_cache[ev_sig] = int(a.blstats.time)
         menu={'continue':{'action':'continue'}}
         menu.update({f'id{i}':p for i,p in enumerate(actions)})
         healing=any(f['class']=='potion'and f['known_type']in ('healing','extra healing','full healing')for f in item_facts)
@@ -768,7 +796,11 @@ def make_client(agent=None):
             from .decision1_context.action_or_expert_v1 import build_request as build_empty_request
             if jf_config.ITEM_ID_DECISION1_FOCUSED:
                 from .decision1_context.focused_state_v1 import build_request as build_empty_request
-            expert = CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL)
+            if jf_config.GEMINI_NEON_EXPERT:
+                from .gemini_neon_expert import GeminiNeonExpert
+                expert = GeminiNeonExpert()
+            else:
+                expert = CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL)
             transport = Decision1Transport(max_service_attempts=3, recover_transient=agent is not None, agent=agent)
             native_selector = None
             if jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR:

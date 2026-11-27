@@ -47,6 +47,12 @@ class Decision1TieredAdapter(Decision1HybridAdapter):
             # Free-text objective interpretation is expert work; do not let an
             # independent cheap completion classifier discard unfinished intent.
             return self._refer(system, messages, packet, 'existing_inventory_objective')
+        from . import jf_config
+        if jf_config.GEMINI_NEON_EXPERT:
+            from .gemini_neon_expert import rare_expert_reason
+            rare_reason = rare_expert_reason(packet)
+            if rare_reason is not None:
+                return self._refer(system, messages, packet, rare_reason)
         # Structural API capacity only; never filter or rank item actions.
         if not 2 <= len(actions) < 255:
             return self._refer(system, messages, packet, 'choice_api_capacity')
