@@ -1293,7 +1293,7 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
             ag.get_visible_monsters = lambda: [wall_troll]
             self.assertIsNone(cmd.should_consult())
 
-            # 5. Safe intact-Elbereth resting uses 15-turn cooldown even at <35% HP (no 2-turn spam)
+            # 5. Safe intact-Elbereth resting uses 25-turn cooldown even at <35% HP (no 2-turn spam)
             ag.blstats.y, ag.blstats.x = 15, 50
             ag.blstats.hitpoints = 30
             ag.inventory.engraving_below_me = 'Elbereth'
@@ -1301,9 +1301,9 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
             cmd.last_call_turn = 26900
             cmd.last_hp_frac = 29 / 91
             cmd.last_danger_names = frozenset({'rock troll'})
-            ag.blstats.time = 26904  # dt=4: would fire under old critical dt>=2!
+            ag.blstats.time = 26910  # dt=10: would fire under old critical dt>=2!
             self.assertIsNone(cmd.should_consult())
-            ag.blstats.time = 26915  # dt=15: wakes cleanly
+            ag.blstats.time = 26925  # dt=25: wakes cleanly
             self.assertIsNotNone(cmd.should_consult())
 
 

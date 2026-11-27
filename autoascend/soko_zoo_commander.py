@@ -166,15 +166,18 @@ class SokoZooCommander:
 
     COOLDOWN_TURNS = 6
     CALM_COOLDOWN_TURNS = 25
-    ELBERETH_REST_COOLDOWN_TURNS = 15
+    ELBERETH_REST_COOLDOWN_TURNS = 25
     CHOKE_HOLD_TURNS = 4
     STEP_LOOP_WINDOW_TURNS = 40
     MAX_CALLS_PER_GAME = None  # uncapped
+    # Hard wall-clock safety rail (driver budget is 1200s): leave >=600s for NetHack engine steps
+    MAX_API_SECONDS_PER_GAME = 600.0
 
     def __init__(self, agent, *, call_fn=call_gemini_neon_json):
         self.agent = agent
         self.call_fn = call_fn
         self.calls = 0
+        self.total_api_seconds = 0.0
         self.last_call_turn = -10**9
         self.last_hp_frac = 1.0
         self.last_danger_names = frozenset()
@@ -258,6 +261,8 @@ class SokoZooCommander:
             return None
         if self.MAX_CALLS_PER_GAME is not None and self.calls >= self.MAX_CALLS_PER_GAME:
             return None
+        if self.MAX_API_SECONDS_PER_GAME is not None and self.total_api_seconds >= self.MAX_API_SECONDS_PER_GAME:
+            return None
         lv = a.current_level()
         if lv.key() != (Level.SOKOBAN, 1):
             return None
@@ -301,6 +306,9 @@ class SokoZooCommander:
             intact_elb and not pyro_exposed and not adj_ignorer
             and not dive.shot_recently() and (hp_frac >= self.last_hp_frac - 0.01)
         )
+        # While safely healing on intact Elbereth at >=45% HP with no new threat, don't burn API time
+        if safe_elb_rest and hp_frac >= 0.45 and not truly_new_danger:
+            return None
         effective_cd = self.ELBERETH_REST_COOLDOWN_TURNS if safe_elb_rest else self.COOLDOWN_TURNS
         hp_drop = self.last_hp_frac - hp_frac >= 0.15
         new_danger = (truly_new_danger and (active_pressure or dt >= self.COOLDOWN_TURNS)) or (
@@ -679,6 +687,7 @@ class SokoZooCommander:
                 temperature=0.1,
                 thinking_budget=1536,
             )
+            self.total_api_seconds += float(meta.get('latency_s') or 0.0)
             parsed = json.loads(text)
             choice = parsed.get('choice') if isinstance(parsed, dict) else None
             reason = str(parsed.get('reason', ''))[:180] if isinstance(parsed, dict) else ''
