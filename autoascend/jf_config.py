@@ -1020,8 +1020,8 @@ SOKO_TOP_RESCUE_V1 = True          # 4:1 0-1 BFS hole-free breakthrough + doorwa
 ELBERETH_RETRY_UNIMPAIRED_V1 = False  # rejected after soko_elb_retry_py24 (7/24 -> 6/24 prizes, +[] -[919]; entries 14->15)
 SOKO_PIT_WALK_BREAK_V1 = True         # 4:4 PIT_WALK fallback: 0-1 BFS boulder break (<=2) with uncursed pick/mattock before dropping all of Sokoban (dig.c:218; promoted after soko_pit_walk_diag2 + soko_exp5_py24: 2/2 4:4 drops rescued to 4:1, 0 regressions, 100% invariant outside pit-walk deadlock)
 PRE_SOKO_STAG_LUCK_V1 = False         # rejected after soko_exp5_py24 (stag exit hurt 973294007 L1 1->0, 0 entries/prizes gained)
-SOKO_ZOO_MELEE_UNSTICK_V2 = False     # generalize 4:1 post-handoff melee unstick across entire zoo interior (y=12..18, x=43..49) to stop (15,48)<->(15,49) bounce loops
-SOKO_PINNED_SCAVENGE_V1 = False       # expand Sokoban pinned-blocker floor scavenging to <=45 steps & throwable floor weapons (<=60 wt, dothrow.c), fix gray-stone/self-target safe() blocks
+SOKO_ZOO_MELEE_UNSTICK_V2 = True      # generalize 4:1 post-handoff melee unstick across entire zoo interior (y=12..18, x=43..49) to stop (15,48)<->(15,49) bounce loops (promoted after soko_targets_diag3 973294104 PRIZE + isolated soko_zoo_unstick_v2_py24_cand: 4/24->4/24, 23/24 identical, 0 regressions)
+SOKO_PINNED_SCAVENGE_V1 = False       # rejected after soko_targets_py24 (4/24 -> 3/24 prizes, -[973294203] gelatinous cube scavenge perturbation, 0 prizes gained)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
