@@ -184,6 +184,7 @@ class SokoZooCommander:
         self._hold_until = -1
         self._hold_hp = 0
         self._recent_steps = []
+        self._transport_disabled = False
 
     def _opaque_grid(self):
         a = self.agent
@@ -252,7 +253,7 @@ class SokoZooCommander:
     def should_consult(self):
         """Return visible hostiles list if 4:1 zoo pressure warrants consultation, else None."""
         a = self.agent
-        if not jf_config.GEMINI_NEON_ZOO_COMMANDER:
+        if not jf_config.GEMINI_NEON_ZOO_COMMANDER or self._transport_disabled:
             return None
         if self.MAX_CALLS_PER_GAME is not None and self.calls >= self.MAX_CALLS_PER_GAME:
             return None
@@ -677,7 +678,12 @@ class SokoZooCommander:
             choice = parsed.get('choice') if isinstance(parsed, dict) else None
             reason = str(parsed.get('reason', ''))[:180] if isinstance(parsed, dict) else ''
         except Exception as err:
-            a.log(f'ZOO_COMMANDER error ({type(err).__name__}): {err}')
+            meta_err = getattr(err, 'metadata', None)
+            http_status = meta_err.get('http_status') if isinstance(meta_err, dict) else None
+            a.log(f'ZOO_COMMANDER error ({type(err).__name__}): {err} meta={meta_err}')
+            if http_status in (401, 402, 403):
+                self._transport_disabled = True
+                a.log(f'ZOO_COMMANDER disabling for rest of game after HTTP {http_status}')
             return None
 
         if choice not in menu:
