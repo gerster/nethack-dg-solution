@@ -606,7 +606,8 @@ def _engravable_neighbour(agent, monsters):
 
 def wait_action(agent, monsters):
     # RANGED_ON_ELB: no waiting on Elbereth while something shoots at us (it only stops melee)
-    if agent.global_logic.dive.shot_recently():
+    dive = agent.global_logic.dive
+    if dive.shot_recently() or dive.pyrolisk_gaze_exposed():
         return []
     if on_scaring_elbereth(agent, monsters) and not in_gehennom(agent):
         player_hp_ratio = agent.blstats.hitpoints / agent.blstats.max_hitpoints
@@ -791,13 +792,38 @@ def get_priorities(agent, monsters=None):
     if losing_group:
         priority += 3.0 * get_corridors_priority_map(walkable)
 
-    # TODO: figure out how to use corridors priority so that it improves the score
-    # if len([m for m in monsters if m[3].mname not in chain(ONLY_RANGED_SLOW_MONSTERS, WEAK_MONSTERS)]) >= 4:
-    #     priority += get_corridors_priority_map(walkable)
-    # for _, _, _, mon, _ in monsters:
-    #     if ord(mon.mlet) == MON.S_ANT:
-    #         priority += 3.0 * get_corridors_priority_map(walkable)
-    #         break
+    # PYROLISK_GAZE_COVER_V1 (mhitu.c:2286-2309, vision.c:156-184):
+    # When a pyrolisk is visible and cannot be meleed right now (low HP, losing group,
+    # or blocked by an adjacent floating eye), penalize 3x3 tiles in its couldsee() LOS
+    # so fight2 steps 1 tile around a corner/boulder out of fiery gaze instead of roasting.
+    if jf_config.PYROLISK_GAZE_COVER_V1 and not agent.character.prop.blind and not agent.character.prop.hallu \
+            and not getattr(agent.character.prop, 'observed_passive_intrinsics', {}).get('fire resistance'):
+        pyros = [m for m in monsters if m[3].mname == 'pyrolisk']
+        if pyros:
+            bl = agent.blstats
+            y0, x0 = int(bl.y), int(bl.x)
+            pyro_adj = any(adjacent((int(m[1]), int(m[2])), (y0, x0)) for m in pyros)
+            feye_adj = any(
+                m[3].mname == 'floating eye' and adjacent((int(m[1]), int(m[2])), (y0, x0))
+                for m in monsters
+            )
+            if not pyro_adj and (bl.hitpoints < 0.65 * bl.max_hitpoints or losing_group or feye_adj):
+                from .public_threat import couldsee_clear_path
+                lv = agent.current_level()
+                objs = np.asarray(lv.objects, dtype=np.int16)
+                glyphs = np.asarray(agent.glyphs, dtype=np.int16)
+                opaque = (
+                    (~walkable & ~utils.isin(objs, G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.TRAPS))
+                    | utils.isin(objs, G.DOOR_CLOSED)
+                    | utils.isin(glyphs, G.BOULDER)
+                )
+                h, w = walkable.shape
+                for dy in (-1, 0, 1):
+                    for dx in (-1, 0, 1):
+                        ny, nx = y0 + dy, x0 + dx
+                        if 0 <= ny < h and 0 <= nx < w and not np.isnan(priority[ny, nx]):
+                            if any(couldsee_clear_path(opaque, (ny, nx), (int(pm[1]), int(pm[2]))) for pm in pyros):
+                                priority[ny, nx] -= 6.0
 
     # use relative priority to te current position
     priority -= priority[agent.blstats.y, agent.blstats.x]

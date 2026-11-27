@@ -1473,8 +1473,8 @@ class DiveLogic:
         mlet = getattr(mon, 'mlet', '')
         cls = ord(mlet) if isinstance(mlet, str) and len(mlet) == 1 else -1
         name = getattr(mon, 'mname', '')
-        if os.environ.get("JF_GAZE_RANGED") == "1" and name in _GAZE_MONSTERS:
-            return True   # (ours) a gaze needs no contact: monst.c AT_GAZE (a pyrolisk burned 3 resting bots to death)
+        if (os.environ.get("JF_GAZE_RANGED") == "1" or jf_config.PYROLISK_GAZE_COVER_V1) and name in _GAZE_MONSTERS:
+            return True   # (ours) a gaze needs no contact: monst.c AT_GAZE, mhitu.c:2286-2309 (pyrolisk ignores Elbereth)
         # (port 2026-09-29) monmove.c onscary() also exempts Rodney, Angels, the Riders and (lawful minions)
         return cls in (MON.S_HUMAN, MON.S_DRAGON) or name in ('minotaur', 'unknown') or name in RANGED_MONSTERS or \
             name in ONSCARY_IMMUNE or (jf_config.ELBERETH_LAWFUL_MINIONS and name in LAWFUL_WARD_IMMUNE)
@@ -1535,6 +1535,37 @@ class DiveLogic:
             max_wet = min(wet) if wet else None
         self._max_wet_cache = (turn, key, max_wet)
         return max_wet
+
+    def pyrolisk_gaze_exposed(self):
+        """True if a visible hostile pyrolisk has clear NetHack 3.6.7 couldsee() LOS to hero.
+
+        NetHack 3.6.7 mhitu.c:2286-2309: pyrolisk fiery gaze checks couldsee() at any
+        visible distance with no Elbereth check; util/makedefs.c:3275-3345 & vision.c:156-184
+        define sight blockers (walls, stone, closed doors, boulders).
+        """
+        if not jf_config.PYROLISK_GAZE_COVER_V1:
+            return False
+        agent = self.agent
+        prop = agent.character.prop
+        if prop.blind or prop.hallu:
+            return False
+        if getattr(prop, 'observed_passive_intrinsics', {}).get('fire resistance'):
+            return False
+        pyros = [m for m in agent.get_visible_monsters() if getattr(m[3], 'mname', '') == 'pyrolisk']
+        if not pyros:
+            return False
+        from .combat.public_threat import couldsee_clear_path
+        lv = agent.current_level()
+        bl = agent.blstats
+        objs = np.asarray(lv.objects, dtype=np.int16)
+        glyphs = np.asarray(agent.glyphs, dtype=np.int16)
+        opaque = (
+            (~lv.walkable & ~utils.isin(objs, G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.TRAPS))
+            | utils.isin(objs, G.DOOR_CLOSED)
+            | utils.isin(glyphs, G.BOULDER)
+        )
+        src = (int(bl.y), int(bl.x))
+        return any(couldsee_clear_path(opaque, src, (int(m[1]), int(m[2]))) for m in pyros)
 
     def _near_hostiles(self, radius=2):
         agent = self.agent
@@ -1718,7 +1749,7 @@ class DiveLogic:
             # (s10352 re-engraved next to 'Dispater')
             ignorer_adj = any(self._ignores_elbereth(m[3]) and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 1
                               for m in agent.get_visible_monsters())
-            if ignorer_adj or agent.character.prop.hallu:
+            if ignorer_adj or agent.character.prop.hallu or self.pyrolisk_gaze_exposed():
                 vigil = False
             # (2026-10-10) the engraving got smudged ('[l erc?h' after an ochre jelly engulfed us) with the fast killer
             # next to us: write it again instead of trading blows (hunt4 s10920: 48 -> 0 HP vs a leocrotta in 2 turns)
@@ -1802,7 +1833,7 @@ class DiveLogic:
             impaired_engrave = bool(agent.character.prop.hallu) or bool(
                 pmask & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN)
             )
-        if not near or any(self._ignores_elbereth(m[3]) for m in near) or \
+        if not near or any(self._ignores_elbereth(m[3]) for m in near) or self.pyrolisk_gaze_exposed() or \
                 (agent.character.prop.blind and not burned_here) or impaired_engrave or agent.character.prop.polymorph:
             self._elbereth_resting = False
             yield False

@@ -1022,5 +1022,100 @@ class TestL1CombatWandFixV1(unittest.TestCase):
                 self.assertTrue(next(dive2.wand_danger().strategy()))
 
 
+class TestPyroliskGazeCoverV1(unittest.TestCase):
+    def test_flag_defaults_off(self):
+        self.assertFalse(jf_config.PYROLISK_GAZE_COVER_V1)
+
+    def test_pyrolisk_los_breaks_elbereth_rest_vigil_and_wait_at_range(self):
+        import os
+        from autoascend.combat.fight_heur import wait_action
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        pyro = (6, 10, 16, _mon('pyrolisk', mmove=6), 801)
+        python_m = (1, 10, 11, _mon('python', mmove=3), 802)
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=15, hpmax=88, time=19386,
+                                  monsters=[python_m, pyro], losing=True)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=int)
+        ag.character.prop.observed_passive_intrinsics = {}
+        ag.inventory = types.SimpleNamespace(engraving_below_me='Elbereth', items=[])
+        ag.can_engrave = lambda: True
+        ag.elbereth_blocked = lambda: False
+        dive._near_hostiles = lambda radius=2: [python_m]
+        dive._dig_escape_action = lambda: None
+        dive._fast_hp_loss = lambda: True
+        dive._ttd_low = lambda: True
+        dive.shot_recently = lambda: False
+
+        # OFF without JF_GAZE_RANGED: _ignores_elbereth(pyrolisk) is False and wait_action waits
+        with mock.patch.dict(os.environ, {'JF_GAZE_RANGED': '0'}):
+            with mock.patch.object(jf_config, 'PYROLISK_GAZE_COVER_V1', False):
+                self.assertFalse(dive._ignores_elbereth(pyro[3]))
+                self.assertFalse(dive.pyrolisk_gaze_exposed())
+                self.assertTrue(bool(wait_action(ag, [python_m, pyro])))
+            # ON: pyrolisk at dist 6 with clear LOS breaks Elbereth rest & wait_action
+            with mock.patch.object(jf_config, 'PYROLISK_GAZE_COVER_V1', True):
+                self.assertTrue(dive._ignores_elbereth(pyro[3]))
+                self.assertTrue(dive.pyrolisk_gaze_exposed())
+                self.assertEqual(wait_action(ag, [python_m, pyro]), [])
+                self.assertFalse(next(dive.elbereth_rest().strategy()))
+
+                # Placing a boulder at (10, 13) blocks couldsee() LOS -> safe to rest/wait
+                ag.glyphs[10, 13] = next(iter(G.BOULDER))
+                self.assertFalse(dive.pyrolisk_gaze_exposed())
+                self.assertTrue(bool(wait_action(ag, [python_m, pyro])))
+
+                # Fire resistance intrinsic -> not exposed to fiery gaze damage
+                ag.glyphs[10, 13] = SS.S_room
+                ag.character.prop.observed_passive_intrinsics = {'fire resistance': True}
+                self.assertFalse(dive.pyrolisk_gaze_exposed())
+
+    def test_fight2_priorities_prefer_corner_cover_from_pyrolisk_gaze(self):
+        import nle.nethack as nh
+        from autoascend.combat.fight_heur import get_priorities
+        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        # Corridor/corner geometry: hero at (10, 10), wall at (9, 11) blocks LOS from (9, 10) to pyrolisk at (10, 15)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.walkable[9, 11] = False
+        lv.objects[9, 11] = next(iter(G.WALL))
+        lv.walkable[9, 12] = False
+        lv.objects[9, 12] = next(iter(G.WALL))
+        pyro = (5, 10, 15, by_name['pyrolisk'], 803)
+        feye = (1, 10, 11, by_name['floating eye'], 804)
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=20, hpmax=104, time=17405,
+                                  monsters=[feye, pyro], losing=True)
+        gl.minetown_level = None
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.glyphs[9, 11] = lv.objects[9, 11]
+        ag.glyphs[9, 12] = lv.objects[9, 12]
+        ag.character.prop.observed_passive_intrinsics = {}
+        class _InvList(list):
+            main_hand = None
+            gloves = None
+            boots = None
+        ag.inventory = types.SimpleNamespace(
+            engraving_below_me='', items=_InvList(),
+            items_below_me=[], get_best_ranged_set=lambda **kw: (None, None),
+            get_ranged_combinations=lambda: [],
+        )
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.hunger_state = 1
+        ag.blstats.armor_class = -6
+        ag.edible_carried_food = lambda: []
+        ag.fight_outlook = lambda mons: -0.5
+        ag.can_engrave = lambda: False
+        ag._forbidden_engrave_position = None
+        ag.hands_welded = lambda: False
+        dive.shot_recently = lambda: False
+
+        with mock.patch.object(jf_config, 'PYROLISK_GAZE_COVER_V1', True):
+            prio, _ = get_priorities(ag, [feye, pyro])
+            # (9, 10) is behind the wall at (9, 11) (covered); (11, 10) is still in pyrolisk LOS (exposed)
+            self.assertGreater(prio[9, 10], prio[10, 10])
+            self.assertGreater(prio[9, 10], prio[11, 10])
+
+
 if __name__ == '__main__':
     unittest.main()
