@@ -78,8 +78,19 @@ def headroom(a, burden_limit=0):
     return max(0,cap-int(a.inventory.items.total_weight))
 
 
-def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=False,burden_limit=0):
+def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=False,burden_limit=0,ignore_target=None):
     b=a.blstats;inv=a.inventory
+    scavenge_v1 = bool(observed_supply and jf_config.SOKO_PINNED_SCAVENGE_V1)
+    if ignore_target is not None and scavenge_v1:
+        ty, tx = ignore_target
+        near_hostile = any(
+            max(abs(int(m[1]) - int(b.y)), abs(int(m[2]) - int(b.x))) <= 3
+            and (int(m[1]), int(m[2])) != (int(ty), int(tx))
+            and not a.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+            for m in a.get_visible_monsters()
+        )
+    else:
+        near_hostile = a.hostile_near(3)
     if ((a.current_level().key()[0]!=Level.SOKOBAN if observed_supply else a.current_level().key()!=(Level.SOKOBAN,1))or not at_command_boundary(a)
         or a.in_atom_operation or getattr(a,'_haiku_item_transaction',False)or any(a.last_observation['misc'])
         or not getattr(inv.items,'_inventory_valid',False)
@@ -87,7 +98,7 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
         or (b.hunger_state>=Hunger.WEAK if (observed_supply and jf_config.SOKO_AMMO_HOARD_V2) else b.hunger_state>=Hunger.HUNGRY)
         or b.carrying_capacity > burden_limit + int(allow_rollback_burden)
         or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
-        or a.character.prop.polymorph or a.hostile_near(3)
+        or a.character.prop.polymorph or near_hostile
         # Fracture preparation adds Sokoban guilt. Observed-stock jobs walk a
         # dry, non-squeezing route and pick up typed projectiles, not boulders
         # (pickup.c:1487-1557; hack.c:344-375; trap.c:5435-5442).
@@ -95,7 +106,8 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
             and getattr(a,'_luck_penalty_until',-1)!=own_luck_lock)
         or (not (observed_supply and jf_config.SOKO_AMMO_HOARD_V2) and inv.carried_nutrition()<600)):return False
     # Unidentified gray stones could prevent negative Luck from timing out.
-    if any(i.category==nh.GEM_CLASS and any(o.name in ('luckstone','loadstone','touchstone','flint')for o in i.objs)
+    # Observed floor pickup incurs zero Luck cost, so do not block it under SOKO_PINNED_SCAVENGE_V1.
+    if (not scavenge_v1) and any(i.category==nh.GEM_CLASS and any(o.name in ('luckstone','loadstone','touchstone','flint')for o in i.objs)
            and not(i.is_unambiguous()and i.object.name in ('touchstone','flint'))for i in inv.items):return False
     return True
 
@@ -106,8 +118,10 @@ def owns_discretionary_inventory(a, *, include_earth=True):
         if pending_here(a):return True
     owner=getattr(a.global_logic,'_resource_preparation',None)
     j=owner.job if owner is not None else None
+    max_t = 160 if (j and j.get('max_route', 21) > 21) else 100
+    max_ticks = 140 if (j and j.get('max_route', 21) > 21) else 80
     return bool(owner is not None and owner.enabled() and j and tuple(j['level'])==a.current_level().key()
-                and a.blstats.time-j['started']<=100 and j['ticks']<=80
+                and a.blstats.time-j['started']<=max_t and j['ticks']<=max_ticks
                 and owner.job_safe(j,allow_rollback=j['phase']=='rollback'))
 
 
@@ -214,12 +228,21 @@ class ResourcePreparation:
         self.last=dict(**self.job,outcome=outcome);self.job=None
         self.logic.agent.log('RESOURCE_PREPARATION '+json.dumps(self.public(),sort_keys=True))
 
+    def _match_supply_item(self, item, supply_name):
+        if supply_name == '__weapon__':
+            return (item.category == nh.WEAPON_CLASS and not item.equipped and item.objs
+                    and all(o.name not in ('pick-axe', 'dwarvish mattock') for o in item.objs)
+                    and 'Mjollnir' not in (item.text or '')
+                    and item.unit_weight(with_content=False) <= 60)
+        return item.is_unambiguous() and item.object.name == supply_name
+
     def _record_pickup(self,j):
         """Pure postcondition commit, also run while urgent preemption unwinds."""
         inv=self.logic.agent.inventory
         if not inv.items._inventory_valid:
             j['phase']='reconcile_pickup';return
-        rocks={inv.items.get_letter(i):i for i in inv.items if i.is_unambiguous()and i.object.name==j.get('supply_name','rock')}
+        sname = j.get('supply_name', 'rock')
+        rocks={inv.items.get_letter(i):i for i in inv.items if self._match_supply_item(i, sname)}
         old=j['pickup_before_rocks'];added=sum(i.count for i in rocks.values())-sum(old.values())
         changed=[ref for ref,i in rocks.items()if i.count>old.get(ref,0)]
         if added<0 or added>j['pickup_requested_count']or (added>0 and len(changed)!=1):
@@ -243,7 +266,8 @@ class ResourcePreparation:
         # An emergency may have already used/dropped some rocks. Never remove
         # more than this pickup added or reduce the older public pack total.
         # Legacy pickup_before_rocks is bound to this job's supply_name.
-        rocks={inv.items.get_letter(i):i for i in inv.items if i.is_unambiguous()and i.object.name==j.get('supply_name','rock')}
+        sname = j.get('supply_name', 'rock')
+        rocks={inv.items.get_letter(i):i for i in inv.items if self._match_supply_item(i, sname)}
         excess=max(0,sum(i.count for i in rocks.values())-sum(j['pickup_before_rocks'].values()))
         rock=rocks.get(j['rollback_ref'])
         if excess and rock is None:
@@ -270,8 +294,10 @@ class ResourcePreparation:
         if j is None:return False
         a=self.logic.agent;key=a.current_level().key();j['ticks']+=1
         # Emergencies remain higher-priority. Keep an explicit interrupted result.
-        if (not self.enabled() or tuple(j['level'])!=key or j['ticks']>80
-            or a.blstats.time-j['started']>100):self._finish('aborted_changed_or_expired');return False
+        max_t = 160 if j.get('max_route', 21) > 21 else 100
+        max_ticks = 140 if j.get('max_route', 21) > 21 else 80
+        if (not self.enabled() or tuple(j['level'])!=key or j['ticks']>max_ticks
+            or a.blstats.time-j['started']>max_t):self._finish('aborted_changed_or_expired');return False
         if not at_command_boundary(a)or a.in_atom_operation:return True
         if j['phase']=='reconcile_pickup':
             with a.inventory_transaction():a.inventory.items.update()
@@ -332,14 +358,15 @@ class ResourcePreparation:
         if j['phase']=='collect':
             with a.inventory_transaction():
                 a.inventory.get_items_below_me()
-                rock=next((i for i in a.inventory.items_below_me or []if i.is_unambiguous()and i.object.name==j.get('supply_name','rock')and i.shop_status==Item.NOT_SHOP),None)
+                sname = j.get('supply_name', 'rock')
+                rock=next((i for i in a.inventory.items_below_me or []if self._match_supply_item(i, sname)and i.shop_status==Item.NOT_SHOP),None)
                 requested=min(j['count'],int(rock.count),headroom(a,self.burden_limit(j))//max(1,int(rock.unit_weight(with_content=False))))if rock is not None else 0
                 if requested<1:
                     self.supplies.pop((key,corner),None)
                     self._finish('aborted_pickup_changed');return False
                 j['pickup_source_count']=int(rock.count)
                 j['pickup_source_step']=int(a.step_count)
-                j['pickup_before_rocks']={a.inventory.items.get_letter(i):int(i.count)for i in a.inventory.items if i.is_unambiguous()and i.object.name==j.get('supply_name','rock')}
+                j['pickup_before_rocks']={a.inventory.items.get_letter(i):int(i.count)for i in a.inventory.items if self._match_supply_item(i, sname)}
                 j['pickup_requested_count']=int(requested)
                 try:a.inventory.pickup(rock,requested)
                 finally:self._record_pickup(j)

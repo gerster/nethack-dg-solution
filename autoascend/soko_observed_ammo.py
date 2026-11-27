@@ -27,7 +27,8 @@ class ObservedAmmoPreparation(ResourcePreparation):
         return j.get('baseline_burden',0)
 
     def job_safe(self,j,allow_rollback=False):
-        return safe(self.logic.agent,observed_supply=True,burden_limit=self.burden_limit(j),allow_rollback_burden=allow_rollback)
+        return safe(self.logic.agent,observed_supply=True,burden_limit=self.burden_limit(j),
+                    allow_rollback_burden=allow_rollback,ignore_target=j.get('blocked_target'))
 
     def wait_for_supply(self,goal):
         a=self.logic.agent
@@ -48,14 +49,15 @@ class ObservedAmmoPreparation(ResourcePreparation):
         min_wait = 25 if jf_config.SOKO_AMMO_HOARD_V2 else 60
         if waited<min_wait or remaining_throws<1:return decline('persistent_blocker_and_remaining_throw_budget')
         burden=int(a.blstats.carrying_capacity)
-        if burden not in (0,1)or not safe(a,observed_supply=True,burden_limit=burden):return decline('calm_fed_public_state')
+        dy,dx=front[0]-stance[0],front[1]-stance[1]
+        target=(front[0]+dy,front[1]+dx)
+        if burden not in (0,1)or not safe(a,observed_supply=True,burden_limit=burden,ignore_target=target):return decline('calm_fed_public_state')
         key=a.current_level().key();binding=(key,tuple(stance),tuple(front))
         if binding in self.attempted:return decline('already_failed_for_this_blocker')
         if a._feye_junk()is not None or a.inventory.get_best_ranged_set()[1]is not None:return decline('use_existing_ammunition_first')
         if a.inventory.items.free_slots()<1 or headroom(a,burden)<1:return decline('same_burden_pack_capacity')
-        walls,walk,boxes,holes=_maps(a);here=(int(a.blstats.y),int(a.blstats.x));dy,dx=front[0]-stance[0],front[1]-stance[1]
+        walls,walk,boxes,holes=_maps(a);here=(int(a.blstats.y),int(a.blstats.x))
         if here!=tuple(stance)or abs(dy)+abs(dx)!=1:return decline('current_cardinal_push_stance')
-        target=(front[0]+dy,front[1]+dx)
         if not(0<=front[0]<boxes.shape[0]and 0<=front[1]<boxes.shape[1]and boxes[tuple(front)]and 0<=target[0]<boxes.shape[0]and 0<=target[1]<boxes.shape[1]):return decline('bound_boulder_and_target')
         if a.monster_tracker.peaceful_monster_mask[target]or not(int(a.glyphs[target])in G.INVISIBLE_MON or nh.glyph_is_monster(int(a.glyphs[target]))):return decline('observed_nonpeaceful_blocker')
         allowed_projectiles = PUBLIC_PROJECTILES_V2 if jf_config.SOKO_AMMO_HOARD_V2 else PUBLIC_PROJECTILES
@@ -67,18 +69,41 @@ class ObservedAmmoPreparation(ResourcePreparation):
             if len(possible)!=1 or possible[0].name not in allowed_projectiles:continue
             if headroom(a,burden)<int(possible[0].wt):continue
             route=path_to(walk,here,(y,x),walls|boxes)
-            if route is not None and len(route)<=21:candidates.append((len(route),y,x,possible[0].name))
+            if route is not None and len(route)<=21:candidates.append((len(route),y,x,possible[0].name,21))
+        if not candidates and jf_config.SOKO_PINNED_SCAVENGE_V1 and waited>=35:
+            # NetHack 3.6.7 dothrow.c: any weapon (<=60 wt) flies 4+ tiles over a boulder and
+            # agent._feye_junk() throws all non-digging WEAPON_CLASS items. Also allow longer
+            # Sokoban routes (<=45) when close known projectiles are absent.
+            for y,x in zip(*walk.nonzero()):
+                y,x=int(y),int(x);glyph=int(a.glyphs[y,x])
+                if not nh.glyph_is_object(glyph):continue
+                possible=O.possibilities_from_glyph(glyph)
+                if not possible:continue
+                if len(possible)==1 and possible[0].name in allowed_projectiles:
+                    sname, wt = possible[0].name, int(possible[0].wt)
+                elif all(isinstance(o, O.Weapon) and o.name not in ('pick-axe','dwarvish mattock')
+                         and int(o.wt)<=60 for o in possible):
+                    sname, wt = '__weapon__', max(int(o.wt) for o in possible)
+                else:
+                    continue
+                if headroom(a,burden)<wt:continue
+                route=path_to(walk,here,(y,x),walls|boxes)
+                if route is not None and len(route)<=45:
+                    candidates.append((len(route),y,x,sname,45))
         if not candidates:return decline('public_known_projectile_pile_on_bounded_route')
-        _,y,x,supply_name=min(candidates)
+        _,y,x,supply_name,max_route=min(candidates)
         self.assessment=dict(objective='replenish_blocker_ammunition',available=True,missing_public_prerequisite=None)
-        return dict(schema='blocked_task_preparation_v1',objective='replenish_blocker_ammunition',level=list(map(int,key)),
-                    return_stance=list(map(int,stance)),essential_front=list(map(int,front)),blocked_target=list(target),
-                    blocked_target_glyph=int(a.glyphs[target]),corner=[y,x],stance=[y,x],certificate='public_unambiguous_projectile_glyph_count_unknown',supply_name=supply_name,
-                    count=min(12,int(remaining_throws)),phase='collect',started=int(a.blstats.time),ticks=0,
-                    observed_step=int(a.step_count),waited=int(waited),remaining_throws=int(remaining_throws),
-                    source='public_observed_rock_stock' if supply_name=='rock' else 'public_observed_projectile_stock',baseline_burden=burden,
-                    completion='Fresh owned counted pickup, unchanged burden bound, return to original solver task.',
-                    costs='Walking and counted pickup only; no fracture or Luck cost; quantity unknown until inspected.')
+        job = dict(schema='blocked_task_preparation_v1',objective='replenish_blocker_ammunition',level=list(map(int,key)),
+                   return_stance=list(map(int,stance)),essential_front=list(map(int,front)),blocked_target=list(target),
+                   blocked_target_glyph=int(a.glyphs[target]),corner=[y,x],stance=[y,x],certificate='public_unambiguous_projectile_glyph_count_unknown',supply_name=supply_name,
+                   count=min(12,int(remaining_throws)),phase='collect',started=int(a.blstats.time),ticks=0,
+                   observed_step=int(a.step_count),waited=int(waited),remaining_throws=int(remaining_throws),
+                   source='public_observed_rock_stock' if supply_name=='rock' else 'public_observed_projectile_stock',baseline_burden=burden,
+                   completion='Fresh owned counted pickup, unchanged burden bound, return to original solver task.',
+                   costs='Walking and counted pickup only; no fracture or Luck cost; quantity unknown until inspected.')
+        if max_route > 21:
+            job['max_route'] = max_route
+        return job
 
     def _finish(self,outcome):
         j=self.job

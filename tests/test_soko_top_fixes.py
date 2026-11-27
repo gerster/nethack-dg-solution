@@ -1598,5 +1598,74 @@ class TestSokoPitWalkBreakAndStagLuckV1(unittest.TestCase):
             self.assertTrue(dive.first_level_done())
 
 
+class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
+    def test_pinned_scavenge_v1_picks_floor_weapon_up_to_45_steps_and_ignores_gray_stone(self):
+        import nle.nethack as nh
+        from autoascend import objects as O
+        from autoascend.soko_observed_ammo import ObservedAmmoPreparation
+
+        # Find a floor weapon glyph NOT in PUBLIC_PROJECTILES_V2 (e.g. short sword or arrow)
+        w_glyph = None
+        for g in range(nh.GLYPH_OBJ_OFF + 1, nh.GLYPH_OBJ_OFF + nh.NUM_OBJECTS):
+            try:
+                ps = O.possibilities_from_glyph(g)
+            except Exception:
+                continue
+            if ps and all(isinstance(o, O.Weapon) and o.name not in ('pick-axe', 'dwarvish mattock') and int(o.wt) <= 60 for o in ps) and ps[0].name == 'short sword':
+                w_glyph = g
+                break
+        self.assertIsNotNone(w_glyph)
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        lv.walkable = np.zeros((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
+        # Long 30-tile corridor on row 4: (4, 15)=short sword, (4, 42)=hero, (4, 43)=boulder, (4, 44)=I
+        lv.walkable[4, 15:46] = True
+        lv.objects[4, 15:46] = SS.S_room
+        ag, gl, _ = _make_agent(lv, y=4, x=42, hp=95, hpmax=95, time=20000)
+        ag.glyphs = lv.objects.copy()
+        ag.glyphs[4, 15] = w_glyph
+        ag.glyphs[4, 43] = next(iter(G.BOULDER))
+        ag.glyphs[4, 44] = nh.GLYPH_INVISIBLE
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.strength_percentage = 18
+        ag.blstats.constitution = 18
+        ag.last_observation = {'misc': [0, 0, 0], 'blstats': np.zeros(30, dtype=int)}
+        ag.turns_in_atom_operation = None
+        ag.step_count = 100
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.env = types.SimpleNamespace(native_interface_enabled=False)
+        ag.hostile_near = lambda _r=3: False
+        ag._feye_junk = lambda: None
+        gray_stone = types.SimpleNamespace(
+            category=nh.GEM_CLASS, objs=[types.SimpleNamespace(name='luckstone'), types.SimpleNamespace(name='loadstone')],
+            is_unambiguous=lambda: False,
+        )
+        class _Items(list):
+            _inventory_valid = True
+            total_weight = 200
+            def free_slots(self): return 10
+        ag.inventory = types.SimpleNamespace(
+            items=_Items([gray_stone]),
+            get_best_ranged_set=lambda: (None, None),
+            carried_nutrition=lambda: 1000,
+        )
+        bmask = np.zeros((21, 79), dtype=bool)
+        bmask[4, 43] = True
+        gl.soko_boulders = lambda: bmask
+
+        prep = ObservedAmmoPreparation(gl)
+        # OFF: rejected by gray stone + non-projectile weapon + >21 step distance
+        with mock.patch.object(jf_config, 'SOKO_PINNED_SCAVENGE_V1', False):
+            self.assertIsNone(prep.propose((4, 42), (4, 43), waited=40, remaining_throws=10))
+        # ON: proposes __weapon__ pickup at (4, 15) with max_route=45 even with gray stone carried!
+        with mock.patch.object(jf_config, 'SOKO_PINNED_SCAVENGE_V1', True):
+            prop = prep.propose((4, 42), (4, 43), waited=40, remaining_throws=10)
+            self.assertIsNotNone(prop)
+            self.assertEqual(prop['supply_name'], '__weapon__')
+            self.assertEqual(prop['corner'], [4, 15])
+            self.assertEqual(prop['max_route'], 45)
+
+
 if __name__ == '__main__':
     unittest.main()

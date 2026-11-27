@@ -4678,19 +4678,23 @@ class Agent:
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
             if (jf_config.SOKO_TOP_RESCUE_V1
                     and best_action is not None
-                    and best_action[0] == 'move' and best_action[2] > 0
+                    and best_action[0] == 'move'
                     and self.current_level().key() == (Level.SOKOBAN, 1)
-                    and (int(self.blstats.y), int(self.blstats.x)) in ((15, 49), (16, 49))
+                    and (
+                        (best_action[2] > 0 and (int(self.blstats.y), int(self.blstats.x)) in ((15, 49), (16, 49)))
+                        or (jf_config.SOKO_ZOO_MELEE_UNSTICK_V2
+                            and 12 <= int(self.blstats.y) <= 18 and 43 <= int(self.blstats.x) <= 49)
+                    )
                     and self.blstats.time - getattr(self, '_soko_zoo_stall_last_t', -999) <= 20
                     and self.blstats.hitpoints * 10 >= self.blstats.max_hitpoints * 7
                     and not self.losing_fight()):
                 # movement_priority.py:164 sums -9 per adjacent monster, so 2-3 sleeping zoo
-                # monsters behind the 4:1 doorway give +18..+32 to step east out of the doorway,
-                # beating melee (+16) and causing 50-180x bounce loops until starvation.
+                # monsters behind the 4:1 doorway/room give +18..+32 to step out, beating
+                # melee (+16) and causing 50-290x bounce loops until starvation.
                 melees = [a for a in actions if a[1][0] == 'melee' and a[0] >= 10]
                 if melees:
                     priority, best_action = max(melees, key=lambda a: (a[1][1] == 0 and a[1][2] == -1, a[0]))
-                    self.log(f'SOKO_TOP_RESCUE doorway melee {best_action} instead of retreating east '
+                    self.log(f'SOKO_TOP_RESCUE doorway melee {best_action} instead of retreating '
                              f'at {(int(self.blstats.y), int(self.blstats.x))} '
                              f'hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
             if jf_config.SLOW_MONSTER_PREPARATION and best_action[0] in ('move', 'go_to', 'wait'):
