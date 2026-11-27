@@ -38,19 +38,23 @@ def call_gemini_neon_json(
     timeout=45.0,
     max_output_tokens=4096,
     temperature=0.1,
+    thinking_budget=None,
 ):
     """Call models/gemini-4-neon with strict JSON output. Never logs credentials."""
     key = key_loader()
     if not isinstance(key, str) or not key:
         raise DeepSeekError('credential_unavailable', {'transport': 'google_gemini_neon', 'model': NEON_MODEL})
+    gen_cfg = {
+        'temperature': float(temperature),
+        'maxOutputTokens': int(max_output_tokens),
+        'responseMimeType': 'application/json',
+    }
+    if thinking_budget is not None:
+        gen_cfg['thinkingConfig'] = {'thinkingBudget': int(thinking_budget)}
     payload = {
         'systemInstruction': {'parts': [{'text': str(system_prompt)}]},
         'contents': [{'role': 'user', 'parts': [{'text': str(user_prompt)}]}],
-        'generationConfig': {
-            'temperature': float(temperature),
-            'maxOutputTokens': int(max_output_tokens),
-            'responseMimeType': 'application/json',
-        },
+        'generationConfig': gen_cfg,
     }
     body = json.dumps(payload).encode('utf-8')
     req = urllib.request.Request(

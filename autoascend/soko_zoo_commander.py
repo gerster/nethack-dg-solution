@@ -80,7 +80,9 @@ ZOO_SYSTEM_PROMPT = (
     "nymph gear theft (snipe before adjacent!), leocrotta/troll/mumak burst.\n"
     "2. Positioning is huge: use `step:<dir>` when stepping 1 tile breaks "
     "pyrolisk LOS, pulls back into a 1-wide corridor choke, or cuts adjacent "
-    "attackers from 2-3 down to 1.\n"
+    "attackers from 2-3 down to 1. Use `wait_choke` when already in a safe "
+    "1-wide corridor choke with no adjacent monster and you want monsters to "
+    "funnel into the doorway instead of `fight_choke` stepping into the open room.\n"
     "3. Use high-value wands decisively (especially multi-target beams or "
     "eliminating nymphs/pyrolisks/fire elementals/dragons/chickatrices). "
     "Valkyries have intrinsic cold resistance (cold rays never hurt hero).\n"
@@ -198,6 +200,9 @@ class SokoZooCommander:
         )
         hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
         losing = bool(a.losing_fight())
+        # Never waste API latency against a single non-danger trash monster at >=45% HP
+        if len(mons) == 1 and not near5_danger and not losing and hp_frac >= 0.45:
+            return None
         under_pressure = losing or (hp_frac < 0.75) or bool(near5_danger)
         if not under_pressure:
             return None
@@ -280,6 +285,15 @@ class SokoZooCommander:
 
         # 1. Tactical 1-step movement: step:<dir> (break pyrolisk LOS, enter choke, cut adjacent count)
         adj_now = sum(1 for m in mons if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 1)
+        here_walk_nbrs = sum(
+            1 for ddy, ddx in _DIR_VECS.values()
+            if 0 <= y0 + ddy < h and 0 <= x0 + ddx < w and lv.walkable[y0 + ddy, x0 + ddx]
+        )
+        if adj_now == 0 and here_walk_nbrs <= 2 and not pyro_exposed and not dive.shot_recently():
+            menu['wait_choke'] = {
+                'kind': 'wait_choke',
+                'desc': f'Hold position 1 turn in this 1-wide choke at {(y0, x0)} so monsters funnel in instead of stepping into the open room.',
+            }
         here_pyro_los = bool(pyro_positions) and any(couldsee_clear_path(opaque, (y0, x0), pp) for pp in pyro_positions)
         step_cands = []
         mon_mask = getattr(a.monster_tracker, 'monster_mask', None)
@@ -558,6 +572,7 @@ class SokoZooCommander:
                 timeout=45.0,
                 max_output_tokens=4096,
                 temperature=0.1,
+                thinking_budget=1536,
             )
             parsed = json.loads(text)
             choice = parsed.get('choice') if isinstance(parsed, dict) else None
@@ -601,6 +616,9 @@ class SokoZooCommander:
         kind = spec['kind']
         if kind == 'fight_choke':
             return False
+        if kind == 'wait_choke':
+            a.search(1)
+            return True
         if kind == 'step':
             ny, nx = spec['pos']
             a.move(ny, nx)
