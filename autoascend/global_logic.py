@@ -5694,7 +5694,8 @@ class GlobalLogic:
             self._soko_breakthrough = None
             self._soko_bh_done = True
             return True
-        if bl.time - self._bt_start > 600:
+        bt_timeout = 6000 if jf_config.SOKO_TOP_RESCUE_V1 else 600
+        if bl.time - self._bt_start > bt_timeout:
             agent.log('SOKO BREAKTHROUGH out of time')
             return None
         boulders = utils.isin(agent.glyphs, G.BOULDER)
