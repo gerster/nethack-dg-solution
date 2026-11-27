@@ -5520,6 +5520,7 @@ class GlobalLogic:
             self._pw_start = self.agent.blstats.time
             self._pw_stuck = 0
             self._pw_breaks = 0
+            self._pw_dig_tries = 0
             self.agent.log(f'SOKO PIT_WALK instead of dropping the entry level ({reason}): walking through the pits to <')
             raise AgentPanic('sokoban pit walk')
         row = self._soko_screen_row(y if y is not None else self.agent.blstats.y)
@@ -5618,7 +5619,8 @@ class GlobalLogic:
         lv = agent.current_level()
         bl = agent.blstats
         pw_breaks = getattr(self, '_pw_breaks', 0)
-        if pw_breaks >= 2 or bl.hunger_state >= Hunger.WEAK:
+        pw_dig_tries = getattr(self, '_pw_dig_tries', 0)
+        if pw_breaks >= 2 or pw_dig_tries >= 8 or bl.hunger_state >= Hunger.WEAK:
             return None
         pick = self._bt_pick()
         if pick is None:
@@ -5673,9 +5675,7 @@ class GlobalLogic:
         d = agent.calc_direction(here[0], here[1], ny, nx)
         agent.log(f'SOKO PIT_WALK breaking blocking boulder at {(ny, nx)} with {pick.object.name} '
                   f'(need {dist[goal]} break(s) to <)')
-        self._pw_breaks = pw_breaks + 1
-        agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1),
-                                        (bl.time // 600 + self._pw_breaks) * 600 + 2)
+        self._pw_dig_tries = pw_dig_tries + 1
         try:
             with agent.atom_operation():
                 agent.step(A.Command.APPLY)
@@ -5693,8 +5693,12 @@ class GlobalLogic:
             agent.log(f'SOKO PIT_WALK dig failed: {e}')
         if 'welded to your hand' in (agent.message or ''):
             agent._pick_unusable = True
-        if agent.glyphs[ny, nx] not in G.BOULDER and lv.objects[ny, nx] in G.BOULDER:
-            lv.objects[ny, nx] = SS.S_room
+        if agent.glyphs[ny, nx] not in G.BOULDER:
+            self._pw_breaks = pw_breaks + 1
+            agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1),
+                                            (bl.time // 600 + self._pw_breaks) * 600 + 2)
+            if lv.objects[ny, nx] in G.BOULDER:
+                lv.objects[ny, nx] = SS.S_room
         agent.inventory.items.update(force=True)
         try:
             agent.wield_best_melee_weapon()

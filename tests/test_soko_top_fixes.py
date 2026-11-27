@@ -1552,11 +1552,15 @@ class TestSokoPitWalkBreakAndStagLuckV1(unittest.TestCase):
         ag.step = lambda cmd: dug.append(('step', cmd))
         ag.type_text = lambda txt: dug.append(('text', txt))
         ag.calc_direction = lambda y0, x0, y1, x1: 'w'
-        ag.direction = lambda d: dug.append(('dir', d))
+        def _dig_dir(d):
+            dug.append(('dir', d))
+            ag.glyphs[13, 38] = SS.S_room
+        ag.direction = _dig_dir
         ag.wield_best_melee_weapon = lambda: None
         gl._pw_start = 15700
         gl._pw_stuck = 0
         gl._pw_breaks = 0
+        gl._pw_dig_tries = 0
 
         # OFF: returns None (would drop all of Sokoban)
         with mock.patch.object(jf_config, 'SOKO_PIT_WALK_BREAK_V1', False):
