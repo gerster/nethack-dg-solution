@@ -1023,8 +1023,8 @@ class TestL1CombatWandFixV1(unittest.TestCase):
 
 
 class TestPyroliskGazeCoverV1(unittest.TestCase):
-    def test_flag_defaults_off(self):
-        self.assertFalse(jf_config.PYROLISK_GAZE_COVER_V1)
+    def test_flag_promoted_on(self):
+        self.assertTrue(jf_config.PYROLISK_GAZE_COVER_V1)
 
     def test_pyrolisk_los_breaks_elbereth_rest_vigil_and_wait_at_range(self):
         import os
