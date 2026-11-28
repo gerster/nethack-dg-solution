@@ -970,6 +970,11 @@ class TestL1CombatWandFixV1(unittest.TestCase):
         elf = (1, 10, 11, by_name['elf-lord'], 702)
         lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
         lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        lv.items[:] = None
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
         lv.shop = np.zeros((21, 79), dtype=bool)
         lv.shop_interior = np.zeros((21, 79), dtype=bool)
         lv.items = np.empty((21, 79), dtype=object)
@@ -1886,6 +1891,11 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
         from autoascend.character import Character
         lv = _make_level(key=(Level.SOKOBAN, 1))
         lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        lv.items[:] = None
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
         lv.shop = np.zeros((21, 79), dtype=bool)
         lv.shop_interior = np.zeros((21, 79), dtype=bool)
         lv.items = np.empty((21, 79), dtype=object)
@@ -2800,6 +2810,79 @@ class TestSokoLowerCombatV1(unittest.TestCase):
             # Unknown BUC mattock with worn shield -> refused ('no pick/striking')!
             self.assertIsNone(gl._soko_dig_break(10, 11, 11, 11, 'soko3'))
             self.assertEqual(getattr(gl, '_digbreak_why', None), ((Level.SOKOBAN, 3), 'no'))
+
+
+class TestSokoZooHoleAndLeoV1(unittest.TestCase):
+    def test_clear_phantoms_hands_off_41_doorway_hole_when_official_holes_filled(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[15, 49] = SS.S_hole  # monster-dug doorway hole
+        lv.soko_holes = {(15, 49)}
+        ag, gl, _ = _make_agent(lv, y=15, x=50, hp=120, hpmax=130, time=20302)
+        region = np.zeros((21, 79), dtype=bool)
+        region[3:19, 25:51] = True
+        gl._soko_official = {(Level.SOKOBAN, 1): ('soko-4b', region, 300, frozenset({(4, 48)}), None, None, region)}
+        gl._soko_official_match = lambda l: ('soko-4b', region, 300, frozenset({(4, 48)}))
+
+        with mock.patch.object(jf_config, 'SOKO_ZOO_HOLE_AND_LEO_V1', False):
+            oh_off = gl._soko_clear_phantoms(lv)
+            self.assertIn((15, 49), oh_off)
+        with mock.patch.object(jf_config, 'SOKO_ZOO_HOLE_AND_LEO_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_41_HOLE_RESCUE_V1', True):
+            oh_on = gl._soko_clear_phantoms(lv)
+            self.assertNotIn((15, 49), oh_on)
+            self.assertEqual(oh_on, frozenset({(4, 48)}))
+
+    def test_wand_danger_never_zaps_slow_monster_from_intact_elbereth(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 3), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        lv.items[:] = None
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        leo = (1, 10, 11, _mon('leocrotta', mmove=18), MON.from_name('leocrotta'))
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=56, hpmax=65, time=19326, monsters=[leo])
+        ag.blstats.depth = 4
+        ag.blstats.armor_class = 2
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.hunger_state = 1
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = False
+        ag.character.prop.polymorph = False
+        ag._critically_low_hp = lambda: False
+        ag.losing_fight = lambda: False
+        slow_w = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of slow monster', status=Item.UNCURSED,
+            comment='', is_wand=lambda: True, is_unambiguous=lambda: True,
+            is_ray_wand=lambda: False,
+            object=types.SimpleNamespace(name='slow monster'),
+            objs=[types.SimpleNamespace(name='slow monster')],
+        )
+        ag.inventory = types.SimpleNamespace(
+            items=[slow_w], engraving_below_me='Elbereth',
+            is_known_empty=lambda _w: False,
+        )
+        zapped = []
+        ag.zap = lambda w, d: zapped.append(w.text)
+        dive._ignores_elbereth = lambda _m: False
+        dive.in_valley = lambda: False
+
+        with mock.patch.dict('os.environ', {'JF_WAND_DANGER': '1', 'JF_WAND_SMART': '1'}), \
+             mock.patch.object(jf_config, 'SOKO_ZOO_HOLE_AND_LEO_V1', True), \
+             mock.patch('autoascend.combat.fight_heur.preserve_critical_elbereth', return_value=False), \
+             mock.patch('autoascend.combat.fight_heur.missiles_risk_the_watch', return_value=False):
+            dive.wand_danger().run()
+            self.assertEqual(zapped, [])
+
 
 
 

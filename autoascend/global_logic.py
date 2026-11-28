@@ -3682,6 +3682,17 @@ class GlobalLogic:
         region = self.__dict__.get('_soko_official', {}).get(lv.key(), (None,) * 7)[6]
         near_region = lambda q: region is not None and region[max(0, q[0] - 1):q[0] + 2, max(0, q[1] - 1):q[1] + 2].any()
         fillable = {q for q in extra if lv.objects[q] in self._SOKO_FILLABLE and near_region(q)}
+        if (jf_config.SOKO_ZOO_HOLE_AND_LEO_V1 and jf_config.SOKO_41_HOLE_RESCUE_V1
+                and lv.key() == (Level.SOKOBAN, 1) and fillable):
+            official_open = any(lv.objects[q] in G.TRAPS for q in oholes) or bool(set(getattr(lv, 'soko_holes', ())) & oholes)
+            if not official_open:
+                cut_holes = {q for q in fillable if q[1] in (49, 50) and 4 <= q[0] <= 19}
+                if cut_holes:
+                    fillable -= cut_holes
+                    if getattr(self, '_zoo_cut_handoff_logged', None) != (lv.key(), frozenset(cut_holes)):
+                        self._zoo_cut_handoff_logged = (lv.key(), frozenset(cut_holes))
+                        self.agent.log(f'SOKO_ZOO_HOLE_AND_LEO handing solved 4:1 unofficial cut hole(s) '
+                                       f'{sorted(cut_holes)} to SOKO_41_HOLE_RESCUE_V1')
         logged = self.__dict__.setdefault('_extra_traps_logged', {})
         if extra and logged.get(lv.key()) != extra:
             logged[lv.key()] = frozenset(extra)
@@ -4311,6 +4322,8 @@ class GlobalLogic:
                             )
                             if rescued is not None:
                                 n[fail_key] = 10
+                                if jf_config.SOKO_ZOO_HOLE_AND_LEO_V1:
+                                    self.__dict__.setdefault('_endgame_refused_t', {})[fail_key] = agent.blstats.time - 150
                                 return rescued
                         plan.pop((B0, holes0), None)
                         if beyond in blocks:

@@ -1862,7 +1862,13 @@ class DiveLogic:
                 if st is None or st[0] != here or bl.time - st[2] > 20:
                     st = self._full_rest = [here, bl.time, bl.time]
                 st[2] = bl.time
-                if bl.time - st[1] >= 100:
+                stalemate_lim = 100
+                if (jf_config.SOKO_ZOO_HOLE_AND_LEO_V1
+                        and agent.current_level().dungeon_number == Level.SOKOBAN
+                        and agent.losing_fight()
+                        and any(getattr(m[3], 'mmove', 0) > 12 and not self._ignores_elbereth(m[3]) for m in near)):
+                    stalemate_lim = 250
+                if bl.time - st[1] >= stalemate_lim:
                     self._full_rest = None
                     self._rest_off_until = bl.time + 150
                     self._elbereth_resting = False
@@ -2412,7 +2418,15 @@ class DiveLogic:
             # mon.c:2895-2913: attacking an Elbereth-respecting monster while standing
             # on Elbereth erases the engraving immediately ("You feel like a hypocrite.").
             from .combat.fight_heur import preserve_critical_elbereth
-            if preserve_critical_elbereth(agent, losing=True):
+            zero_dmg_on_elb = (
+                jf_config.SOKO_ZOO_HOLE_AND_LEO_V1
+                and order[0] in ('slow monster', 'cancellation', 'opening')
+                and (agent.inventory.engraving_below_me or '').lower() == 'elbereth'
+                and not agent.character.prop.blind
+                and adj
+                and not any(self._ignores_elbereth(m[3]) for m in adj)
+            )
+            if zero_dmg_on_elb or preserve_critical_elbereth(agent, losing=True):
                 if getattr(self, '_wand_elbereth_notice', None) != bl.time:
                     self._wand_elbereth_notice = bl.time
                     agent.log('WAND danger deferred offensive wand: intact Elbereth during critical or losing fight')

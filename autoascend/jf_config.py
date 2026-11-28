@@ -1063,6 +1063,12 @@ SOKO_41_COMBAT_FIX_V1 = True
 # _soko_dig_break, shrink Luck -1 lockout via bounded timed dig-break (500<=t%600<565), and add
 # narrow <=8-step '>' stair retreat on 4:4-4:2 for post-prayer or Elbereth-futile losing fights.
 SOKO_LOWER_COMBAT_V1 = True
+# SOKO_ZOO_HOLE_AND_LEO_V1: keep monster-dug 4:1 east/doorway holes out of _soko_clear_phantoms
+# once all official holes are filled so SOKO_41_HOLE_RESCUE_V1 rescues instead of proven_deadlock
+# SOKO DROP; never zap zero-damage wands (slow monster/cancellation/opening) from an intact working
+# Elbereth; raise Sokoban REST_STALEMATE from 100t->250t against losing fast Elbereth-respecting
+# killers (leocrotta); give endgame pinned rescue 150t throw runway after each fetch.
+SOKO_ZOO_HOLE_AND_LEO_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
