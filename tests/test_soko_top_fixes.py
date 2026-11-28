@@ -3563,5 +3563,73 @@ class TestSokoExhaustZapperAndElb3V1(unittest.TestCase):
             self.assertEqual(kicked[1], 'w')
 
 
+class TestSokoBugfixQuartetV1(unittest.TestCase):
+    def test_tainted_corpse_purged_even_when_eat_raises_strategy_change(self):
+        from autoascend.exceptions import AgentChangeStrategy
+        from autoascend.glyph import Hunger, MON
+
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 3), holes_filled=False)
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        rothe_id = MON.id_from_name('rothe')
+        lv.corpses_to_eat = {(10, 10): {rothe_id: 6280}}
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=53, hpmax=56, time=6307)
+        ag.blstats.hunger_state = Hunger.NOT_HUNGRY
+        ag._defer_soko_corpse = lambda: False
+        ag._eat_blocked_until = -1
+        ag.reserve_corpse = lambda _mid: False
+        ag._is_corpse_editable = lambda _mid, _age: True
+        ag.bfs = lambda: np.zeros((21, 79), dtype=int)
+        corpse = types.SimpleNamespace(is_corpse=lambda: True, monster_id=rothe_id, count=1, text='a rothe corpse')
+        def _eat(_item):
+            ag.message = 'Ulch - that meat was tainted!'
+            raise AgentChangeStrategy()
+        ag.inventory = types.SimpleNamespace(
+            items_below_me=[corpse], get_items_below_me=lambda: None, eat=_eat,
+        )
+        with mock.patch.object(jf_config, 'SOKO_BUGFIX_QUARTET_V1', True):
+            with self.assertRaises(AgentChangeStrategy):
+                ag.eat_corpses_from_ground(only_below_me=True).run()
+            self.assertNotIn(rothe_id, lv.corpses_to_eat.get((10, 10), {}))
+
+    def test_leave_minetown_hallucinating_skips_non_mines_at_low_hp(self):
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[10, 11] = next(iter(G.STAIR_DOWN))
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        lv.shop[10, 12] = True
+        lv.altars = []
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=19, hpmax=62, time=9563)
+        ag.character.prop.hallu = True
+        ag.bfs = lambda: np.full((21, 79), 1, dtype=int)
+        gl.minetown_level = None
+
+        with mock.patch.object(jf_config, 'SOKO_BUGFIX_QUARTET_V1', False):
+            self.assertTrue(next(dive.leave_minetown_hallucinating().strategy()))
+        with mock.patch.object(jf_config, 'SOKO_BUGFIX_QUARTET_V1', True):
+            self.assertFalse(next(dive.leave_minetown_hallucinating().strategy()))
+
+    def test_elbereth_rest_failed_does_not_count_typo_hits_before_elbereth_written(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        zruty = (1, 10, 11, _mon('zruty', mmove=9), MON.from_name('zruty'))
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=20, hpmax=108, time=19549, monsters=[zruty], losing=True)
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = False
+        ag.elbereth_blocked = lambda: False
+        ag.inventory = types.SimpleNamespace(engraving_below_me='ElberPth')
+        dive._melee_ignores_elbereth = lambda _m: False
+        dive._rest_hp_prev = (((Level.SOKOBAN, 1), 10, 10), 41, 19548)
+        dive._rest_hits = [19548]
+
+        with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True):
+            with mock.patch.object(jf_config, 'SOKO_BUGFIX_QUARTET_V1', True):
+                self.assertFalse(dive._elbereth_rest_damage_blocked([zruty], mode='rest'))
+            # Once Elbereth IS written and monster still hits us -> DOES trigger backoff!
+            ag.inventory.engraving_below_me = 'Elbereth'
+            dive._rest_hp_prev = (((Level.SOKOBAN, 1), 10, 10), 41, 19548)
+            dive._rest_hits = [19548]
+            with mock.patch.object(jf_config, 'SOKO_BUGFIX_QUARTET_V1', True):
+                self.assertTrue(dive._elbereth_rest_damage_blocked([zruty], mode='rest'))
+
+
 if __name__ == '__main__':
     unittest.main()

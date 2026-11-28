@@ -5632,8 +5632,12 @@ class Agent:
                 else:
                     self.wield_best_melee_weapon()
                 if took_off_shield:
-                    sh = next((i for i in self.inventory.items if i.is_armor() and not i.equipped
-                               and i.is_unambiguous() and i.object.is_shield()), None)
+                    if jf_config.SOKO_BUGFIX_QUARTET_V1:
+                        sh = next((i for i in self.inventory.items if i.is_armor() and not i.equipped
+                                   and i.is_unambiguous() and getattr(i.object, 'sub', None) == O.ARM_SHIELD), None)
+                    else:
+                        sh = next((i for i in self.inventory.items if i.is_armor() and not i.equipped
+                                   and i.is_unambiguous() and i.object.is_shield()), None)
                     if sh is not None:
                         self.inventory.wear(sh)
             except (AgentPanic, AssertionError) as error:
@@ -6231,6 +6235,12 @@ class Agent:
                                     break
                             self.inventory.get_items_below_me()   # eat() cleared the below-me state: look again
                             return
+                        finally:
+                            if jf_config.SOKO_BUGFIX_QUARTET_V1:
+                                m_eat = (self.message or '').lower()
+                                if 'tainted' in m_eat:
+                                    level.corpses_to_eat.get((target_y, target_x), {}).pop(monster_id, None)
+                                    self.log(f'EAT: purged tainted corpse id={monster_id} at {(target_y, target_x)}')
                         return
 
             if not yielded:

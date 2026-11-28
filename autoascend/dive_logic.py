@@ -1685,7 +1685,18 @@ class DiveLogic:
         # non-adjacent gaze, ranged, or unseen damage. When ELBERETH_BREAK_NONADJ_DAMAGE
         # is enabled, repeated HP drops on the same square trigger the backoff even with no adjacent hostile.
         has_source = bool(adj_h) or jf_config.ELBERETH_BREAK_NONADJ_DAMAGE
-        if prev is not None and prev[0] == here and bl.hitpoints < prev[1] and \
+        inv_ = getattr(agent, 'inventory', None)
+        typo_retry_window = (
+            jf_config.SOKO_BUGFIX_QUARTET_V1
+            and bool(adj_h)
+            and inv_ is not None
+            and (inv_.engraving_below_me or '').lower() != 'elbereth'
+            and not any(self._melee_ignores_elbereth(m[3]) for m in adj_h)
+            and not agent.character.prop.blind and not agent.character.prop.hallu
+            and bl.hitpoints * 5 < bl.max_hitpoints * 2
+            and agent.losing_fight()
+        )
+        if not typo_retry_window and prev is not None and prev[0] == here and bl.hitpoints < prev[1] and \
                 has_source and bl.time - prev[2] <= 3:
             hits = [t for t in self.__dict__.setdefault('_rest_hits', []) if bl.time - t <= 10] + [bl.time]
             self._rest_hits = hits
@@ -1997,6 +2008,10 @@ class DiveLogic:
             (level.dungeon_number == Level.GNOMISH_MINES and level.level_number in (3, 4) and town_features) or \
             level.shop.any() or bool(level.altars)
         if not agent.character.prop.hallu or not maybe_town:
+            yield False
+        if (jf_config.SOKO_BUGFIX_QUARTET_V1
+                and level.dungeon_number != Level.GNOMISH_MINES
+                and (agent.blstats.hitpoints * 3 < agent.blstats.max_hitpoints or agent.blstats.hitpoints < 20)):
             yield False
         dis = agent.bfs()
         if level.key() == (Level.DUNGEONS_OF_DOOM, 1) and \

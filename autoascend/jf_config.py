@@ -1133,6 +1133,12 @@ SOKO_ZAPPER_AND_PINNED_V4 = True
 # and HP < 40%, and (4) open/kick locked doors cleanly in _soko_breakthrough_step instead of
 # infinite-looping agent.move() on 'This door is locked.'.
 SOKO_EXHAUST_ZAPPER_AND_ELB3_V1 = True
+# SOKO_BUGFIX_QUARTET_V1: (1) fix AttributeError i.object.is_shield() crash -> sub == O.ARM_SHIELD,
+# (2) purge tainted/rotten corpse square from level.corpses_to_eat in finally: after eat() so hero
+# never eats the same tainted corpse twice after praying away food poisoning, (3) do not count
+# pre-Elbereth dust-typo hits toward 'ELBERETH not protecting us' during critical losing 3rd-try,
+# and (4) block leave_minetown_hallucinating() stair descents outside Gnomish Mines at <33%/<20 HP.
+SOKO_BUGFIX_QUARTET_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
