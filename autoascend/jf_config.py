@@ -1119,6 +1119,13 @@ SOKO_FEYE_RANGED_AND_ITEMUSE_V1 = True
 # (3) prevent 1-2 tile oscillation from resetting feye_blocker's 300t timer and allow throwing any
 # non-fragile unequipped item when Weak/Fainting pinned >=300t next to a floating eye.
 SOKO_NORTH_HOLE_AND_PRAY_ELB_V1 = True
+# SOKO_ZAPPER_AND_PINNED_V4: (1) extend visible-zapper ray-line sidestep from 4:1 to all Sokoban
+# floors (4:1-4:4) when lacking reflection, (2) mark xfloor_ammo target_d exhausted on timeout or
+# <4 collected items and reset _soko_blocker_zaps on return so harvested wands fire, (3) in Rung 3
+# of _soko_pinned_rescue_v3 allow direct fracture of the blocking boulder itself when no corner
+# spare exists and boulders_n - 1 >= holes_n, and (4) refresh pick reference after shield takeoff
+# in _soko_pit_walk_break_step (fixes stale-item AssertionError with dwarvish mattock).
+SOKO_ZAPPER_AND_PINNED_V4 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

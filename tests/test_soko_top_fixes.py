@@ -3381,5 +3381,97 @@ class TestSokoNorthHoleAndPrayElbV1(unittest.TestCase):
                 self.assertFalse(next(ag.feye_blocker().strategy()))
 
 
+class TestSokoZapperAndPinnedV4(unittest.TestCase):
+    def test_zapper_sidestep_runs_on_soko_44_when_lacking_reflection(self):
+        lv = _make_level(key=(Level.SOKOBAN, 4), holes_filled=False)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        garg = (4, 10, 14, _mon('gargoyle', mmove=10), MON.from_name('gargoyle'))
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=40, hpmax=80, time=16265, monsters=[garg])
+        ag.glyphs = lv.objects.copy()
+        ag.message = 'The bolt of fire hits you!'
+        ag.has_reflection = lambda: False
+        ag._mobile_hostile_adjacent = lambda: False
+        ag._unseen_dodge_t = 0
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.monster_tracker.monster_mask[10, 14] = True
+        ag.neighbors = lambda y, x, shuffle=False: [(y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)]
+        ag.losing_fight = lambda: False
+        moved = []
+        ag.move = lambda y, x: moved.append((y, x))
+
+        with mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True):
+            with mock.patch.object(jf_config, 'SOKO_ZAPPER_AND_PINNED_V4', False):
+                self.assertFalse(next(ag.unseen_threat().strategy()))
+            with mock.patch.object(jf_config, 'SOKO_ZAPPER_AND_PINNED_V4', True):
+                ag.unseen_threat().run()
+                self.assertEqual(moved, [(9, 10)])  # stepped off row 10 fire-ray line!
+
+    def test_xfloor_ammo_marks_exhausted_under_4_items_and_resets_blocker_zaps(self):
+        lv1 = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        ag, gl, _ = _make_agent(lv1, y=4, x=41, hp=100, hpmax=100, time=18830)
+        tk = ((Level.SOKOBAN, 1), (42, 5))
+        fk = ((Level.SOKOBAN, 1), (4, 41), (0, 1))
+        gl._soko_blocker_zaps = {fk: 6}
+        gl._soko_xfloor_ammo = dict(
+            origin_d=1, target_d=2, tk=tk, tcap=40, phase='return',
+            started=18354, tries=10, baseline_burden=0, collected=2, piles_done=1,
+            visited=[], unreach=0, trip_no=1,
+        )
+        with mock.patch.object(jf_config, 'SOKO_ZAPPER_AND_PINNED_V4', True):
+            gl._soko_xfloor_ammo_step()
+            self.assertIsNone(gl._soko_xfloor_ammo)
+            self.assertIn(2, gl._soko_xfloor_exhausted[tk])
+            self.assertEqual(gl._soko_blocker_zaps[fk], 0)
+
+    def test_pit_walk_break_refreshes_mattock_reference_after_shield_takeoff(self):
+        from autoascend import utils
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 4), holes_filled=False)
+        lv.walkable = np.zeros((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
+        lv.intact_doors = np.zeros((21, 79), dtype=bool)
+        lv.walkable[8, 36:40] = True
+        lv.objects[8, 36] = next(iter(G.STAIR_UP))
+        lv.objects[8, 37:40] = SS.S_room
+        ag, gl, _ = _make_agent(lv, y=8, x=39, hp=109, hpmax=109, time=21576)
+        ag.glyphs = lv.objects.copy()
+        ag.glyphs[8, 38] = next(iter(G.BOULDER))
+        ag.hands_welded = lambda: False
+        ag.single_message = 'In what direction do you want to dig?'
+        ag._observation = {'misc': [0, 0, 0]}
+        ag.message = 'The boulder breaks.'
+
+        mattock1 = types.SimpleNamespace(status=Item.UNCURSED, object=types.SimpleNamespace(name='dwarvish mattock'), is_unambiguous=lambda: True)
+        mattock2 = types.SimpleNamespace(status=Item.UNCURSED, object=types.SimpleNamespace(name='dwarvish mattock'), is_unambiguous=lambda: True)
+        shield = types.SimpleNamespace(equipped=True, is_armor=lambda: True)
+        state = {'cur': mattock1}
+
+        class _Items(list):
+            off_hand = shield
+            def get_letter(self, it):
+                assert it is state['cur'], 'stale item object passed to get_letter!'
+                return 'm'
+            def update(self, force=False):
+                state['cur'] = mattock2
+
+        ag.inventory = types.SimpleNamespace(items=_Items([mattock1]), takeoff=lambda _s: None)
+        gl._bt_pick = lambda: state['cur']
+        ag.atom_operation = lambda: mock.MagicMock(__enter__=lambda s: None, __exit__=lambda s, *a: None)
+        ag.step = lambda cmd: None
+        ag.type_text = lambda txt: None
+        ag.calc_direction = lambda y0, x0, y1, x1: 'w'
+        ag.direction = lambda d: ag.glyphs.__setitem__((8, 38), SS.S_room)
+        ag.wield_best_melee_weapon = lambda: None
+        gl._pw_breaks = 0
+        gl._pw_dig_tries = 0
+
+        with mock.patch.object(jf_config, 'SOKO_ZAPPER_AND_PINNED_V4', True):
+            r = gl._soko_pit_walk_break_step({(8, 36)}, utils.isin(lv.objects, G.WALL), (8, 39))
+            self.assertIs(r, False)
+            self.assertEqual(gl._pw_breaks, 1)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -6140,11 +6140,27 @@ class GlobalLogic:
         confirmed = self.__dict__.get('_bh_prev_b', {}).get(key)
         if confirmed is not None:
             cands = [row for row in cands if (row['corner'][1], row['corner'][0] + 1) in confirmed]
-        if not cands:
+        direct_break = False
+        if cands:
+            chosen = cands[0]
+            corner = tuple(chosen['corner'])
+            stance = tuple(chosen['stance'])
+        elif jf_config.SOKO_ZAPPER_AND_PINNED_V4 and cf_tries.get(tk, 0) == 0:
+            b_sq = (int(by - 1), int(bx))
+            stance_b = (int(ay - 1), int(ax))
+            hh_, ww_ = agent.glyphs.shape
+            if (0 <= b_sq[0] < hh_ and 0 <= b_sq[1] < ww_
+                    and 0 <= stance_b[0] < hh_ and 0 <= stance_b[1] < ww_
+                    and utils.isin(agent.glyphs[b_sq[0]:b_sq[0] + 1, b_sq[1]:b_sq[1] + 1], G.BOULDER).any()
+                    and (here == stance_b or int(agent.bfs()[stance_b]) >= 0)):
+                corner = b_sq
+                stance = stance_b
+                direct_break = True
+                chosen = {'path': []}
+            else:
+                return None
+        else:
             return None
-        chosen = cands[0]
-        corner = tuple(chosen['corner'])
-        stance = tuple(chosen['stance'])
         if here != stance:
             bh_back = self.__dict__.get('_bh_back')
             if bh_back:
@@ -6224,6 +6240,13 @@ class GlobalLogic:
             except (AgentPanic, AssertionError):
                 pass
         if not fractured:
+            return False
+        if direct_break:
+            ep = self.__dict__.get('_endgame_plan')
+            if ep:
+                for ek in [k for k in ep if k[0] == key]:
+                    ep.pop(ek, None)
+            agent.log(f'SOKO_ZAPPER_AND_PINNED_V4 ({tag}): broke blocking boulder {corner} directly to expose pinned monster')
             return False
         if preparation is not None:
             preparation.retired.setdefault(key, set()).add(corner)
@@ -6386,12 +6409,16 @@ class GlobalLogic:
             return False
         dt = int(bl.time) - job['started']
         if dt > 650 or job['tries'] > 550:
+            if jf_config.SOKO_ZAPPER_AND_PINNED_V4:
+                self.__dict__.setdefault('_soko_xfloor_exhausted', {}).setdefault(job['tk'], set()).add(job['target_d'])
             agent.log(f'SOKO_CROSS_FLOOR_AMMO_V1 hard-aborted (lv={lv.key()}, dt={dt}, tries={job["tries"]})')
             self._soko_xfloor_ammo = None
             return False
         if (dt > 450 or job['tries'] > 400
                 or bl.hunger_state >= Hunger.WEAK
                 or bl.hitpoints * 2 < bl.max_hitpoints):
+            if jf_config.SOKO_ZAPPER_AND_PINNED_V4 and (dt > 450 or job['tries'] > 400):
+                self.__dict__.setdefault('_soko_xfloor_exhausted', {}).setdefault(job['tk'], set()).add(job['target_d'])
             if int(lv.key()[1]) <= job['origin_d']:
                 self._soko_xfloor_ammo = None
                 return False
@@ -6411,6 +6438,8 @@ class GlobalLogic:
 
         def _finish(why):
             tk = job['tk']
+            if jf_config.SOKO_ZAPPER_AND_PINNED_V4 and job['collected'] < 4:
+                self.__dict__.setdefault('_soko_xfloor_exhausted', {}).setdefault(tk, set()).add(job['target_d'])
             if job['collected'] > 0:
                 tcap = job['tcap']
                 th_bh = self.__dict__.setdefault('_bh_thrown', {})
@@ -6418,6 +6447,12 @@ class GlobalLogic:
                 th_bh[tk] = min(th_bh.get(tk, 0), max(0, tcap - 12))
                 th_eg[tk] = min(th_eg.get(tk, 0), max(0, tcap - 12))
                 self.__dict__.setdefault('_bh_zapped', {})[tk] = 0
+                if jf_config.SOKO_ZAPPER_AND_PINNED_V4:
+                    okey = (Level.SOKOBAN, job['origin_d'])
+                    zc = self.__dict__.get('_soko_blocker_zaps')
+                    if zc:
+                        for zk in [k for k in zc if k[0] == okey]:
+                            zc[zk] = 0
                 bh_back = self.__dict__.get('_bh_back')
                 if bh_back:
                     okey = (Level.SOKOBAN, job['origin_d'])
@@ -7428,6 +7463,10 @@ class GlobalLogic:
         if pick.object.name == 'dwarvish mattock' and shield is not None and shield.is_armor() and shield.equipped:
             agent.inventory.takeoff(shield)
             agent.inventory.items.update(force=True)
+            if jf_config.SOKO_ZAPPER_AND_PINNED_V4:
+                pick = self._bt_pick()
+                if pick is None:
+                    return None
         d = agent.calc_direction(here[0], here[1], ny, nx)
         agent.log(f'SOKO PIT_WALK breaking blocking boulder at {(ny, nx)} with {pick.object.name} '
                   f'(need {dist[goal]} break(s) to <)')
@@ -7621,6 +7660,10 @@ class GlobalLogic:
         if pick.object.name == 'dwarvish mattock' and shield is not None and shield.is_armor() and shield.equipped:
             agent.inventory.takeoff(shield)
             agent.inventory.items.update(force=True)
+            if jf_config.SOKO_ZAPPER_AND_PINNED_V4:
+                pick = self._bt_pick()
+                if pick is None:
+                    return None
         d = agent.calc_direction(bl.y, bl.x, ny, nx)
         agent.log(f'SOKO BREAKTHROUGH breaking the boulder at {(ny, nx)} with the {pick.object.name} '
                   f'({len(path)} steps to the prize)')

@@ -5356,7 +5356,13 @@ class Agent:
                 except AgentPanic:
                     pass
                 return
-        if (jf_config.SOKO_41_COMBAT_FIX_V1 and self.current_level().key() == (Level.SOKOBAN, 1)
+        in_soko_zapper = (
+            self.current_level().key() == (Level.SOKOBAN, 1)
+            or (jf_config.SOKO_ZAPPER_AND_PINNED_V4
+                and self.current_level().dungeon_number == Level.SOKOBAN
+                and not self.has_reflection())
+        )
+        if (jf_config.SOKO_41_COMBAT_FIX_V1 and in_soko_zapper
                 and re.search(r'(The wand hits you|bolt of [a-z]+ hits you|ray hits you)', m_)
                 and not self._mobile_hostile_adjacent()
                 and bl.time - getattr(self, '_unseen_dodge_t', -9) >= 2):
