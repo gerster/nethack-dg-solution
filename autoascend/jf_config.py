@@ -1048,6 +1048,11 @@ NEON_FALLBACK_MONITOR_V1 = False          # pre-SOKO-DROP pinned-blocker rescue:
 # soko_rocks retries, clear unreachable sessile corridor blockers at range & fix soko_unreach_blocks
 # + _soko_bothack_step unreachable loops, and accept uncursed dwarvish mattock in soko_exit_break.
 SOKO_STALL_FEYE_FIX_V1 = True
+# SOKO_DROP_CLEANUP_V1: call SOKO_PINNED_RESCUE_V3 + real-damage gem/egg throws in endgame mode
+# before _endgame_giveup, batch-pickup multiple last_resort floor stacks (cap 16 trips), exempt
+# harmless sessile monsters from blocking last_resort scavenge & Rung-3 fracture, and try
+# wait_blk + excl_sq union before dropping unsolvable Sokoban boards.
+SOKO_DROP_CLEANUP_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

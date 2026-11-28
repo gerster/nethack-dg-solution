@@ -2497,6 +2497,96 @@ class TestSokoStallFeyeFixV1(unittest.TestCase):
         self.assertEqual(len(pickups), 3)
 
 
+class TestSokoDropCleanupV1(unittest.TestCase):
+    def test_last_resort_safe_exempts_harmless_sessile_not_mobile_or_adj_eye(self):
+        from autoascend.soko_resource_preparation import safe
+
+        lv = _make_level(key=(Level.SOKOBAN, 2), holes_filled=False)
+        pudding = (1, 10, 11, _mon('brown pudding', mmove=3), MON.from_name('brown pudding'))
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=90, hpmax=100, time=20000, monsters=[pudding])
+        ag.blstats.hunger_state = 1
+        ag.blstats.carrying_capacity = 0
+        ag.last_observation = {'misc': [0, 0, 0], 'blstats': np.zeros(27, dtype=int)}
+        ag.turns_in_atom_operation = None
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        inv_items = mock.MagicMock()
+        inv_items._inventory_valid = True
+        inv_items.__iter__ = lambda self_: iter([])
+        ag.inventory = types.SimpleNamespace(items=inv_items, carried_nutrition=lambda: 1000)
+
+        with mock.patch('autoascend.soko_resource_preparation.at_command_boundary', return_value=True), \
+             mock.patch.object(jf_config, 'SOKO_AMMO_HOARD_V2', True):
+            with mock.patch.object(jf_config, 'SOKO_DROP_CLEANUP_V1', False):
+                self.assertFalse(safe(ag, observed_supply=True, ignore_target=(5, 5), last_resort=True))
+            with mock.patch.object(jf_config, 'SOKO_DROP_CLEANUP_V1', True):
+                # Harmless brown pudding at 90% HP exempted
+                self.assertTrue(safe(ag, observed_supply=True, ignore_target=(5, 5), last_resort=True))
+                # Adjacent floating eye MUST still block!
+                eye = (1, 10, 11, _mon('floating eye', mmove=1), MON.from_name('floating eye'))
+                ag.get_visible_monsters = lambda: [eye]
+                self.assertFalse(safe(ag, observed_supply=True, ignore_target=(5, 5), last_resort=True))
+                # Non-adjacent floating eye (dist=2) is harmlessly ignored for last_resort scavenge
+                far_eye = (1, 10, 12, _mon('floating eye', mmove=1), MON.from_name('floating eye'))
+                ag.get_visible_monsters = lambda: [far_eye]
+                self.assertTrue(safe(ag, observed_supply=True, ignore_target=(5, 5), last_resort=True))
+                # Mobile hostile within 3 MUST still block!
+                orc = (1, 10, 12, _mon('hill orc', mmove=9), MON.from_name('hill orc'))
+                ag.get_visible_monsters = lambda: [orc]
+                self.assertFalse(safe(ag, observed_supply=True, ignore_target=(5, 5), last_resort=True))
+
+    def test_r3_corner_fracture_exempts_pinned_monster_and_harmless_pudding(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 2), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        # Pinned monster at (4, 41) behind boulder (4, 40) from hero stance (4, 39)
+        orc = (1, 4, 41, _mon('hill orc', mmove=9), MON.from_name('hill orc'))
+        pud = (1, 4, 38, _mon('brown pudding', mmove=3), MON.from_name('brown pudding'))
+        ag, gl, _ = _make_agent(lv, y=4, x=39, hp=90, hpmax=100, time=21000, monsters=[orc, pud])
+        ag.blstats.hunger_state = 1
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.strength_percentage = 18
+        ag.blstats.constitution = 16
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        gl._soko_official_match = lambda l: ('soko-2a', None, None, frozenset())
+        ag.hands_welded = lambda: False
+        ag._feye_junk = lambda: None
+        ag.hostile_near = lambda r=3: True
+        inv_items = mock.MagicMock()
+        inv_items.total_weight = 200
+        inv_items.free_slots = lambda: 10
+        inv_items.off_hand = None
+        pick = types.SimpleNamespace(
+            category=nh.TOOL_CLASS, text='a pick-axe', count=1, status=Item.UNCURSED,
+            objs=[types.SimpleNamespace(name='pick-axe')], is_unambiguous=lambda: True,
+            object=types.SimpleNamespace(name='pick-axe'),
+        )
+        inv_items.__iter__ = lambda self_: iter([pick])
+        inv_items.update = lambda force=False: None
+        ag.inventory = types.SimpleNamespace(
+            items=inv_items, items_below_me=[], get_items_below_me=lambda: [],
+            get_best_ranged_set=lambda: (None, None), is_known_empty=lambda _w: False,
+        )
+        gl.soko_boulders = lambda: np.zeros((21, 79), dtype=bool)
+        tk = (lv.key(), (40, 5))
+        # Should reach the boulders_n < holes_n / corner_candidates check (not blocked early by r3_hostile)
+        with mock.patch.object(jf_config, 'SOKO_DROP_CLEANUP_V1', True), \
+             mock.patch('autoascend.soko_resource_preparation.corner_candidates', return_value=[]) as cc:
+            gl._soko_pinned_rescue_v3(tk, 39, 5, 40, 5, 'soko2', 21000, 20650, 40, {tk: 0}, None)
+            # Zero boulders -> returns None before corner_candidates, so add 2 boulders
+            b = np.zeros((21, 79), dtype=bool)
+            b[2, 2] = True
+            b[2, 3] = True
+            gl.soko_boulders = lambda: b
+            gl._soko_pinned_rescue_v3(tk, 39, 5, 40, 5, 'soko2', 21000, 20650, 40, {tk: 0}, None)
+            self.assertEqual(cc.call_count, 1)
+
+
+
 
 if __name__ == '__main__':
     unittest.main()

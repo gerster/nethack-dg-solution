@@ -4117,6 +4117,15 @@ class GlobalLogic:
                                 agent.inventory.mark_empty(w)
                             return False
                         ammo = agent.inventory.get_best_ranged_set()[1] or agent._feye_junk()
+                        if ammo is None and jf_config.SOKO_DROP_CLEANUP_V1:
+                            ammo = next((i for i in agent.inventory.items if not i.equipped and i.objs and
+                                         i.shop_status != Item.UNPAID and i.category == nh.GEM_CLASS and
+                                         not any(o.name in ('luckstone', 'loadstone', 'touchstone') for o in i.objs) and
+                                         i.unit_weight(with_content=False) <= 15), None)
+                            if ammo is None and agent.blstats.time - t_ref >= 250:
+                                ammo = next((i for i in agent.inventory.items if not i.equipped and i.objs and
+                                             i.shop_status != Item.UNPAID and i.category == nh.FOOD_CLASS and
+                                             i.is_unambiguous() and i.object.name == 'egg'), None)
                         if ammo is None and jf_config.SOKO_SOLVE_RECOVERY_V2 and os.environ.get("JF_SOKO_JUNK") == "1":
                             # Parity with _soko_bothack_step (dothrow.c): throw spare candles, extra unicorn horn,
                             # light unenchanted armor, or mundane tools over the boulder before dropping endgame.
@@ -4183,8 +4192,19 @@ class GlobalLogic:
                     # (2026-09-30) patience in game turns, as BotHack's step (300): dev35 s? counted 30 refusals in 15
                     # turns while an ogre king fought us from behind the boulder, and the level was dropped
                     if n[fail_key] >= 30 and agent.blstats.time - first >= 300:
-                        plan.pop((B0, holes0), None)
                         blocks = lv.__dict__.setdefault('soko_blocks', set())
+                        if (beyond in blocks and exit_to is None
+                                and jf_config.SOKO_DROP_CLEANUP_V1 and jf_config.SOKO_PINNED_RESCUE_V3):
+                            eg_thrown = self.__dict__.setdefault('_eg_thrown', {})
+                            eg_tk = (lv.key(), (px + dx, py + dy + 1))
+                            rescued = self._soko_pinned_rescue_v3(
+                                eg_tk, px, py + 1, px + dx, py + dy + 1, 'endgame',
+                                agent.blstats.time, first, 40, eg_thrown, preparation,
+                            )
+                            if rescued is not None:
+                                n[fail_key] = 10
+                                return rescued
+                        plan.pop((B0, holes0), None)
                         if beyond in blocks:
                             self.__dict__.setdefault('_endgame_giveup', set()).add(fail_key)
                         blocks.add(beyond)
@@ -4394,6 +4414,40 @@ class GlobalLogic:
                             return None
                         self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = plan
                         return False
+                if jf_config.SOKO_DROP_CLEANUP_V1 and wait_blk and excl_sq and jf_config.SOKO_EXCL_FALLBACK:
+                    wk = (lv.key(), B0, holes0)
+                    w0 = self.__dict__.setdefault('_blocker_wait', {}).setdefault(wk, agent.blstats.time)
+                    if agent.blstats.time - w0 < 300:
+                        uok = self.__dict__.setdefault('_blocker_union_ok', {})
+                        if wk not in uok:
+                            free = floor.copy()
+                            for q in wait_blk:
+                                free[q] = True
+                            for q in excl_sq:
+                                free[q] = True
+                            uok[wk] = bool(soko_recover.solve(
+                                free, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0, P0,
+                                cells(G.STAIR_UP), cells(G.STAIR_DOWN), lv.key(), jf_config.SOKO_RECOVER_SECONDS,
+                                agent.log))
+                            agent.log(f'SOKO_DROP_CLEANUP wait_blk+excl_sq union {"solvable" if uok[wk] else "unsolvable"} '
+                                      f'(wait={wait_blk}, excl={len(excl_sq)})')
+                        if uok[wk]:
+                            eyes = [q for q in wait_blk if agent._is_floating_eye_at(*q)]
+                            if eyes and jf_config.SOKO_EYE_KILL and not agent._mobile_hostile_adjacent():
+                                ey, ex = eyes[0]
+                                if utils.adjacent((agent.blstats.y, agent.blstats.x), (ey, ex)):
+                                    if not agent._feye_safe_attack(ey, ex):
+                                        agent.search()
+                                    return False
+                                dis = agent.bfs()
+                                adj = [(ey + dy, ex + dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx]
+                                adj = [q for q in adj if 0 <= q[0] < dis.shape[0] and 0 <= q[1] < dis.shape[1] and
+                                       dis[q] >= 0 and q not in holes0]
+                                if adj:
+                                    agent.go_to(*min(adj, key=lambda q: dis[q]))
+                                    return False
+                            agent.search()
+                            return False
                 tried.add(rkey)
         R0 = reach(P0, B0, holes0)
         import heapq, time as _time
@@ -5740,7 +5794,8 @@ class GlobalLogic:
 
         # Rung 2: Expanded floor scavenge (covered lv.items piles, gems, floor wands), 0 Luck.
         lr_trips = self.__dict__.setdefault('_soko_lr_scavenge_trips', {})
-        if preparation is not None and lr_trips.get(tk, 0) < 8:
+        lr_cap = 16 if jf_config.SOKO_DROP_CLEANUP_V1 else 8
+        if preparation is not None and lr_trips.get(tk, 0) < lr_cap:
             rem_budget = max(12, tcap - thrown.get(tk, 0))
             proposal = preparation.propose(
                 (ay - 1, ax), (by - 1, bx),
@@ -5758,7 +5813,7 @@ class GlobalLogic:
                     for bk in [k for k in bh_back if k[0] == key]:
                         bh_back[bk] = 0
                 agent.log(
-                    f'SOKO_PINNED_RESCUE_V3 ({tag}): floor scavenge ({lr_trips[tk]}/8): '
+                    f'SOKO_PINNED_RESCUE_V3 ({tag}): floor scavenge ({lr_trips[tk]}/{lr_cap}): '
                     f'fetching {proposal["supply_name"]} at {proposal["corner"]}'
                 )
                 if preparation.start(proposal):
@@ -5769,12 +5824,31 @@ class GlobalLogic:
         cf_tries = self.__dict__.setdefault('_soko_v3_corner_breaks', {})
         if cf_tries.get(tk, 0) >= 2:
             return None
+        if jf_config.SOKO_DROP_CLEANUP_V1:
+            pinned_sq = (int(2 * by - ay - 1), int(2 * bx - ax))
+            y0_, x0_ = int(agent.blstats.y), int(agent.blstats.x)
+            hp_ok75 = agent.blstats.hitpoints * 4 >= agent.blstats.max_hitpoints * 3
+            r3_hostile = any(
+                max(abs(int(m[1]) - y0_), abs(int(m[2]) - x0_)) <= 3
+                and (int(m[1]), int(m[2])) != pinned_sq
+                and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                and (
+                    getattr(m[3], 'mmove', 12) > 3
+                    or (
+                        max(abs(int(m[1]) - y0_), abs(int(m[2]) - x0_)) <= 1
+                        and not (hp_ok75 and (m[3].mname in self._SOKO_MELEE_OK or m[3].mname == 'brown pudding'))
+                    )
+                )
+                for m in agent.get_visible_monsters()
+            )
+        else:
+            r3_hostile = agent.hostile_near(3)
         if (agent.blstats.hunger_state >= Hunger.WEAK
                 or agent.blstats.hitpoints * 2 < agent.blstats.max_hitpoints
                 or agent.hands_welded()
                 or agent.character.prop.polymorph
                 or agent.character.prop.blind
-                or agent.hostile_near(3)
+                or r3_hostile
                 or burden not in (0, 1)
                 or agent.inventory.items.free_slots() < 1
                 or headroom(agent, burden) < 10

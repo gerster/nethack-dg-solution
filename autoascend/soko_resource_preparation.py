@@ -83,10 +83,22 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
     scavenge_v1 = bool(observed_supply and (jf_config.SOKO_PINNED_SCAVENGE_V1 or last_resort))
     if ignore_target is not None and scavenge_v1:
         ty, tx = ignore_target
+        harmless_sessile = frozenset({'acid blob', 'yellow mold', 'green mold', 'red mold', 'brown mold',
+                                      'blue jelly', 'spotted jelly', 'lichen', 'brown pudding'})
+        hp_ok75 = b.hitpoints * 4 >= b.max_hitpoints * 3
+        drop_cleanup = bool(jf_config.SOKO_DROP_CLEANUP_V1 and observed_supply and last_resort)
         near_hostile = any(
             max(abs(int(m[1]) - int(b.y)), abs(int(m[2]) - int(b.x))) <= 3
             and (int(m[1]), int(m[2])) != (int(ty), int(tx))
             and not a.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+            and (
+                not drop_cleanup
+                or getattr(m[3], 'mmove', 12) > 3
+                or (
+                    max(abs(int(m[1]) - int(b.y)), abs(int(m[2]) - int(b.x))) <= 1
+                    and not (hp_ok75 and m[3].mname in harmless_sessile)
+                )
+            )
             for m in a.get_visible_monsters()
         )
     else:
@@ -390,6 +402,19 @@ class ResourcePreparation:
                 j['pickup_requested_count']=int(requested)
                 try:a.inventory.pickup(rock,requested)
                 finally:self._record_pickup(j)
+                if (jf_config.SOKO_DROP_CLEANUP_V1 and j.get('last_resort')
+                        and j['phase'] == 'return' and j.get('batch_picked', 0) < 6
+                        and a.inventory.items.free_slots() >= 1):
+                    a.inventory.get_items_below_me()
+                    rem_h = headroom(a, self.burden_limit(j))
+                    more = any(
+                        self._match_supply_item(it, sname) and it.shop_status == Item.NOT_SHOP
+                        and rem_h >= max(1, int(it.unit_weight(with_content=False)))
+                        for it in (a.inventory.items_below_me or ())
+                    )
+                    if more:
+                        j['batch_picked'] = j.get('batch_picked', 0) + 1
+                        j['phase'] = 'collect'
             if j['phase']=='rollback':return self._rollback(j)
             return True
         self._finish('ammunition_ready_returned_to_solver');return False
