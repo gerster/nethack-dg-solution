@@ -2641,11 +2641,15 @@ class Agent:
             return True
         try:
             vis = self.get_visible_monsters() if monsters is None else monsters
-            self_p = sum(p for _, _, h, p in combat.fight_heur.simulate_wand_path(self, wand, vis, dy, dx)
-                         if h == 'self')
+            path_hits = list(combat.fight_heur.simulate_wand_path(self, wand, vis, dy, dx))
+            if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1:
+                if any(isinstance(h, tuple) and p > 0 and h[3].mname in ('silver dragon', 'baby silver dragon')
+                       for _, _, h, p in path_hits):
+                    return False
+            self_p = sum(p for _, _, h, p in path_hits if h == 'self')
         except Exception:  # noqa: BLE001
             return False
-        limit = 0.01 if wname in ('death', 'sleep') else 0.05
+        limit = (1e-9 if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1 else 0.01) if wname in ('death', 'sleep') else 0.05
         return self_p < limit
 
     def _gaze_protected(self):
@@ -4384,7 +4388,14 @@ class Agent:
         if jf_config.SOKO_ZOO_STALL_HANDOFF:
             yield_until = getattr(self, '_soko_zoo_stall_yield_until', -1)
             if bl.time <= yield_until:
-                adj_any = any(utils.adjacent((bl.y, bl.x), (m[1], m[2])) for m in monsters)
+                if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1:
+                    adj_any = any(
+                        utils.adjacent((bl.y, bl.x), (m[1], m[2]))
+                        and m[3].mname not in self._FIGHT_PASSIVE
+                        for m in monsters
+                    )
+                else:
+                    adj_any = any(utils.adjacent((bl.y, bl.x), (m[1], m[2])) for m in monsters)
                 gaze_visible = any(m[3].mname == 'pyrolisk' for m in monsters)
                 impaired = bool(getattr(bl, 'prop_mask', 0)) or self.character.prop.hallu or self.character.prop.blind
                 if (not self._soko_top_solved() or impaired or adj_any or gaze_visible
@@ -4404,6 +4415,8 @@ class Agent:
         # not its expiry, while still reconsidering every active threat.
         # Hallucinated species cannot establish this safety distinction.
         def passive_identity(glyph):
+            if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1 and not nh.glyph_is_monster(int(glyph)):
+                return False
             return (not self.character.prop.hallu
                     and MON.permonst(glyph).mname in self._FIGHT_PASSIVE)
         if hurt and not any(near(m) for m in monsters):

@@ -3130,5 +3130,87 @@ class TestFastSokoOracleSearchV1(unittest.TestCase):
             self.assertEqual(moved_to, [(10, 20)])
 
 
+class TestSokoSafetyAndWandBounceV1(unittest.TestCase):
+    def test_wand_ray_self_safe_strict_zero_death_sleep_and_silver_dragon(self):
+        import nle.nethack as nh
+        from autoascend.combat import fight_heur
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=90, hpmax=90, time=24000)
+        ag.character.prop.observed_passive_intrinsics = {}
+        ag.has_reflection = lambda: False
+        w_death = types.SimpleNamespace(
+            category=nh.WAND_CLASS, object=types.SimpleNamespace(name='death'),
+            is_unambiguous=lambda: True, is_ray_wand=lambda: True,
+        )
+        # 0.005 self-bounce probability (e.g. 6-tile hallway ray): allowed under 0.01 legacy, rejected under 1e-9!
+        with mock.patch.object(fight_heur, 'simulate_wand_path', return_value=[(10, 10, 'self', 0.005)]):
+            with mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', False):
+                self.assertTrue(ag.wand_ray_self_safe(w_death, 'death', 0, 1, monsters=[]))
+            with mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', True):
+                self.assertFalse(ag.wand_ray_self_safe(w_death, 'death', 0, 1, monsters=[]))
+        # Silver dragon on ray path (reflects beam straight back!)
+        sdrag = (3, 10, 13, _mon('silver dragon', mmove=9), 999)
+        with mock.patch.object(fight_heur, 'simulate_wand_path', return_value=[(10, 13, sdrag, 1.0)]):
+            with mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', True):
+                self.assertFalse(ag.wand_ray_self_safe(w_death, 'death', 0, 1, monsters=[sdrag]))
+
+    def test_soko_top_rest_aborts_on_ranged_fire_and_preserves_search_5(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=50, hpmax=100, time=22000)
+        dive.shot_recently = lambda: False
+        dive.pyrolisk_gaze_exposed = lambda: False
+        ag._hurt_recently = lambda n=2: True  # recent melee hit from finished fight must NOT block quiet rest!
+        searches = []
+        ag.search = lambda n=1: searches.append(n)
+        gl._soko_xfloor_ammo = None
+
+        with mock.patch.object(jf_config, 'SOKO_TOP_REST', 0.7), \
+             mock.patch.object(jf_config, 'SOKO_TOP_REST_UNTIL', 0.9), \
+             mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', True):
+            # Quiet -> rests with search(5)
+            gl.solve_sokoban_strategy().run()
+            self.assertEqual(searches, [5])
+            self.assertTrue(gl._top_resting)
+            # Under ranged fire -> immediately aborts _top_resting (no search!)
+            dive.shot_recently = lambda: True
+            searches.clear()
+            it = gl.solve_sokoban_strategy().strategy()
+            try:
+                next(it)
+            except Exception:
+                pass
+            self.assertFalse(gl._top_resting)
+            self.assertEqual(searches, [])
+
+    def test_xfloor_ammo_tier1_headroom_fallback_when_pack_full(self):
+        lv1 = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        lv1.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv1.objects[4, 28] = next(iter(G.STAIR_DOWN))
+        lv2 = _make_level(key=(Level.SOKOBAN, 2), holes_filled=True)
+        lv2.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv2.objects[4, 28] = next(iter(G.STAIR_UP))
+
+        ag, gl, _ = _make_agent(lv1, y=4, x=43, hp=95, hpmax=95, time=26500)
+        ag.levels = {(Level.SOKOBAN, 1): lv1, (Level.SOKOBAN, 2): lv2}
+        ag.blstats.strength_percentage = 18
+        ag.blstats.constitution = 18
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.hunger_state = 1
+        ag.bfs = lambda: np.full((21, 79), 5, dtype=int)
+        inv_items = mock.MagicMock()
+        inv_items.free_slots = lambda: 10
+        inv_items.total_weight = 995  # Unburdened cap ~1000 -> tier-0 headroom < 10, tier-1 headroom ~500
+        ag.inventory = types.SimpleNamespace(items=inv_items, items_below_me=[])
+
+        tk = ((Level.SOKOBAN, 1), (44, 5))
+        with mock.patch.object(jf_config, 'SOKO_CROSS_FLOOR_AMMO_V1', True):
+            with mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', False):
+                self.assertIsNone(gl._soko_xfloor_ammo_start(tk, 43, 5, 44, 5, 'soko-4a', 26500, 40, {tk: 40}))
+            with mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', True):
+                self.assertTrue(gl._soko_xfloor_ammo_start(tk, 43, 5, 44, 5, 'soko-4a', 26500, 40, {tk: 40}))
+                self.assertEqual(gl._soko_xfloor_ammo['baseline_burden'], 1)
+
+
 if __name__ == '__main__':
     unittest.main()

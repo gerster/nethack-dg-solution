@@ -836,11 +836,18 @@ class GlobalLogic:
                 self._soko_xfloor_ammo_step()
                 return
         bl = agent.blstats
+        rest_unsafe = (
+            jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1
+            and (self.dive.shot_recently() or self.dive.pyrolisk_gaze_exposed())
+        )
+        top_quiet = not rest_unsafe and not any(
+            max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6 and
+            not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+            for m in agent.get_visible_monsters()
+        )
         if jf_config.SOKO_TOP_REST and agent.current_level().key() == (Level.SOKOBAN, 1) and \
                 bl.hitpoints < jf_config.SOKO_TOP_REST * bl.max_hitpoints and bl.hunger_state < Hunger.HUNGRY and \
-                not any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6 and
-                        not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
-                        for m in agent.get_visible_monsters()):
+                top_quiet:
             # (2026-09-30) the top level's treasure zoo wakes as we walk in: dev80 s10290 entered it at 38/86 HP, was
             # engulfed by an ochre jelly and died (prayer used 446 turns before). Heal first while it is quiet.
             if getattr(self, '_top_rest_logged', None) != bl.time // 200:
@@ -850,7 +857,7 @@ class GlobalLogic:
             self._top_resting = True
         if getattr(self, '_top_resting', False):
             if bl.hitpoints >= jf_config.SOKO_TOP_REST_UNTIL * bl.max_hitpoints or bl.hunger_state >= Hunger.HUNGRY or \
-                    agent.current_level().key() != (Level.SOKOBAN, 1):
+                    agent.current_level().key() != (Level.SOKOBAN, 1) or rest_unsafe:
                 self._top_resting = False
             else:
                 yield True
@@ -858,7 +865,7 @@ class GlobalLogic:
                 return
         cur_key = agent.current_level().key()
         if jf_config.SOKO_LOWER_COMBAT_V1 and cur_key[0] == Level.SOKOBAN and cur_key[1] in (2, 3, 4):
-            quiet6 = not any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6 and
+            quiet6 = not rest_unsafe and not any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6 and
                              not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
                              for m in agent.get_visible_monsters())
             rest_frac = 0.70 if not agent.is_safe_to_pray(500) else 0.55
@@ -6272,13 +6279,17 @@ class GlobalLogic:
             return None
         bl = agent.blstats
         burden = int(bl.carrying_capacity)
+        target_burden = burden
+        if (jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1 and burden == 0
+                and headroom(agent, 0) < 10 and headroom(agent, 1) >= 20):
+            target_burden = 1
         if (bl.hunger_state >= Hunger.WEAK
                 or bl.hitpoints * 2 < bl.max_hitpoints
                 or agent.character.prop.blind
                 or agent.character.prop.polymorph
                 or burden not in (0, 1)
                 or agent.inventory.items.free_slots() < 1
-                or headroom(agent, burden) < 10):
+                or headroom(agent, target_burden) < 10):
             return None
         pinned_sq = (int(2 * by - ay - 1), int(2 * bx - ax))
         y0_, x0_ = int(bl.y), int(bl.x)
@@ -6311,12 +6322,12 @@ class GlobalLogic:
         trips[tk] = trips.get(tk, 0) + 1
         self._soko_xfloor_ammo = dict(
             origin_d=int(key[1]), target_d=target_d, tk=tk, tcap=int(tcap),
-            phase='descend', started=int(bl.time), tries=0, baseline_burden=burden,
+            phase='descend', started=int(bl.time), tries=0, baseline_burden=target_burden,
             collected=0, piles_done=0, visited=[], unreach=0, trip_no=trips[tk],
         )
         agent.log(
             f'SOKO_CROSS_FLOOR_AMMO_V1 ({tag}): starting harvest trip {trips[tk]}/3 '
-            f'from 4:{key[1]} -> 4:{target_d} (headroom={headroom(agent, burden)})'
+            f'from 4:{key[1]} -> 4:{target_d} (headroom={headroom(agent, target_burden)})'
         )
         return True
 

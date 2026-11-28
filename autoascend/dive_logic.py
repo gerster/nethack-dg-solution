@@ -2363,10 +2363,18 @@ class DiveLogic:
                         or (jf_config.SOKO_COMBAT_WAND_V1 and callable(getattr(agent, 'has_reflection', None)) and agent.has_reflection())):
                     return 0.0
                 try:
-                    return sum(p for _, _, h, p in simulate_wand_path(agent, wi, vis, ddy, ddx) if h == 'self')
+                    path_hits = list(simulate_wand_path(agent, wi, vis, ddy, ddx))
+                    if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1:
+                        if any(isinstance(h, tuple) and p > 0 and h[3].mname in ('silver dragon', 'baby silver dragon')
+                               for _, _, h, p in path_hits):
+                            return 1.0
+                    return sum(p for _, _, h, p in path_hits if h == 'self')
                 except Exception:  # noqa: BLE001
                     return 1.0
-            order = [w for w in order if _self_hits(w) < 0.05]
+            if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1:
+                order = [w for w in order if _self_hits(w) < (1e-9 if w in ('death', 'sleep') else 0.05)]
+            else:
+                order = [w for w in order if _self_hits(w) < 0.05]
         if os.environ.get("JF_WAND_NOSLEEP") == "1":
             # (ours) zap.c buzz(): a ray passes the adjacent monster and bounces off walls -- in a corridor it comes
             # straight back. A sleep ray sleeps a hero without sleep resistance for rnd(50) turns (a death ray kills).

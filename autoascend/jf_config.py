@@ -1099,6 +1099,13 @@ ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1 = True
 # bounded dead-end search explore1(-15) up to 450t (hard cap 650t) instead of wall-searching every
 # non-Oracle floor for 1500t until the 6000t FIND_SOKOBAN budget expires into FIND_MINES_END.
 FAST_SOKO_ORACLE_SEARCH_V1 = True
+# SOKO_SAFETY_AND_WAND_BOUNCE_V1: (1) require strict zero self-bounce (_self_hits == 0.0) and no
+# silver dragon reflection for death/sleep rays in wand_danger & wand_ray_self_safe, (2) guard
+# SOKO_TOP_REST & SOKO_LOWER_COMBAT quiet rests against shot_recently/pyrolisk_gaze_exposed,
+# (3) ignore _FIGHT_PASSIVE monsters in SOKO_ZOO_STALL_HANDOFF adj_any and guard passive_identity()
+# against non-monster glyphs (fixes AssertionError:762 crash), and (4) allow Burdened (tier-1)
+# headroom fallback in _soko_xfloor_ammo_start when nominal tier-0 headroom < 10.
+SOKO_SAFETY_AND_WAND_BOUNCE_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
