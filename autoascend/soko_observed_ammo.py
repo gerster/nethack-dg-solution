@@ -161,9 +161,15 @@ class ObservedAmmoPreparation(ResourcePreparation):
             # positive remaining solver throw budget. Failed jobs stay blocked.
             self.attempted.discard((tuple(j['level']),tuple(j['return_stance']),tuple(j['essential_front'])))
         elif j and j.get('last_resort'):
-            self.__dict__.setdefault('_lr_failed_corners', set()).add(
-                (tuple(j['level']), int(j['corner'][0]), int(j['corner'][1]))
-            )
+            ckey = (tuple(j['level']), int(j['corner'][0]), int(j['corner'][1]))
+            transient = ('aborted_route_unavailable', 'aborted_changed_or_expired', 'executor_interrupted')
+            if jf_config.SOKO_CROSS_FLOOR_AMMO_V1 and outcome in transient:
+                counts = self.__dict__.setdefault('_lr_failed_counts', {})
+                counts[ckey] = counts.get(ckey, 0) + 1
+                if counts[ckey] >= 3:
+                    self.__dict__.setdefault('_lr_failed_corners', set()).add(ckey)
+            else:
+                self.__dict__.setdefault('_lr_failed_corners', set()).add(ckey)
         if j and j.get('last_resort'):
             bh_back = self.logic.__dict__.get('_bh_back')
             if bh_back:

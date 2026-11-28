@@ -1079,6 +1079,13 @@ PRE_SOKO_AND_LOWER_DESP_PRAY_V1 = True
 # cannot erase Elbereth 1 turn after engraving; give FEYE_VETO_UNSTICK full FIGHT_IGNORE_TURNS
 # (300t) inside Sokoban when Fainting next to a floating eye.
 FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1 = True
+# SOKO_CROSS_FLOOR_AMMO_V1: fix remaining pinned-blocker SOKO DROPs on soko-4a/4b/3b/2b by
+# (1) allowing 3 retries on transient route-unavailable aborts instead of permanently blacklisting
+# floor supply tiles, (2) eliminating 150-300t regen waits between rescue barrages, (3) recording
+# remaining corner-break rocks in preparation.supplies, and (4) adding bounded Rung 2.5 cross-floor
+# Sokoban ammo harvest (descending '>' to already-solved lower Sokoban floors 4:2-4:4 for a burst
+# of floor weapons/rocks/gems/ray-wands right before SOKO DROP).
+SOKO_CROSS_FLOOR_AMMO_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

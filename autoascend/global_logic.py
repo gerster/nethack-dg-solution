@@ -830,6 +830,11 @@ class GlobalLogic:
                 yield True
                 self._soko_41_hole_rescue_step()
                 return
+        if jf_config.SOKO_CROSS_FLOOR_AMMO_V1 and getattr(self, '_soko_xfloor_ammo', None) is not None:
+            if self._soko_xfloor_ammo_should_act():
+                yield True
+                self._soko_xfloor_ammo_step()
+                return
         bl = agent.blstats
         if jf_config.SOKO_TOP_REST and agent.current_level().key() == (Level.SOKOBAN, 1) and \
                 bl.hitpoints < jf_config.SOKO_TOP_REST * bl.max_hitpoints and bl.hunger_state < Hunger.HUNGRY and \
@@ -4032,6 +4037,8 @@ class GlobalLogic:
         H, W = lv.walkable.shape
         if self._soko_earth_work():
             return True
+        if jf_config.SOKO_CROSS_FLOOR_AMMO_V1 and getattr(self, '_soko_xfloor_ammo', None) is not None:
+            return True
         preparation = self._soko_resource_owner()
         if exit_to is None and preparation is not None and preparation.advance():
             # Propagate suspension through the BotHack caller to arbitration.
@@ -4321,9 +4328,13 @@ class GlobalLogic:
                                 agent.blstats.time, first, 40, eg_thrown, preparation,
                             )
                             if rescued is not None:
-                                n[fail_key] = 10
-                                if jf_config.SOKO_ZOO_HOLE_AND_LEO_V1:
-                                    self.__dict__.setdefault('_endgame_refused_t', {})[fail_key] = agent.blstats.time - 150
+                                if jf_config.SOKO_CROSS_FLOOR_AMMO_V1:
+                                    n[fail_key] = 24
+                                    self.__dict__.setdefault('_endgame_refused_t', {})[fail_key] = agent.blstats.time - 290
+                                else:
+                                    n[fail_key] = 10
+                                    if jf_config.SOKO_ZOO_HOLE_AND_LEO_V1:
+                                        self.__dict__.setdefault('_endgame_refused_t', {})[fail_key] = agent.blstats.time - 150
                                 return rescued
                         plan.pop((B0, holes0), None)
                         if beyond in blocks:
@@ -4772,6 +4783,8 @@ class GlobalLogic:
         agent = self.agent
         lv = agent.current_level()
         if self._soko_earth_work():
+            return True
+        if jf_config.SOKO_CROSS_FLOOR_AMMO_V1 and getattr(self, '_soko_xfloor_ammo', None) is not None:
             return True
         preparation = self._soko_resource_owner()
         if preparation is not None and preparation.advance():
@@ -5941,6 +5954,14 @@ class GlobalLogic:
                     preparation.advance()
                     return False
 
+        # Rung 2.5 (SOKO_CROSS_FLOOR_AMMO_V1): When same-floor ammo is exhausted on 4:1-4:3,
+        # descend '>' to already-visited lower Sokoban floors (4:2-4:4) for a burst of floor
+        # weapons/projectiles/rocks/gems/ray-wands (0 Luck cost) before boulder-break or SOKO DROP.
+        if jf_config.SOKO_CROSS_FLOOR_AMMO_V1:
+            xf = self._soko_xfloor_ammo_start(tk, ax, ay, bx, by, tag, t, tcap, thrown)
+            if xf is not None:
+                return xf
+
         # Rung 3: Fracture an immutable wall-corner spare boulder for ~30 rocks (1 Luck).
         cf_tries = self.__dict__.setdefault('_soko_v3_corner_breaks', {})
         if cf_tries.get(tk, 0) >= 2:
@@ -6117,10 +6138,330 @@ class GlobalLogic:
                             agent.inventory.pickup(rock, req)
                         agent.inventory.items.update(force=True)
                         agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): harvested {req} rocks from corner spare {corner}')
+                        if (jf_config.SOKO_CROSS_FLOOR_AMMO_V1 and preparation is not None
+                                and int(rock.count) > int(req)):
+                            preparation.supplies[(key, corner)] = dict(
+                                level=list(key), position=list(corner),
+                                count=int(rock.count) - int(req),
+                                observed_step=int(agent.step_count),
+                                own_luck_lock=getattr(agent, '_luck_penalty_until', None),
+                            )
         except (AgentPanic, AssertionError) as e:
             agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): rock harvest interrupted: {e}')
         thrown[tk] = min(thrown.get(tk, 0), max(0, tcap - 12))
         return False
+
+    def _soko_xfloor_item_match(self, item, max_wt):
+        agent = self.agent
+        if item.shop_status != Item.NOT_SHOP or not item.objs or item.equipped:
+            return False
+        wt = max(1, int(item.unit_weight(with_content=False)))
+        if wt > max_wt:
+            return False
+        if item.category == nh.WAND_CLASS:
+            if agent.inventory.is_known_empty(item) or item.comment == 'EMPT':
+                return False
+            if callable(getattr(item, 'has_known_empty_charges', None)) and item.has_known_empty_charges():
+                return False
+            return any(o.name in ('cold', 'fire', 'lightning', 'magic missile') for o in item.objs)
+        if item.category == nh.WEAPON_CLASS:
+            return (all(o.name not in ('pick-axe', 'dwarvish mattock') for o in item.objs)
+                    and 'Mjollnir' not in (item.text or '') and wt <= 60)
+        if item.category == nh.GEM_CLASS:
+            if item.is_unambiguous() and item.object.name == 'rock':
+                return True
+            if any(o.name in ('luckstone', 'loadstone', 'touchstone') for o in item.objs):
+                return False
+            return wt <= 15
+        return False
+
+    def _soko_xfloor_glyph_match(self, g, max_wt):
+        from . import objects as O
+        if not nh.glyph_is_object(g):
+            return False
+        try:
+            poss = O.possibilities_from_glyph(g)
+        except AssertionError:
+            return False
+        if not poss:
+            return False
+        if len(poss) == 1 and poss[0].name == 'rock':
+            return int(poss[0].wt) <= max_wt
+        if all(isinstance(o, O.Weapon) and o.name not in ('pick-axe', 'dwarvish mattock')
+               and int(o.wt) <= min(60, max_wt) for o in poss):
+            return True
+        if all(isinstance(o, O.Gem) and o.name not in ('luckstone', 'loadstone', 'touchstone')
+               and int(o.wt) <= min(15, max_wt) for o in poss):
+            return True
+        if all(isinstance(o, O.Wand) for o in poss) and 7 <= max_wt:
+            im = getattr(self.agent.inventory, 'item_manager', None)
+            wand_types_map = getattr(im, '_glyph_to_possible_wand_types', {}) if im is not None else {}
+            narrowed = wand_types_map.get(g, poss)
+            if any(o.name in ('cold', 'fire', 'lightning', 'magic missile') for o in narrowed):
+                return True
+        return False
+
+    def _soko_xfloor_ammo_start(self, tk, ax, ay, bx, by, tag, t, tcap, thrown):
+        """Start a bounded cross-floor Sokoban ammo harvest trip to lower solved Sokoban floors."""
+        from .soko_resource_preparation import headroom
+        agent = self.agent
+        lv = agent.current_level()
+        key = lv.key()
+        if key[0] != Level.SOKOBAN or key[1] not in (1, 2, 3):
+            return None
+        if getattr(self, '_soko_xfloor_ammo', None) is not None:
+            return True
+        trips = self.__dict__.setdefault('_soko_xfloor_trips', {})
+        if trips.get(tk, 0) >= 3:
+            return None
+        bl = agent.blstats
+        burden = int(bl.carrying_capacity)
+        if (bl.hunger_state >= Hunger.WEAK
+                or bl.hitpoints * 2 < bl.max_hitpoints
+                or agent.character.prop.blind
+                or agent.character.prop.polymorph
+                or burden not in (0, 1)
+                or agent.inventory.items.free_slots() < 1
+                or headroom(agent, burden) < 10):
+            return None
+        pinned_sq = (int(2 * by - ay - 1), int(2 * bx - ax))
+        y0_, x0_ = int(bl.y), int(bl.x)
+        hp_ok75 = bl.hitpoints * 4 >= bl.max_hitpoints * 3
+        if any(
+            max(abs(int(m[1]) - y0_), abs(int(m[2]) - x0_)) <= 3
+            and (int(m[1]), int(m[2])) != pinned_sq
+            and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+            and (getattr(m[3], 'mmove', 12) > 3 or (
+                max(abs(int(m[1]) - y0_), abs(int(m[2]) - x0_)) <= 1
+                and not (hp_ok75 and (m[3].mname in self._SOKO_MELEE_OK or m[3].mname == 'brown pudding'))
+            ))
+            for m in agent.get_visible_monsters()
+        ):
+            return None
+        downs = [(int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_DOWN).nonzero())]
+        if not downs:
+            return None
+        dis = agent.bfs()
+        if not any(dis[q] >= 0 for q in downs):
+            return None
+        exhausted = self.__dict__.setdefault('_soko_xfloor_exhausted', {}).setdefault(tk, set())
+        target_d = None
+        for dl in range(int(key[1]) + 1, 5):
+            if dl not in exhausted and (Level.SOKOBAN, dl) in agent.levels:
+                target_d = dl
+                break
+        if target_d is None:
+            return None
+        trips[tk] = trips.get(tk, 0) + 1
+        self._soko_xfloor_ammo = dict(
+            origin_d=int(key[1]), target_d=target_d, tk=tk, tcap=int(tcap),
+            phase='descend', started=int(bl.time), tries=0, baseline_burden=burden,
+            collected=0, piles_done=0, visited=[], unreach=0, trip_no=trips[tk],
+        )
+        agent.log(
+            f'SOKO_CROSS_FLOOR_AMMO_V1 ({tag}): starting harvest trip {trips[tk]}/3 '
+            f'from 4:{key[1]} -> 4:{target_d} (headroom={headroom(agent, burden)})'
+        )
+        return True
+
+    def _soko_xfloor_ammo_should_act(self):
+        job = getattr(self, '_soko_xfloor_ammo', None)
+        if job is None:
+            return False
+        agent = self.agent
+        lv = agent.current_level()
+        bl = agent.blstats
+        if lv.dungeon_number != Level.SOKOBAN:
+            agent.log(f'SOKO_CROSS_FLOOR_AMMO_V1 aborted outside Sokoban (lv={lv.key()})')
+            self._soko_xfloor_ammo = None
+            return False
+        if agent.hostile_near(2):
+            return False
+        dt = int(bl.time) - job['started']
+        if dt > 650 or job['tries'] > 550:
+            agent.log(f'SOKO_CROSS_FLOOR_AMMO_V1 hard-aborted (lv={lv.key()}, dt={dt}, tries={job["tries"]})')
+            self._soko_xfloor_ammo = None
+            return False
+        if (dt > 450 or job['tries'] > 400
+                or bl.hunger_state >= Hunger.WEAK
+                or bl.hitpoints * 2 < bl.max_hitpoints):
+            if int(lv.key()[1]) <= job['origin_d']:
+                self._soko_xfloor_ammo = None
+                return False
+            job['phase'] = 'return'
+        return True
+
+    def _soko_xfloor_ammo_step(self):
+        from .soko_resource_preparation import headroom
+        agent = self.agent
+        lv = agent.current_level()
+        bl = agent.blstats
+        job = self._soko_xfloor_ammo
+        if job is None:
+            return
+        job['tries'] += 1
+        cur_d = int(lv.key()[1])
+
+        def _finish(why):
+            tk = job['tk']
+            if job['collected'] > 0:
+                tcap = job['tcap']
+                th_bh = self.__dict__.setdefault('_bh_thrown', {})
+                th_eg = self.__dict__.setdefault('_eg_thrown', {})
+                th_bh[tk] = min(th_bh.get(tk, 0), max(0, tcap - 12))
+                th_eg[tk] = min(th_eg.get(tk, 0), max(0, tcap - 12))
+                self.__dict__.setdefault('_bh_zapped', {})[tk] = 0
+                bh_back = self.__dict__.get('_bh_back')
+                if bh_back:
+                    okey = (Level.SOKOBAN, job['origin_d'])
+                    for bk in [k for k in bh_back if k[0] == okey]:
+                        bh_back[bk] = 0
+            agent.log(
+                f'SOKO_CROSS_FLOOR_AMMO_V1 finished ({why}): lv=4:{cur_d} '
+                f'collected={job["collected"]} piles={job["piles_done"]} trip={job["trip_no"]}/3'
+            )
+            self._soko_xfloor_ammo = None
+
+        if job['phase'] == 'descend':
+            if cur_d == job['target_d']:
+                job['phase'] = 'harvest'
+                job['unreach'] = 0
+                return
+            if cur_d > job['target_d']:
+                job['phase'] = 'return'
+                job['unreach'] = 0
+                return
+            downs = [(int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_DOWN).nonzero())]
+            dis = agent.bfs()
+            reach = [q for q in downs if dis[q] >= 0]
+            if not reach:
+                job['unreach'] += 1
+                if job['unreach'] > 25:
+                    job['phase'] = 'return'
+                    return
+                agent.search()
+                return
+            job['unreach'] = 0
+            target = min(reach, key=lambda q: int(dis[q]))
+            try:
+                if (int(bl.y), int(bl.x)) != target:
+                    agent.go_to(*target)
+                if (int(bl.y), int(bl.x)) == target:
+                    agent.move('>')
+            except (AgentPanic, AssertionError):
+                agent.search()
+            return
+
+        if job['phase'] == 'harvest':
+            if cur_d != job['target_d']:
+                job['phase'] = 'descend' if (cur_d < job['target_d'] and job['collected'] == 0) else 'return'
+                return
+            max_wt = headroom(agent, job['baseline_burden'])
+            if (job['collected'] >= 12 or job['piles_done'] >= 6
+                    or agent.inventory.items.free_slots() < 1
+                    or max_wt < 10
+                    or int(bl.carrying_capacity) > job['baseline_burden']):
+                job['phase'] = 'return'
+                return
+            dis = agent.bfs()
+            visited = {(d, y, x) for d, y, x in job['visited']}
+            cands = []
+            for y, x in zip(*(dis >= 0).nonzero()):
+                y, x = int(y), int(x)
+                if (cur_d, y, x) in visited:
+                    continue
+                ok = self._soko_xfloor_glyph_match(int(agent.glyphs[y, x]), max_wt)
+                if not ok:
+                    try:
+                        pile = lv.items[y, x]
+                    except Exception:  # noqa: BLE001
+                        pile = ()
+                    for it in (pile or ()):
+                        for g in (it.display_glyphs() if callable(getattr(it, 'display_glyphs', None)) else ()):
+                            if self._soko_xfloor_glyph_match(int(g), max_wt):
+                                ok = True
+                                break
+                        if ok:
+                            break
+                if ok:
+                    cands.append((int(dis[y, x]), y, x))
+            if not cands:
+                exhausted = self.__dict__.setdefault('_soko_xfloor_exhausted', {}).setdefault(job['tk'], set())
+                exhausted.add(cur_d)
+                if job['collected'] == 0 and cur_d < 4:
+                    for dl in range(cur_d + 1, 5):
+                        if dl not in exhausted and (Level.SOKOBAN, dl) in agent.levels:
+                            job['target_d'] = dl
+                            job['phase'] = 'descend'
+                            return
+                job['phase'] = 'return'
+                return
+            _, cy, cx = min(cands)
+            if (int(bl.y), int(bl.x)) != (cy, cx):
+                try:
+                    agent.go_to(cy, cx)
+                except (AgentPanic, AssertionError):
+                    job['visited'].append([cur_d, cy, cx])
+                    agent.search()
+                return
+            job['visited'].append([cur_d, cy, cx])
+            job['piles_done'] += 1
+            for _ in range(6):
+                if (job['collected'] >= 16 or agent.inventory.items.free_slots() < 1
+                        or int(bl.carrying_capacity) > job['baseline_burden']):
+                    break
+                cur_wt = headroom(agent, job['baseline_burden'])
+                if cur_wt < 1:
+                    break
+                try:
+                    agent.inventory.get_items_below_me()
+                except (AgentPanic, AssertionError):
+                    break
+                pick_it = next(
+                    (it for it in (agent.inventory.items_below_me or ())
+                     if self._soko_xfloor_item_match(it, cur_wt)),
+                    None,
+                )
+                if pick_it is None:
+                    break
+                wt = max(1, int(pick_it.unit_weight(with_content=False)))
+                req = min(12, 16 - job['collected'], int(pick_it.count), cur_wt // wt)
+                if req < 1:
+                    break
+                try:
+                    with agent.inventory_transaction():
+                        agent.inventory.pickup(pick_it, req)
+                    agent.inventory.items.update(force=True)
+                    job['collected'] += int(req)
+                except (AgentPanic, AssertionError):
+                    break
+            if job['collected'] >= 12:
+                job['phase'] = 'return'
+            return
+
+        # phase == 'return'
+        if cur_d <= job['origin_d']:
+            _finish('returned_to_origin')
+            return
+        ups = [(int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero())]
+        dis = agent.bfs()
+        reach = [q for q in ups if dis[q] >= 0]
+        if not reach:
+            job['unreach'] += 1
+            if job['unreach'] > 25:
+                _finish('up_stairs_unreachable')
+                return
+            agent.search()
+            return
+        job['unreach'] = 0
+        target = min(reach, key=lambda q: int(dis[q]))
+        try:
+            if (int(bl.y), int(bl.x)) != target:
+                agent.go_to(*target)
+            if (int(bl.y), int(bl.x)) == target:
+                agent.move('<')
+        except (AgentPanic, AssertionError):
+            agent.search()
 
     def _soko_junk_throw_item(self):
         """Return a safe non-weapon throwable item for clearing a pinned Sokoban blocker (dothrow.c)."""

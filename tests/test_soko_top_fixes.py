@@ -2974,11 +2974,75 @@ class TestFreshElberethHoldAndSokoFeyeV1(unittest.TestCase):
                 self.assertFalse(preserve_critical_elbereth(ag, losing=True))
 
 
+class TestSokoCrossFloorAmmoV1(unittest.TestCase):
+    def test_transient_route_abort_allows_three_retries_before_blacklist(self):
+        from autoascend.soko_observed_ammo import ObservedAmmoPreparation
 
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        ag, gl, _ = _make_agent(lv, y=4, x=42, hp=90, hpmax=90, time=21000)
+        prep = ObservedAmmoPreparation(gl)
+        ckey = ((Level.SOKOBAN, 1), 4, 31)
+        with mock.patch.object(jf_config, 'SOKO_CROSS_FLOOR_AMMO_V1', True):
+            for attempt in range(2):
+                prep.job = dict(level=[Level.SOKOBAN, 1], return_stance=[4, 42], essential_front=[4, 43],
+                                corner=[4, 31], last_resort=True)
+                prep._finish('aborted_route_unavailable')
+                self.assertNotIn(ckey, prep.__dict__.get('_lr_failed_corners', set()))
+            # 3rd transient failure blacklists
+            prep.job = dict(level=[Level.SOKOBAN, 1], return_stance=[4, 42], essential_front=[4, 43],
+                            corner=[4, 31], last_resort=True)
+            prep._finish('aborted_route_unavailable')
+            self.assertIn(ckey, prep._lr_failed_corners)
+            # Permanent pickup failure blacklists immediately
+            ckey2 = ((Level.SOKOBAN, 1), 8, 35)
+            prep.job = dict(level=[Level.SOKOBAN, 1], return_stance=[4, 42], essential_front=[4, 43],
+                            corner=[8, 35], last_resort=True)
+            prep._finish('aborted_pickup_changed')
+            self.assertIn(ckey2, prep._lr_failed_corners)
 
+    def test_xfloor_ammo_start_and_harvest_return(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
 
+        lv1 = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        lv1.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv1.objects[4, 28] = next(iter(G.STAIR_DOWN))
+        lv2 = _make_level(key=(Level.SOKOBAN, 2), holes_filled=True)
+        lv2.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv2.objects[4, 28] = next(iter(G.STAIR_UP))
 
+        ag, gl, _ = _make_agent(lv1, y=4, x=43, hp=95, hpmax=95, time=26500)
+        ag.levels = {(Level.SOKOBAN, 1): lv1, (Level.SOKOBAN, 2): lv2}
+        ag.blstats.strength_percentage = 18
+        ag.blstats.constitution = 18
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.hunger_state = 1
+        ag.bfs = lambda: np.full((21, 79), 5, dtype=int)
+        inv_items = mock.MagicMock()
+        inv_items.free_slots = lambda: 10
+        inv_items.total_weight = 300
+        inv_items.update = lambda force=False: None
+        ag.inventory = types.SimpleNamespace(
+            items=inv_items, items_below_me=[],
+            is_known_empty=lambda _w: False,
+            get_items_below_me=lambda: None,
+            pickup=lambda it, n: None,
+        )
+        ag.inventory_transaction = lambda: mock.MagicMock(__enter__=lambda s: None, __exit__=lambda s, *a: False)
 
+        tk = ((Level.SOKOBAN, 1), (44, 5))
+        with mock.patch.object(jf_config, 'SOKO_CROSS_FLOOR_AMMO_V1', True):
+            r = gl._soko_xfloor_ammo_start(tk, 43, 5, 44, 5, 'soko-4a', 26500, 40, {tk: 40})
+            self.assertTrue(r)
+            self.assertEqual(gl._soko_xfloor_ammo['target_d'], 2)
+            self.assertEqual(gl._soko_xfloor_ammo['phase'], 'descend')
+            # Simulate returning to 4:1 with 12 collected items
+            gl._soko_xfloor_ammo['phase'] = 'return'
+            gl._soko_xfloor_ammo['collected'] = 12
+            gl._bh_thrown = {tk: 40}
+            gl._soko_xfloor_ammo_step()
+            self.assertIsNone(gl._soko_xfloor_ammo)
+            self.assertEqual(gl._bh_thrown[tk], 28)
 
 
 if __name__ == '__main__':
