@@ -587,7 +587,14 @@ class GlobalLogic:
         chosen = [(i, int(n)) for i, n in zip(rocks, counts) if n > 0]
         if not chosen:
             yield False
+        if jf_config.SOKO_STALL_FEYE_FIX_V1:
+            rtries = self.__dict__.setdefault('_soko_rocks_tries', {})
+            rk = (agent.current_level().key(), int(bl.y), int(bl.x))
+            if rtries.get(rk, 0) >= 3:
+                yield False
         yield True
+        if jf_config.SOKO_STALL_FEYE_FIX_V1:
+            rtries[rk] = rtries.get(rk, 0) + 1
         agent.log(f'SOKO local ammo reserve: pickup {[(i.object.name, n) for i, n in chosen]} after food/gear priority')
         inv.pickup([i for i, _ in chosen], counts=[n for _, n in chosen])
 
@@ -3595,7 +3602,17 @@ class GlobalLogic:
                 utils.isin(self.agent.glyphs, G.BOULDER)
             left = {q for q in oholes if traps[q]} | (set(getattr(lv, 'soko_holes', ())) & oholes)
             only_official = left <= self._soko_official_match(lv)[3]   # an extra (dug) hole took no boulder
-            if only_official and self._soko_expected_holes(lv, int(bmap.sum())) == 0:
+            live_or_fresh = False
+            if jf_config.SOKO_STALL_FEYE_FIX_V1:
+                live_trap = any(int(agent.glyphs[q]) in G.TRAPS for q in oholes)
+                same_turn_terrain = (
+                    jf_config.SOKO_TERRAIN_HOLES
+                    and lv.key() == agent.current_level().key()
+                    and getattr(lv, '_terrain_holes_t', -999) == agent.blstats.time
+                    and bool(set(getattr(lv, 'soko_holes', ())) & oholes)
+                )
+                live_or_fresh = live_trap or same_turn_terrain
+            if only_official and not live_or_fresh and self._soko_expected_holes(lv, int(bmap.sum())) == 0:
                 if getattr(self, '_zero_holes_logged', None) != lv.key():
                     self._zero_holes_logged = lv.key()
                     self.agent.log(f'SOKO boulder count says 0 holes left: remembered holes are stale, level solved')
@@ -3606,6 +3623,108 @@ class GlobalLogic:
     # never a floating eye or gelatinous cube (paralysis), a gas spore (explodes), an ochre jelly (engulfs), the Oracle
     _SOKO_MELEE_OK = frozenset({'acid blob', 'yellow mold', 'green mold', 'red mold', 'brown mold', 'blue jelly',
                                 'spotted jelly', 'lichen'})
+    _SOKO_RANGED_BLOCKERS = frozenset({'floating eye', 'gas spore', 'brown pudding', 'black pudding',
+                                       'ochre jelly', 'gelatinous cube'})
+
+    def _soko_clear_path_blocker(self, target):
+        """Ranged-only clearance of a non-melee sessile/slow corridor blocker (floating eye, gas spore,
+        pudding, ochre jelly, gelatinous cube) while `target` is unreachable. Never melees."""
+        if not jf_config.SOKO_STALL_FEYE_FIX_V1:
+            return False
+        agent = self.agent
+        bl = agent.blstats
+        if agent.character.prop.blind or agent.character.prop.hallu or agent.character.prop.polymorph:
+            return False
+        lv = agent.current_level()
+        H, W = agent.glyphs.shape
+        y0, x0 = int(bl.y), int(bl.x)
+        cands = [
+            (max(abs(y - target[0]), abs(x - target[1])), max(abs(y - y0), abs(x - x0)), int(y), int(x), m.mname)
+            for (_, y, x, m, _) in agent.get_visible_monsters()
+            if m.mname in self._SOKO_RANGED_BLOCKERS
+            and not agent.monster_tracker.peaceful_monster_mask[y, x]
+        ]
+        if not cands:
+            return False
+        cands.sort()
+        ammo = agent.inventory.get_best_ranged_set()[1] or agent._feye_junk()
+        ray = self._soko_pinned_ray()
+        if ammo is None and ray is None:
+            return False
+        mt = agent.monster_tracker
+        pets = utils.isin(agent.glyphs, G.PETS)
+
+        def line_clear(sy0, sx0, ty, tx, max_steps=None):
+            dy, dx = ty - sy0, tx - sx0
+            dist = max(abs(dy), abs(dx))
+            if dist == 0 or not (dy == 0 or dx == 0 or abs(dy) == abs(dx)):
+                return False, 0, 0
+            uy, ux = (1 if dy > 0 else -1 if dy < 0 else 0), (1 if dx > 0 else -1 if dx < 0 else 0)
+            limit = dist if max_steps is None else max(dist, max_steps)
+            for k in range(1, limit):
+                yy, xx = sy0 + uy * k, sx0 + ux * k
+                if not (0 <= yy < H and 0 <= xx < W):
+                    return False, uy, ux
+                if k < dist:
+                    if not (lv.walkable[yy, xx] or int(agent.glyphs[yy, xx]) in G.BOULDER
+                            or int(lv.objects[yy, xx]) in G.TRAPS):
+                        return False, uy, ux
+                if mt.peaceful_monster_mask[yy, xx] or pets[yy, xx]:
+                    return False, uy, ux
+            return True, uy, ux
+
+        dis = None
+        from .combat import fight_heur
+        for _, dist, my, mx, name in cands:
+            if name == 'gas spore' and fight_heur.spore_blast_hits_friend(agent, my, mx):
+                continue
+            min_dist = 2 if name == 'gas spore' else 1
+            ray_ok = (ray is not None
+                      and not (ray.object.name == 'cold' and name == 'gelatinous cube')
+                      and not (ray.object.name == 'lightning' and name == 'black pudding'))
+            if min_dist <= dist <= 7:
+                ok, uy, ux = line_clear(y0, x0, my, mx)
+                if ok and ammo is not None and dist <= 6:
+                    agent.log(f'SOKO_STALL_FEYE firing {ammo.text!r} at path blocker {name} {(my, mx)} '
+                              f'to reach {target}')
+                    agent.fire(ammo, agent.calc_direction(y0, x0, y0 + uy, x0 + ux))
+                    return True
+                if ok and ray_ok and self._ray_safe(uy, ux):
+                    ok_ray, _, _ = line_clear(y0, x0, my, mx, max_steps=8)
+                    if ok_ray:
+                        agent.log(f'SOKO_STALL_FEYE zapping {ray.text!r} at path blocker {name} {(my, mx)} '
+                                  f'to reach {target}')
+                        try:
+                            agent.zap(ray, agent.calc_direction(y0, x0, y0 + uy, x0 + ux))
+                        except (AgentPanic, AssertionError) as e:
+                            agent.log(f'SOKO_STALL_FEYE zap failed: {e}')
+                            agent.search()
+                        return True
+            if dis is None:
+                dis = agent.bfs()
+            spots = []
+            for qy in range(max(0, my - 6), min(H, my + 7)):
+                for qx in range(max(0, mx - 6), min(W, mx + 7)):
+                    dstep = int(dis[qy, qx])
+                    if dstep <= 0 or dstep > 8:
+                        continue
+                    qdist = max(abs(my - qy), abs(mx - qx))
+                    if not (min_dist <= qdist <= 6):
+                        continue
+                    if not (my == qy or mx == qx or abs(my - qy) == abs(mx - qx)):
+                        continue
+                    ok_q, _, _ = line_clear(qy, qx, my, mx)
+                    if ok_q:
+                        spots.append((dstep, qdist, qy, qx))
+            if spots:
+                spots.sort()
+                _, _, qy, qx = spots[0]
+                try:
+                    agent.go_to(qy, qx)
+                except (AgentPanic, AssertionError):
+                    agent.search()
+                return True
+        return False
 
     def _soko_clear_blocker(self, target, known=None):
         """A melee-safe slow monster keeps us from the plan's next square `target`: walk next to it and force-fight it
@@ -3886,6 +4005,11 @@ class GlobalLogic:
                                 agent.log('SOKO STANCE public ' + stamp)
                         if self._soko_clear_blocker((py, px)):
                             return False
+                        u = self.__dict__.setdefault('_endgame_unreach', {})
+                        first = u.setdefault((lv.key(), (py, px), B0, holes0), agent.blstats.time)
+                        if jf_config.SOKO_STALL_FEYE_FIX_V1 and agent.blstats.time - first >= 80:
+                            if self._soko_clear_path_blocker((py, px)):
+                                return False
                         if MON.is_monster(agent.glyphs[py, px]) or (py, px) in getattr(lv, 'sessile', {}):
                             # (2026-09-30) a monster stands ON the stand square (replay of s10284: an eye/blob drifted
                             # onto (14,34); 50 'unreachable' turns later the square was blocked and the level dropped):
@@ -3894,8 +4018,6 @@ class GlobalLogic:
                             return False
                         # (2026-09-30) the plan's stand square is unreachable for us (the solver thought otherwise):
                         # dev37 s10295 tried to walk to (13,29) for 7000 turns. After 50 turns re-plan with it blocked.
-                        u = self.__dict__.setdefault('_endgame_unreach', {})
-                        first = u.setdefault((lv.key(), (py, px), B0, holes0), agent.blstats.time)
                         if agent.blstats.time - first >= 300:
                             # (2026-09-30) usually a monster in the way: wait 300 turns, then plan afresh; block the
                             # square only when a fresh plan runs into it again (dev40-42: blocked after 50 turns, the
@@ -3905,6 +4027,8 @@ class GlobalLogic:
                             again = self.__dict__.setdefault('_endgame_unreach_again', set())
                             if (lv.key(), (py, px), B0, holes0) in again:
                                 lv.__dict__.setdefault('soko_blocks', set()).add((py, px))
+                                if jf_config.SOKO_STALL_FEYE_FIX_V1:
+                                    lv.__dict__.setdefault('soko_unreach_blocks', set()).add((py, px))
                                 agent.log(f'SOKO plan square {(py, px)} unreachable again: re-planning without it')
                             else:
                                 again.add((lv.key(), (py, px), B0, holes0))
@@ -4145,11 +4269,13 @@ class GlobalLogic:
             if getattr(lv, 'soko_blocks', None):
                 agent.log(f'SOKO board changed: forgetting blocked squares {sorted(lv.soko_blocks)}')
             lv.soko_blocks = set()
+            lv.soko_unreach_blocks = set()
             lv.soko_blocks_key = bk
         if jf_config.SOKO_BLOCK_CLEAR and getattr(lv, 'soko_blocks', None):
             # (2026-09-30) a blocked square that the screen shows as lit, empty floor right now (in view, no monster, no
             # 'I') is free again -- vision audit a59: a pinned monster's square stayed blocked 920 turns after it left
-            seen_free = {q for q in lv.soko_blocks if 0 <= q[0] < H and 0 <= q[1] < W and
+            unreach_keep = getattr(lv, 'soko_unreach_blocks', set()) if jf_config.SOKO_STALL_FEYE_FIX_V1 else ()
+            seen_free = {q for q in lv.soko_blocks if q not in unreach_keep and 0 <= q[0] < H and 0 <= q[1] < W and
                          int(agent.glyphs[q]) == SS.S_room and q not in B0}
             if seen_free:
                 agent.log(f'SOKO blocked squares {sorted(seen_free)} are empty floor in view: unblocked')
@@ -4165,6 +4291,10 @@ class GlobalLogic:
         for (sy, sx) in blockers:
             if (sy, sx) not in B0 and (sy, sx) not in holes0:
                 floor[sy, sx] = False
+        if jf_config.SOKO_STALL_FEYE_FIX_V1:
+            for (sy, sx) in getattr(lv, 'soko_unreach_blocks', ()):
+                if (sy, sx) not in B0 and (sy, sx) not in holes0:
+                    static_recovery_floor[sy, sx] = False
         P0 = (int(agent.blstats.y), int(agent.blstats.x))
         recover_tried = False
         if exit_to is None and jf_config.SOKO_RECOVER:
@@ -4198,6 +4328,7 @@ class GlobalLogic:
                     if rt[rk] <= 3:
                         agent.log(f'SOKO no plan with blocked squares {sorted(lv.soko_blocks)}: retrying without them')
                         lv.soko_blocks = set()
+                        lv.soko_unreach_blocks = set()
                         agent.search()
                         return False
                 wait_blk = [q for q in blockers if q not in getattr(lv, 'soko_blocks', ())]
@@ -4750,6 +4881,25 @@ class GlobalLogic:
                               f'({"gone" if not present else "80 turns"})')
                     self._bh_side_fight = None
             if me != (ax, ay):
+                if jf_config.SOKO_STALL_FEYE_FIX_V1:
+                    uk = (key, n, (ax, ay), (bx, by))
+                    bh_un = self.__dict__.setdefault('_bh_unreach', {})
+                    if agent.bfs()[ay - 1, ax] == -1:
+                        u0 = bh_un.setdefault(uk, t)
+                        if self._soko_clear_blocker((ay - 1, ax)):
+                            return False
+                        if t - u0 >= 80 and self._soko_clear_path_blocker((ay - 1, ax)):
+                            return False
+                        unreach_lim = 450 if big else 300
+                        if t - u0 >= unreach_lim:
+                            bh_un.pop(uk, None)
+                            self.__dict__.setdefault('_bh_offtable', {})[key] = n
+                            agent.log(f'SOKO BOTHACK {tag}: stance {(ay - 1, ax)} unreachable for '
+                                      f'{t - u0}t (big={big}, n={n}): off the table, searching')
+                            return False
+                        agent.search()
+                        return False
+                    bh_un.pop(uk, None)
                 try:
                     agent.go_to(ay - 1, ax)
                 except (AgentPanic, AssertionError):

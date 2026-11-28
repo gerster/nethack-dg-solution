@@ -1043,6 +1043,11 @@ SHOP_FOOD_REVISIT_V1 = True
 # to models/gemini-4-neon with Python-validated bounded menus on (1) pre-SOKO DROP deadlocks
 # and (2) generalized lethal/difficult combat (Sokoban & Dlvl >= 4, plus critical D1-3).
 NEON_FALLBACK_MONITOR_V1 = False          # pre-SOKO-DROP pinned-blocker rescue: underfoot return-fire pickup, covered lv.items/wand/gem floor scavenge, immutable corner-spare fracture for ~30 rocks, real-damage gem/egg throws before 0-dmg armor/tools
+# SOKO_STALL_FEYE_FIX_V1: fix fight2 empty-action FLOATING_EYE melee-veto starvation livelock,
+# guard false expected_holes==0 solved shortcut against live/terrain-confirmed holes, cap
+# soko_rocks retries, clear unreachable sessile corridor blockers at range & fix soko_unreach_blocks
+# + _soko_bothack_step unreachable loops, and accept uncursed dwarvish mattock in soko_exit_break.
+SOKO_STALL_FEYE_FIX_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

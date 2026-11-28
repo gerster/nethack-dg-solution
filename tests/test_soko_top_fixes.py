@@ -2398,5 +2398,105 @@ class TestNeonFallbackMonitorV1(unittest.TestCase):
             self.assertEqual(zapped, [('a wand of cold', (0, 1))])
 
 
+class TestSokoStallFeyeFixV1(unittest.TestCase):
+    def test_soko_puzzle_open_does_not_declare_solved_with_live_trap_or_fresh_terrain(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[4, 48] = SS.S_hole
+        lv.soko_holes = {(4, 48)}
+        lv._terrain_holes_t = 20000
+        ag, gl, _ = _make_agent(lv, y=4, x=45, hp=90, hpmax=90, time=20010)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.glyphs[4, 48] = SS.S_hole
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        ag._soko_terrain_refresh = lambda l, push_boundary=False: None
+        gl._soko_clear_phantoms = lambda l: frozenset({(4, 48)})
+        gl._soko_official_match = lambda l: ('soko-4a', None, None, frozenset({(4, 48)}))
+        gl._soko_expected_holes = lambda l, n_b: 0  # miscounted boulders
+
+        with mock.patch.object(jf_config, 'SOKO_STALL_FEYE_FIX_V1', False):
+            self.assertFalse(gl._soko_puzzle_open(lv))
+        with mock.patch.object(jf_config, 'SOKO_STALL_FEYE_FIX_V1', True):
+            self.assertTrue(gl._soko_puzzle_open(lv))
+            # Even if glyph is covered by an item, same-turn #terrain keeps it open
+            ag.glyphs[4, 48] = SS.S_room
+            lv._terrain_holes_t = ag.blstats.time
+            self.assertTrue(gl._soko_puzzle_open(lv))
+            # Earlier-turn #terrain and no live trap glyph -> still allows stale cleanup
+            lv._terrain_holes_t = ag.blstats.time - 10
+            self.assertFalse(gl._soko_puzzle_open(lv))
+
+    def test_soko_clear_path_blocker_fires_at_gas_spore_at_safe_range_never_adj(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        spore = (1, 10, 13, _mon('gas spore', mmove=3), MON.from_name('gas spore'))
+        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=90, hpmax=90, time=20000, monsters=[spore])
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        dagger = types.SimpleNamespace(text='3 elven daggers')
+        ag.inventory = types.SimpleNamespace(get_best_ranged_set=lambda: (None, dagger))
+        ag._feye_junk = lambda: None
+        gl._soko_pinned_ray = lambda: None
+        fired = []
+        ag.calc_direction = lambda y0, x0, y1, x1: (y1 - y0, x1 - x0)
+        ag.fire = lambda ammo, d: fired.append((ammo.text, d))
+        ag.bfs = lambda: np.full((21, 79), 1, dtype=int)
+
+        with mock.patch.object(jf_config, 'SOKO_STALL_FEYE_FIX_V1', True), \
+             mock.patch('autoascend.combat.fight_heur.spore_blast_hits_friend', return_value=False):
+            self.assertTrue(gl._soko_clear_path_blocker((10, 15)))
+            self.assertEqual(fired, [('3 elven daggers', (0, 1))])
+
+        # Adjacent gas spore (dist=1): MUST NOT fire point-blank!
+        fired.clear()
+        adj_spore = (1, 10, 11, _mon('gas spore', mmove=3), MON.from_name('gas spore'))
+        ag.get_visible_monsters = lambda: [adj_spore]
+        moved = []
+        ag.go_to = lambda y, x: moved.append((y, x))
+        with mock.patch.object(jf_config, 'SOKO_STALL_FEYE_FIX_V1', True), \
+             mock.patch('autoascend.combat.fight_heur.spore_blast_hits_friend', return_value=False):
+            self.assertTrue(gl._soko_clear_path_blocker((10, 15)))
+            self.assertEqual(fired, [])
+            self.assertEqual(len(moved), 1)
+            self.assertGreaterEqual(max(abs(moved[0][0] - 10), abs(moved[0][1] - 11)), 2)
+
+    def test_soko_rocks_retry_capped_at_3(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        ag, gl, _ = _make_agent(lv, y=5, x=5, hp=90, hpmax=90, time=20000)
+        ag.blstats.prop_mask = 0
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.hunger_state = 1
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag._observation = {'misc': [0, 0, 0]}
+        ag.character.carrying_capacity = 1000
+        rock = types.SimpleNamespace(
+            is_unambiguous=lambda: True,
+            object=types.SimpleNamespace(name='rock'),
+            is_thrown_projectile=lambda: True,
+            shop_status=Item.NOT_SHOP,
+            category=nh.GEM_CLASS,
+        )
+        pickups = []
+        ag.inventory = types.SimpleNamespace(
+            items=[],
+            items_below_me=[rock],
+            dropped_here=lambda _i: False,
+            _droppable=lambda _i: True,
+            pickup=lambda items, counts=None: pickups.append((items, counts)),
+        )
+        gl.item_priority = types.SimpleNamespace(split=lambda pool, forced, cap: {None: [1]})
+        with mock.patch.object(jf_config, 'SOKO_STALL_FEYE_FIX_V1', True):
+            for _ in range(5):
+                gl.soko_rocks().run()
+        self.assertEqual(len(pickups), 3)
+
+
+
 if __name__ == '__main__':
     unittest.main()

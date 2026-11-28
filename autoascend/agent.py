@@ -4609,6 +4609,7 @@ class Agent:
     def fight2(self):
         yielded = False
         wait_counter = 0
+        feye_empty_turns = 0
         while 1:
             monsters = self.fight_monsters()
             feye_melee = []   # JF_FEYE_UNSTICK
@@ -4734,10 +4735,27 @@ class Agent:
                     self.inventory.eat(food[0])
                     continue
             if not actions:
+                if (jf_config.SOKO_STALL_FEYE_FIX_V1 and feye_melee and monsters
+                        and all(self._is_floating_eye_at(m[1], m[2]) for m in monsters)):
+                    key = self.current_level().key()
+                    feye_empty_turns += 1
+                    in_soko = key[0] == Level.SOKOBAN
+                    soko_stuck = in_soko and feye_empty_turns >= 150
+                    faint_stuck = feye_empty_turns >= 20 and self.blstats.hunger_state >= Hunger.FAINTING
+                    if soko_stuck or faint_stuck:
+                        dur = jf_config.FIGHT_IGNORE_TURNS if soko_stuck else 15
+                        for _, y, x, _mon, glyph in monsters:
+                            self._fight_ignored[(key, glyph)] = [int(y), int(x), self.blstats.time + dur, True]
+                        self.log(f'FEYE_VETO_UNSTICK yielding fight2 after {feye_empty_turns} empty-action turns '
+                                 f'(hunger={self.blstats.hunger_state}, ignore={dur}t)')
+                        return
+                else:
+                    feye_empty_turns = 0
                 # nothing possible (cornered, inventory unknown): let a turn pass instead of a panic loop
                 # that freezes the game clock until the no-progress timeout (an s6 dive, T38441)
                 self.search()
                 continue
+            feye_empty_turns = 0
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
             if (jf_config.SOKO_TOP_RESCUE_V1
@@ -5395,6 +5413,11 @@ class Agent:
                 yield False
         pick = next((i for i in self.inventory.items if i.is_unambiguous() and i.status != Item.CURSED and
                      i.object.name == 'pick-axe'), None)
+        if pick is None and jf_config.SOKO_STALL_FEYE_FIX_V1:
+            shield = self.inventory.items.off_hand
+            if shield is None or shield.status != Item.CURSED:
+                pick = next((i for i in self.inventory.items if i.is_unambiguous() and i.status != Item.CURSED and
+                             i.object.name == 'dwarvish mattock'), None)
         wand = next((i for i in self.inventory.items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
                      i.object.name == 'striking' and not self.inventory.is_known_empty(i) and
                      i.comment != 'EMPT'), None)
@@ -5437,6 +5460,21 @@ class Agent:
             from .meal_equipment import identity
             primary = self.inventory.items.main_hand
             expected_primary = identity(primary) if primary is not None else None
+            took_off_shield = False
+            shield = self.inventory.items.off_hand
+            if (jf_config.SOKO_STALL_FEYE_FIX_V1 and pick.object.name == 'dwarvish mattock'
+                    and shield is not None and shield.is_armor() and shield.equipped):
+                try:
+                    self.inventory.takeoff(shield)
+                    self.inventory.items.update(force=True)
+                    took_off_shield = True
+                    pick = next((i for i in self.inventory.items if i.is_unambiguous()
+                                 and i.object.name == 'dwarvish mattock'), None)
+                    if pick is None:
+                        return
+                except (AgentPanic, AssertionError) as e:
+                    self.log(f'{label}: shield takeoff failed for mattock: {e}')
+                    return
             self.log(f'{label}: breaking the boulder at {(by, bx)} with {pick.text!r}')
             try:
                 with self.atom_operation():
@@ -5467,6 +5505,11 @@ class Agent:
                         self.log(f'{label}: primary restoration unresolved: identity matches={len(matches)}')
                 else:
                     self.wield_best_melee_weapon()
+                if took_off_shield:
+                    sh = next((i for i in self.inventory.items if i.is_armor() and not i.equipped
+                               and i.is_unambiguous() and i.object.is_shield()), None)
+                    if sh is not None:
+                        self.inventory.wear(sh)
             except (AgentPanic, AssertionError) as error:
                 self.log(f'{label}: primary restoration interrupted: {error}')
         else:
