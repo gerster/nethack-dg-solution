@@ -1716,6 +1716,11 @@ class DiveLogic:
             # (2026-09-30) the top level's zoo pours out while we fight in its doorway: rest on Elbereth from 60% HP
             # there, not 40% (dev80 s10290: 38/86 = 44% entering the zoo -> engulfed by an ochre jelly, dead)
             threshold = max(threshold, jf_config.SOKO_TOP_REST)
+        elif (not resting and jf_config.SOKO_LOWER_COMBAT_V1
+              and agent.current_level().key()[0] == Level.SOKOBAN
+              and agent.current_level().key()[1] in (2, 3, 4)
+              and not agent.is_safe_to_pray(500)):
+            threshold = max(threshold, 0.55)
         # (2026-10-10) DRAINER_ELBERETH: a level drainer next to us (barrow wight's sword, vampires' bite: AD_DRLI) costs
         # levels for good -- hunt11 s10968 went XL 9 -> 5 trading blows with a barrow wight, then died. They respect
         # Elbereth: rest on it from 90% HP. (Not wraiths: their corpse is a level back.)

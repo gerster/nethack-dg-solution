@@ -677,7 +677,56 @@ class GlobalLogic:
         agent = self.agent
         bl = agent.blstats
         lv0 = agent.current_level()
-        if self.milestone != Milestone.SOLVE_SOKOBAN or lv0.key() != (Level.SOKOBAN, 1):
+        lv0_key = lv0.key()
+        in_lower_soko = (jf_config.SOKO_LOWER_COMBAT_V1 and lv0_key[0] == Level.SOKOBAN
+                         and lv0_key[1] in (2, 3, 4))
+        if self.milestone != Milestone.SOLVE_SOKOBAN or (lv0_key != (Level.SOKOBAN, 1) and not in_lower_soko):
+            yield False
+        if in_lower_soko:
+            if (bl.time >= getattr(self, '_soko_stair_escape_until', -1)
+                    and not agent.character.prop.polymorph
+                    and bl.carrying_capacity < 4):
+                from .glyph.monflag import M2_STALK
+                y0, x0 = int(bl.y), int(bl.x)
+                vis_h = [m for m in agent.get_visible_monsters()
+                         if not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+                near4 = [m for m in vis_h if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 4]
+                near3 = [m for m in near4 if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 3]
+                adj = [m for m in near3 if utils.adjacent((int(m[1]), int(m[2])), (y0, x0))]
+                stalker_adj = any(getattr(m[3], 'mflags2', 0) & M2_STALK for m in adj)
+                fast_adj = any(getattr(m[3], 'mmove', 12) > 12 for m in adj)
+                post_hp_pray = (agent.last_prayer_turn is not None
+                                and 0 <= int(bl.time) - int(agent.last_prayer_turn) <= 30
+                                and bl.hitpoints * 10 < bl.max_hitpoints * 6)
+                elb_futile = (any(self.dive._ignores_elbereth(m[3]) for m in near3)
+                              or agent.character.prop.blind
+                              or not agent.can_engrave()
+                              or agent.elbereth_blocked())
+                losing_futile = (agent.losing_fight() and elb_futile
+                                 and bl.hitpoints * 2 < bl.max_hitpoints)
+                if near4 and not stalker_adj and not fast_adj and (post_hp_pray or losing_futile):
+                    dis = agent.bfs()
+                    downs = [(int(y), int(x)) for y, x in zip(*utils.isin(lv0.objects, G.STAIR_DOWN).nonzero())
+                             if 0 <= dis[y, x] <= 8]
+                    if downs:
+                        q = min(downs, key=lambda c: dis[c])
+                        yield True
+                        reason = 'post_pray' if post_hp_pray else 'losing_elb_futile'
+                        agent.log(f'SOKO_LOWER_COMBAT stair escape on {lv0.key()} to {q} (dist={int(dis[q])}) '
+                                  f'hp={bl.hitpoints}/{bl.max_hitpoints} reason={reason}')
+                        try:
+                            if (y0, x0) != q:
+                                agent.go_to(*q)
+                            if (int(agent.blstats.y), int(agent.blstats.x)) == q:
+                                prev_dlev = int(lv0_key[1])
+                                self._soko_stair_escape_until = int(agent.blstats.time) + 50
+                                agent.move('>')
+                                if prev_dlev < 4:
+                                    self._soko_heal_below = agent.blstats.time
+                                    self._soko_heal_below_lv = (Level.SOKOBAN, prev_dlev + 1)
+                        except (AgentPanic, AssertionError):
+                            agent.search()
+                        return
             yield False
         if (jf_config.SOKO_TOP_STAIR_ESCAPE
                 and bl.time >= getattr(self, '_soko_stair_escape_until', -1)
@@ -802,27 +851,53 @@ class GlobalLogic:
                 yield True
                 agent.search(5)
                 return
+        cur_key = agent.current_level().key()
+        if jf_config.SOKO_LOWER_COMBAT_V1 and cur_key[0] == Level.SOKOBAN and cur_key[1] in (2, 3, 4):
+            quiet6 = not any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6 and
+                             not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                             for m in agent.get_visible_monsters())
+            rest_frac = 0.70 if not agent.is_safe_to_pray(500) else 0.55
+            if (bl.hitpoints < rest_frac * bl.max_hitpoints
+                    and bl.hunger_state < Hunger.HUNGRY and quiet6):
+                if getattr(self, '_lower_rest_logged', None) != (agent.current_level().key(), bl.time // 200):
+                    self._lower_rest_logged = (agent.current_level().key(), bl.time // 200)
+                    agent.log(f'SOKO_LOWER_COMBAT quiet rest on {agent.current_level().key()} '
+                              f'({bl.hitpoints}/{bl.max_hitpoints}, rest_frac={rest_frac:.2f})')
+                self._lower_resting = agent.current_level().key()
+            if getattr(self, '_lower_resting', None) == agent.current_level().key():
+                if (bl.hitpoints >= 0.85 * bl.max_hitpoints or bl.hunger_state >= Hunger.HUNGRY
+                        or not quiet6):
+                    self._lower_resting = None
+                else:
+                    yield True
+                    agent.search(5)
+                    return
+        elif getattr(self, '_lower_resting', None) is not None:
+            self._lower_resting = None
         # (2026-09-30) SOKO_TOP_RETREAT: the top level's zoo kills at low HP (dev135 fresh seeds: 4 of 6 top-level games
         # died there -- tiger, centaur, pit viper, black pudding -- three with the prayer already used). The level below
         # is solved and quiet: go back down, heal to 90% there (on Elbereth), then come back up
         lv0 = agent.current_level()
-        if jf_config.SOKO_TOP_RETREAT or jf_config.SOKO_TOP_STAIR_ESCAPE:
+        if jf_config.SOKO_TOP_RETREAT or jf_config.SOKO_TOP_STAIR_ESCAPE or jf_config.SOKO_LOWER_COMBAT_V1:
             heal = getattr(self, '_soko_heal_below', None)
-            if heal is not None and lv0.key() == (Level.SOKOBAN, 2):
+            heal_lv = getattr(self, '_soko_heal_below_lv', None) or (Level.SOKOBAN, 2)
+            if heal is not None and lv0.key() == heal_lv:
                 carried_food = ([i for i in agent.edible_carried_food()
                                  if not agent.inventory.tin_eating_blocked(i)]
                                 if jf_config.SOKO_TOP_STAIR_ESCAPE and bl.hunger_state >= Hunger.HUNGRY else [])
                 if carried_food:
                     yield True
-                    agent.log(f'SOKO_TOP_STAIR_ESCAPE eating {carried_food[0].text!r} safely on 4:2 before healing')
+                    agent.log(f'SOKO_TOP_STAIR_ESCAPE eating {carried_food[0].text!r} safely on {lv0.key()} before healing')
                     try:
                         agent.inventory.eat(carried_food[0])
                     except (AgentPanic, AssertionError):
                         agent.search()
                     return
-                if bl.hitpoints >= 0.9 * bl.max_hitpoints or bl.time - heal > 1500 or bl.hunger_state >= Hunger.HUNGRY:
+                heal_target = 0.85 if heal_lv != (Level.SOKOBAN, 2) else 0.9
+                if bl.hitpoints >= heal_target * bl.max_hitpoints or bl.time - heal > 1500 or bl.hunger_state >= Hunger.HUNGRY:
                     agent.log(f'SOKO_TOP_RETREAT healed to {bl.hitpoints}/{bl.max_hitpoints}: back up')
                     self._soko_heal_below = None
+                    self._soko_heal_below_lv = None
                 else:
                     yield True
                     try:
@@ -835,6 +910,7 @@ class GlobalLogic:
                     return
             elif heal is not None and lv0.dungeon_number != Level.SOKOBAN:
                 self._soko_heal_below = None
+                self._soko_heal_below_lv = None
         self._soko_learn_scare(self.agent.current_level())
         prize = self._soko_prize_below(self.agent.current_level())
         if prize:
@@ -6205,9 +6281,11 @@ class GlobalLogic:
         if pick is None:
             # a dwarvish mattock digs too, but it is two-handed (wield.c: can't wield it over a shield): take an
             # uncursed shield off first; wear_best_stuff puts it back once Excalibur is re-wielded
-            pick = next((i for i in agent.inventory.items if i.is_unambiguous() and
-                         i.object.name == 'dwarvish mattock' and i.status != Item.CURSED), None)
             shield = agent.inventory.items.off_hand
+            shield_worn = shield is not None and shield.is_armor() and shield.equipped
+            pick = next((i for i in agent.inventory.items if i.is_unambiguous() and
+                         i.object.name == 'dwarvish mattock' and i.status != Item.CURSED and
+                         (not (jf_config.SOKO_LOWER_COMBAT_V1 and shield_worn) or getattr(i, 'buc_seen', False))), None)
             if pick is not None and shield is not None and shield.is_armor() and shield.status == Item.CURSED:
                 pick = None
         strike = None
@@ -6280,6 +6358,13 @@ class GlobalLogic:
             self._dig_waiting = True
             agent.search()
             return False     # wait for the window's end (the caller keeps the level while we wait)
+        if (jf_config.SOKO_LOWER_COMBAT_V1 and not timed
+                and 500 <= agent.blstats.time % 600 < 565
+                and not agent.hostile_near(3)
+                and agent.blstats.hunger_state < Hunger.HUNGRY):
+            self._dig_waiting = True
+            agent.search()
+            return False
         self._dig_waiting = False
         d = agent.calc_direction(ay - 1, ax, by - 1, bx)
         if pick is None:

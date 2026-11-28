@@ -2736,6 +2736,73 @@ class TestSoko41CombatFixV1(unittest.TestCase):
             self.assertEqual(went, [(10, 15)])
 
 
+class TestSokoLowerCombatV1(unittest.TestCase):
+    def test_lower_soko_stair_escape_on_post_pray_and_losing_elbereth_futile(self):
+        lv = _make_level(key=(Level.SOKOBAN, 3), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[10, 14] = next(iter(G.STAIR_DOWN))
+        elf = (1, 10, 11, _mon('Woodland-elf', mmove=12), MON.from_name('Woodland-elf'))
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=40, hpmax=90, time=18020, monsters=[elf], losing=True)
+        ag.blstats.carrying_capacity = 0
+        ag.last_prayer_turn = 18005  # 15t ago, HP=40/90 < 60% -> post_hp_pray!
+        ag.can_engrave = lambda: True
+        ag.elbereth_blocked = lambda: False
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        dive._ignores_elbereth = lambda m: getattr(m, 'mname', '') == 'Woodland-elf'
+        dis = np.full((21, 79), -1, dtype=int)
+        dis[10, 14] = 4
+        ag.bfs = lambda: dis
+        gl.milestone = Milestone.SOLVE_SOKOBAN
+        went = []
+        ag.go_to = lambda y, x: went.append((y, x))
+
+        with mock.patch.object(jf_config, 'SOKO_LOWER_COMBAT_V1', True):
+            gl.soko_top_retreat().run()
+            self.assertEqual(went, [(10, 14)])
+
+        # Adjacent M2_STALK wraith MUST block stair retreat!
+        went.clear()
+        wraith = (1, 10, 11, _mon('wraith', mmove=12, mflags2=M2_STALK), 403)
+        ag.get_visible_monsters = lambda: [wraith]
+        with mock.patch.object(jf_config, 'SOKO_LOWER_COMBAT_V1', True):
+            gl.soko_top_retreat().run()
+            self.assertEqual(went, [])
+
+    def test_mattock_dig_break_requires_buc_seen_when_shield_worn(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 3), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=90, hpmax=90, time=18000)
+        ag.blstats.hunger_state = 1
+        ag.hands_welded = lambda: False
+        ag.nutrition = lambda: 1000
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        shield = types.SimpleNamespace(is_armor=lambda: True, equipped=True, status=Item.UNCURSED)
+        mattock_unk = types.SimpleNamespace(
+            category=nh.WEAPON_CLASS, text='a dwarvish mattock', status=Item.UNCURSED,
+            buc_seen=False, is_unambiguous=lambda: True, is_wand=lambda: False,
+            objs=[types.SimpleNamespace(name='dwarvish mattock')],
+            object=types.SimpleNamespace(name='dwarvish mattock'),
+        )
+        inv_items = mock.MagicMock()
+        inv_items.off_hand = shield
+        inv_items.__iter__ = lambda self_: iter([mattock_unk])
+        ag.inventory = types.SimpleNamespace(items=inv_items, is_known_empty=lambda _w: False)
+        b = np.zeros((21, 79), dtype=bool)
+        b[10, 11] = True
+        gl.soko_boulders = lambda: b
+
+        with mock.patch.object(jf_config, 'SOKO_LOWER_COMBAT_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_STRIKE_BREAK', False):
+            # Unknown BUC mattock with worn shield -> refused ('no pick/striking')!
+            self.assertIsNone(gl._soko_dig_break(10, 11, 11, 11, 'soko3'))
+            self.assertEqual(getattr(gl, '_digbreak_why', None), ((Level.SOKOBAN, 3), 'no'))
+
+
+
 
 
 

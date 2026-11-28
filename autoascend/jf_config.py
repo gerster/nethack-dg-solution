@@ -1058,6 +1058,11 @@ SOKO_DROP_CLEANUP_V1 = True
 # healing potions vs visible recent damaging zapper, sidestep visible zapper ray lines on 4:1,
 # and add chase-safe <=12-step 4:1->4:2 stair retreat when prayer is unavailable.
 SOKO_41_COMBAT_FIX_V1 = True
+# SOKO_LOWER_COMBAT_V1: extend quiet Sokoban rest to 4:4-4:2 (<55% HP, or <70% when prayer spent),
+# require known non-cursed buc_seen before stripping a shield for two-handed dwarvish mattock in
+# _soko_dig_break, shrink Luck -1 lockout via bounded timed dig-break (500<=t%600<565), and add
+# narrow <=8-step '>' stair retreat on 4:4-4:2 for post-prayer or Elbereth-futile losing fights.
+SOKO_LOWER_COMBAT_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
