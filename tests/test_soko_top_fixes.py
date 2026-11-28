@@ -2210,5 +2210,71 @@ class TestSoko41HoleRescueV1(unittest.TestCase):
         self.assertEqual(info3['exit_mode'], 'zoo_hole')
 
 
+class TestShopFoodRevisitV1(unittest.TestCase):
+    def test_dig_stash_spot_revisit_without_refused_doors(self):
+        import nle.nethack as nh
+        from autoascend.item.inventory import Inventory
+
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[5, 10] = next(iter(G.DOORS - G.DOOR_CLOSED))
+        lv.intact_doors = np.zeros((21, 79), dtype=bool)
+        lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.shop_interior[6:9, 9:12] = True
+        lv.shop_type = np.zeros((21, 79), dtype=int)
+        lv.shop_type[6:9, 9:12] = 1  # general store
+        lv.item_count = np.zeros((21, 79), dtype=int)
+        lv.item_count[7, 10] = 1
+        lv.items = np.empty((21, 79), dtype=object)
+        for y in range(21):
+            for x in range(79):
+                lv.items[y, x] = ()
+        lv.items[7, 10] = (types.SimpleNamespace(category=nh.FOOD_CLASS, price=60),)
+        lv.refused_doors = {}
+        lv.dig_tool_refused = None
+
+        ag, _, _ = _make_agent(lv, y=4, x=10, hp=80, hpmax=80, time=12000)
+        ag.blstats.gold = 160
+        dis = np.full((21, 79), 5, dtype=int)
+        dis[4, 10] = 0
+        ag.bfs = lambda: dis
+
+        inv = Inventory.__new__(Inventory)
+        inv.agent = ag
+        inv.carried_nutrition = lambda: 0
+        inv._food_shop_busy = lambda: False
+        inv._food_for_sale = lambda _d: (0, 7, 10, 'food ration', 60)
+
+        with mock.patch.object(jf_config, 'SHOP_FOOD_REVISIT_V1', False):
+            self.assertIsNone(inv._dig_stash_spot())
+        with mock.patch.object(jf_config, 'SHOP_FOOD_REVISIT_V1', True):
+            self.assertEqual(inv._dig_stash_spot(), (4, 10))
+
+    def test_wolfsbane_allowed_before_risky_weak_prayer(self):
+        import nle.nethack as nh
+        from autoascend.glyph import Hunger
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 5))
+        ag, _, _ = _make_agent(lv, hp=91, hpmax=91, time=15000)
+        ag.blstats.hunger_state = Hunger.WEAK
+        ag.blstats.experience_level = 8
+        ag.last_prayer_turn = 14000
+        wolf = types.SimpleNamespace(
+            category=nh.FOOD_CLASS, text='an uncursed sprig of wolfsbane',
+            status=Item.UNCURSED, objs=[types.SimpleNamespace(name='sprig of wolfsbane')],
+            is_glob=lambda: False, is_corpse=lambda: False, is_container=lambda: False,
+        )
+        ag.inventory = types.SimpleNamespace(items=[wolf], carried_nutrition=lambda: 0)
+        ag.is_safe_to_pray = lambda gap=1000: False
+        with mock.patch.object(jf_config, 'EAT_BEFORE_RISKY_PRAYER', True), \
+             mock.patch.object(jf_config, 'SHARED_FOOD_PRAYER_ELIGIBILITY', False), \
+             mock.patch.object(jf_config, 'FOOD_FIRST_MIN', 0):
+            with mock.patch.object(jf_config, 'SHOP_FOOD_REVISIT_V1', False):
+                self.assertFalse(ag._eat_before_praying())
+            with mock.patch.object(jf_config, 'SHOP_FOOD_REVISIT_V1', True):
+                self.assertTrue(ag._eat_before_praying())
+
+
 if __name__ == '__main__':
     unittest.main()

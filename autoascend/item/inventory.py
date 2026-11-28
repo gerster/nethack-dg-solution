@@ -3127,10 +3127,35 @@ class Inventory:
             return
         level = agent.current_level()
         bl = agent.blstats
-        if not level.shop_interior[bl.y, bl.x] or bl.hunger_state >= Hunger.WEAK or \
-                bl.hitpoints < 0.5 * bl.max_hitpoints or \
-                (agent.hostile_near() if jf_config.BUY_FOOD_PEACEFUL_OK else agent.get_visible_monsters()) or \
-                not utils.isin(agent.glyphs, G.SHOPKEEPER).any():
+        in_shop = bool(level.shop_interior[bl.y, bl.x])
+        if bl.hunger_state >= Hunger.WEAK or bl.hitpoints < 0.5 * bl.max_hitpoints or \
+                (agent.hostile_near() if jf_config.BUY_FOOD_PEACEFUL_OK else agent.get_visible_monsters()):
+            yield False
+            return
+        walk_in_food_sell = False
+        if not in_shop:
+            if (jf_config.SHOP_FOOD_REVISIT_V1 and jf_config.SELL_FOR_FOOD
+                    and bl.gold < 60 and self.carried_nutrition() < 800
+                    and (level.key(), 'sold') not in self._sell_tested
+                    and not agent._carries_digging_tool()
+                    and not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items))
+                    and level.shop_interior.any()
+                    and (level.shop_interior & np.isin(level.shop_type, (1, 6))).any()):
+                # Only walk into a known general store / deli if it holds unaffordable/unpriced food.
+                has_needed_food = False
+                for fy, fx in zip(*(level.shop_interior & np.isin(level.shop_type, (1, 6)) & (level.item_count > 0)).nonzero()):
+                    for it in (level.items[fy, fx] or ()):
+                        if it.category == nh.FOOD_CLASS and (not it.price or int(it.price) > bl.gold):
+                            has_needed_food = True
+                            break
+                    if has_needed_food:
+                        break
+                if has_needed_food:
+                    walk_in_food_sell = True
+            if not walk_in_food_sell:
+                yield False
+                return
+        elif not utils.isin(agent.glyphs, G.SHOPKEEPER).any():
             yield False
             return
         # a dunce cap or a bare shirt changes the offers (divisor 3)
@@ -3151,10 +3176,10 @@ class Inventory:
         soko_pending = gl is not None and gl.milestone <= Milestone.SOLVE_SOKOBAN and \
             not getattr(agent, '_soko_prize_logged', False)
         candidates = self._sell_candidates(int(level.shop_type[bl.y, bl.x])) \
-            if jf_config.SELL_PRICE_ID and not (jf_config.SELL_AFTER_SOKO and soko_pending) else []
+            if in_shop and jf_config.SELL_PRICE_ID and not (jf_config.SELL_AFTER_SOKO and soko_pending) else []
         sell_gold = False
         if not candidates and jf_config.SELL_FOR_FOOD and bl.gold < 60 and self.carried_nutrition() < 800 and \
-                int(level.shop_type[bl.y, bl.x]) in (1, 6) and \
+                (walk_in_food_sell or int(level.shop_type[bl.y, bl.x]) in (1, 6)) and \
                 (level.key(), 'sold') not in self._sell_tested:
             # (2026-09-30) hunger loop q08food: the bot stood next to 60-zm food rations with 27-44 gold. Sell one
             # spare item (a general store / deli buys it) to afford food; never what we wear or wield, never missiles
@@ -3165,7 +3190,8 @@ class Inventory:
             return
         # an empty square of the shop floor, so the pickup can only take our own item back
         dis = agent.bfs()
-        free = level.shop_interior & (level.item_count == 0) & (dis != -1)
+        shop_mask = (level.shop_interior & np.isin(level.shop_type, (1, 6))) if walk_in_food_sell else level.shop_interior
+        free = shop_mask & (level.item_count == 0) & (dis != -1)
         if jf_config.SELL_FOR_FOOD:
             # (2026-09-30) shk.c costly_spot: the shopkeeper's own square just inside the door buys nothing -- replay
             # s10289: 'You drop a pair of iron shoes.' and no offer (the nearest free square was that one)
@@ -3430,29 +3456,66 @@ class Inventory:
     _FOOD_SHOPS = (0, 1, 6, 11)   # unknown, general store, delicatessen, health food store
 
     def _dig_stash_spot(self):
-        """SHOP_DROPDIG: the reachable square just outside a door whose shopkeeper refused our digging tool."""
+        """SHOP_DROPDIG: the reachable square just outside a door whose shopkeeper refused our digging tool,
+        or (under SHOP_FOOD_REVISIT_V1) just outside an open door of a known food shop holding buyable/unpriced food."""
         agent = self.agent
         bl = agent.blstats
         level = agent.current_level()
-        if bl.gold < 30 or bl.hunger_state >= Hunger.WEAK or not level.refused_doors or \
-                level.dig_tool_refused is None or bl.time - level.dig_tool_refused > 5000 or \
+        if bl.hunger_state >= Hunger.WEAK or \
                 self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL or \
                 self._food_shop_busy() or \
                 getattr(level, 'dig_stash_done', False) or \
                 level.key() in self.__dict__.get('_stash_failed_levels', ()):
             return None
+        has_refused = bool(
+            bl.gold >= 30 and level.refused_doors and level.dig_tool_refused is not None
+            and bl.time - level.dig_tool_refused <= 5000
+        )
         dis = agent.bfs()
         best = None
-        for (dy, dx), (iy, ix) in level.refused_doors.items():
-            sy, sx = dy + iy, dx + ix
-            oy, ox = dy - iy, dx - ix
-            if not (0 <= oy < dis.shape[0] and 0 <= ox < dis.shape[1]) or dis[oy, ox] == -1 or \
-                    level.shop_interior[oy, ox]:
-                continue
-            if int(level.shop_type[sy, sx]) not in self._FOOD_SHOPS:
-                continue
-            if best is None or dis[oy, ox] < best[0]:
-                best = (dis[oy, ox], int(oy), int(ox))
+        if has_refused:
+            for (dy, dx), (iy, ix) in level.refused_doors.items():
+                sy, sx = dy + iy, dx + ix
+                oy, ox = dy - iy, dx - ix
+                if not (0 <= oy < dis.shape[0] and 0 <= ox < dis.shape[1]) or dis[oy, ox] == -1 or \
+                        level.shop_interior[oy, ox]:
+                    continue
+                if int(level.shop_type[sy, sx]) not in self._FOOD_SHOPS:
+                    continue
+                if best is None or dis[oy, ox] < best[0]:
+                    best = (dis[oy, ox], int(oy), int(ox))
+            if best is not None:
+                return best[1:]
+        if not (jf_config.SHOP_FOOD_REVISIT_V1 and bl.gold >= 20 and level.shop_interior.any()):
+            return None
+        # Only stash digging tools on revisit when the known food shop actually holds buyable or unpriced food.
+        has_shop_food = self._food_for_sale(dis) is not None
+        if not has_shop_food and jf_config.SHOP_FOOD_LOOK and self.carried_nutrition() < 1500:
+            looked = level.__dict__.get('shop_food_looked', set())
+            for fy, fx in zip(*(level.shop_interior & (level.item_count > 0)).nonzero()):
+                if (int(fy), int(fx)) in looked or int(level.shop_type[fy, fx]) not in self._FOOD_SHOPS:
+                    continue
+                if any(i.category == nh.FOOD_CLASS and not i.price for i in (level.items[fy, fx] or ())):
+                    has_shop_food = True
+                    break
+        if not has_shop_food:
+            return None
+        doors = (utils.isin(level.objects, G.DOORS) | level.intact_doors) & ~utils.isin(level.objects, G.DOOR_CLOSED)
+        hh, ww = dis.shape
+        avoid_objs = G.STAIR_UP | G.STAIR_DOWN | G.TRAPS
+        for dy, dx in zip(*doors.nonzero()):
+            dy, dx = int(dy), int(dx)
+            for iy, ix in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                sy, sx = dy + iy, dx + ix
+                oy, ox = dy - iy, dx - ix
+                if not (0 <= sy < hh and 0 <= sx < ww and 0 <= oy < hh and 0 <= ox < ww):
+                    continue
+                if not level.shop_interior[sy, sx] or int(level.shop_type[sy, sx]) not in self._FOOD_SHOPS:
+                    continue
+                if level.shop_interior[oy, ox] or dis[oy, ox] == -1 or level.objects[oy, ox] in avoid_objs:
+                    continue
+                if best is None or dis[oy, ox] < best[0]:
+                    best = (dis[oy, ox], int(oy), int(ox))
         return None if best is None else best[1:]
 
     def _drop_dig_tools(self, y, x):

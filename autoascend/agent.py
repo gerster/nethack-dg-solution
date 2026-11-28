@@ -2332,7 +2332,9 @@ class Agent:
                        for item in self.edible_carried_food()):
                     return True
             elif any(item.category == nh.FOOD_CLASS and item.objs and not item.is_glob() and
-                   item.objs[0].name != 'sprig of wolfsbane' and not item.is_corpse() and
+                   (item.objs[0].name != 'sprig of wolfsbane' or (
+                       jf_config.SHOP_FOOD_REVISIT_V1 and self.blstats.hunger_state >= Hunger.WEAK
+                   )) and not item.is_corpse() and
                    item.status != Item.CURSED for item in flatten_items(self.inventory.items)):
                 return True
         # hypothesis: at XL < 5 the emergency prayer is the only answer to a bad fight (an XL2 elite

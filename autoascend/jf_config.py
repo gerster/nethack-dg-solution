@@ -1034,7 +1034,11 @@ SOKO_PINNED_RESCUE_V3 = True
 # monster-dug unofficial S_hole on the 1-wide east corridor (x=50) or zoo doorway (x=49),
 # strictly when an exit-safe method (pick/mattock/striking/digging wand/zoo hole/cursed earth)
 # is verified so full games never softlock after prize pickup.
-SOKO_41_HOLE_RESCUE_V1 = True          # pre-SOKO-DROP pinned-blocker rescue: underfoot return-fire pickup, covered lv.items/wand/gem floor scavenge, immutable corner-spare fracture for ~30 rocks, real-damage gem/egg throws before 0-dmg armor/tools
+SOKO_41_HOLE_RESCUE_V1 = True
+# SHOP_FOOD_REVISIT_V1: unlock SHOP_DROPDIG when revisiting a known food shop with a digging
+# tool (without needing refused_doors), allow SELL_FOR_FOOD walk-in to a known general store/deli
+# with unaffordable food, and allow uncursed wolfsbane in _eat_before_praying() when Weak.
+SHOP_FOOD_REVISIT_V1 = True          # pre-SOKO-DROP pinned-blocker rescue: underfoot return-fire pickup, covered lv.items/wand/gem floor scavenge, immutable corner-spare fracture for ~30 rocks, real-damage gem/egg throws before 0-dmg armor/tools
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
