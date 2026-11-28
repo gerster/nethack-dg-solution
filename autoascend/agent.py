@@ -3312,7 +3312,12 @@ class Agent:
         """WELD_PRAY: diving with the hands welded to a two-hander, or to a weapon beside a cursed shield -- exactly
         pray.c's TROUBLE_UNUSEABLE_HANDS (welded(uwep) && !freehand()), a major trouble the prayer fixes; a welded
         one-hander beside an uncursed shield is only minor trouble, which a Luck-0 prayer leaves alone."""
-        if self.prayer_failed or not self.global_logic.dive.diving or self.character.prop.polymorph:
+        from .global_logic import Milestone
+        in_scope = self.global_logic.dive.diving or (
+            jf_config.PRE_SOKO_AND_LOWER_DESP_PRAY_V1
+            and self.global_logic.milestone >= Milestone.FIND_SOKOBAN
+        )
+        if self.prayer_failed or not in_scope or self.character.prop.polymorph:
             return False
         main = self.inventory.items.main_hand
         if main is None or main.status != Item.CURSED:
@@ -6508,10 +6513,17 @@ class Agent:
                 if not any(dive._ignores_elbereth(m[3]) for m in close) and not self.character.prop.blind and \
                         (engraving == 'elbereth' or self.can_engrave()) and not self.elbereth_blocked():
                     adjacent = []
+            from .global_logic import Milestone
+            cur_lv_lr = self.current_level()
+            lr_soko_or_find = (
+                (jf_config.SOKO_41_COMBAT_FIX_V1 and cur_lv_lr.key() == (Level.SOKOBAN, 1))
+                or (jf_config.PRE_SOKO_AND_LOWER_DESP_PRAY_V1
+                    and (cur_lv_lr.dungeon_number == Level.SOKOBAN
+                         or (self.global_logic.milestone >= Milestone.FIND_SOKOBAN and self.blstats.depth >= 5)))
+            )
             ranged_lr = bool(
-                jf_config.SOKO_41_COMBAT_FIX_V1
+                lr_soko_or_find
                 and not adjacent
-                and self.current_level().key() == (Level.SOKOBAN, 1)
                 and self._hurt_recently(2)
                 and (self.global_logic.dive.shot_recently() or recent_zapper(self) is not None)
             )
@@ -6589,8 +6601,7 @@ class Agent:
                             self.teleport_escape(wand)
                         return
                 if jf_config.DESPERATE_PRAYER_GAP and not self.prayer_failed and level.dungeon_number != 1 and \
-                        ((dive.diving and self.blstats.depth >= 5)
-                         or (jf_config.SOKO_41_COMBAT_FIX_V1 and level.key() == (Level.SOKOBAN, 1))) and \
+                        ((dive.diving and self.blstats.depth >= 5) or lr_soko_or_find) and \
                         elbereth_futile and \
                         self.is_safe_to_pray(jf_config.DESPERATE_PRAYER_GAP):
                     yield True

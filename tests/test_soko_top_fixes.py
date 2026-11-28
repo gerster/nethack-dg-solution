@@ -2884,6 +2884,67 @@ class TestSokoZooHoleAndLeoV1(unittest.TestCase):
             self.assertEqual(zapped, [])
 
 
+class TestPreSokoAndLowerDespPrayV1(unittest.TestCase):
+    def test_desperate_prayer_admitted_on_lower_soko_and_find_sokoban_d5(self):
+        for lv_key, depth, ms in [((Level.SOKOBAN, 3), 4, Milestone.SOLVE_SOKOBAN),
+                                  ((Level.DUNGEONS_OF_DOOM, 5), 5, Milestone.FIND_SOKOBAN)]:
+            lv = _make_level(key=lv_key, holes_filled=False)
+            lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+            lv.shop = np.zeros((21, 79), dtype=bool)
+            uni = (1, 10, 11, _mon('black unicorn', mmove=24), MON.from_name('black unicorn'))
+            ag, gl, dive = _make_agent(lv, y=10, x=10, hp=8, hpmax=90, time=16652, monsters=[uni])
+            gl.milestone = ms
+            ag.blstats.depth = depth
+            ag.blstats.carrying_capacity = 0
+            ag.blstats.hunger_state = 1
+            ag.blstats.prop_mask = 0
+            ag.last_observation = {'blstats': np.zeros(27, dtype=int), 'misc': [0, 0, 0]}
+            ag.last_prayer_turn = 16314  # gap 338: < 500 normal, >= 250 desperate
+            ag.prayer_failed = False
+            ag.prayer_hold_until = -1
+            ag.is_safe_to_pray = lambda limit=500: (16652 - 16314) >= limit
+            ag._critically_low_hp = lambda: True
+            ag._hurt_recently = lambda n=2: True
+            ag._dig_down_possible = lambda: False
+            ag._teleport_possible = lambda: False
+            ag._instant_escape_ok = lambda: False
+            ag.can_engrave = lambda: False
+            ag.elbereth_blocked = lambda: False
+            ag.fainting_prayer_due = lambda: False
+            ag.threat_prayer_due = lambda: False
+            ag._weld_prayer_due = lambda: False
+            ag._eat_before_praying = lambda: False
+            ag._last_resort_stairs_turn = -999
+            ag.character.prop.food_poisoned = False
+            ag.character.prop.stoning = False
+            ag.character.prop.sliming = False
+            ag.character.prop.lycanthropy = False
+            ag.character.prop.ill = False
+            ag.character.poly_hp_is_buffer = lambda: False
+            ag._critical_healing_potion = lambda: None
+            inv_i = mock.MagicMock()
+            inv_i._inventory_valid = False
+            inv_i.__iter__ = lambda self_: iter([])
+            ag.inventory = types.SimpleNamespace(items=inv_i, engraving_below_me='')
+            dive.diving = False
+            dive.shot_recently = lambda: False
+            dive._ignores_elbereth = lambda _m: False
+            dive._near_hostiles = lambda radius=3: [uni]
+            dive.castle = types.SimpleNamespace(castle_key=None)
+            dive.in_valley = lambda: False
+            prayed = []
+            ag.pray = lambda: prayed.append(True)
+
+            with mock.patch.object(jf_config, 'PRE_SOKO_AND_LOWER_DESP_PRAY_V1', True), \
+                 mock.patch.object(jf_config, 'DESPERATE_PRAYER_GAP', 250), \
+                 mock.patch.object(jf_config, 'LAST_RESORT', True), \
+                 mock.patch.object(jf_config, 'HEAL_POTIONS', False), \
+                 mock.patch.object(jf_config, 'EARLY_ESCAPE', False):
+                ag.emergency_strategy().run()
+                self.assertEqual(prayed, [True], f'failed for {lv_key} d{depth} {ms}')
+
+
+
 
 
 

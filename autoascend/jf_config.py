@@ -1069,6 +1069,11 @@ SOKO_LOWER_COMBAT_V1 = True
 # Elbereth; raise Sokoban REST_STALEMATE from 100t->250t against losing fast Elbereth-respecting
 # killers (leocrotta); give endgame pinned rescue 150t throw runway after each fetch.
 SOKO_ZOO_HOLE_AND_LEO_V1 = True
+# PRE_SOKO_AND_LOWER_DESP_PRAY_V1: extend DESPERATE_PRAYER_GAP (250t) and non-directional ranged
+# LAST RESORT to all Sokoban levels (4:1-4:4) and FIND_SOKOBAN at depth >= 5; extend _weld_prayer_due
+# to FIND_SOKOBAN/SOLVE_SOKOBAN; commit low-HP (<30%) retreat_upstairs when can_engrave is False
+# or losing_fight() to eliminate RETREAT release ping-pong.
+PRE_SOKO_AND_LOWER_DESP_PRAY_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

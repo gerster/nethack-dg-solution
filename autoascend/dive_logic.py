@@ -2923,7 +2923,12 @@ class DiveLogic:
         escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and bl.time < getattr(agent, '_escape_until', 0) and \
             any(m[3].mname in getattr(agent, '_escape_threats', ()) for m in self._near_hostiles(radius=3))
         in_trouble = in_trouble or escape
-        pending = getattr(self, '_retreat_commit', None) if jf_config.RETREAT_COMMIT else None
+        commit_on = jf_config.RETREAT_COMMIT or (
+            jf_config.PRE_SOKO_AND_LOWER_DESP_PRAY_V1
+            and bl.hitpoints * 10 < bl.max_hitpoints * 3
+            and (not agent.can_engrave() or agent.losing_fight())
+        )
+        pending = getattr(self, '_retreat_commit', None) if (jf_config.RETREAT_COMMIT or jf_config.PRE_SOKO_AND_LOWER_DESP_PRAY_V1) else None
         if pending is not None:
             key, target, until = pending
             if key != agent.current_level().key() or bl.time > until or \
@@ -2978,7 +2983,7 @@ class DiveLogic:
             yield False
         yield True
         y, x = min(ups, key=lambda p: dis[p])
-        if jf_config.RETREAT_COMMIT and bl.hitpoints < rb * bl.max_hitpoints:
+        if (jf_config.RETREAT_COMMIT and bl.hitpoints < rb * bl.max_hitpoints) or commit_on:
             until = pending[2] if pending is not None else bl.time + 2 * int(dis[y, x]) + 4
             self._retreat_commit = (level.key(), (y, x), until)
             agent.log(f'RETREAT committed: target={(int(y), int(x))} distance={int(dis[y,x])} until={until}')
