@@ -2332,7 +2332,11 @@ class TestNeonFallbackMonitorV1(unittest.TestCase):
         with mock.patch.object(jf_config, 'NEON_FALLBACK_MONITOR_V1', True):
             # Routine trash newt at full HP: monitor stays silent!
             self.assertIsNone(mon.should_consult_combat())
-            # Unresisted Uruk-hai within dist 5: monitor triggers!
+            # Full-HP single high-danger monster on D6 (not 4:1, not losing): stays silent after tightening!
+            troll = (3, 10, 13, _mon('troll', mmove=12), 3)
+            ag.get_visible_monsters = lambda: [troll]
+            self.assertIsNone(mon.should_consult_combat())
+            # Unresisted Uruk-hai within dist 5 on D6: monitor triggers!
             ag.get_visible_monsters = lambda: [uruk]
             hit = mon.should_consult_combat()
             self.assertIsNotNone(hit)

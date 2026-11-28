@@ -226,31 +226,31 @@ class NeonFallbackMonitor(SokoZooCommander):
         adj_now = sum(1 for m in mons if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 1)
         truly_new_danger = bool(near5_danger - self.seen_danger_names)
 
-        # Unresisted poison threat check (Uruk-hai / venomous snakes / bees within dist 5)
+        # Unresisted ranged poison-arrow instakill threat: Uruk-hai in clear LOS on D5+ / Sokoban only
         unresisted_poison = False
-        if not _has_public_poison_res(a):
+        if not _has_public_poison_res(a) and (in_soko or int(bl.depth) >= 5):
             p_near = [
                 m for m in mons
-                if m[3].mname in POISON_INSTADEATH_THREATS
+                if m[3].mname == 'Uruk-hai'
                 and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 5
                 and couldsee_clear_path(opaque, (y0, x0), (int(m[1]), int(m[2])))
             ]
-            if p_near and (hp_frac < 0.85 or len(mons) >= 2 or any(m[3].mname == 'Uruk-hai' for m in p_near)):
+            if p_near:
                 unresisted_poison = True
 
-        # Determine if an observable difficulty signal is active
+        # Determine if a genuine emergency / high-difficulty signal is active
         reason = None
         if pyro_exposed:
             reason = 'pyrolisk_gaze_los'
-        elif losing and (hp_frac < 0.65 or len(mons) >= 2 or bool(near5_danger)):
+        elif losing and (hp_frac < 0.60 or len(mons) >= 2 or bool(near5_danger)):
             reason = 'losing_fight'
-        elif hp_frac < 0.45 and (len(mons) >= 2 or adj_now >= 1 or bool(near5_danger)):
+        elif hp_frac < (0.50 if is_41 else 0.45) and (len(mons) >= 2 or adj_now >= 1 or bool(near5_danger)):
             reason = 'low_hp_pressure'
+        elif a.elbereth_blocked() and hp_frac < (0.75 if is_41 else 0.65) and (len(mons) >= 2 or adj_now >= 1):
+            reason = 'elbereth_failing'
         elif unresisted_poison:
             reason = 'unresisted_poison_threat'
-        elif a.elbereth_blocked() and hp_frac < 0.75 and (len(mons) >= 2 or adj_now >= 1):
-            reason = 'elbereth_failing'
-        elif near5_danger and (hp_frac < 0.70 or len(mons) >= 2 or (truly_new_danger and (in_soko or int(bl.depth) >= 5))):
+        elif is_41 and near5_danger and (hp_frac < 0.65 or len(mons) >= 3):
             reason = 'high_danger_threat'
 
         if reason is None:
