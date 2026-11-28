@@ -1057,10 +1057,20 @@ class Inventory:
         # One step does not clear the occupation's nearby-hostile interruption.
         # allmain.c:392-395; eat.c:1469-1485: blessed tins/known safe openers
         # can still open immediately and must retain that option.
+        tin_key = (where[:2], self.items.get_letter(item), item.text)
+        tin_fails = getattr(self.agent, '_interrupted_tin_counts', {}).get(tin_key, 0)
+        repeat_blocked = (
+            jf_config.ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1
+            and tin_fails >= 2
+            and getattr(self.agent, '_interrupted_tin_turn', None) is not None
+            and 0 <= bl.time - self.agent._interrupted_tin_turn < 40
+            and bool(self.agent.get_visible_monsters())
+        )
         blocked = (failure is not None and failure[:2] == (self.items.get_letter(item), item.text)
                 and failure[2][:2] == where[:2] and item.status != Item.BLESSED
                 and self._safe_tin_opener(item) is None
                 and (self._tin_mobile_hostile_nearby()
+                     or repeat_blocked
                      or (jf_config.TIN_INTERRUPTED_POSITION_GUARD
                          and failure[2] == where
                          and getattr(self.agent, '_interrupted_tin_turn', None) is not None
@@ -1082,7 +1092,10 @@ class Inventory:
         mask = mt.monster_mask & ~mt.peaceful_monster_mask
         y0, x0 = max(0, bl.y - 2), max(0, bl.x - 2)
         for dy, dx in zip(*mask[y0:bl.y + 3, x0:bl.x + 3].nonzero()):
-            glyph = self.agent.glyphs[y0 + dy, x0 + dx]
+            gy, gx = y0 + dy, x0 + dx
+            if jf_config.ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1 and max(abs(gy - bl.y), abs(gx - bl.x)) <= 1:
+                return True
+            glyph = self.agent.glyphs[gy, gx]
             if not MON.is_monster(glyph) or MON.permonst(glyph).mmove > 3:
                 return True
         return False
@@ -1258,6 +1271,10 @@ class Inventory:
                     # failure is stronger evidence than an empty local tracker.
                     self.agent._interrupted_tin_condition = int(bl.prop_mask)
                     self.agent._interrupted_tin_turn = int(bl.time)
+                    if jf_config.ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1:
+                        tkey = ((bl.dungeon_number, bl.level_number), letter, item.text)
+                        counts = self.agent.__dict__.setdefault('_interrupted_tin_counts', {})
+                        counts[tkey] = counts.get(tkey, 0) + 1
                     self.agent.log('TIN interrupted opening; wait for clear space or safe opener')
                     return False
                 return True

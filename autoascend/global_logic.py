@@ -1633,6 +1633,33 @@ class GlobalLogic:
                 agent.log('ITEMUSE deferred offensive wand: intact Elbereth during critical or losing fight')
             yield False
             return
+        if jf_config.ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1 and (losing or bl.hitpoints < 0.40 * bl.max_hitpoints):
+            from .combat.fight_heur import in_gehennom
+            w0 = wands[0]
+            w0_is_death = w0.is_unambiguous() and w0.object.name == 'death'
+            dive = self.dive
+            adj_mons = [
+                m for m in agent.get_visible_monsters()
+                if max(abs(int(m[1]) - int(bl.y)), abs(int(m[2]) - int(bl.x))) <= 1
+                and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+            ]
+            if (not w0_is_death
+                    and (agent.inventory.engraving_below_me or '').lower() != 'elbereth'
+                    and not in_gehennom(agent)
+                    and not agent.character.prop.blind and not agent.character.prop.hallu
+                    and agent.can_engrave() and not agent.elbereth_blocked()
+                    and not dive.shot_recently() and not dive.pyrolisk_gaze_exposed()
+                    and adj_mons
+                    and not any(dive._melee_ignores_elbereth(m[3]) for m in adj_mons)
+                    and (agent._elbereth_wand() is not None or bl.hitpoints < 0.40 * bl.max_hitpoints)):
+                if getattr(self, '_iu_engrave_defer_t', None) != bl.time:
+                    self._iu_engrave_defer_t = bl.time
+                    agent.log(
+                        f'ITEMUSE deferred {w0.text!r} so elbereth_rest can engrave vs '
+                        f'{[m[3].mname for m in adj_mons]} (hp {bl.hitpoints}/{bl.max_hitpoints})'
+                    )
+                yield False
+                return
         yield True
         self._iu_turn = bl.time
         w = wands[0]

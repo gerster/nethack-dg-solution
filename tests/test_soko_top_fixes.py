@@ -3045,5 +3045,54 @@ class TestSokoCrossFloorAmmoV1(unittest.TestCase):
             self.assertEqual(gl._bh_thrown[tk], 28)
 
 
+class TestItemuseElberethDeferAndTinFixV1(unittest.TestCase):
+    def test_tin_adjacent_slow_hostile_blocks_opening(self):
+        from autoascend.item.inventory import Inventory
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        ag, _, _ = _make_agent(lv, y=15, x=44, hp=98, hpmax=98, time=22500)
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.monster_tracker.monster_mask[15, 45] = True  # adjacent brown pudding (mmove=3)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.glyphs[15, 45] = MON.from_name('brown pudding')
+        inv = Inventory.__new__(Inventory)
+        inv.agent = ag
+        with mock.patch.object(jf_config, 'ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1', False):
+            self.assertFalse(inv._tin_mobile_hostile_nearby())
+        with mock.patch.object(jf_config, 'ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1', True):
+            self.assertTrue(inv._tin_mobile_hostile_nearby())
+
+    def test_unresisted_poison_releases_soko_ammo_reserve_on_d5_plus_only(self):
+        from autoascend.combat.fight_heur import _soko_reserve_holds
+        from autoascend.global_logic import Milestone
+
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 5), holes_filled=False)
+        ant = (1, 10, 13, _mon('soldier ant', mmove=18), MON.from_name('soldier ant'))
+        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=75, hpmax=75, time=15000, monsters=[ant])
+        ag.blstats.depth = 5
+        gl.milestone = Milestone.FIND_SOKOBAN
+        ag.character.observed_passive_intrinsics = {}
+        ag.character.known_passive_intrinsics = lambda: set()
+        ag._intrinsics_logged = set()
+        daggers = types.SimpleNamespace(count=8, equipped=False, is_thrown_projectile=lambda: True, is_unambiguous=lambda: True, object=types.SimpleNamespace(name='dagger'))
+        ag.inventory = types.SimpleNamespace(items=[daggers])
+
+        with mock.patch.object(jf_config, 'SOKO_AMMO_RESERVE', 10), \
+             mock.patch.object(jf_config, 'SOKO_AMMO_HOARD_V2', True):
+            with mock.patch.object(jf_config, 'ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1', False):
+                self.assertTrue(_soko_reserve_holds(ag))
+            with mock.patch.object(jf_config, 'ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1', True):
+                # Unresisted soldier ant on D5 with 8 daggers (>4): release reserve!
+                self.assertFalse(_soko_reserve_holds(ag))
+                # On D3 (early game): keep reserve untouched for D1-D4 invariance!
+                ag.blstats.depth = 3
+                self.assertTrue(_soko_reserve_holds(ag))
+                # With poison resistance on D5: keep reserve!
+                ag.blstats.depth = 5
+                ag.character.known_passive_intrinsics = lambda: {'poison resistance'}
+                self.assertTrue(_soko_reserve_holds(ag))
+
+
 if __name__ == '__main__':
     unittest.main()

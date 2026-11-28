@@ -308,6 +308,10 @@ def ranged_priority(agent, dy, dx, monsters):
                 # (MURDER: Luck -2) right after ranged fights
                 if agent.current_level().shop[by, bx]:
                     return None
+            if (jf_config.ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1
+                    and dis >= 2 and mon.mname in _POISON_INSTAKILL_MONSTERS
+                    and _unresisted_poison_scope(agent)):
+                ret += 10
             return ret, y, x, monster[0]
 
 
@@ -900,6 +904,40 @@ def get_move_actions(agent, dis, move_priority_heatmap):
     return ret
 
 
+_POISON_INSTAKILL_MONSTERS = frozenset({
+    'soldier ant', 'killer bee', 'queen bee', 'water moccasin', 'pit viper',
+    'snake', 'giant spider', 'scorpion', 'centipede', 'rabid rat',
+})
+
+
+def _has_public_poison_res(agent):
+    ch = getattr(agent, 'character', None)
+    obs = getattr(ch, 'observed_passive_intrinsics', None)
+    if isinstance(obs, dict) and obs.get('poison resistance'):
+        return True
+    if ch is not None and callable(getattr(ch, 'known_passive_intrinsics', None)):
+        if 'poison resistance' in ch.known_passive_intrinsics():
+            return True
+    if 'poison resistance' in getattr(agent, '_intrinsics_logged', ()):
+        return True
+    inv = getattr(agent, 'inventory', None)
+    items = getattr(inv, 'items', None)
+    if items is not None:
+        for it in items:
+            if getattr(it, 'equipped', False) and callable(getattr(it, 'is_unambiguous', None)) and it.is_unambiguous():
+                if it.object.name in ('poison resistance', 'amulet versus poison'):
+                    return True
+    return False
+
+
+def _unresisted_poison_scope(agent):
+    from ..level import Level
+    if _has_public_poison_res(agent):
+        return False
+    lv = agent.current_level()
+    return lv.dungeon_number == Level.SOKOBAN or int(agent.blstats.depth) >= 5
+
+
 def _soko_reserve_holds(agent):
     """(2026-09-30) SOKO_AMMO_RESERVE: until Sokoban is done, keep the last few thrown missiles for it -- a monster pinned
     behind a boulder can only be reached by a throw (zap.c bhit: objects pass boulders), and dev48 lost 7 of 15
@@ -926,6 +964,15 @@ def _soko_reserve_holds(agent):
     if bl.hitpoints < 0.5 * bl.max_hitpoints:
         return False
     n = sum(i.count for i in agent.inventory.items if i.is_thrown_projectile())
+    if jf_config.ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1 and n > 4 and _unresisted_poison_scope(agent):
+        y0, x0 = int(bl.y), int(bl.x)
+        if any(
+            m[3].mname in _POISON_INSTAKILL_MONSTERS
+            and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 6
+            and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+            for m in agent.get_visible_monsters()
+        ):
+            return False
     reserve = max(jf_config.SOKO_AMMO_RESERVE, 12) if jf_config.SOKO_AMMO_HOARD_V2 else jf_config.SOKO_AMMO_RESERVE
     return n <= reserve
 

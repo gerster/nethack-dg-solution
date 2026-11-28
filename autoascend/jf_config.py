@@ -1086,6 +1086,14 @@ FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1 = True
 # Sokoban ammo harvest (descending '>' to already-solved lower Sokoban floors 4:2-4:4 for a burst
 # of floor weapons/rocks/gems/ray-wands right before SOKO DROP).
 SOKO_CROSS_FLOOR_AMMO_V1 = True
+# ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1: (1) defer non-death ITEMUSE wand zaps during losing/low-HP
+# fights when elbereth_rest can engrave Elbereth right now against adjacent Elbereth-respecting
+# hostiles (especially when carrying an instant _elbereth_wand() like wand of digging), (2) treat
+# adjacent slow melee hostiles (brown pudding) as interrupting tin opening + cap repeated interrupted
+# tin retries while hostiles are visible, and (3) release SOKO_AMMO_RESERVE (above 4 missiles) and
+# boost ranged priority at dist>=2 vs venomous instakill monsters on D5+/Sokoban when lacking public
+# poison resistance.
+ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
