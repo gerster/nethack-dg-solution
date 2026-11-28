@@ -2276,5 +2276,123 @@ class TestShopFoodRevisitV1(unittest.TestCase):
                 self.assertTrue(ag._eat_before_praying())
 
 
+class TestNeonFallbackMonitorV1(unittest.TestCase):
+    def test_defaults_off_and_trigger2_gates_strictly_on_difficulty(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+        from autoascend.neon_fallback_monitor import NeonFallbackMonitor
+
+        self.assertFalse(jf_config.NEON_FALLBACK_MONITOR_V1)
+
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 6))
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[8, 10] = next(iter(G.STAIR_UP))
+
+        newt = (2, 10, 12, _mon('newt', mmove=6), 1)
+        uruk = (3, 10, 13, _mon('Uruk-hai', mmove=12), 2)
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=80, hpmax=80, time=12000, monsters=[newt])
+        ag.blstats.depth = 6
+        ag.blstats.experience_level = 8
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.last_observation = {'misc': [0, 0, 0]}
+        ag.character.observed_passive_intrinsics = {}
+        ag.character.known_passive_intrinsics = lambda: set()
+        ag._intrinsics_logged = set()
+        ag.elbereth_blocked = lambda: False
+        ag.can_engrave = lambda: True
+        ag.prayer_failed = False
+        ag.last_prayer_turn = 10000
+        ag.is_safe_to_pray = lambda limit=1000: True
+        ag.bfs = lambda: np.full((21, 79), 2, dtype=int)
+        dive.shot_recently = lambda: False
+        dive._ignores_elbereth = lambda _m: False
+        dive.pyrolisk_gaze_exposed = lambda: False
+        tp_wand = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of teleportation',
+            status=Item.UNCURSED, comment='',
+            objs=[types.SimpleNamespace(name='teleportation')],
+            is_wand=lambda: True, is_unambiguous=lambda: True,
+            object=types.SimpleNamespace(name='teleportation'),
+        )
+        inv_items = mock.MagicMock()
+        inv_items.__iter__ = lambda self_: iter([tp_wand])
+        inv_items.get_letter = lambda it: 'z' if it is tp_wand else None
+        ag.inventory = types.SimpleNamespace(
+            items=inv_items, engraving_below_me='',
+            is_known_empty=lambda _w: False,
+        )
+
+        called = []
+        def fake_call(**kw):
+            called.append(kw)
+            return '{"choice":"fight_choke","reason":"ok"}', {'latency_s': 0.5, 'input_tokens': 100, 'output_tokens': 10}, {}
+
+        mon = NeonFallbackMonitor(ag, call_fn=fake_call)
+        with mock.patch.object(jf_config, 'NEON_FALLBACK_MONITOR_V1', True):
+            # Routine trash newt at full HP: monitor stays silent!
+            self.assertIsNone(mon.should_consult_combat())
+            # Unresisted Uruk-hai within dist 5: monitor triggers!
+            ag.get_visible_monsters = lambda: [uruk]
+            hit = mon.should_consult_combat()
+            self.assertIsNotNone(hit)
+            self.assertEqual(hit[1], 'unresisted_poison_threat')
+            # Outside Sokoban, menu offers retreat_up and wand of teleportation
+            menu, ctx = mon.build_combat_menu_and_context(*hit)
+            self.assertIn('retreat_up', menu)
+            self.assertIn('zap_wand:z:E', menu)
+            self.assertFalse(ctx['is_sokoban'])
+            # Pure non-interference when Neon selects fight_choke
+            self.assertIsNone(mon.choose_combat(*hit))
+            self.assertEqual(len(called), 1)
+            # Call cap strictly enforced
+            mon.combat_calls = mon.MAX_COMBAT_CALLS_PER_GAME
+            self.assertIsNone(mon.should_consult_combat())
+
+    def test_trigger1_soko_drop_offers_safe_menu_and_executes_choice(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+        from autoascend.neon_fallback_monitor import NeonFallbackMonitor
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[4, 48] = SS.S_hole
+        lv.soko_holes = {(4, 48)}
+        ag, gl, _ = _make_agent(lv, y=4, x=45, hp=95, hpmax=95, time=20000)
+        ag.blstats.experience_level = 9
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.glyphs[4, 46] = next(iter(G.BOULDER))
+        ag.glyphs[4, 47] = next(iter(G.INVISIBLE_MON))
+        ag.glyphs[8, 28] = next(iter(G.BOULDER))
+        ag.last_observation = {'misc': [0, 0, 0]}
+        ag.can_engrave = lambda: True
+        ag.hands_welded = lambda: False
+        gl.soko_boulders = lambda: (ag.glyphs == next(iter(G.BOULDER)))
+        gl._bt_pick = lambda: None
+        cold_w = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of cold',
+            status=Item.UNCURSED, shop_status=Item.NOT_SHOP, comment='', equipped=False,
+            objs=[types.SimpleNamespace(name='cold')],
+            is_wand=lambda: True, is_unambiguous=lambda: True,
+            object=types.SimpleNamespace(name='cold'),
+        )
+        inv_items = mock.MagicMock()
+        inv_items.__iter__ = lambda self_: iter([cold_w])
+        inv_items.get_letter = lambda it: 'w' if it is cold_w else None
+        inv_items.update = lambda force=False: None
+        ag.inventory = types.SimpleNamespace(items=inv_items, is_known_empty=lambda _w: False)
+        zapped = []
+        ag.calc_direction = lambda y0, x0, y1, x1: (y1 - y0, x1 - x0)
+        ag.zap = lambda w, d: zapped.append((w.text, d))
+
+        def fake_call(**_kw):
+            return '{"choice":"zap:w:E","reason":"kill pinned blocker"}', {'latency_s': 0.8, 'input_tokens': 200, 'output_tokens': 15}, {}
+
+        mon = NeonFallbackMonitor(ag, call_fn=fake_call)
+        with mock.patch.object(jf_config, 'NEON_FALLBACK_MONITOR_V1', True):
+            self.assertTrue(mon.consult_soko_drop('blocked 300t'))
+            self.assertEqual(zapped, [('a wand of cold', (0, 1))])
+
+
 if __name__ == '__main__':
     unittest.main()

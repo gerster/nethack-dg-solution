@@ -6435,6 +6435,10 @@ class GlobalLogic:
             self._pw_dig_tries = 0
             self.agent.log(f'SOKO PIT_WALK instead of dropping the entry level ({reason}): walking through the pits to <')
             raise AgentPanic('sokoban pit walk')
+        if jf_config.NEON_FALLBACK_MONITOR_V1 and self._neon_monitor().consult_soko_drop(reason):
+            for d in ('_bh_block', '_endgame_refused', '_endgame_refused_t', '_endgame_giveup', '_bh_back', '_bh_offtable'):
+                self.__dict__.pop(d, None)
+            raise AgentPanic('neon soko drop rescue')
         row = self._soko_screen_row(y if y is not None else self.agent.blstats.y)
         self.agent.log(f'SOKO DROP {lv} reason={reason} msg={(self.agent.message or "")[:90]!r} row={row!r}')
         if os.environ.get("JF_SOKO_BLOCK_TRACE") == "1":
@@ -7533,6 +7537,36 @@ class GlobalLogic:
         yield True
         strategy.run()
 
+    def _neon_monitor(self):
+        monitor = getattr(self, '_neon_fallback_monitor', None)
+        if monitor is None:
+            from .neon_fallback_monitor import NeonFallbackMonitor
+            monitor = NeonFallbackMonitor(self.agent)
+            self._neon_fallback_monitor = monitor
+        return monitor
+
+    @utils.debug_log('neon_fallback_combat')
+    @Strategy.wrap
+    def neon_fallback_combat_step(self):
+        """Trigger #2 of NEON_FALLBACK_MONITOR_V1: difficult/lethal combat fallback to Neon."""
+        if not jf_config.NEON_FALLBACK_MONITOR_V1:
+            yield False
+        monitor = self._neon_monitor()
+        hold_spec = monitor.pending_hold_spec()
+        if hold_spec is not None:
+            yield True
+            monitor.execute_combat(hold_spec)
+            return
+        hit = monitor.should_consult_combat()
+        if hit is None:
+            yield False
+        mons, reason = hit
+        spec = monitor.choose_combat(mons, reason)
+        if spec is None:
+            yield False
+        yield True
+        monitor.execute_combat(spec)
+
     @utils.debug_log('soko_zoo_commander')
     @Strategy.wrap
     def soko_zoo_commander_step(self):
@@ -7753,6 +7787,7 @@ class GlobalLogic:
                 self.agent.fight2(),
             ])
             .preempt(self.agent, [self.soko_zoo_commander_step().condition(lambda: jf_config.GEMINI_NEON_ZOO_COMMANDER)])
+            .preempt(self.agent, [self.neon_fallback_combat_step().condition(lambda: jf_config.NEON_FALLBACK_MONITOR_V1)])
             .preempt(self.agent, [self.soko_enter_fresh_zoo_gate()])
             .preempt(self.agent, [self.finish_sokoban_overshot_stair()])
             .preempt(self.agent, [
