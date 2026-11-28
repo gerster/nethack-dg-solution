@@ -1106,6 +1106,13 @@ FAST_SOKO_ORACLE_SEARCH_V1 = True
 # against non-monster glyphs (fixes AssertionError:762 crash), and (4) allow Burdened (tier-1)
 # headroom fallback in _soko_xfloor_ammo_start when nominal tier-0 headroom < 10.
 SOKO_SAFETY_AND_WAND_BOUNCE_V1 = True
+# SOKO_FEYE_RANGED_AND_ITEMUSE_V1: (1) yield fight2 immediately (after 2 empty-action turns, 30t
+# ignore) when FLOATING_EYE melee veto leaves actions empty while under fire (_hurt_recently(5),
+# shot_recently(), or pyrolisk_gaze_exposed()), (2) treat high-DPT <3.0t TTD at <55% HP as
+# Elbereth-critical in item_use() so non-death wands preserve/engrave Elbereth instead of wiping it,
+# and (3) let _soko_pit_walk_step route around or search(1) past peaceful monsters instead of
+# burning 41 stuck counts in 0 turns on 'Really attack? [yn] (n)'.
+SOKO_FEYE_RANGED_AND_ITEMUSE_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

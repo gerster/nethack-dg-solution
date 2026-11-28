@@ -1634,13 +1634,20 @@ class GlobalLogic:
         # Healing/escape/speed above retain priority. Only defer an offensive
         # zap that would invalidate the already working emergency hold.
         from .combat.fight_heur import preserve_critical_elbereth
-        if preserve_critical_elbereth(agent, losing=losing):
+        high_dpt_risk = (
+            jf_config.SOKO_FEYE_RANGED_AND_ITEMUSE_V1
+            and bl.hitpoints < 0.55 * bl.max_hitpoints
+            and tdpt > 0
+            and bl.hitpoints / tdpt < 3.0
+        )
+        if preserve_critical_elbereth(agent, losing=losing or high_dpt_risk):
             if getattr(self, '_iu_elbereth_notice', None)!=bl.time:
                 self._iu_elbereth_notice=bl.time
                 agent.log('ITEMUSE deferred offensive wand: intact Elbereth during critical or losing fight')
             yield False
             return
-        if jf_config.ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1 and (losing or bl.hitpoints < 0.40 * bl.max_hitpoints):
+        if jf_config.ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1 and (
+                losing or high_dpt_risk or bl.hitpoints < 0.40 * bl.max_hitpoints):
             from .combat.fight_heur import in_gehennom
             w0 = wands[0]
             w0_is_death = w0.is_unambiguous() and w0.object.name == 'death'
@@ -1658,7 +1665,14 @@ class GlobalLogic:
                     and not dive.shot_recently() and not dive.pyrolisk_gaze_exposed()
                     and adj_mons
                     and not any(dive._melee_ignores_elbereth(m[3]) for m in adj_mons)
-                    and (agent._elbereth_wand() is not None or bl.hitpoints < 0.40 * bl.max_hitpoints)):
+                    and (
+                        agent._elbereth_wand() is not None
+                        or bl.hitpoints < 0.40 * bl.max_hitpoints
+                        or (high_dpt_risk and (
+                            agent.current_level().dungeon_number == Level.SOKOBAN
+                            or any(getattr(m[3], 'mmove', 0) > 12 for m in adj_mons)
+                        ))
+                    )):
                 if getattr(self, '_iu_engrave_defer_t', None) != bl.time:
                     self._iu_engrave_defer_t = bl.time
                     agent.log(
@@ -7284,6 +7298,44 @@ class GlobalLogic:
         c = goal
         while prev[c] != here:
             c = prev[c]
+        if jf_config.SOKO_FEYE_RANGED_AND_ITEMUSE_V1:
+            peaceful = getattr(agent.monster_tracker, 'peaceful_monster_mask', None)
+            if peaceful is not None and peaceful[c]:
+                # Try routing around the peaceful monster before waiting 1 turn for it to move.
+                prev2 = {here: None}
+                q2 = deque([here])
+                goal2 = None
+                while q2:
+                    u = q2.popleft()
+                    if u in ups:
+                        goal2 = u
+                        break
+                    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+                        n = (u[0] + dy, u[1] + dx)
+                        if n in prev2 or blocked(n) or peaceful[n]:
+                            continue
+                        if dy and dx and (doors[u] or doors[n] or (blocked((u[0] + dy, u[1])) and blocked((u[0], u[1] + dx)))):
+                            continue
+                        prev2[n] = u
+                        q2.append(n)
+                if goal2 is not None:
+                    c2 = goal2
+                    while prev2[c2] != here:
+                        c2 = prev2[c2]
+                    c = c2
+                else:
+                    agent.search()
+                    self._pw_stuck += 1
+                    return False
+            t0 = int(agent.blstats.time)
+            agent.direction(agent.calc_direction(here[0], here[1], c[0], c[1]))
+            moved = (int(agent.blstats.y), int(agent.blstats.x)) != here
+            if not moved and int(agent.blstats.time) == t0:
+                # 0-turn bump (e.g. declined 'Really attack the peaceful monster? [yn] (n)'):
+                # advance 1 turn so it can step out of the corridor instead of burning 41 stucks in 0t.
+                agent.search()
+            self._pw_stuck = 0 if moved else self._pw_stuck + 1
+            return False
         agent.direction(agent.calc_direction(here[0], here[1], c[0], c[1]))
         self._pw_stuck = 0 if (int(agent.blstats.y), int(agent.blstats.x)) != here else self._pw_stuck + 1
         return False

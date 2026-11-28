@@ -4763,13 +4763,20 @@ class Agent:
                     in_soko = key[0] == Level.SOKOBAN
                     soko_stuck = in_soko and feye_empty_turns >= 150
                     faint_stuck = feye_empty_turns >= 20 and self.blstats.hunger_state >= Hunger.FAINTING
-                    if soko_stuck or faint_stuck:
-                        use_long = soko_stuck or (jf_config.FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1 and in_soko)
-                        dur = jf_config.FIGHT_IGNORE_TURNS if use_long else 15
+                    dive = getattr(self.global_logic, 'dive', None)
+                    under_fire = (
+                        jf_config.SOKO_FEYE_RANGED_AND_ITEMUSE_V1
+                        and feye_empty_turns >= 2
+                        and (self._hurt_recently(5)
+                             or (dive is not None and (dive.shot_recently() or dive.pyrolisk_gaze_exposed())))
+                    )
+                    if soko_stuck or faint_stuck or under_fire:
+                        use_long = soko_stuck or (jf_config.FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1 and in_soko and faint_stuck)
+                        dur = jf_config.FIGHT_IGNORE_TURNS if use_long else (30 if under_fire else 15)
                         for _, y, x, _mon, glyph in monsters:
                             self._fight_ignored[(key, glyph)] = [int(y), int(x), self.blstats.time + dur, True]
                         self.log(f'FEYE_VETO_UNSTICK yielding fight2 after {feye_empty_turns} empty-action turns '
-                                 f'(hunger={self.blstats.hunger_state}, ignore={dur}t)')
+                                 f'(hunger={self.blstats.hunger_state}, under_fire={under_fire}, ignore={dur}t)')
                         return
                 else:
                     feye_empty_turns = 0

@@ -3212,5 +3212,84 @@ class TestSokoSafetyAndWandBounceV1(unittest.TestCase):
                 self.assertEqual(gl._soko_xfloor_ammo['baseline_burden'], 1)
 
 
+class TestSokoFeyeRangedAndItemuseV1(unittest.TestCase):
+    def test_pit_walk_waits_1_turn_on_zero_turn_peaceful_bump(self):
+        lv = _make_level(key=(Level.SOKOBAN, 4), holes_filled=False)
+        lv.walkable = np.zeros((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
+        lv.intact_doors = np.zeros((21, 79), dtype=bool)
+        lv.walkable[10, 36:40] = True
+        lv.objects[10, 36] = next(iter(G.STAIR_UP))
+        lv.objects[10, 37:40] = SS.S_room
+        ag, gl, _ = _make_agent(lv, y=10, x=39, hp=96, hpmax=96, time=26635)
+        ag.glyphs = lv.objects.copy()
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.monster_tracker.peaceful_monster_mask[10, 38] = True  # peaceful gnome lord blocking 1-wide corridor
+        searches = []
+        dirs = []
+        ag.search = lambda n=1: (searches.append(n), setattr(ag.blstats, 'time', ag.blstats.time + n))
+        ag.direction = lambda d: dirs.append(d)
+        ag.calc_direction = lambda y0, x0, y1, x1: 'w'
+        gl._pw_start = 26635
+        gl._pw_stuck = 0
+
+        with mock.patch.object(jf_config, 'SOKO_FEYE_RANGED_AND_ITEMUSE_V1', True):
+            r = gl._soko_pit_walk_step()
+            self.assertIs(r, False)
+            self.assertEqual(searches, [1])
+            self.assertEqual(dirs, [])  # waited 1 turn cleanly instead of bumping peaceful monster!
+            self.assertEqual(ag.blstats.time, 26636)
+
+    def test_item_use_high_dpt_defers_non_death_wand_for_elbereth(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 4), holes_filled=False)
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.items = np.empty((21, 79), dtype=object)
+        for _y in range(21):
+            for _x in range(79):
+                lv.items[_y, _x] = ()
+        uni = (1, 10, 11, _mon('gray unicorn', mmove=24), MON.from_name('gray unicorn'))
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=37, hpmax=82, time=15186, monsters=[uni], losing=False)
+        ag.glyphs = lv.objects.copy()
+        ag.blstats.armor_class = 0
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = False
+        ag.character.prop.polymorph = False
+        ag.can_engrave = lambda: True
+        ag.elbereth_blocked = lambda: False
+        ag._elbereth_wand = lambda: None
+        ag._critically_low_hp = lambda: False
+        dive.shot_recently = lambda: False
+        dive.pyrolisk_gaze_exposed = lambda: False
+        dive._melee_ignores_elbereth = lambda _m: False
+        dive._ignores_elbereth = lambda _m: False
+        w_str = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='an uncursed wand of striking',
+            object=types.SimpleNamespace(name='striking'),
+            objs=[types.SimpleNamespace(name='striking')],
+            is_wand=lambda: True, is_unambiguous=lambda: True, is_ray_wand=lambda: False,
+            status=Item.UNCURSED, comment='', uses=None,
+        )
+        ag.inventory = types.SimpleNamespace(
+            items=[w_str], engraving_below_me='', is_known_empty=lambda _w: False,
+        )
+        gl._ray_safe = lambda dy, dx: True
+        gl._iu_turn = 0
+
+        with mock.patch.object(jf_config, 'ITEM_USE', True), \
+             mock.patch.object(jf_config, 'ITEM_USE_WAND_V1', True), \
+             mock.patch.object(jf_config, 'ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1', True), \
+             mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
+             mock.patch.object(jf_config, 'SOKO_FEYE_RANGED_AND_ITEMUSE_V1', True):
+            # 37/82 HP (45%) vs gray unicorn (high DPT, TTD < 3.0) -> defers wand so elbereth_rest engraves!
+            it = gl.combat_items().strategy()
+            self.assertFalse(next(it))
+
+
 if __name__ == '__main__':
     unittest.main()
