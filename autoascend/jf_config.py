@@ -1029,6 +1029,7 @@ FIND_SOKO_NO_PINGPONG_V1 = True       # once Dlvl 10 is reached in FIND_SOKOBAN 
 FEYE_PINNED_WAND_V1 = True            # zap safe wand (including non-ray striking & teleportation) when pinned >=300t next to floating eye
 FEYE_VETO_FIX_V1 = True               # never veto throw/zap/travel directions toward adjacent floating eye; abort/skip SOKO_SIDE_FIGHT melee on floating eyes; allow ranged feye_blocker while Weak/Fainting
 SOKO_COMBAT_WAND_V1 = True            # LAST RESORT known offensive wands first & skip engrave-eliminated non-combat wands; combat_items add death + simulate_wand_path bounce safety + wand_affects_species + safe_striking_path; don't waste ray wands on sessile molds
+SOKO_PINNED_RESCUE_V3 = True          # pre-SOKO-DROP pinned-blocker rescue: underfoot return-fire pickup, covered lv.items/wand/gem floor scavenge, immutable corner-spare fracture for ~30 rocks, real-damage gem/egg throws before 0-dmg armor/tools
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

@@ -4845,6 +4845,17 @@ class GlobalLogic:
                     ammo = agent.inventory.get_best_ranged_set()[1] if not agent.character.prop.polymorph else None
                     if ammo is None:
                         ammo = agent._feye_junk()   # spare weapons, rocks
+                    if ammo is None and jf_config.SOKO_PINNED_RESCUE_V3:
+                        # dothrow.c:1641-1796: GEM_CLASS (1d3 dmg) and EGG (1d3 dmg) actually hit and deal
+                        # damage, whereas armor & mundane tools ALWAYS miss (tmiss(), 0 dmg).
+                        ammo = next((i for i in agent.inventory.items if not i.equipped and i.objs and
+                                     i.shop_status != Item.UNPAID and i.category == nh.GEM_CLASS and
+                                     not any(o.name in ('luckstone', 'loadstone', 'touchstone') for o in i.objs) and
+                                     i.unit_weight(with_content=False) <= 15), None)
+                        if ammo is None and t - since > 250:
+                            ammo = next((i for i in agent.inventory.items if not i.equipped and i.objs and
+                                         i.shop_status != Item.UNPAID and i.category == nh.FOOD_CLASS and
+                                         i.is_unambiguous() and i.object.name == 'egg'), None)
                     if ammo is None and os.environ.get("JF_SOKO_JUNK") == "1":
                         # (ours) JF_SOKO_JUNK (pf 216: 47 of 98 Sokoban games lost a level to a monster pinned behind
                         # a boulder -- makemon.c: made in Sokoban, it knows the holes and never leaves; most had
@@ -4998,6 +5009,12 @@ class GlobalLogic:
                         if r is not None:
                             return r
                         self._soko_recover_mode.discard(lv.key())
+                    if jf_config.SOKO_PINNED_RESCUE_V3 and thrown.get(tk, 0) < 99:
+                        rescued = self._soko_pinned_rescue_v3(
+                            tk, ax, ay, bx, by, tag, t, since, tcap, thrown, preparation
+                        )
+                        if rescued is not None:
+                            return rescued
                     if (jf_config.SOKO_PINNED_SCAVENGE_V2 and preparation is not None
                             and thrown.get(tk, 0) < tcap):
                         lr_trips = self.__dict__.setdefault('_soko_lr_scavenge_trips', {})
@@ -5035,6 +5052,291 @@ class GlobalLogic:
                 agent.log(f'SOKO table exhausted: native recovery owns {key}')
                 return recovered
         self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
+
+    def _soko_pinned_rescue_v3(self, tk, ax, ay, bx, by, tag, t, since, tcap, thrown, preparation):
+        """SOKO_PINNED_RESCUE_V3: tiered last-resort rescue immediately before SOKO DROP on a
+        300-turn pinned blocker. Zero change to non-drop games (only invoked at t - since > 300).
+
+        Rung 0: Extend bounded throw budget if pack still holds real ammo/gem.
+        Rung 1: Zero-walk, zero-Luck underfoot pickup of return-fire weapons/gems/ray-wands.
+        Rung 2: Expanded floor scavenge (covered lv.items piles, gems, floor wands) via
+                ObservedAmmoPreparation(last_resort=True), zero Luck cost.
+        Rung 3: Fracture an immutable wall-corner spare boulder (1 Luck, pick/mattock/striking)
+                to harvest rocks when 0 floor ammo/wands remain.
+        """
+        from .soko_resource_preparation import _maps, corner_candidates, headroom
+        agent = self.agent
+        lv = agent.current_level()
+        key = lv.key()
+        zapped = self.__dict__.setdefault('_bh_zapped', {})
+        zcap = 12 if os.environ.get("JF_SOKO_KILL2") == "1" else 4
+
+        # Rung 0: If throw cap (tcap) was reached while pack still holds real ammo/gem,
+        # grant up to 2 bounded +12 throw extensions before scavenging or breaking boulders.
+        ext = self.__dict__.setdefault('_soko_v3_ext', {})
+        if thrown.get(tk, 0) >= tcap and ext.get(tk, 0) < 2:
+            agent.inventory.items.update(force=True)
+            has_real = (
+                (not agent.character.prop.polymorph and agent.inventory.get_best_ranged_set()[1] is not None)
+                or agent._feye_junk() is not None
+                or any(
+                    not i.equipped and i.objs and i.shop_status != Item.UNPAID
+                    and i.category == nh.GEM_CLASS
+                    and not any(o.name in ('luckstone', 'loadstone', 'touchstone') for o in i.objs)
+                    and i.unit_weight(with_content=False) <= 15
+                    for i in agent.inventory.items
+                )
+            )
+            if has_real:
+                ext[tk] = ext.get(tk, 0) + 1
+                thrown[tk] = max(0, tcap - 12)
+                agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): extending throw budget ({ext[tk]}/2) for remaining real ammo')
+                return False
+
+        # Rung 1: Zero-walk underfoot return-fire / wand / gem pickup (0 Luck).
+        uf_tries = self.__dict__.setdefault('_soko_v3_underfoot', {})
+        burden = int(agent.blstats.carrying_capacity)
+        if (not agent.character.prop.blind and burden in (0, 1)
+                and agent.inventory.items.free_slots() >= 1
+                and headroom(agent, burden) >= 1
+                and uf_tries.get(tk, 0) < 4):
+            try:
+                agent.inventory.get_items_below_me()
+            except (AgentPanic, AssertionError):
+                pass
+            ok_rays = ('cold', 'fire', 'lightning', 'magic missile')
+            best_uf = None
+            for it in (agent.inventory.items_below_me or ()):
+                if it.shop_status != Item.NOT_SHOP or not it.objs:
+                    continue
+                wt = max(1, int(it.unit_weight(with_content=False)))
+                if headroom(agent, burden) < wt:
+                    continue
+                prio = None
+                if (it.category == nh.WAND_CLASS
+                        and not agent.inventory.is_known_empty(it)
+                        and it.comment != 'EMPT'
+                        and not (callable(getattr(it, 'has_known_empty_charges', None))
+                                 and it.has_known_empty_charges())
+                        and any(o.name in ok_rays for o in it.objs)):
+                    prio = 0
+                elif (it.category == nh.WEAPON_CLASS
+                        and all(o.name not in ('pick-axe', 'dwarvish mattock') for o in it.objs)
+                        and 'Mjollnir' not in (it.text or '')
+                        and wt <= 60):
+                    prio = 1
+                elif (it.category == nh.GEM_CLASS
+                        and not any(o.name in ('luckstone', 'loadstone', 'touchstone') for o in it.objs)
+                        and wt <= 15):
+                    prio = 2
+                if prio is not None and (best_uf is None or prio < best_uf[0]):
+                    best_uf = (prio, it, wt)
+            if best_uf is not None:
+                prio, it, wt = best_uf
+                req = min(12, int(it.count), headroom(agent, burden) // wt)
+                if req >= 1:
+                    uf_tries[tk] = uf_tries.get(tk, 0) + 1
+                    try:
+                        with agent.inventory_transaction():
+                            agent.inventory.pickup(it, req)
+                        agent.inventory.items.update(force=True)
+                    except (AgentPanic, AssertionError) as e:
+                        agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): underfoot pickup failed: {e}')
+                        return False
+                    thrown[tk] = min(thrown.get(tk, 0), max(0, tcap - 12))
+                    if prio == 0:
+                        zapped[tk] = min(zapped.get(tk, 0), max(0, zcap - 4))
+                    agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): underfoot pickup {req}x {it.text!r} ({uf_tries[tk]}/4)')
+                    return False
+
+        # Rung 2: Expanded floor scavenge (covered lv.items piles, gems, floor wands), 0 Luck.
+        lr_trips = self.__dict__.setdefault('_soko_lr_scavenge_trips', {})
+        if preparation is not None and lr_trips.get(tk, 0) < 8:
+            rem_budget = max(12, tcap - thrown.get(tk, 0))
+            proposal = preparation.propose(
+                (ay - 1, ax), (by - 1, bx),
+                t - since, rem_budget,
+                last_resort=True,
+            )
+            if proposal is not None:
+                lr_trips[tk] = lr_trips.get(tk, 0) + 1
+                thrown[tk] = min(thrown.get(tk, 0), max(0, tcap - 12))
+                if proposal.get('supply_name') == '__wand__':
+                    zapped[tk] = min(zapped.get(tk, 0), max(0, zcap - 4))
+                # Do not let intentional rescue walks trip BotHack's walked-back-40x off-table fallback.
+                bh_back = self.__dict__.get('_bh_back')
+                if bh_back:
+                    for bk in [k for k in bh_back if k[0] == key]:
+                        bh_back[bk] = 0
+                agent.log(
+                    f'SOKO_PINNED_RESCUE_V3 ({tag}): floor scavenge ({lr_trips[tk]}/8): '
+                    f'fetching {proposal["supply_name"]} at {proposal["corner"]}'
+                )
+                if preparation.start(proposal):
+                    preparation.advance()
+                    return False
+
+        # Rung 3: Fracture an immutable wall-corner spare boulder for ~30 rocks (1 Luck).
+        cf_tries = self.__dict__.setdefault('_soko_v3_corner_breaks', {})
+        if cf_tries.get(tk, 0) >= 2:
+            return None
+        if (agent.blstats.hunger_state >= Hunger.WEAK
+                or agent.blstats.hitpoints * 2 < agent.blstats.max_hitpoints
+                or agent.hands_welded()
+                or agent.character.prop.polymorph
+                or agent.character.prop.blind
+                or agent.hostile_near(3)
+                or burden not in (0, 1)
+                or agent.inventory.items.free_slots() < 1
+                or headroom(agent, burden) < 10
+                or t < getattr(agent, '_luck_penalty_until', -1)):
+            return None
+        # Never incur Sokoban Luck penalty while carrying an unidentified gray stone (luckstone).
+        if any(i.objs and any(o.name in ('luckstone', 'loadstone', 'touchstone', 'flint') for o in i.objs)
+               and i.category == nh.GEM_CLASS
+               and not (i.is_unambiguous() and i.object.name in ('touchstone', 'flint'))
+               for i in agent.inventory.items):
+            return None
+        pick = None
+        if not getattr(agent, '_pick_unusable', False):
+            pick = next((i for i in agent.inventory.items if i.is_unambiguous()
+                         and i.object.name == 'pick-axe' and i.status != Item.CURSED), None)
+            if pick is None:
+                cand_m = next((i for i in agent.inventory.items if i.is_unambiguous()
+                               and i.object.name == 'dwarvish mattock' and i.status != Item.CURSED), None)
+                shield = agent.inventory.items.off_hand
+                if cand_m is not None and not (shield is not None and shield.is_armor() and shield.status == Item.CURSED):
+                    pick = cand_m
+        strike = None
+        if pick is None:
+            strike = next((i for i in agent.inventory.items if i.is_wand() and i.is_unambiguous()
+                           and i.object.name == 'striking' and i.status != Item.CURSED
+                           and not agent.inventory.is_known_empty(i) and i.comment != 'EMPT'), None)
+        if pick is None and strike is None:
+            return None
+        holes_n = int(utils.isin(lv.objects, G.TRAPS).sum())
+        boulders_n = int(self.soko_boulders().sum()) if os.environ.get("JF_SOKO_GUARD") == "1" else \
+            int(utils.isin(agent.glyphs, G.BOULDER).sum())
+        if boulders_n - 1 < holes_n:
+            return None
+        if jf_config.SOKO_HOLE_CHECK:
+            from .soko_maps import BOULDERS, HOLES
+            hit = self._soko_official_match(lv)
+            if hit[1] is not None and hit[0] in BOULDERS and not getattr(lv, 'soko_earth', False):
+                real = BOULDERS[hit[0]] - (len(HOLES[hit[0]]) - holes_n) - getattr(lv, 'soko_broken', 0)
+                if real - 1 < holes_n or (real - 1 == holes_n and boulders_n > real):
+                    return None
+        walls, walk, boxes, holes = _maps(agent)
+        here = (int(agent.blstats.y), int(agent.blstats.x))
+        cands = corner_candidates(walls, walk, boxes, holes, here, (by - 1, bx), max_route=45)
+        confirmed = self.__dict__.get('_bh_prev_b', {}).get(key)
+        if confirmed is not None:
+            cands = [row for row in cands if (row['corner'][1], row['corner'][0] + 1) in confirmed]
+        if not cands:
+            return None
+        chosen = cands[0]
+        corner = tuple(chosen['corner'])
+        stance = tuple(chosen['stance'])
+        if here != stance:
+            bh_back = self.__dict__.get('_bh_back')
+            if bh_back:
+                for bk in [k for k in bh_back if k[0] == key]:
+                    bh_back[bk] = 0
+            agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): walking to corner spare {corner} stance {stance} (len={len(chosen["path"])})')
+            try:
+                agent.go_to(*stance)
+            except (AgentPanic, AssertionError) as e:
+                agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): walk to corner stance interrupted: {e}')
+                return False
+            if (int(agent.blstats.y), int(agent.blstats.x)) != stance:
+                return False
+        cf_tries[tk] = cf_tries.get(tk, 0) + 1
+        d = agent.calc_direction(stance[0], stance[1], corner[0], corner[1])
+        t0 = agent.blstats.time
+        fractured = False
+        if pick is None:
+            agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): zapping {strike.text!r} at corner spare {corner} for rocks')
+            agent._luck_penalty_until = (t0 // 600 + 1) * 600 + 2
+            try:
+                agent.zap(strike, d)
+            except (AgentPanic, AssertionError) as e:
+                agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): corner strike failed: {e}')
+            finally:
+                m = agent.message or ''
+                fractured = ('falls apart' in m or 'crumbling sound' in m
+                             or not utils.isin(agent.glyphs[corner[0]:corner[0] + 1, corner[1]:corner[1] + 1], G.BOULDER).any())
+                if fractured and getattr(agent, '_boulder_msg_t', None) != agent.blstats.time:
+                    agent._boulder_msg_t = agent.blstats.time
+                    lv.soko_broken = getattr(lv, 'soko_broken', 0) + 1
+            if 'Nothing happens' in m or 'You wrest' in m:
+                agent.inventory.mark_empty(strike)
+        else:
+            shield = agent.inventory.items.off_hand
+            if pick.object.name == 'dwarvish mattock' and shield is not None and shield.is_armor() and shield.equipped:
+                try:
+                    agent.inventory.takeoff(shield)
+                    agent.inventory.items.update(force=True)
+                except (AgentPanic, AssertionError) as e:
+                    agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): shield takeoff failed: {e}')
+                    return False
+            pname = pick.object.name
+            pick = next((i for i in agent.inventory.items if i.is_unambiguous() and i.object.name == pname), None)
+            if pick is None:
+                return False
+            letter = agent.inventory.items.get_letter(pick)
+            agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): breaking corner spare {corner} with {pname} for rocks')
+            agent._luck_penalty_until = (t0 // 600 + 1) * 600 + 2
+            try:
+                with agent.atom_operation():
+                    agent.step(A.Command.APPLY)
+                    agent.type_text(letter)
+                    for _ in range(4):
+                        m = agent.single_message or ''
+                        if 'In what direction do you want to dig' in m:
+                            agent.direction(d)
+                            break
+                        if 'You are now wielding' in m or '--More--' in m or agent._observation['misc'][2]:
+                            agent.type_text(' ')
+                        else:
+                            break
+            except (AgentPanic, AssertionError) as e:
+                agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): corner dig failed: {e}')
+            finally:
+                m = agent.message or ''
+                fractured = ('falls apart' in m or 'crumbling sound' in m
+                             or not utils.isin(agent.glyphs[corner[0]:corner[0] + 1, corner[1]:corner[1] + 1], G.BOULDER).any())
+                if fractured and getattr(agent, '_boulder_msg_t', None) != agent.blstats.time:
+                    agent._boulder_msg_t = agent.blstats.time
+                    lv.soko_broken = getattr(lv, 'soko_broken', 0) + 1
+                if 'welded to your hand' in m:
+                    agent._pick_unusable = True
+            agent.inventory.items.update(force=True)
+            try:
+                agent.wield_best_melee_weapon()
+            except (AgentPanic, AssertionError):
+                pass
+        if not fractured:
+            return False
+        if preparation is not None:
+            preparation.retired.setdefault(key, set()).add(corner)
+        try:
+            agent.move(*corner)
+            if (int(agent.blstats.y), int(agent.blstats.x)) == corner:
+                agent.inventory.get_items_below_me()
+                rock = next((i for i in (agent.inventory.items_below_me or ())
+                             if i.is_unambiguous() and i.object.name == 'rock' and i.shop_status == Item.NOT_SHOP), None)
+                if rock is not None:
+                    b_now = int(agent.blstats.carrying_capacity)
+                    req = min(12, int(rock.count), headroom(agent, b_now) // max(1, int(rock.unit_weight(with_content=False))))
+                    if req >= 1:
+                        with agent.inventory_transaction():
+                            agent.inventory.pickup(rock, req)
+                        agent.inventory.items.update(force=True)
+                        agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): harvested {req} rocks from corner spare {corner}')
+        except (AgentPanic, AssertionError) as e:
+            agent.log(f'SOKO_PINNED_RESCUE_V3 ({tag}): rock harvest interrupted: {e}')
+        thrown[tk] = min(thrown.get(tk, 0), max(0, tcap - 12))
+        return False
 
     def _soko_junk_throw_item(self):
         """Return a safe non-weapon throwable item for clearing a pinned Sokoban blocker (dothrow.c)."""

@@ -36,7 +36,7 @@ def path_to(passable, start, goal, solid):
     return None
 
 
-def corner_candidates(walls,passable,boulders,holes,start,front):
+def corner_candidates(walls,passable,boulders,holes,start,front,max_route=21):
     """Certify by immutable walls, never by other boulders/unknown squares."""
     h,w=walls.shape;solid=walls|boulders;rows=[]
     for y,x in zip(*boulders.nonzero()):
@@ -47,7 +47,7 @@ def corner_candidates(walls,passable,boulders,holes,start,front):
             stance=(y+dy,x+dx)
             if not passable[stance]:continue
             path=path_to(passable,start,stance,solid)
-            if path is not None and len(path)<=21:
+            if path is not None and len(path)<=max_route:
                 rows.append(dict(corner=[y,x],stance=list(stance),path=[list(p)for p in path],certificate='immutable_orthogonal_wall_corner'))
     return sorted(rows,key=lambda r:(len(r['path']),r['corner'],r['stance']))
 
@@ -94,7 +94,7 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
     if ((a.current_level().key()[0]!=Level.SOKOBAN if observed_supply else a.current_level().key()!=(Level.SOKOBAN,1))or not at_command_boundary(a)
         or a.in_atom_operation or getattr(a,'_haiku_item_transaction',False)or any(a.last_observation['misc'])
         or not getattr(inv.items,'_inventory_valid',False)
-        or b.hitpoints*4<b.max_hitpoints*3
+        or (b.hitpoints*2<b.max_hitpoints if (observed_supply and last_resort) else b.hitpoints*4<b.max_hitpoints*3)
         or (b.hunger_state>=Hunger.WEAK if (observed_supply and jf_config.SOKO_AMMO_HOARD_V2) else b.hunger_state>=Hunger.HUNGRY)
         or b.carrying_capacity > burden_limit + int(allow_rollback_burden)
         or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
@@ -118,8 +118,9 @@ def owns_discretionary_inventory(a, *, include_earth=True):
         if pending_here(a):return True
     owner=getattr(a.global_logic,'_resource_preparation',None)
     j=owner.job if owner is not None else None
-    max_t = 160 if (j and j.get('max_route', 21) > 21) else 100
-    max_ticks = 140 if (j and j.get('max_route', 21) > 21) else 80
+    mr = j.get('max_route', 21) if j else 21
+    max_t = 240 if mr > 45 else (160 if mr > 21 else 100)
+    max_ticks = 220 if mr > 45 else (140 if mr > 21 else 80)
     return bool(owner is not None and owner.enabled() and j and tuple(j['level'])==a.current_level().key()
                 and a.blstats.time-j['started']<=max_t and j['ticks']<=max_ticks
                 and owner.job_safe(j,allow_rollback=j['phase']=='rollback'))
@@ -235,6 +236,23 @@ class ResourcePreparation:
                     and all(o.name not in ('pick-axe', 'dwarvish mattock') for o in item.objs)
                     and 'Mjollnir' not in (item.text or '')
                     and item.unit_weight(with_content=False) <= 60)
+        if supply_name == '__gem__':
+            if item.category != nh.GEM_CLASS or item.equipped or not item.objs:
+                return False
+            # Never pick up unidentified gray stones (luckstone/loadstone/touchstone).
+            if any(o.name in ('luckstone', 'loadstone', 'touchstone') for o in item.objs):
+                return False
+            return item.unit_weight(with_content=False) <= 15
+        if supply_name == '__wand__':
+            if item.category != nh.WAND_CLASS or item.equipped or not item.objs:
+                return False
+            inv = self.logic.agent.inventory
+            if inv.is_known_empty(item) or item.comment == 'EMPT':
+                return False
+            if callable(getattr(item, 'has_known_empty_charges', None)) and item.has_known_empty_charges():
+                return False
+            ok_rays = ('cold', 'fire', 'lightning', 'magic missile')
+            return any(o.name in ok_rays for o in item.objs)
         return item.is_unambiguous() and item.object.name == supply_name
 
     def _record_pickup(self,j):
@@ -295,8 +313,9 @@ class ResourcePreparation:
         if j is None:return False
         a=self.logic.agent;key=a.current_level().key();j['ticks']+=1
         # Emergencies remain higher-priority. Keep an explicit interrupted result.
-        max_t = 160 if j.get('max_route', 21) > 21 else 100
-        max_ticks = 140 if j.get('max_route', 21) > 21 else 80
+        mr = j.get('max_route', 21)
+        max_t = 240 if mr > 45 else (160 if mr > 21 else 100)
+        max_ticks = 220 if mr > 45 else (140 if mr > 21 else 80)
         if (not self.enabled() or tuple(j['level'])!=key or j['ticks']>max_ticks
             or a.blstats.time-j['started']>max_t):self._finish('aborted_changed_or_expired');return False
         if not at_command_boundary(a)or a.in_atom_operation:return True

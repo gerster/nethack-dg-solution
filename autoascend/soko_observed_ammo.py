@@ -77,23 +77,65 @@ class ObservedAmmoPreparation(ResourcePreparation):
             # NetHack 3.6.7 dothrow.c: any weapon (<=60 wt) flies 4+ tiles over a boulder and
             # agent._feye_junk() throws all non-digging WEAPON_CLASS items. Also allow longer
             # Sokoban routes (<=45) when close known projectiles are absent.
-            for y,x in zip(*walk.nonzero()):
-                y,x=int(y),int(x);glyph=int(a.glyphs[y,x])
-                if last_resort and (key, y, x) in lr_failed:continue
-                if not nh.glyph_is_object(glyph):continue
-                possible=O.possibilities_from_glyph(glyph)
-                if not possible:continue
-                if len(possible)==1 and possible[0].name in allowed_projectiles:
-                    sname, wt = possible[0].name, int(possible[0].wt)
-                elif all(isinstance(o, O.Weapon) and o.name not in ('pick-axe','dwarvish mattock')
-                         and int(o.wt)<=60 for o in possible):
-                    sname, wt = '__weapon__', max(int(o.wt) for o in possible)
-                else:
+            lv = a.current_level()
+            im = getattr(a.inventory, 'item_manager', None)
+            wand_types_map = getattr(im, '_glyph_to_possible_wand_types', {}) if im is not None else {}
+            ok_rays = frozenset(('cold', 'fire', 'lightning', 'magic missile'))
+            v3 = bool(last_resort and jf_config.SOKO_PINNED_RESCUE_V3)
+
+            def _classify_glyph(g):
+                if not nh.glyph_is_object(g):
+                    return None
+                try:
+                    poss = O.possibilities_from_glyph(g)
+                except AssertionError:
+                    return None
+                if not poss:
+                    return None
+                if len(poss) == 1 and poss[0].name in allowed_projectiles:
+                    return (0, poss[0].name, int(poss[0].wt))
+                if all(isinstance(o, O.Weapon) and o.name not in ('pick-axe', 'dwarvish mattock')
+                       and int(o.wt) <= 60 for o in poss):
+                    return (1, '__weapon__', max(int(o.wt) for o in poss))
+                if v3:
+                    # Non-gray gems (dothrow.c: 1d3 damage; never luckstone/loadstone/touchstone)
+                    if all(isinstance(o, O.Gem) and o.name not in ('luckstone', 'loadstone', 'touchstone')
+                           and int(o.wt) <= 15 for o in poss):
+                        return (2, '__gem__', max(int(o.wt) for o in poss))
+                    # Untested or damaging-ray floor wands (e.g. wand of magic missile / cold / fire / lightning)
+                    if all(isinstance(o, O.Wand) for o in poss):
+                        narrowed = wand_types_map.get(g, poss)
+                        if any(o.name in ok_rays for o in narrowed):
+                            return (0, '__wand__', 7)
+                return None
+
+            for y, x in zip(*walk.nonzero()):
+                y, x = int(y), int(x)
+                if last_resort and (key, y, x) in lr_failed:
                     continue
-                if headroom(a,burden)<wt:continue
-                route=path_to(walk,here,(y,x),walls|boxes)
-                if route is not None and len(route)<=45:
-                    candidates.append((len(route),y,x,sname,45))
+                if v3 and (y, x) == here:
+                    continue  # underfoot handled directly by zero-walk rescue
+                best_tile = _classify_glyph(int(a.glyphs[y, x]))
+                if best_tile is None and v3:
+                    # Also scan remembered covered piles on lv.items[y, x]
+                    try:
+                        pile = lv.items[y, x]
+                    except Exception:  # noqa: BLE001
+                        pile = ()
+                    for it in (pile or ()):
+                        for g in (it.display_glyphs() if callable(getattr(it, 'display_glyphs', None)) else ()):
+                            cand_t = _classify_glyph(int(g))
+                            if cand_t is not None and (best_tile is None or cand_t[0] < best_tile[0]):
+                                best_tile = cand_t
+                if best_tile is None:
+                    continue
+                _, sname, wt = best_tile
+                if headroom(a, burden) < wt:
+                    continue
+                route = path_to(walk, here, (y, x), walls | boxes)
+                lim = 70 if v3 else 45
+                if route is not None and len(route) <= lim:
+                    candidates.append((len(route), y, x, sname, lim))
         if not candidates:return decline('public_known_projectile_pile_on_bounded_route')
         _,y,x,supply_name,max_route=min(candidates)
         self.assessment=dict(objective='replenish_blocker_ammunition',available=True,missing_public_prerequisite=None)
@@ -122,3 +164,9 @@ class ObservedAmmoPreparation(ResourcePreparation):
             self.__dict__.setdefault('_lr_failed_corners', set()).add(
                 (tuple(j['level']), int(j['corner'][0]), int(j['corner'][1]))
             )
+        if j and j.get('last_resort'):
+            bh_back = self.logic.__dict__.get('_bh_back')
+            if bh_back:
+                lv_key = tuple(j['level'])
+                for bk in [k for k in bh_back if k[0] == lv_key]:
+                    bh_back[bk] = 0

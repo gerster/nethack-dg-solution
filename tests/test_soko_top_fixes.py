@@ -2000,5 +2000,138 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
                 self.assertEqual(fight_heur.get_potential_wand_usages(ag, [trash], 0, 1), [])
 
 
+class TestSokoPinnedRescueV3(unittest.TestCase):
+    def test_observed_ammo_v3_scans_covered_pile_gem_and_wand_skips_here(self):
+        import nle.nethack as nh
+        from autoascend import objects as O
+        from autoascend.soko_observed_ammo import ObservedAmmoPreparation
+
+        lv = _make_level(key=(Level.SOKOBAN, 2), holes_filled=False)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.items = np.empty((21, 79), dtype=object)
+        for y in range(21):
+            for x in range(79):
+                lv.items[y, x] = ()
+
+        ag, gl, _ = _make_agent(lv, y=5, x=10, hp=80, hpmax=100, time=20000)
+        ag.blstats.strength_percentage = 18
+        ag.blstats.constitution = 16
+        ag.step_count = 100
+        ag.turns_in_atom_operation = None
+        ag.last_observation = {'misc': [0, 0, 0], 'blstats': [0] * 30}
+        ag.hostile_near = lambda r=3: False
+        ag._feye_junk = lambda: None
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.glyphs[5, 11] = next(iter(G.BOULDER))
+        ag.glyphs[5, 12] = next(iter(G.INVISIBLE_MON))
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        gl.soko_boulders = lambda: (ag.glyphs == next(iter(G.BOULDER)))
+
+        # Covered spear hidden under a cloak on (5, 7) via lv.items, plus underfoot dagger on (5, 10)
+        spear_glyph = next(g for g in range(nh.GLYPH_OBJ_OFF + 1, nh.GLYPH_OBJ_OFF + nh.NUM_OBJECTS)
+                           if any(isinstance(o, O.Weapon) and o.name == 'spear' for o in O.possibilities_from_glyph(g)))
+        cloak_glyph = next(g for g in range(nh.GLYPH_OBJ_OFF + 1, nh.GLYPH_OBJ_OFF + nh.NUM_OBJECTS)
+                           if any(isinstance(o, O.Armor) for o in O.possibilities_from_glyph(g)))
+        ag.glyphs[5, 7] = cloak_glyph
+        lv.items[5, 7] = (types.SimpleNamespace(display_glyphs=lambda: [spear_glyph]),)
+        # Underfoot on hero's own tile (5, 10) should be skipped by floor scavenge in v3
+        lv.items[5, 10] = (types.SimpleNamespace(display_glyphs=lambda: [spear_glyph]),)
+
+        inv_items = mock.MagicMock()
+        inv_items._inventory_valid = True
+        inv_items.total_weight = 200
+        inv_items.free_slots = lambda: 10
+        inv_items.__iter__ = lambda self_: iter([])
+        ag.inventory = types.SimpleNamespace(
+            items=inv_items,
+            get_best_ranged_set=lambda: (None, None),
+            carried_nutrition=lambda: 800,
+            is_known_empty=lambda _w: False,
+            item_manager=types.SimpleNamespace(_glyph_to_possible_wand_types={}),
+        )
+
+        prep = ObservedAmmoPreparation(gl)
+        with mock.patch('autoascend.soko_resource_preparation.at_command_boundary', return_value=True), \
+             mock.patch.object(jf_config, 'SOKO_PINNED_RESCUE_V3', True), \
+             mock.patch.object(jf_config, 'SOKO_AMMO_HOARD_V2', True):
+            prop = prep.propose((5, 10), (5, 11), waited=310, remaining_throws=12, last_resort=True)
+            self.assertIsNotNone(prop)
+            self.assertEqual(prop['corner'], [5, 7])
+            self.assertEqual(prop['supply_name'], 'spear')
+
+        # Floor wand of magic missile (untested or narrowed) is also proposed under last_resort=True
+        lv.items[5, 7] = ()
+        ag.glyphs[5, 7] = SS.S_room
+        wand_glyph = next(g for g in range(nh.GLYPH_OBJ_OFF + 1, nh.GLYPH_OBJ_OFF + nh.NUM_OBJECTS)
+                          if all(isinstance(o, O.Wand) for o in O.possibilities_from_glyph(g)))
+        ag.glyphs[5, 6] = wand_glyph
+        with mock.patch('autoascend.soko_resource_preparation.at_command_boundary', return_value=True), \
+             mock.patch.object(jf_config, 'SOKO_PINNED_RESCUE_V3', True), \
+             mock.patch.object(jf_config, 'SOKO_AMMO_HOARD_V2', True):
+            prop_w = prep.propose((5, 10), (5, 11), waited=310, remaining_throws=12, last_resort=True)
+            self.assertIsNotNone(prop_w)
+            self.assertEqual(prop_w['corner'], [5, 6])
+            self.assertEqual(prop_w['supply_name'], '__wand__')
+
+    def test_underfoot_rescue_v3_picks_up_darts_and_resets_throw_budget(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 2), holes_filled=False)
+        ag, gl, _ = _make_agent(lv, y=4, x=39, hp=90, hpmax=100, time=21000)
+        ag.blstats.strength_percentage = 18
+        ag.blstats.constitution = 16
+        ag._feye_junk = lambda: None
+        ag.inventory_transaction = lambda: contextlib.nullcontext()
+        dart = types.SimpleNamespace(
+            category=nh.WEAPON_CLASS, text='4 darts', count=4, equipped=False,
+            shop_status=Item.NOT_SHOP, comment='',
+            objs=[types.SimpleNamespace(name='dart')],
+            unit_weight=lambda with_content=False: 1,
+        )
+        picked = []
+        inv_items = mock.MagicMock()
+        inv_items.total_weight = 200
+        inv_items.free_slots = lambda: 10
+        inv_items.__iter__ = lambda self_: iter([])
+        inv_items.update = lambda force=False: None
+        ag.inventory = types.SimpleNamespace(
+            items=inv_items,
+            items_below_me=[dart],
+            get_items_below_me=lambda: [dart],
+            pickup=lambda it, n: picked.append((it.text, n)),
+            get_best_ranged_set=lambda: (None, None),
+            is_known_empty=lambda _w: False,
+        )
+        tk = (lv.key(), (40, 5))
+        thrown = {tk: 40}
+        res = gl._soko_pinned_rescue_v3(tk, 39, 5, 40, 5, 'soko2', 21000, 20650, 40, thrown, None)
+        self.assertIs(res, False)
+        self.assertEqual(picked, [('4 darts', 4)])
+        self.assertEqual(thrown[tk], 28)
+
+    def test_match_supply_item_rejects_gray_stones_and_accepts_non_gray_gem(self):
+        import nle.nethack as nh
+        from autoascend.soko_resource_preparation import ResourcePreparation
+
+        lv = _make_level(key=(Level.SOKOBAN, 2))
+        ag, gl, _ = _make_agent(lv)
+        ag.inventory = types.SimpleNamespace(is_known_empty=lambda _w: False)
+        prep = ResourcePreparation(gl)
+        gray = types.SimpleNamespace(
+            category=nh.GEM_CLASS, equipped=False,
+            objs=[types.SimpleNamespace(name='luckstone'), types.SimpleNamespace(name='loadstone')],
+            unit_weight=lambda with_content=False: 10,
+        )
+        orange = types.SimpleNamespace(
+            category=nh.GEM_CLASS, equipped=False,
+            objs=[types.SimpleNamespace(name='orange glass'), types.SimpleNamespace(name='jacinth stone')],
+            unit_weight=lambda with_content=False: 1,
+        )
+        self.assertFalse(prep._match_supply_item(gray, '__gem__'))
+        self.assertTrue(prep._match_supply_item(orange, '__gem__'))
+
+
 if __name__ == '__main__':
     unittest.main()
