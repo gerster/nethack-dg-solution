@@ -1686,6 +1686,15 @@ class DiveLogic:
         # is enabled, repeated HP drops on the same square trigger the backoff even with no adjacent hostile.
         has_source = bool(adj_h) or jf_config.ELBERETH_BREAK_NONADJ_DAMAGE
         inv_ = getattr(agent, 'inventory', None)
+        hp_low_typo = bl.hitpoints * 5 < bl.max_hitpoints * 2
+        if (not hp_low_typo and jf_config.SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1
+                and adj_h and bl.hitpoints * 5 < bl.max_hitpoints * 3):
+            try:
+                import escalation
+                adj_dpt = sum(escalation.their_dpt(m[3].mname, bl.armor_class) for m in adj_h)
+                hp_low_typo = adj_dpt > 0 and (bl.hitpoints / adj_dpt) < 3.0
+            except Exception:  # noqa: BLE001
+                hp_low_typo = False
         typo_retry_window = (
             jf_config.SOKO_BUGFIX_QUARTET_V1
             and bool(adj_h)
@@ -1693,7 +1702,7 @@ class DiveLogic:
             and (inv_.engraving_below_me or '').lower() != 'elbereth'
             and not any(self._melee_ignores_elbereth(m[3]) for m in adj_h)
             and not agent.character.prop.blind and not agent.character.prop.hallu
-            and bl.hitpoints * 5 < bl.max_hitpoints * 2
+            and hp_low_typo
             and agent.losing_fight()
         )
         if not typo_retry_window and prev is not None and prev[0] == here and bl.hitpoints < prev[1] and \
@@ -2385,7 +2394,8 @@ class DiveLogic:
                             return 1.0
                     self_p = sum(p for _, _, h, p in path_hits if h == 'self')
                     if jf_config.SOKO_H2H_BUGFIX_V1 and w in ('death', 'sleep'):
-                        empty_hits = list(simulate_wand_path(agent, wi, [], ddy, ddx))
+                        empty_reach = 15 if jf_config.SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1 else None
+                        empty_hits = list(simulate_wand_path(agent, wi, [], ddy, ddx, reach=empty_reach))
                         self_p = max(self_p, sum(p for _, _, h, p in empty_hits if h == 'self'))
                     return self_p
                 except Exception:  # noqa: BLE001

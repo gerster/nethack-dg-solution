@@ -1150,6 +1150,12 @@ SOKO_BUGFIX_QUARTET_V1 = True
 # (4) when solved 4:1 has all prize closets and all closed doors cut off by >=1 boulder (tries >= 80),
 # invoke _soko_endgame_push(exit_to=...) and fallback to _soko_breakthrough instead of looping explore1.
 SOKO_H2H_BUGFIX_V1 = True
+# SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1: (1) pass reach=15 (matching NetHack 3.6.7 zap.c:buzz() exact
+# d<=7 wall bounce reach despite simulate_wand_path's wall range_penalty=1 double-decrement) for
+# death/sleep empty-monster self-bounce checks in wand_ray_self_safe() and wand_danger(), and
+# (2) sync _elbereth_rest_damage_blocked() typo_retry_window with agent.engrave()'s <60% HP & TTD<3
+# 3rd dust-Elbereth try so 'ELBERETH not protecting us' doesn't cancel the granted 3rd try (973298708).
+SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

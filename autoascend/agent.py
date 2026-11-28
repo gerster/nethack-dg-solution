@@ -2651,7 +2651,8 @@ class Agent:
                     return False
             self_p = sum(p for _, _, h, p in path_hits if h == 'self')
             if jf_config.SOKO_H2H_BUGFIX_V1 and wname in ('death', 'sleep'):
-                empty_hits = list(combat.fight_heur.simulate_wand_path(self, wand, [], dy, dx))
+                empty_reach = 15 if jf_config.SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1 else None
+                empty_hits = list(combat.fight_heur.simulate_wand_path(self, wand, [], dy, dx, reach=empty_reach))
                 self_p = max(self_p, sum(p for _, _, h, p in empty_hits if h == 'self'))
         except Exception:  # noqa: BLE001
             return False

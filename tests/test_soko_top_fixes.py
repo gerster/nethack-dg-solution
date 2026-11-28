@@ -3859,5 +3859,69 @@ class TestSokoH2HBugfixV1(unittest.TestCase):
             self.assertIsNone(gl._soko_breakthrough)
 
 
+class TestSokoDeathRayD7AndElb3SyncV1(unittest.TestCase):
+    def test_death_sleep_ray_blocks_d7_wall_bounce_and_allows_d8(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 3), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        leo = (1, 10, 11, MON.permonst(MON.from_name('leocrotta')), MON.from_name('leocrotta'))
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=42, hpmax=99, time=18904, monsters=[leo])
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.has_reflection = lambda: False
+        forked = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a forked wand', status=Item.UNCURSED,
+            comment='', is_wand=lambda: True, is_unambiguous=lambda: False,
+            is_ray_wand=lambda: True, has_known_empty_charges=lambda: False,
+            objs=[types.SimpleNamespace(name='death'), types.SimpleNamespace(name='sleep')],
+        )
+        # Wall at d=7 (x=17: 6 open tiles + wall -> 13-step buzz() bounces onto hero!)
+        lv.walkable[:, 17] = False
+        lv.objects[:, 17] = next(iter(G.WALL))
+        with mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
+            with mock.patch.object(jf_config, 'SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1', False):
+                self.assertTrue(ag.wand_ray_self_safe(forked, 'death', 0, 1, [leo]))
+            with mock.patch.object(jf_config, 'SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1', True):
+                self.assertFalse(ag.wand_ray_self_safe(forked, 'death', 0, 1, [leo]))
+                self.assertFalse(ag.wand_ray_self_safe(forked, 'sleep', 0, 1, [leo]))
+
+        # Wall at d=8 (x=18: 7 open tiles + wall -> 15 > 13, cannot bounce back onto hero!)
+        lv.walkable[:] = True
+        lv.objects[:] = SS.S_room
+        lv.walkable[:, 18] = False
+        lv.objects[:, 18] = next(iter(G.WALL))
+        with mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1', True):
+            self.assertTrue(ag.wand_ray_self_safe(forked, 'death', 0, 1, [leo]))
+
+    def test_elbereth_rest_damage_blocked_syncs_with_ttd_lt_3_under_60pct_hp(self):
+        lv = _make_level(key=(Level.SOKOBAN, 3), holes_filled=False)
+        leo = (1, 10, 11, MON.permonst(MON.from_name('leocrotta')), MON.from_name('leocrotta'))
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=42, hpmax=99, time=18904, monsters=[leo], losing=True)
+        ag.blstats.armor_class = 2
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = False
+        ag.elbereth_blocked = lambda: False
+        ag.inventory = types.SimpleNamespace(engraving_below_me='Elb+reth')
+        dive._melee_ignores_elbereth = lambda _m: False
+        dive._rest_hp_prev = (((Level.SOKOBAN, 3), 10, 10), 65, 18903)
+        dive._rest_hits = [18903]
+
+        with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True), \
+             mock.patch.object(jf_config, 'SOKO_BUGFIX_QUARTET_V1', True):
+            with mock.patch.object(jf_config, 'SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1', True):
+                # At 42/99 HP (42.4%) with lethal leocrotta TTD < 3 and dust typo -> must NOT block!
+                self.assertFalse(dive._elbereth_rest_damage_blocked([leo], mode='rest'))
+            # With flag OFF, 42/99 HP >= 40% DID block!
+            dive._rest_hp_prev = (((Level.SOKOBAN, 3), 10, 10), 65, 18903)
+            dive._rest_hits = [18903]
+            with mock.patch.object(jf_config, 'SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1', False):
+                self.assertTrue(dive._elbereth_rest_damage_blocked([leo], mode='rest'))
+
+
 if __name__ == '__main__':
     unittest.main()

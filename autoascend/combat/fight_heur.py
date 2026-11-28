@@ -391,7 +391,7 @@ def _simulate_wand_path(agent, wand, monsters, y, x, dy, dx, range_left, hit_tar
                             hit_targets, probability * next_prob)
 
 
-def simulate_wand_path(agent, wand, monsters, dy, dx):
+def simulate_wand_path(agent, wand, monsters, dy, dx, reach=None):
     """ Returns list of tuples (y, x, hit_object, expected_hit_count).
     """
     y, x = agent.blstats.y, agent.blstats.x
@@ -400,7 +400,8 @@ def simulate_wand_path(agent, wand, monsters, dy, dx):
     hit_targets = defaultdict(int)
     # Striking's native random reach is 6..13. Score only its minimum reach;
     # the Sokoban safety guard separately checks the entire maximum path.
-    reach = 13 if wand.is_ray_wand() else 5
+    if reach is None:
+        reach = 13 if wand.is_ray_wand() else 5
     _simulate_wand_path(agent, wand, monsters, y, x, dy, dx, reach, hit_targets, 1.0)
     for (y, x, hit_object), expected_hit_count in hit_targets.items():
         yield y, x, hit_object, expected_hit_count
