@@ -982,6 +982,10 @@ class TestL1CombatWandFixV1(unittest.TestCase):
             for xx in range(79):
                 lv.items[yy, xx] = ()
         lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
+        lv.items = np.empty((21, 79), dtype=object)
         for _y in range(21):
             for _x in range(79):
                 lv.items[_y, _x] = []
@@ -1160,6 +1164,10 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
             for xx in range(79):
                 lv.items[yy, xx] = ()
         lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
+        lv.items = np.empty((21, 79), dtype=object)
         for _y in range(21):
             for _x in range(79):
                 lv.items[_y, _x] = []
@@ -1241,6 +1249,10 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
         lv.objects[15, 49:54] = SS.S_corr
         lv.shop = np.zeros((21, 79), dtype=bool)
         lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
         lv.items = np.empty((21, 79), dtype=object)
         for yy in range(21):
             for xx in range(79):
@@ -1898,6 +1910,10 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
                 lv.items[yy, xx] = ()
         lv.shop = np.zeros((21, 79), dtype=bool)
         lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
         lv.items = np.empty((21, 79), dtype=object)
         for yy in range(21):
             for xx in range(79):
@@ -2847,7 +2863,11 @@ class TestSokoZooHoleAndLeoV1(unittest.TestCase):
                 lv.items[yy, xx] = ()
         lv.shop = np.zeros((21, 79), dtype=bool)
         lv.shop_interior = np.zeros((21, 79), dtype=bool)
-        leo = (1, 10, 11, _mon('leocrotta', mmove=18), MON.from_name('leocrotta'))
+        lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
+        leo = (1, 10, 11, MON.permonst(MON.from_name('leocrotta')), MON.from_name('leocrotta'))
         ag, _, dive = _make_agent(lv, y=10, x=10, hp=56, hpmax=65, time=19326, monsters=[leo])
         ag.blstats.depth = 4
         ag.blstats.armor_class = 2
@@ -3247,6 +3267,10 @@ class TestSokoFeyeRangedAndItemuseV1(unittest.TestCase):
         lv = _make_level(key=(Level.SOKOBAN, 4), holes_filled=False)
         lv.shop = np.zeros((21, 79), dtype=bool)
         lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
         lv.walkable = np.ones((21, 79), dtype=bool)
         lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
         lv.items = np.empty((21, 79), dtype=object)
@@ -3629,6 +3653,210 @@ class TestSokoBugfixQuartetV1(unittest.TestCase):
             dive._rest_hits = [19548]
             with mock.patch.object(jf_config, 'SOKO_BUGFIX_QUARTET_V1', True):
                 self.assertTrue(dive._elbereth_rest_damage_blocked([zruty], mode='rest'))
+
+
+class TestSokoH2HBugfixV1(unittest.TestCase):
+    def test_wand_ray_self_safe_and_wand_danger_block_post_kill_death_bounce(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 3), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        # Wall 6 squares east of hero (x=16): 5 open squares (11..15) + wall at 16.
+        # Outbound + return without monster range reduction = 12 <= 13 -> bounces onto hero!
+        # With dead monster still counted twice (-2 out, -2 back), old sim falsely saw self_p == 0.0!
+        lv.walkable[:, 16] = False
+        lv.objects[:, 16] = next(iter(G.WALL))
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        lv.shop_interior = np.zeros((21, 79), dtype=bool)
+        lv.items = np.empty((21, 79), dtype=object)
+        for yy in range(21):
+            for xx in range(79):
+                lv.items[yy, xx] = ()
+        leo = (1, 10, 11, MON.permonst(MON.from_name('leocrotta')), MON.from_name('leocrotta'))
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=42, hpmax=99, time=18904, monsters=[leo])
+        ag.blstats.depth = 4
+        ag.blstats.armor_class = 0
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.hunger_state = 1
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = False
+        ag.character.prop.polymorph = False
+        ag.has_reflection = lambda: False
+        forked = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a forked wand', status=Item.UNCURSED,
+            comment='', is_wand=lambda: True, is_unambiguous=lambda: False,
+            is_ray_wand=lambda: True, has_known_empty_charges=lambda: False,
+            objs=[types.SimpleNamespace(name='death'), types.SimpleNamespace(name='sleep')],
+        )
+        ag.inventory = types.SimpleNamespace(
+            items=[forked], engraving_below_me='',
+            is_known_empty=lambda _w: False,
+        )
+        with mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', True):
+            with mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', False):
+                self.assertTrue(ag.wand_ray_self_safe(forked, 'death', 0, 1, [leo]))
+            with mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
+                self.assertFalse(ag.wand_ray_self_safe(forked, 'death', 0, 1, [leo]))
+                self.assertFalse(ag.wand_ray_self_safe(forked, 'sleep', 0, 1, [leo]))
+
+        # Also verify dive.wand_danger refuses to zap the forked wand into the 5-tile wall!
+        zapped = []
+        ag.zap = lambda w, d: zapped.append(w.text)
+        ag._critically_low_hp = lambda: False
+        ag.losing_fight = lambda: True
+        dive._ignores_elbereth = lambda _m: False
+        dive.in_valley = lambda: False
+        with mock.patch.dict('os.environ', {'JF_WAND_DANGER': '1', 'JF_WAND_BOUNCE': '1'}), \
+             mock.patch.object(jf_config, 'SOKO_SAFETY_AND_WAND_BOUNCE_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', True), \
+             mock.patch('autoascend.combat.fight_heur.preserve_critical_elbereth', return_value=False), \
+             mock.patch('autoascend.combat.fight_heur.missiles_risk_the_watch', return_value=False):
+            dive.wand_danger().run()
+            self.assertEqual(zapped, [])
+
+    def test_soko_41_stair_escape_blocks_fast_near_walk_and_high_hp_bounce(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[4, 27] = next(iter(G.STAIR_DOWN))
+        # Seed 973298505: speed-18 leocrotta 2 tiles away (fled Elbereth!), stairs dist=11
+        leo = (1, 10, 12, _mon('leocrotta', mmove=18), MON.from_name('leocrotta'))
+        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=34, hpmax=107, time=21468, monsters=[leo], losing=True)
+        gl.milestone = Milestone.SOLVE_SOKOBAN
+        ag.blstats.carrying_capacity = 0
+        ag.is_safe_to_pray = lambda limit=500: False
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        dis = np.full((21, 79), -1, dtype=int)
+        dis[4, 27] = 11
+        ag.bfs = lambda: dis
+        went = []
+        ag.go_to = lambda y, x: went.append((y, x))
+
+        with mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_TOP_RETREAT', False), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
+            gl.soko_top_retreat().run()
+            self.assertEqual(went, [])
+            # Adjacent stairs (dist=1) still permitted!
+            dis[4, 27] = 1
+            gl.soko_top_retreat().run()
+            self.assertEqual(went, [(4, 27)])
+
+        # Seed 973298901: >=85% HP (93/97) must NOT stair-escape just to bounce back up
+        went.clear()
+        dis[4, 27] = 5
+        ag.blstats.hitpoints = 93
+        ag.blstats.max_hitpoints = 97
+        orc = (1, 10, 15, _mon('hill orc', mmove=9), MON.from_name('hill orc'))
+        ag.get_visible_monsters = lambda: [orc]
+        with mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_TOP_RETREAT', False), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
+            gl.soko_top_retreat().run()
+            self.assertEqual(went, [])
+
+    def test_elbereth_3rd_try_allowed_at_50pct_hp_when_lethal_ttd_lt_3(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        leo = (1, 10, 11, MON.permonst(MON.from_name('leocrotta')), MON.from_name('leocrotta'))
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=50, hpmax=97, time=20834, monsters=[leo], losing=True)
+        ag.blstats.armor_class = 2
+        ag.blstats.prop_mask = 0
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = False
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.inventory = types.SimpleNamespace(engraving_below_me='Elberlth')
+        ag._forbidden_engrave_position = None
+        ag._last_engrave_material_refusal = None
+        ag._engrave_impl = lambda txt: True
+        dive._melee_ignores_elbereth = lambda _m: False
+        ag._elb_fails = {((Level.SOKOBAN, 1), 10, 10): [20833]}
+
+        with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True), \
+             mock.patch.object(jf_config, 'ELBERETH_RETRY_UNIMPAIRED_V1', False), \
+             mock.patch.object(jf_config, 'SOKO_EXHAUST_ZAPPER_AND_ELB3_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
+            ag.engrave('Elbereth')
+            # 2nd failure at 50/97 HP with lethal leocrotta TTD < 3 -> NOT blocked (allows 3rd try)!
+            self.assertFalse(ag.elbereth_blocked())
+            # 3rd failure DOES block
+            ag.engrave('Elbereth')
+            self.assertTrue(ag.elbereth_blocked())
+
+        # Non-lethal fox at 50/97 HP -> still blocked after 2nd failure!
+        fox = (1, 10, 11, _mon('fox', mmove=15), MON.from_name('fox'))
+        ag.get_visible_monsters = lambda: [fox]
+        ag._elbereth_block = None
+        ag._elb_fails = {((Level.SOKOBAN, 1), 10, 10): [20833]}
+        with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True), \
+             mock.patch.object(jf_config, 'ELBERETH_RETRY_UNIMPAIRED_V1', False), \
+             mock.patch.object(jf_config, 'SOKO_EXHAUST_ZAPPER_AND_ELB3_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
+            ag.engrave('Elbereth')
+            self.assertTrue(ag.elbereth_blocked())
+
+    def test_solved_41_boulder_blocked_prize_room_invokes_exit_and_breakthrough(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        # Closed zoo door at (15, 49), completely unreachable because boulder cuts off east corridor
+        lv.objects[15, 49] = next(iter(G.DOOR_CLOSED))
+        ag, gl, _ = _make_agent(lv, y=10, x=38, hp=104, hpmax=104, time=20500)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        dis = np.full((21, 79), -1, dtype=int)
+        dis[8:13, 30:40] = 2  # only left room reachable
+        ag.bfs = lambda: dis
+        gl._bh_tags = {(Level.SOKOBAN, 1): 'soko-4b'}
+        gl._bh_prize_walked = set()
+        gl._bh_prize_tries = {(42, 14): 85}
+        gl._soko_puzzle_open = lambda _lv: False
+        gl._soko_earth_work = lambda: False
+        gl._soko_resource_owner = lambda: None
+        ag._soko_terrain_refresh = lambda _lv, push_boundary=True: None
+        ag.exploration = types.SimpleNamespace(explore1=lambda _: types.SimpleNamespace(run=lambda: None))
+
+        exit_calls = []
+        gl._soko_endgame_push = lambda exit_to=None: (exit_calls.append(exit_to), None)[1]
+        gl._bt_pick = lambda: object()
+        gl._soko_bt_min_boulders = lambda: 1
+
+        with mock.patch.object(jf_config, 'DECISION1_SOKO_INVENTORY', False), \
+             mock.patch.object(jf_config, 'SOKO_PRIZE_OWNER', False), \
+             mock.patch.object(jf_config, 'SOKO_ZOO_READY', False), \
+             mock.patch.object(jf_config, 'SOKO_TOP_RESCUE_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
+            r = gl._soko_bothack_step(allow_prize_owner=False)
+            self.assertIs(r, False)
+            self.assertEqual(len(exit_calls), 1)
+            self.assertIn((13, 42), exit_calls[0])
+            self.assertEqual(gl._soko_breakthrough, (Level.SOKOBAN, 1))
+
+        # When min_b == 0 (normal zoo monsters/doors, NOT boulder-blocked) -> must stay silent!
+        gl._soko_breakthrough = None
+        exit_calls.clear()
+        gl._soko_bt_min_boulders = lambda: 0
+        with mock.patch.object(jf_config, 'DECISION1_SOKO_INVENTORY', False), \
+             mock.patch.object(jf_config, 'SOKO_PRIZE_OWNER', False), \
+             mock.patch.object(jf_config, 'SOKO_ZOO_READY', False), \
+             mock.patch.object(jf_config, 'SOKO_TOP_RESCUE_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
+            gl._soko_bothack_step(allow_prize_owner=False)
+            self.assertEqual(exit_calls, [])
+            self.assertIsNone(gl._soko_breakthrough)
+
+        # When zoo door IS a reachable frontier door -> must NOT launch exit/breakthrough!
+        gl._soko_bt_min_boulders = lambda: 1
+        dis[15, 50] = 10  # east corridor reaches closed zoo door!
+        with mock.patch.object(jf_config, 'DECISION1_SOKO_INVENTORY', False), \
+             mock.patch.object(jf_config, 'SOKO_PRIZE_OWNER', False), \
+             mock.patch.object(jf_config, 'SOKO_ZOO_READY', False), \
+             mock.patch.object(jf_config, 'SOKO_TOP_RESCUE_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
+            gl._soko_bothack_step(allow_prize_owner=False)
+            self.assertEqual(exit_calls, [])
+            self.assertIsNone(gl._soko_breakthrough)
 
 
 if __name__ == '__main__':

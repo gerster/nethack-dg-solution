@@ -762,6 +762,7 @@ class GlobalLogic:
                 and not agent.character.prop.polymorph and not agent.character.prop.blind
                 and bl.carrying_capacity < 4
                 and not agent.is_safe_to_pray(500)
+                and (not jf_config.SOKO_H2H_BUGFIX_V1 or bl.hitpoints * 20 < bl.max_hitpoints * 17)
                 and (agent.losing_fight() or bl.hitpoints * 20 < bl.max_hitpoints * 9)):
             from .glyph.monflag import M2_STALK
             y0, x0 = int(bl.y), int(bl.x)
@@ -770,10 +771,16 @@ class GlobalLogic:
             adj = [m for m in vis_h if utils.adjacent((int(m[1]), int(m[2])), (y0, x0))]
             stalker_adj = any(getattr(m[3], 'mflags2', 0) & M2_STALK for m in adj)
             fast_adj = any(getattr(m[3], 'mmove', 12) > 12 for m in adj)
+            fast_near = (
+                jf_config.SOKO_H2H_BUGFIX_V1
+                and any(getattr(m[3], 'mmove', 12) > 12
+                        and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 4 for m in vis_h)
+            )
             if vis_h and not stalker_adj and not fast_adj:
                 dis = agent.bfs()
+                max_d = 1 if fast_near else 12
                 downs = [(int(y), int(x)) for y, x in zip(*utils.isin(lv0.objects, G.STAIR_DOWN).nonzero())
-                         if 0 <= dis[y, x] <= 12]
+                         if 0 <= dis[y, x] <= max_d]
                 if downs:
                     q = min(downs, key=lambda c: dis[c])
                     yield True
@@ -1602,13 +1609,19 @@ class GlobalLogic:
                         continue
                     if wn == 'striking' and not safe_str:
                         continue
-                    if not (self._ray_safe(dy, dx) or agent.wand_ray_self_safe(w, wn, dy, dx, vis)):
+                    if jf_config.SOKO_H2H_BUGFIX_V1 and wn in ('death', 'sleep'):
+                        if not agent.wand_ray_self_safe(w, wn, dy, dx, vis):
+                            continue
+                    elif not (self._ray_safe(dy, dx) or agent.wand_ray_self_safe(w, wn, dy, dx, vis)):
                         continue
                     cands.append((pref.index(wn), w))
                 elif w.objs and {o.name for o in w.objs} <= {'death', 'sleep'}:
                     if not (wand_affects_species('death', threat[3]) or wand_affects_species('sleep', threat[3])):
                         continue
-                    if not (self._ray_safe(dy, dx) or agent.wand_ray_self_safe(w, 'death', dy, dx, vis)):
+                    if jf_config.SOKO_H2H_BUGFIX_V1:
+                        if not agent.wand_ray_self_safe(w, 'death', dy, dx, vis):
+                            continue
+                    elif not (self._ray_safe(dy, dx) or agent.wand_ray_self_safe(w, 'death', dy, dx, vis)):
                         continue
                     cands.append((pref.index('sleep'), w))
             cands.sort(key=lambda pair: pair[0])
@@ -4933,6 +4946,39 @@ class GlobalLogic:
                                           f'prayer safe {agent.is_safe_to_pray(1000)}')
                             agent.search(20)
                         else:
+                            if (jf_config.SOKO_H2H_BUGFIX_V1 and lv.key() == (Level.SOKOBAN, 1)
+                                    and tries[target] >= 80):
+                                min_b = self._soko_bt_min_boulders()
+                                if min_b is not None and min_b >= 1:
+                                    h_, w_ = bfs.shape
+                                    unreachable_door_adj = set()
+                                    frontier_door_reachable = False
+                                    for dy_, dx_ in zip(*utils.isin(lv.objects, G.DOOR_CLOSED).nonzero()):
+                                        neighs = [(int(sy_), int(sx_))
+                                                  for sy_, sx_ in ((dy_ - 1, dx_), (dy_ + 1, dx_), (dy_, dx_ - 1), (dy_, dx_ + 1))
+                                                  if 0 <= sy_ < h_ and 0 <= sx_ < w_
+                                                  and lv.objects[sy_, sx_] not in G.WALL
+                                                  and lv.objects[sy_, sx_] not in G.BARS]
+                                        has_reach = any(bfs[q] >= 0 for q in neighs)
+                                        has_unreach = any(bfs[q] == -1 for q in neighs)
+                                        if has_reach and has_unreach:
+                                            frontier_door_reachable = True
+                                        elif not has_reach:
+                                            unreachable_door_adj.update(neighs)
+                                    if not frontier_door_reachable:
+                                        exit_targets = {(int(r) - 1, int(c)) for (c, r) in left} | unreachable_door_adj
+                                        r_ex = self._soko_endgame_push(exit_to=exit_targets)
+                                        if r_ex is not None:
+                                            return r_ex
+                                        if ((jf_config.SOKO_BREAKTHROUGH or jf_config.SOKO_TOP_RESCUE_V1)
+                                                and lv.key() not in self.__dict__.get('_bt_failed', set())
+                                                and self.__dict__.get('_bh_tags', {}).get(lv.key()) in self._BT_PRIZE
+                                                and self._bt_pick() is not None):
+                                            self._soko_breakthrough = lv.key()
+                                            self._bt_start = agent.blstats.time
+                                            self._bt_breaks = 0
+                                            agent.log('SOKO_H2H_BUGFIX_V1 launching breakthrough on boulder-blocked solved 4:1')
+                                            return False
                             agent.exploration.explore1(None).run()   # the zoo's doors: exploring opens them
                     return False
                 if (jf_config.SOKO_PRIZE_SWEEP_V1

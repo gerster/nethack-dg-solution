@@ -1139,6 +1139,17 @@ SOKO_EXHAUST_ZAPPER_AND_ELB3_V1 = True
 # pre-Elbereth dust-typo hits toward 'ELBERETH not protecting us' during critical losing 3rd-try,
 # and (4) block leave_minetown_hallucinating() stair descents outside Gnomish Mines at <33%/<20 HP.
 SOKO_BUGFIX_QUARTET_V1 = True
+# SOKO_H2H_BUGFIX_V1: fixes four bugs caught in the 120-seed H2H logs:
+# (1) strict un-shortened self-bounce simulation (monsters=[]) for death/sleep rays in
+# wand_ray_self_safe() and wand_danger(), plus removing _ray_safe() bypass in item_use()
+# (fixes 973298708 death-ray self-kill after killing adjacent leocrotta),
+# (2) block SOKO_41_COMBAT stair escape when HP >= 85% (973298901 bounce) or when a fast
+# (mmove > 12) hostile is within 4 tiles and stairs are >1 step away (973298505 Elbereth walkoff),
+# (3) extend narrow 3rd dust-Elbereth retry (cap=3) to <60% HP when adjacent TTD < 3.0 turns
+# (still strictly unimpaired + all adj respect + losing_fight()), and
+# (4) when solved 4:1 has all prize closets and all closed doors cut off by >=1 boulder (tries >= 80),
+# invoke _soko_endgame_push(exit_to=...) and fallback to _soko_breakthrough instead of looping explore1.
+SOKO_H2H_BUGFIX_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

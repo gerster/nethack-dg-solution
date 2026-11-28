@@ -2650,6 +2650,9 @@ class Agent:
                        for _, _, h, p in path_hits):
                     return False
             self_p = sum(p for _, _, h, p in path_hits if h == 'self')
+            if jf_config.SOKO_H2H_BUGFIX_V1 and wname in ('death', 'sleep'):
+                empty_hits = list(combat.fight_heur.simulate_wand_path(self, wand, [], dy, dx))
+                self_p = max(self_p, sum(p for _, _, h, p in empty_hits if h == 'self'))
         except Exception:  # noqa: BLE001
             return False
         limit = (1e-9 if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1 else 0.01) if wname in ('death', 'sleep') else 0.05
@@ -3437,20 +3440,28 @@ class Agent:
                         if 2 <= len(fails) < cap:
                             self.log(f'ELBERETH unimpaired dust typo {len(fails)}/{cap} '
                                      f'({self.inventory.engraving_below_me!r}): allowing retry')
-                elif (jf_config.SOKO_EXHAUST_ZAPPER_AND_ELB3_V1 and adj and ret
-                      and bl.hitpoints * 5 < bl.max_hitpoints * 2 and self.losing_fight()):
-                    impaired = (self.character.prop.blind or self.character.prop.hallu
-                                or bool(getattr(bl, 'prop_mask', 0) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN)))
-                    dive = self.global_logic.dive
-                    all_respect = not any(dive._melee_ignores_elbereth(m[3]) for m in adj_mons)
-                    engravable = (self._forbidden_engrave_position != (bl.y, bl.x)
-                                  and getattr(self, '_last_engrave_material_refusal', None)
-                                  != (self.current_level().key(), int(bl.y), int(bl.x)))
-                    if not impaired and all_respect and engravable:
-                        cap = 3
-                        if len(fails) == 2:
-                            self.log(f'ELBERETH critical losing dust typo 2/3 '
-                                     f'({self.inventory.engraving_below_me!r}, hp {bl.hitpoints}/{bl.max_hitpoints}): allowing 3rd try')
+                elif (jf_config.SOKO_EXHAUST_ZAPPER_AND_ELB3_V1 and adj and ret and self.losing_fight()):
+                    hp_low_3rd = bl.hitpoints * 5 < bl.max_hitpoints * 2
+                    if not hp_low_3rd and jf_config.SOKO_H2H_BUGFIX_V1 and bl.hitpoints * 5 < bl.max_hitpoints * 3:
+                        try:
+                            import escalation
+                            adj_dpt = sum(escalation.their_dpt(m[3].mname, bl.armor_class) for m in adj_mons)
+                            hp_low_3rd = adj_dpt > 0 and (bl.hitpoints / adj_dpt) < 3.0
+                        except Exception:  # noqa: BLE001
+                            hp_low_3rd = False
+                    if hp_low_3rd:
+                        impaired = (self.character.prop.blind or self.character.prop.hallu
+                                    or bool(getattr(bl, 'prop_mask', 0) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN)))
+                        dive = self.global_logic.dive
+                        all_respect = not any(dive._melee_ignores_elbereth(m[3]) for m in adj_mons)
+                        engravable = (self._forbidden_engrave_position != (bl.y, bl.x)
+                                      and getattr(self, '_last_engrave_material_refusal', None)
+                                      != (self.current_level().key(), int(bl.y), int(bl.x)))
+                        if not impaired and all_respect and engravable:
+                            cap = 3
+                            if len(fails) == 2:
+                                self.log(f'ELBERETH critical losing dust typo 2/3 '
+                                         f'({self.inventory.engraving_below_me!r}, hp {bl.hitpoints}/{bl.max_hitpoints}): allowing 3rd try')
                 if adj and len(fails) >= cap:
                     self._elbereth_block = (key, bl.time + 20)
                     self.log(f'ELBERETH failed {len(fails)}x here under attack: no more engraving here for 20 turns')

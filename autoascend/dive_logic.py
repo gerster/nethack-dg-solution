@@ -2383,7 +2383,11 @@ class DiveLogic:
                         if any(isinstance(h, tuple) and p > 0 and h[3].mname in ('silver dragon', 'baby silver dragon')
                                for _, _, h, p in path_hits):
                             return 1.0
-                    return sum(p for _, _, h, p in path_hits if h == 'self')
+                    self_p = sum(p for _, _, h, p in path_hits if h == 'self')
+                    if jf_config.SOKO_H2H_BUGFIX_V1 and w in ('death', 'sleep'):
+                        empty_hits = list(simulate_wand_path(agent, wi, [], ddy, ddx))
+                        self_p = max(self_p, sum(p for _, _, h, p in empty_hits if h == 'self'))
+                    return self_p
                 except Exception:  # noqa: BLE001
                     return 1.0
             if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1:
