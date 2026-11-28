@@ -1094,6 +1094,11 @@ SOKO_CROSS_FLOOR_AMMO_V1 = True
 # boost ranged priority at dist>=2 vs venomous instakill monsters on D5+/Sokoban when lacking public
 # poison resistance.
 ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1 = True
+# FAST_SOKO_ORACLE_SEARCH_V1: in go_to_sokoban() on candidate Oracle floors Dlvl 5-9 when '>' is
+# already reachable and Oracle is unknown, explore reachable rooms/doors first with explore1(0) and
+# bounded dead-end search explore1(-15) up to 450t (hard cap 650t) instead of wall-searching every
+# non-Oracle floor for 1500t until the 6000t FIND_SOKOBAN budget expires into FIND_MINES_END.
+FAST_SOKO_ORACLE_SEARCH_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

@@ -3094,5 +3094,41 @@ class TestItemuseElberethDeferAndTinFixV1(unittest.TestCase):
                 self.assertTrue(_soko_reserve_holds(ag))
 
 
+class TestFastSokoOracleSearchV1(unittest.TestCase):
+    def test_fast_candidate_advance_descends_once_explore1_0_and_15_finish(self):
+        from autoascend.global_logic import Milestone
+
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 6), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[10, 20] = next(iter(G.STAIR_DOWN))
+        lv.stair_destination = {}
+        ag, gl, _ = _make_agent(lv, y=10, x=15, hp=90, hpmax=90, time=15300)
+        gl.milestone = Milestone.FIND_SOKOBAN
+        gl.oracle_level = None
+        gl._soko_lvl_since = {(Level.DUNGEONS_OF_DOOM, 6): 15000}
+        gl._shared_search_budget_expired = lambda: False
+        gl._soko_route_xp_blocked = lambda: False
+        ag.bfs = lambda: np.full((21, 79), 5, dtype=int)
+        ag.step_count = 100
+        moved_to = []
+        ag.go_to = lambda y, x: moved_to.append((y, x))
+        explore_calls = []
+
+        def fake_explore1(limit=0):
+            explore_calls.append(limit)
+            return types.SimpleNamespace(run=lambda: False)
+
+        ag.exploration = types.SimpleNamespace(explore1=fake_explore1)
+
+        with mock.patch.object(jf_config, 'FAST_SOKO_ORACLE_SEARCH_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_EXPLORE_HERE', True), \
+             mock.patch.object(jf_config, 'SOKO_NAV_RECOVER', False):
+            gl.go_to_sokoban().run()
+            # Tried explore1(0), then explore1(-15), then marked fast_done and headed to '>'!
+            self.assertEqual(explore_calls, [0, -15])
+            self.assertIn((Level.DUNGEONS_OF_DOOM, 6), gl._soko_fast_done)
+            self.assertEqual(moved_to, [(10, 20)])
+
+
 if __name__ == '__main__':
     unittest.main()

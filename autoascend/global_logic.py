@@ -2706,7 +2706,37 @@ class GlobalLogic:
                 else:
                     yield False
             elif depth < (entry[1] if entry is not None else 10):
-                if entry is None and 5 <= depth and agent.blstats.time - since < int(jf_config.SOKO_ORACLE_EXPLORE_TURNS):
+                # never the Mines branch staircase (the Dlvl 2-4 branch level has two '>': ping-pong seen)
+                downs = [p for p in reachable(G.STAIR_DOWN) if (dest(p) or (None,))[0] != Level.GNOMISH_MINES]
+                elapsed = agent.blstats.time - since
+                if jf_config.FAST_SOKO_ORACLE_SEARCH_V1 and entry is None and 5 <= depth and downs:
+                    fast_done = self.__dict__.setdefault('_soko_fast_done', set())
+                    if level.key() not in fast_done and elapsed < 650:
+                        if jf_config.SOKO_EXPLORE_HERE:
+                            yield True
+                            before_s = agent.step_count
+                            did = agent.exploration.explore1(0).run()
+                            if not did:
+                                if agent.blstats.time - since < 450:
+                                    did = agent.exploration.explore1(-15).run()
+                                if not did or agent.blstats.time - since >= 450:
+                                    fast_done.add(level.key())
+                                    agent.log(
+                                        f'SOKO fast candidate advance on {level.key()}: '
+                                        f'elapsed={agent.blstats.time - since}; rooms/doors explored, descending'
+                                    )
+                                    if agent.step_count == before_s:
+                                        p = min(downs, key=lambda q: dis[q])
+                                        try:
+                                            if (agent.blstats.y, agent.blstats.x) != p:
+                                                agent.go_to(*p)
+                                            else:
+                                                agent.move('>')
+                                        except (AgentPanic, AssertionError):
+                                            agent.search()
+                            return
+                        yield False
+                elif entry is None and 5 <= depth and elapsed < int(jf_config.SOKO_ORACLE_EXPLORE_TURNS):
                     # Oracle not identified yet: explore THIS candidate level a while (her room, fountains). (bug fix
                     # 2026-09-29) yielding False handed control to go_to_least_explored_level, which climbed back to the
                     # level above, where this strategy sent us down again: sok3 s10012 ping-ponged Dlvl 7<->8 ~835 times
@@ -2715,14 +2745,13 @@ class GlobalLogic:
                         agent.exploration.explore1(None).run()
                         return
                     yield False
-                # never the Mines branch staircase (the Dlvl 2-4 branch level has two '>': ping-pong seen)
-                downs = [p for p in reachable(G.STAIR_DOWN) if (dest(p) or (None,))[0] != Level.GNOMISH_MINES]
                 target, direction, why = (downs, '>', 'heading down to the Oracle') if downs else (None, None, '')
                 if downs and entry is None and depth >= 5:
                     logged = self.__dict__.setdefault('_soko_candidate_budget_logged', set())
                     if level.key() not in logged:
                         logged.add(level.key())
-                        agent.log(f'SOKO candidate budget: limit={jf_config.SOKO_ORACLE_EXPLORE_TURNS} '
+                        lim = 650 if jf_config.FAST_SOKO_ORACLE_SEARCH_V1 else jf_config.SOKO_ORACLE_EXPLORE_TURNS
+                        agent.log(f'SOKO candidate budget: limit={lim} '
                                   f'elapsed={agent.blstats.time - since}; known down stairs, Oracle unknown')
         if not target and jf_config.SOKO_NAV_TRAPS and level.dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) \
                 and utils.isin(level.objects, G.STAIR_UP | G.STAIR_DOWN).any() and \
