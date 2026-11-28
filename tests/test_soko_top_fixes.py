@@ -2944,6 +2944,37 @@ class TestPreSokoAndLowerDespPrayV1(unittest.TestCase):
                 self.assertEqual(prayed, [True], f'failed for {lv_key} d{depth} {ms}')
 
 
+class TestFreshElberethHoldAndSokoFeyeV1(unittest.TestCase):
+    def test_preserve_critical_elbereth_holds_fresh_engraving_after_pre_engrave_hit(self):
+        from autoascend.combat.fight_heur import preserve_critical_elbereth
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        mumak = (1, 10, 11, _mon('mumak', mmove=9), MON.from_name('mumak'))
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=37, hpmax=91, time=22083, monsters=[mumak])
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = False
+        ag._critically_low_hp = lambda: False
+        ag._hurt_recently = lambda n=2: True  # hit at t=22081 before engraving at t=22082
+        ag._elbereth_engraved_t = 22082
+        ag._elbereth_engraved_hp = 37
+        ag.inventory = types.SimpleNamespace(engraving_below_me='Elbereth')
+        dive._hp_history = [(22081, 71), (22082, 37), (22083, 37)]
+        dive._near_hostiles = lambda radius=3: [mumak]
+        dive._ignores_elbereth = lambda _m: False
+
+        with mock.patch.object(jf_config, 'ITEM_USE_CRITICAL_ELBERETH', True), \
+             mock.patch.object(jf_config, 'LR_TRUST_ELBERETH', True):
+            with mock.patch.object(jf_config, 'FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1', False):
+                self.assertFalse(preserve_critical_elbereth(ag, losing=True))
+            with mock.patch.object(jf_config, 'FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1', True):
+                # Unhurt since engraving at t=22082 -> MUST preserve Elbereth!
+                self.assertTrue(preserve_critical_elbereth(ag, losing=True))
+                # If hurt AFTER engraving (hp drops 37 -> 25 at t=22083) -> do NOT hold blindly!
+                ag.blstats.hitpoints = 25
+                self.assertFalse(preserve_critical_elbereth(ag, losing=True))
+
+
+
 
 
 

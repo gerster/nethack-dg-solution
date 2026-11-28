@@ -3396,6 +3396,9 @@ class Agent:
                     break
                 self.log(f'ELBERETH garbled {self.inventory.engraving_below_me!r} while losing: rewriting (try {k + 2})')
                 ret = self._engrave_impl(text)
+        if text == 'Elbereth' and (self.inventory.engraving_below_me or '').lower() == 'elbereth':
+            self._elbereth_engraved_t = int(self.blstats.time)
+            self._elbereth_engraved_hp = int(self.blstats.hitpoints)
         if text == 'Elbereth' and jf_config.ELBERETH_RETRY_CAP:
             ok = (self.inventory.engraving_below_me or '').lower() == 'elbereth'
             if not ok:
@@ -4748,7 +4751,8 @@ class Agent:
                     soko_stuck = in_soko and feye_empty_turns >= 150
                     faint_stuck = feye_empty_turns >= 20 and self.blstats.hunger_state >= Hunger.FAINTING
                     if soko_stuck or faint_stuck:
-                        dur = jf_config.FIGHT_IGNORE_TURNS if soko_stuck else 15
+                        use_long = soko_stuck or (jf_config.FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1 and in_soko)
+                        dur = jf_config.FIGHT_IGNORE_TURNS if use_long else 15
                         for _, y, x, _mon, glyph in monsters:
                             self._fight_ignored[(key, glyph)] = [int(y), int(x), self.blstats.time + dur, True]
                         self.log(f'FEYE_VETO_UNSTICK yielding fight2 after {feye_empty_turns} empty-action turns '

@@ -947,7 +947,16 @@ def preserve_critical_elbereth(agent, *, losing=False):
         return False
     dive=agent.global_logic.dive
     recent=[(t,hp) for t,hp in dive._hp_history if t>=agent.blstats.time-2]
-    if len({t for t,_ in recent})<2 or agent._hurt_recently(2):
+    fresh_unhurt = False
+    if jf_config.FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1:
+        engr_t = getattr(agent, '_elbereth_engraved_t', -999)
+        engr_hp = getattr(agent, '_elbereth_engraved_hp', None)
+        if 0 <= int(agent.blstats.time) - int(engr_t) <= 2 and engr_hp is not None:
+            post_hurt = int(agent.blstats.hitpoints) < int(engr_hp) or any(
+                t > engr_t and hp < int(engr_hp) for t, hp in recent
+            )
+            fresh_unhurt = not post_hurt
+    if not fresh_unhurt and (len({t for t,_ in recent})<2 or agent._hurt_recently(2)):
         return False
     close=dive._near_hostiles(radius=3)
     return bool(close) and not any(dive._ignores_elbereth(m[3]) for m in close)

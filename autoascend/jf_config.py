@@ -1074,6 +1074,11 @@ SOKO_ZOO_HOLE_AND_LEO_V1 = True
 # to FIND_SOKOBAN/SOLVE_SOKOBAN; commit low-HP (<30%) retreat_upstairs when can_engrave is False
 # or losing_fight() to eliminate RETREAT release ping-pong.
 PRE_SOKO_AND_LOWER_DESP_PRAY_V1 = True
+# FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1: preserve freshly engraved Elbereth in
+# preserve_critical_elbereth() against pre-engrave _hurt_recently(2) hits so ITEMUSE/WAND danger
+# cannot erase Elbereth 1 turn after engraving; give FEYE_VETO_UNSTICK full FIGHT_IGNORE_TURNS
+# (300t) inside Sokoban when Fainting next to a floating eye.
+FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
