@@ -2461,6 +2461,9 @@ class Agent:
         elif any(msg in messages for msg in self.PRAYER_SUCCESS_MESSAGES):
             self.prayer_failed = False  # pleased() only runs with the god appeased and Luck >= 0
             outcome = 'ok'
+            if jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1:
+                self._elbereth_block = None
+                self.__dict__.pop('_elb_fails', None)
         else:
             outcome = 'unclear'
         if outcome == 'ok' and hunger0 == Hunger.HUNGRY and self.blstats.hunger_state == Hunger.HUNGRY:
@@ -4903,9 +4906,18 @@ class Agent:
         if st is None or st[0] != here:
             self._feye_block_since = (here, bl.time)
             st = self._feye_block_since
-            if not forced:
-                yield False
-        if (bl.time - st[1] < 300 and not forced) or bl.hitpoints < bl.max_hitpoints / 2:
+        weak_pinned = False
+        if jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1:
+            if bl.hunger_state >= Hunger.WEAK:
+                wst = getattr(self, '_feye_weak_since', None)
+                if (wst is None or wst[0][:2] != here[:2]
+                        or max(abs(int(wst[0][2]) - int(bl.y)), abs(int(wst[0][3]) - int(bl.x))) > 2):
+                    self._feye_weak_since = (here, bl.time)
+                    wst = self._feye_weak_since
+                weak_pinned = (bl.time - wst[1] >= 200)
+            else:
+                self._feye_weak_since = None
+        if (bl.time - st[1] < 300 and not forced and not weak_pinned) or bl.hitpoints < bl.max_hitpoints / 2:
             yield False
         mons = self.get_visible_monsters()
         if forced:
@@ -4983,6 +4995,26 @@ class Agent:
             # (2026-10-10) never anything that breaks: a thrown mirror shatters, Luck -2 (dothrow.c breakobj) -- disc137
             # threw looking glasses 7 times in 6 games, then hunger prayers failed at 1000-1700-turn gaps
             ammo = min(junk, key=lambda i: (item_values.value(i), i.unit_weight(with_content=False)), default=None)
+        if (ammo is None and jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1
+                and bl.hunger_state >= Hunger.WEAK and (bl.time - st[1] >= 300 or weak_pinned)):
+            # Starvation emergency pinned >=300t next to a 9-HP floating eye: throw any non-fragile
+            # unequipped item (picked right back up 1 tile away once the eye dies) instead of starving.
+            from . import item_values
+            _ban = ('mirror', 'crystal ball', 'expensive camera', 'magic lamp', 'magic marker',
+                    'luckstone', 'loadstone', 'touchstone', 'egg')
+            desp = [
+                i for i in self.inventory.items
+                if not i.equipped
+                and i.category in (nh.TOOL_CLASS, nh.WEAPON_CLASS, nh.ARMOR_CLASS, nh.GEM_CLASS,
+                                   nh.SCROLL_CLASS, nh.RING_CLASS, nh.AMULET_CLASS, nh.FOOD_CLASS,
+                                   nh.SPBOOK_CLASS)
+                and not i.is_possible_container() and not i.is_container()
+                and i.shop_status != Item.UNPAID
+                and i.unit_weight(with_content=False) <= 400
+                and i.status != Item.CURSED
+                and not (i.objs and any(o.name in _ban for o in i.objs))
+            ]
+            ammo = min(desp, key=lambda i: (item_values.value(i), i.unit_weight(with_content=False)), default=None)
         # a miss flies on past the eye: not with a pet or a peaceful within 8 behind it
         dy_, dx_ = y - self.blstats.y, x - self.blstats.x
         behind_friend = False

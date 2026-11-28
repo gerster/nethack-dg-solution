@@ -5513,20 +5513,42 @@ class GlobalLogic:
             return None
         traps = utils.isin(lv.objects, G.TRAPS)
         soko_holes = set(getattr(lv, 'soko_holes', ()))
-        # All official puzzle holes must already be filled.
-        if any(traps[q] for q in oholes) or (soko_holes & oholes):
-            return None
         traps_set = {(int(y), int(x)) for y, x in zip(*traps.nonzero())}
-        extra = {q for q in (traps_set | soko_holes) - oholes
-                 if lv.objects[q] in self._SOKO_FILLABLE or q in soko_holes}
-        cut_holes = sorted(q for q in extra if q[1] in (49, 50) and 4 <= q[0] <= 19)
-        if len(cut_holes) != 1:
+        all_fillable = {q for q in (traps_set | soko_holes)
+                        if lv.objects[q] in self._SOKO_FILLABLE or q in soko_holes}
+        extra = all_fillable - oholes
+        # All official puzzle holes must already be filled for legacy east/doorway rescue,
+        # OR under SOKO_NORTH_HOLE_AND_PRAY_ELB_V1 a single remaining deadlocked hole on 4:1
+        # (including a sergeant-dug or 1-left hole on the 1-wide north corridor) may be rescued.
+        oholes_open = any(traps[q] for q in oholes) or bool(soko_holes & oholes)
+        cut_holes = [] if oholes_open else sorted(q for q in extra if q[1] in (49, 50) and 4 <= q[0] <= 19)
+        north_mode = False
+        if len(cut_holes) == 1:
+            hole = cut_holes[0]
+        elif jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1 and len(all_fillable) == 1:
+            h0 = next(iter(all_fillable))
+            hy0, hx0 = h0
+            hh, ww = lv.objects.shape
+            if hx0 in (49, 50) and 4 <= hy0 <= 19:
+                hole = h0
+            elif (1 <= hy0 <= 6 and 2 <= hx0 < ww
+                  and lv.objects[hy0 - 1, hx0] in G.WALL
+                  and lv.objects[hy0 + 1, hx0] in G.WALL
+                  and lv.objects[hy0, hx0 - 1] not in G.WALL
+                  and not traps[hy0, hx0 - 1]):
+                hole = h0
+                north_mode = True
+            else:
+                return None
+        else:
             return None
-        hole = cut_holes[0]
         if self._soko_bt_min_boulders() is not None:
             return None
         hy, hx = hole
-        if hx == 50:
+        if north_mode:
+            stance = (hy, hx - 1)
+            step_dir = (0, 1)
+        elif hx == 50:
             stance = (hy - 1, 50)
             step_dir = (1, 0)
         else:
@@ -5535,6 +5557,8 @@ class GlobalLogic:
         if not (0 <= stance[0] < lv.objects.shape[0] and 0 <= stance[1] < lv.objects.shape[1]):
             return None
         if lv.objects[stance] in G.WALL or traps[stance]:
+            return None
+        if north_mode and int(agent.bfs()[stance]) < 0:
             return None
         # Mandatory exit-safety precondition so full games never softlock in the zoo.
         scroll = self._soko_41_earth_scroll()
@@ -5788,10 +5812,12 @@ class GlobalLogic:
             agent.log(f'SOKO_41_HOLE_RESCUE_V1 plugged cut hole {hole}; stepping into zoo side')
             self._soko_hole_rescue = None
         else:
-            # Cursed scroll dropped 1 boulder underfoot at stance; step north so endgame solver can push it in.
+            # Cursed scroll dropped 1 boulder underfoot at stance; step opposite step_dir so solver can push it in.
             try:
-                if stance[0] > 4 and lv.objects[stance[0] - 1, stance[1]] not in G.WALL:
-                    agent.direction(agent.calc_direction(stance[0], stance[1], stance[0] - 1, stance[1]))
+                dy, dx = job['step_dir']
+                by, bx = (stance[0] - dy, stance[1] - dx) if jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1 else (stance[0] - 1, stance[1])
+                if 1 <= by < lv.objects.shape[0] and 1 <= bx < lv.objects.shape[1] and lv.objects[by, bx] not in G.WALL:
+                    agent.direction(agent.calc_direction(stance[0], stance[1], by, bx))
             except (AgentPanic, AssertionError):
                 pass
             agent.log(f'SOKO_41_HOLE_RESCUE_V1 hole {hole} still open after read (cursed earth); handing to solver')

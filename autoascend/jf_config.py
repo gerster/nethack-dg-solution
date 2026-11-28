@@ -1113,6 +1113,12 @@ SOKO_SAFETY_AND_WAND_BOUNCE_V1 = True
 # and (3) let _soko_pit_walk_step route around or search(1) past peaceful monsters instead of
 # burning 41 stuck counts in 0 turns on 'Really attack? [yn] (n)'.
 SOKO_FEYE_RANGED_AND_ITEMUSE_V1 = True
+# SOKO_NORTH_HOLE_AND_PRAY_ELB_V1: (1) extend _soko_41_cut_hole_info to rescue any single remaining
+# deadlocked 4:1 cut-hole including the 1-wide north corridor (soko-4a/4b) even when on an ohole
+# tile, (2) reset Elbereth typo lockout (_elbereth_block/_elb_fails) on a successful prayer, and
+# (3) prevent 1-2 tile oscillation from resetting feye_blocker's 300t timer and allow throwing any
+# non-fragile unequipped item when Weak/Fainting pinned >=300t next to a floating eye.
+SOKO_NORTH_HOLE_AND_PRAY_ELB_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

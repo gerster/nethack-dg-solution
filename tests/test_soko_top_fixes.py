@@ -3291,5 +3291,95 @@ class TestSokoFeyeRangedAndItemuseV1(unittest.TestCase):
             self.assertFalse(next(it))
 
 
+class TestSokoNorthHoleAndPrayElbV1(unittest.TestCase):
+    def test_41_north_corridor_single_hole_admits_earth_rescue(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
+        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
+        # soko-4a top corridor row y=3: '>' at (3, 27), corridor (3, 27..50), hole at (3, 49)
+        lv.objects[3, 27:51] = SS.S_room
+        lv.objects[3, 27] = next(iter(G.STAIR_DOWN))
+        hole_glyph = next(iter(gl_traps := {SS.S_hole}))
+        lv.objects[3, 49] = hole_glyph
+        lv.soko_holes = {(3, 49)}
+
+        ag, gl, _ = _make_agent(lv, y=3, x=48, hp=90, hpmax=90, time=21103)
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = False
+        ag.character.prop.polymorph = False
+        ag._luck_penalty_until = -1
+        ag._soko_terrain_refresh = lambda _lv, push_boundary=True: None
+        ag.bfs = lambda: np.full((21, 79), 1, dtype=int)
+        pick = types.SimpleNamespace(
+            category=nh.TOOL_CLASS, status=Item.UNCURSED,
+            object=types.SimpleNamespace(name='pick-axe'),
+            objs=[types.SimpleNamespace(name='pick-axe')],
+            is_unambiguous=lambda: True, is_wand=lambda: False,
+        )
+        ag.inventory = types.SimpleNamespace(items=[pick], is_known_empty=lambda _w: False)
+        gl._soko_official_match = lambda _lv: (None, None, None, {(3, 42), (3, 49)})
+        gl._soko_bt_min_boulders = lambda: None
+        gl._bt_pick = lambda: pick
+
+        with mock.patch.object(jf_config, 'SOKO_NORTH_HOLE_AND_PRAY_ELB_V1', False):
+            self.assertIsNone(gl._soko_41_cut_hole_info(lv))
+        with mock.patch.object(jf_config, 'SOKO_NORTH_HOLE_AND_PRAY_ELB_V1', True):
+            info = gl._soko_41_cut_hole_info(lv)
+            self.assertIsNotNone(info)
+            self.assertEqual(info['hole'], (3, 49))
+            self.assertEqual(info['stance'], (3, 48))
+            self.assertEqual(info['step_dir'], (0, 1))
+            self.assertEqual(info['phase'], 'fetch_44')
+
+    def test_feye_blocker_oscillation_keeps_timer_and_throws_scroll_when_weak(self):
+        import nle.nethack as nh
+        from autoascend.glyph import Hunger
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 3), holes_filled=False)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        eye = (1, 10, 11, _mon('floating eye', mmove=1), MON.from_name('floating eye'))
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=72, hpmax=72, time=10500, monsters=[eye])
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.glyphs[10, 11] = MON.from_name('floating eye')
+        ag.blstats.hunger_state = Hunger.WEAK
+        ag.character.prop.blind = False
+        ag.character.prop.polymorph = False
+        # Previous spot was (10, 9) 350 turns ago (1 tile away -> oscillation!)
+        ag._feye_block_since = ((Level.DUNGEONS_OF_DOOM, 3, 10, 9), 10150)
+        scroll = types.SimpleNamespace(
+            category=nh.SCROLL_CLASS, text='a scroll labeled DAIYEN FOOELS',
+            equipped=False, is_unambiguous=lambda: False, is_wand=lambda: False,
+            is_possible_container=lambda: False, is_container=lambda: False,
+            shop_status=Item.NOT_SHOP, status=Item.UNCURSED,
+            objs=[types.SimpleNamespace(name='identify')],
+            unit_weight=lambda with_content=False: 5,
+        )
+        ag.inventory = types.SimpleNamespace(
+            items=[scroll], get_best_ranged_set=lambda **kw: (None, None),
+            is_known_empty=lambda _w: False,
+        )
+        ag._feye_junk = lambda: None
+
+        with mock.patch.object(jf_config, 'FEYE_BLOCKER', True), \
+             mock.patch.object(jf_config, 'FEYE_BLOCKER_SOKO_ONLY', False), \
+             mock.patch.object(jf_config, 'FEYE_VETO_FIX_V1', True), \
+             mock.patch('autoascend.item_values.value', return_value=10):
+            with mock.patch.object(jf_config, 'SOKO_NORTH_HOLE_AND_PRAY_ELB_V1', False):
+                self.assertFalse(next(ag.feye_blocker().strategy()))
+            # ON + Weak/Fainting for >=200t within 2 tiles -> retains weak timer across oscillation & throws scroll!
+            ag._feye_block_since = ((Level.DUNGEONS_OF_DOOM, 3, 10, 9), 10150)
+            ag._feye_weak_since = ((Level.DUNGEONS_OF_DOOM, 3, 10, 9), 10250)
+            with mock.patch.object(jf_config, 'SOKO_NORTH_HOLE_AND_PRAY_ELB_V1', True):
+                self.assertTrue(next(ag.feye_blocker().strategy()))
+                # When NOT Weak/Fainting: does NOT trigger on 1-tile oscillation (100% fed invariance!)
+                ag.blstats.hunger_state = Hunger.NOT_HUNGRY
+                ag._feye_block_since = ((Level.DUNGEONS_OF_DOOM, 3, 10, 9), 10150)
+                self.assertFalse(next(ag.feye_blocker().strategy()))
+
+
 if __name__ == '__main__':
     unittest.main()
