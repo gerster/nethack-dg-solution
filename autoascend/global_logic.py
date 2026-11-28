@@ -708,6 +708,38 @@ class GlobalLogic:
                 except (AgentPanic, AssertionError):
                     agent.search()
                 return
+        if (jf_config.SOKO_41_COMBAT_FIX_V1
+                and bl.time >= getattr(self, '_soko_stair_escape_until', -1)
+                and not agent.character.prop.polymorph and not agent.character.prop.blind
+                and bl.carrying_capacity < 4
+                and not agent.is_safe_to_pray(500)
+                and (agent.losing_fight() or bl.hitpoints * 20 < bl.max_hitpoints * 9)):
+            from .glyph.monflag import M2_STALK
+            y0, x0 = int(bl.y), int(bl.x)
+            vis_h = [m for m in agent.get_visible_monsters()
+                     if not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+            adj = [m for m in vis_h if utils.adjacent((int(m[1]), int(m[2])), (y0, x0))]
+            stalker_adj = any(getattr(m[3], 'mflags2', 0) & M2_STALK for m in adj)
+            fast_adj = any(getattr(m[3], 'mmove', 12) > 12 for m in adj)
+            if vis_h and not stalker_adj and not fast_adj:
+                dis = agent.bfs()
+                downs = [(int(y), int(x)) for y, x in zip(*utils.isin(lv0.objects, G.STAIR_DOWN).nonzero())
+                         if 0 <= dis[y, x] <= 12]
+                if downs:
+                    q = min(downs, key=lambda c: dis[c])
+                    yield True
+                    agent.log(f'SOKO_41_COMBAT stair escape to {q} (dist={int(dis[q])}) '
+                              f'hp={bl.hitpoints}/{bl.max_hitpoints} no_pray=True')
+                    try:
+                        if (y0, x0) != q:
+                            agent.go_to(*q)
+                        if (int(agent.blstats.y), int(agent.blstats.x)) == q:
+                            self._soko_stair_escape_until = int(agent.blstats.time) + 50
+                            agent.move('>')
+                            self._soko_heal_below = agent.blstats.time
+                    except (AgentPanic, AssertionError):
+                        agent.search()
+                    return
         if not jf_config.SOKO_TOP_RETREAT:
             yield False
         no_pray = agent.last_prayer_turn is not None and bl.time - agent.last_prayer_turn < 1000

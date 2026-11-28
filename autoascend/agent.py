@@ -5295,6 +5295,43 @@ class Agent:
                 except AgentPanic:
                     pass
                 return
+        if (jf_config.SOKO_41_COMBAT_FIX_V1 and self.current_level().key() == (Level.SOKOBAN, 1)
+                and re.search(r'(The wand hits you|bolt of [a-z]+ hits you|ray hits you)', m_)
+                and not self._mobile_hostile_adjacent()
+                and bl.time - getattr(self, '_unseen_dodge_t', -9) >= 2):
+            lvl_ = self.current_level()
+            vis_h = [m for m in self.get_visible_monsters()
+                     if not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+            aligned = [(int(m[1]), int(m[2])) for m in vis_h
+                       if max(abs(int(m[1]) - int(bl.y)), abs(int(m[2]) - int(bl.x))) >= 2
+                       and (int(m[1]) == int(bl.y) or int(m[2]) == int(bl.x)
+                            or abs(int(m[1]) - int(bl.y)) == abs(int(m[2]) - int(bl.x)))]
+            if aligned:
+                boulders_ = utils.isin(self.glyphs, G.BOULDER)
+                traps_ = utils.isin(lvl_.objects, G.TRAPS)
+                opts = []
+                for ny, nx in self.neighbors(bl.y, bl.x, shuffle=False):
+                    if (not lvl_.walkable[ny, nx] or self.monster_tracker.monster_mask[ny, nx]
+                            or boulders_[ny, nx] or traps_[ny, nx]):
+                        continue
+                    if ny != bl.y and nx != bl.x and (
+                            lvl_.objects[ny, nx] in G.DOORS or lvl_.objects[bl.y, bl.x] in G.DOORS):
+                        continue
+                    on_line = any(ny == my or nx == mx or abs(ny - my) == abs(nx - mx) for my, mx in aligned)
+                    if not on_line:
+                        adj_h = any(max(abs(ny - int(m[1])), abs(nx - int(m[2]))) <= 1 for m in vis_h)
+                        opts.append((int(adj_h), ny, nx))
+                if opts:
+                    opts.sort()
+                    _, ny, nx = opts[0]
+                    yield True
+                    self._unseen_dodge_t = bl.time
+                    self.log(f'SOKO_41_COMBAT zapper sidestep: stepping off ray line to {(ny, nx)}')
+                    try:
+                        self.move(ny, nx)
+                    except AgentPanic:
+                        pass
+                    return
         losing = jf_config.UNSEEN_LOSING and self.losing_fight()   # first: it records the unseen hit
         if not losing or self.blstats.time - getattr(self, '_unseen_hit_t', -99) > 1 or \
                 self.character.prop.polymorph:
@@ -5308,6 +5345,11 @@ class Agent:
             unseen_impaired = bool(self.character.prop.blind or self.character.prop.hallu) or bool(
                 pmask & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN)
             )
+        if (jf_config.SOKO_41_COMBAT_FIX_V1
+                and self.current_level().key() == (Level.SOKOBAN, 1)
+                and self.character.prop.blind and self._elbereth_wand() is None):
+            # On 4:1, blind dust Elbereth fails >90% and never verifies via ':', causing lethal engrave loops.
+            unseen_impaired = True
         if engr != 'elbereth' and not unseen_impaired and not self.elbereth_blocked() and self.can_engrave():
             yield True
             self.log(f'UNSEEN threat at {bl.hitpoints}/{bl.max_hitpoints}: engraving Elbereth')
@@ -6424,7 +6466,15 @@ class Agent:
                     not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
             low = bl_.hitpoints * 3 < bl_.max_hitpoints and adj_
             very_low = bl_.hitpoints * 7 < bl_.max_hitpoints and not self.is_safe_to_pray(500)
-            if low or very_low:
+            zapper_low = False
+            if jf_config.SOKO_41_COMBAT_FIX_V1 and bl_.hitpoints * 2 < bl_.max_hitpoints:
+                zp_ = recent_zapper(self)
+                if zp_ is not None and int(bl_.time) - zp_[2] <= 5 and zp_[1] != 'sleep':
+                    zapper_low = any(
+                        m[3].mname == zp_[0] and not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                        for m in self.get_visible_monsters()
+                    )
+            if low or very_low or zapper_low:
                 order = {'full healing': 0, 'extra healing': 1, 'healing': 2}
                 pots = sorted((i for i in flatten_items(self.inventory.items) if i.category == nh.POTION_CLASS and
                                i.is_unambiguous() and i.object.name in order),
@@ -6458,7 +6508,14 @@ class Agent:
                 if not any(dive._ignores_elbereth(m[3]) for m in close) and not self.character.prop.blind and \
                         (engraving == 'elbereth' or self.can_engrave()) and not self.elbereth_blocked():
                     adjacent = []
-            if adjacent:
+            ranged_lr = bool(
+                jf_config.SOKO_41_COMBAT_FIX_V1
+                and not adjacent
+                and self.current_level().key() == (Level.SOKOBAN, 1)
+                and self._hurt_recently(2)
+                and (self.global_logic.dive.shot_recently() or recent_zapper(self) is not None)
+            )
+            if adjacent or ranged_lr:
                 level = self.current_level()
                 here = level.objects[y, x]
                 # the stairs once: after that the same crowd followed us (an s9 rescue dive ping-ponged
@@ -6507,7 +6564,7 @@ class Agent:
                 # it out on Elbereth in 8 of 10 harness games -- dive-mid-desperate, off arm)
                 # (hurt while standing on Elbereth counts too: wands and breath ignore it -- base2-jf14 s12 read
                 # five unknown scrolls at 4 HP while a bugbear zapped magic missiles, 364 turns after a prayer)
-                elbereth_futile = any(dive._ignores_elbereth(m[3]) for m in adjacent) or \
+                elbereth_futile = ranged_lr or any(dive._ignores_elbereth(m[3]) for m in adjacent) or \
                     self.character.prop.blind or not self.can_engrave() or self.elbereth_blocked() or \
                     ((self.inventory.engraving_below_me or '').lower() == 'elbereth' and self._hurt_recently(2))
                 # LR_TELEPORT (bug fix 2026-09-29): a known scroll of teleportation (read.c: a random spot on the level,
@@ -6532,7 +6589,9 @@ class Agent:
                             self.teleport_escape(wand)
                         return
                 if jf_config.DESPERATE_PRAYER_GAP and not self.prayer_failed and level.dungeon_number != 1 and \
-                        dive.diving and self.blstats.depth >= 5 and elbereth_futile and \
+                        ((dive.diving and self.blstats.depth >= 5)
+                         or (jf_config.SOKO_41_COMBAT_FIX_V1 and level.key() == (Level.SOKOBAN, 1))) and \
+                        elbereth_futile and \
                         self.is_safe_to_pray(jf_config.DESPERATE_PRAYER_GAP):
                     yield True
                     gap = None if self.last_prayer_turn is None else self.blstats.time - self.last_prayer_turn
@@ -6542,10 +6601,11 @@ class Agent:
                 # top-level items only: a wand inside a bag has no inventory letter, and zapping one left the
                 # 'What do you want to zap?' prompt looping at 9 HP until a goblin finished the XL6
                 items = list(self.inventory.items)
-                _, my, mx, _, _ = adjacent[0]
                 # in Minetown (or with the Watch in view) a ray or an area scroll can hit the Watch (a
                 # scroll of earth dropped a boulder on a watch captain): only the potions, which touch us
-                watch = combat.fight_heur.missiles_risk_the_watch(self)
+                watch = (not adjacent) or combat.fight_heur.missiles_risk_the_watch(self)
+                if adjacent:
+                    _, my, mx, _, _ = adjacent[0]
                 # (2026-10-10) an intact Elbereth that every adjacent monster respects is holding: no random zaps or
                 # scrolls from it (hunt14 s10987: a stinking cloud read at 2 HP drove us off a working Elbereth)
                 if jf_config.LR_TRUST_ELBERETH and (self.inventory.engraving_below_me or '').lower() == 'elbereth' and \

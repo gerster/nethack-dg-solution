@@ -253,6 +253,7 @@ class TestCubeMeleeGuardAndStairEscape(unittest.TestCase):
         cube = (1, 5, 28, _mon('gelatinous cube', mmove=6), 401)
         ag, gl, _ = _make_agent(lv, y=4, x=27, hp=50, hpmax=101, time=21280,
                                 monsters=[stalker, cube], losing=True)
+        ag.is_safe_to_pray = lambda limit=500: False
         with mock.patch.object(jf_config, 'SOKO_TOP_STAIR_ESCAPE', True):
             it = gl.soko_top_retreat().strategy()
             self.assertFalse(next(it))
@@ -932,6 +933,7 @@ class TestL1CombatWandFixV1(unittest.TestCase):
 
         # OFF: unseen_threat attempts blind dust Elbereth
         with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
+             mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', False), \
              mock.patch.object(jf_config, 'UNSEEN_LOSING', True):
             it = ag.unseen_threat().strategy()
             self.assertTrue(next(it))
@@ -2584,6 +2586,155 @@ class TestSokoDropCleanupV1(unittest.TestCase):
             gl.soko_boulders = lambda: b
             gl._soko_pinned_rescue_v3(tk, 39, 5, 40, 5, 'soko2', 21000, 20650, 40, {tk: 0}, None)
             self.assertEqual(cc.call_count, 1)
+
+
+class TestSoko41CombatFixV1(unittest.TestCase):
+    def test_blind_unseen_threat_vetoes_dust_engrave_not_hallu(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=30, hpmax=90, time=20000)
+        ag.character.prop.blind = True
+        ag._unseen_hit_t = 20000
+        ag.losing_fight = lambda: True
+        ag.elbereth_blocked = lambda: False
+        ag.can_engrave = lambda: True
+        ag._elbereth_wand = lambda: None
+        ag._instant_escape_ok = lambda: False
+        ag.inventory = types.SimpleNamespace(engraving_below_me='', items=[])
+        engraved = []
+        ag.engrave = lambda txt: engraved.append(txt)
+
+        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
+             mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True):
+            ag.unseen_threat().run()
+            self.assertEqual(engraved, [])
+            # Hallucination (not blind) still allowed to engrave Elbereth!
+            ag.character.prop.blind = False
+            ag.character.prop.hallu = True
+            ag.unseen_threat().run()
+            self.assertEqual(engraved, ['Elbereth'])
+
+    def test_soko_41_desperate_prayer_and_ranged_last_resort(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        # Non-adjacent archer/zapper shooting us at critical HP on 4:1
+        centaur = (1, 10, 14, _mon('plains centaur', mmove=18), MON.from_name('plains centaur'))
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=8, hpmax=90, time=20405, monsters=[centaur])
+        ag.blstats.depth = 3
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.hunger_state = 1
+        ag.blstats.prop_mask = 0
+        ag.last_observation = {'blstats': np.zeros(27, dtype=int), 'misc': [0, 0, 0]}
+        ag.last_prayer_turn = 20000  # gap 405: < 500 normal, >= 250 desperate!
+        ag.prayer_failed = False
+        ag.prayer_hold_until = -1
+        ag.is_safe_to_pray = lambda limit=500: (20405 - 20000) >= limit
+        ag._critically_low_hp = lambda: True
+        ag._hurt_recently = lambda n=2: True
+        ag._dig_down_possible = lambda: False
+        ag._teleport_possible = lambda: False
+        ag._instant_escape_ok = lambda: False
+        ag.can_engrave = lambda: True
+        ag.elbereth_blocked = lambda: False
+        ag.fainting_prayer_due = lambda: False
+        ag.threat_prayer_due = lambda: False
+        ag._weld_prayer_due = lambda: False
+        ag._eat_before_praying = lambda: False
+        ag._last_resort_stairs_turn = -999
+        ag.character.prop.food_poisoned = False
+        ag.character.prop.stoning = False
+        ag.character.prop.sliming = False
+        ag.character.prop.lycanthropy = False
+        ag.character.prop.ill = False
+        ag.character.poly_hp_is_buffer = lambda: False
+        ag._critical_healing_potion = lambda: None
+        inv_i = mock.MagicMock()
+        inv_i._inventory_valid = False
+        inv_i.__iter__ = lambda self_: iter([])
+        ag.inventory = types.SimpleNamespace(items=inv_i, engraving_below_me='')
+        dive.diving = False
+        dive.shot_recently = lambda: True
+        dive._ignores_elbereth = lambda _m: False
+        dive._near_hostiles = lambda radius=3: []
+        dive.castle = types.SimpleNamespace(castle_key=None)
+        dive.in_valley = lambda: False
+        prayed = []
+        ag.pray = lambda: prayed.append(True)
+
+        with mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True), \
+             mock.patch.object(jf_config, 'DESPERATE_PRAYER_GAP', 250), \
+             mock.patch.object(jf_config, 'LAST_RESORT', True), \
+             mock.patch.object(jf_config, 'HEAL_POTIONS', False), \
+             mock.patch.object(jf_config, 'EARLY_ESCAPE', False):
+            ag.emergency_strategy().run()
+            self.assertEqual(prayed, [True])
+
+    def test_soko_41_zapper_heal_potion_and_chase_safe_stair_escape(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[10, 15] = next(iter(G.STAIR_DOWN))
+        lv.shop = np.zeros((21, 79), dtype=bool)
+        orc = (1, 10, 14, _mon('hill orc', mmove=9), MON.from_name('hill orc'))
+        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=35, hpmax=90, time=20010, monsters=[orc])
+        ag.blstats.carrying_capacity = 0
+        ag.blstats.hunger_state = 1
+        ag.blstats.prop_mask = 0
+        ag.last_observation = {'blstats': np.zeros(27, dtype=int), 'misc': [0, 0, 0]}
+        ag._zapper = ('hill orc', 'fire', 20009)
+        ag._zapper_level = (Level.SOKOBAN, 1)
+        ag.prayer_failed = False
+        ag.prayer_hold_until = -1
+        ag.is_safe_to_pray = lambda limit=500: False
+        ag._critically_low_hp = lambda: False
+        ag.fainting_prayer_due = lambda: False
+        ag.threat_prayer_due = lambda: False
+        ag._weld_prayer_due = lambda: False
+        ag._eat_before_praying = lambda: False
+        ag.character.prop.food_poisoned = False
+        ag.character.prop.stoning = False
+        ag.character.prop.sliming = False
+        ag.character.prop.lycanthropy = False
+        ag.character.prop.ill = False
+        ag.character.poly_hp_is_buffer = lambda: False
+        ag._critical_healing_potion = lambda: None
+        ag.last_prayer_turn = 19800
+        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
+        pot = types.SimpleNamespace(
+            category=nh.POTION_CLASS, text='a potion of extra healing',
+            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='extra healing'),
+            is_container=lambda: False,
+        )
+        quaffed = []
+        inv_i2 = mock.MagicMock()
+        inv_i2._inventory_valid = False
+        inv_i2.__iter__ = lambda self_: iter([pot])
+        ag.inventory = types.SimpleNamespace(
+            items=inv_i2, engraving_below_me='',
+            move_to_inventory=lambda p: p,
+            quaff=lambda p: quaffed.append(p.text),
+        )
+        with mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True), \
+             mock.patch.object(jf_config, 'HEAL_POTIONS', True), \
+             mock.patch.object(jf_config, 'EARLY_ESCAPE', False), \
+             mock.patch.object(jf_config, 'LAST_RESORT', False):
+            ag.emergency_strategy().run()
+            self.assertEqual(quaffed, ['a potion of extra healing'])
+
+        # Chase-safe 4:1->4:2 stair retreat when prayer unavailable & HP < 45%
+        gl.milestone = Milestone.SOLVE_SOKOBAN
+        dis = np.full((21, 79), -1, dtype=int)
+        dis[10, 15] = 5
+        ag.bfs = lambda: dis
+        ag.losing_fight = lambda: True
+        went = []
+        ag.go_to = lambda y, x: went.append((y, x))
+        with mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True):
+            gl.soko_top_retreat().run()
+            self.assertEqual(went, [(10, 15)])
+
 
 
 
