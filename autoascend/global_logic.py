@@ -5462,7 +5462,7 @@ class GlobalLogic:
             self._soko_last_push_t = agent.blstats.time
             return False
         agent.log(f'SOKO BOTHACK {tag}: no more moves for {n} boulders')
-        if (jf_config.SOKO_TABLE_EXHAUST_RECOVER
+        if ((jf_config.SOKO_TABLE_EXHAUST_RECOVER or jf_config.SOKO_EXHAUST_ZAPPER_AND_ELB3_V1)
                 and os.environ.get('JF_SOKO_ENDGAME') == '1'
                 and n <= jf_config.SOKO_OFFTABLE_MAX_BOULDERS):
             # BotHack sokoban.clj:335 only logs table exhaustion; our drop is
@@ -7641,6 +7641,26 @@ class GlobalLogic:
         if not boulders[ny, nx]:
             if jf_config.SOKO_TOP_RESCUE_V1 and agent.monster_tracker.monster_mask[ny, nx]:
                 agent.search()
+                return False
+            if (jf_config.SOKO_EXHAUST_ZAPPER_AND_ELB3_V1
+                    and (lv.objects[ny, nx] in G.DOOR_CLOSED or agent.glyphs[ny, nx] in G.DOOR_CLOSED)):
+                from .door_reach import zoo_entry_ready
+                if not zoo_entry_ready(agent, (ny, nx)):
+                    self._zoo_wait = getattr(self, '_zoo_wait', 0) + 1
+                    agent.search()
+                    return False
+                try:
+                    agent.open_door(ny, nx)
+                except (AgentPanic, AssertionError):
+                    pass
+                if lv.objects[ny, nx] in G.DOOR_CLOSED or agent.glyphs[ny, nx] in G.DOOR_CLOSED:
+                    d = agent.calc_direction(bl.y, bl.x, ny, nx)
+                    try:
+                        with agent.atom_operation():
+                            agent.step(A.Command.KICK)
+                            agent.direction(d)
+                    except (AgentPanic, AssertionError):
+                        agent.search()
                 return False
             if jf_config.SOKO_TOP_RESCUE_V1 and lv.objects[ny, nx] in G.DOOR_CLOSED:
                 try:

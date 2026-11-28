@@ -3437,6 +3437,20 @@ class Agent:
                         if 2 <= len(fails) < cap:
                             self.log(f'ELBERETH unimpaired dust typo {len(fails)}/{cap} '
                                      f'({self.inventory.engraving_below_me!r}): allowing retry')
+                elif (jf_config.SOKO_EXHAUST_ZAPPER_AND_ELB3_V1 and adj and ret
+                      and bl.hitpoints * 5 < bl.max_hitpoints * 2 and self.losing_fight()):
+                    impaired = (self.character.prop.blind or self.character.prop.hallu
+                                or bool(getattr(bl, 'prop_mask', 0) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN)))
+                    dive = self.global_logic.dive
+                    all_respect = not any(dive._melee_ignores_elbereth(m[3]) for m in adj_mons)
+                    engravable = (self._forbidden_engrave_position != (bl.y, bl.x)
+                                  and getattr(self, '_last_engrave_material_refusal', None)
+                                  != (self.current_level().key(), int(bl.y), int(bl.x)))
+                    if not impaired and all_respect and engravable:
+                        cap = 3
+                        if len(fails) == 2:
+                            self.log(f'ELBERETH critical losing dust typo 2/3 '
+                                     f'({self.inventory.engraving_below_me!r}, hp {bl.hitpoints}/{bl.max_hitpoints}): allowing 3rd try')
                 if adj and len(fails) >= cap:
                     self._elbereth_block = (key, bl.time + 20)
                     self.log(f'ELBERETH failed {len(fails)}x here under attack: no more engraving here for 20 turns')
@@ -5360,6 +5374,9 @@ class Agent:
             self.current_level().key() == (Level.SOKOBAN, 1)
             or (jf_config.SOKO_ZAPPER_AND_PINNED_V4
                 and self.current_level().dungeon_number == Level.SOKOBAN
+                and not self.has_reflection())
+            or (jf_config.SOKO_EXHAUST_ZAPPER_AND_ELB3_V1
+                and self.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM
                 and not self.has_reflection())
         )
         if (jf_config.SOKO_41_COMBAT_FIX_V1 and in_soko_zapper

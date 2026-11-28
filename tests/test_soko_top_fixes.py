@@ -3473,5 +3473,95 @@ class TestSokoZapperAndPinnedV4(unittest.TestCase):
             self.assertEqual(gl._pw_breaks, 1)
 
 
+class TestSokoExhaustZapperAndElb3V1(unittest.TestCase):
+    def test_zapper_sidestep_runs_on_dungeons_of_doom_without_reflection(self):
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 3), holes_filled=False)
+        lv.walkable = np.ones((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        orc = (4, 10, 14, _mon('hill orc', mmove=9), MON.from_name('hill orc'))
+        ag, _, _ = _make_agent(lv, y=10, x=10, hp=60, hpmax=75, time=6625, monsters=[orc])
+        ag.glyphs = lv.objects.copy()
+        ag.message = 'The wand hits you!'
+        ag.has_reflection = lambda: False
+        ag._mobile_hostile_adjacent = lambda: False
+        ag._unseen_dodge_t = 0
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.monster_tracker.monster_mask[10, 14] = True
+        ag.neighbors = lambda y, x, shuffle=False: [(y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)]
+        ag.losing_fight = lambda: False
+        moved = []
+        ag.move = lambda y, x: moved.append((y, x))
+
+        with mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True):
+            with mock.patch.object(jf_config, 'SOKO_EXHAUST_ZAPPER_AND_ELB3_V1', False):
+                self.assertFalse(next(ag.unseen_threat().strategy()))
+            with mock.patch.object(jf_config, 'SOKO_EXHAUST_ZAPPER_AND_ELB3_V1', True):
+                ag.unseen_threat().run()
+                self.assertEqual(moved, [(9, 10)])
+
+    def test_elb3_allows_third_retry_only_when_losing_below_40_pct_hp(self):
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 4), holes_filled=False)
+        ant = (1, 10, 11, _mon('soldier ant', mmove=18), MON.from_name('soldier ant'))
+
+        def tries_until_block(*, hp, losing, flag):
+            ag, _, dive = _make_agent(lv, y=10, x=10, hp=hp, hpmax=82, time=14320, monsters=[ant], losing=losing)
+            ag.character.prop.blind = False
+            ag.character.prop.hallu = False
+            ag.blstats.prop_mask = 0
+            ag._forbidden_engrave_position = None
+            ag._last_engrave_material_refusal = None
+            ag.inventory = types.SimpleNamespace(engraving_below_me='Elberet^')
+            dive._melee_ignores_elbereth = lambda _m: False
+            ag._engrave_impl = lambda _t: True
+            with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True), \
+                 mock.patch.object(jf_config, 'ELBERETH_RETRY_LOSING', False), \
+                 mock.patch.object(jf_config, 'ELBERETH_RETRY_UNIMPAIRED_V1', False), \
+                 mock.patch.object(jf_config, 'SOKO_EXHAUST_ZAPPER_AND_ELB3_V1', flag):
+                for i in range(1, 5):
+                    ag.blstats.time = 14320 + i
+                    ag._engrave_with_retries('Elbereth')
+                    if ag.elbereth_blocked():
+                        return i
+            return None
+
+        # Losing at 23/82 (<40% HP): OFF blocks at 2, ON allows 3rd try (blocks at 3)
+        self.assertEqual(tries_until_block(hp=23, losing=True, flag=False), 2)
+        self.assertEqual(tries_until_block(hp=23, losing=True, flag=True), 3)
+        # Healthy 55/82 (>=40% HP) or not losing: stays at 2 (zero healthy-fight perturbation!)
+        self.assertEqual(tries_until_block(hp=55, losing=True, flag=True), 2)
+        self.assertEqual(tries_until_block(hp=23, losing=False, flag=True), 2)
+
+    def test_breakthrough_kicks_locked_door_instead_of_move_panic_loop(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.walkable = np.zeros((21, 79), dtype=bool)
+        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
+        # soko-4a zoo doorway (16, 49) locked closed door; hero at (16, 50), prize closet at (16, 42)
+        lv.walkable[16, 42:51] = True
+        lv.objects[16, 42:51] = SS.S_room
+        closed_door = next(iter(G.DOOR_CLOSED))
+        lv.objects[16, 49] = closed_door
+        ag, gl, _ = _make_agent(lv, y=16, x=50, hp=120, hpmax=120, time=34215)
+        ag.glyphs = lv.objects.copy()
+        ag.is_safe_to_pray = lambda limit=1000: True
+        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
+        ag.atom_operation = lambda: mock.MagicMock(__enter__=lambda s: None, __exit__=lambda s, *a: None)
+        ag.open_door = lambda y, x: None  # locked door stays closed
+        kicked = []
+        ag.step = lambda cmd: kicked.append(cmd)
+        ag.calc_direction = lambda y0, x0, y1, x1: 'w'
+        ag.direction = lambda d: (kicked.append(d), lv.objects.__setitem__((16, 49), SS.S_room))
+        gl._bh_tags = {(Level.SOKOBAN, 1): 'soko-4a'}
+        gl._bt_start = 34200
+        gl._bt_breaks = 0
+        gl._bt_visited = set()
+
+        with mock.patch.object(jf_config, 'SOKO_EXHAUST_ZAPPER_AND_ELB3_V1', True), \
+             mock.patch.object(jf_config, 'SOKO_TOP_RESCUE_V1', True):
+            r = gl._soko_breakthrough_step()
+            self.assertIs(r, False)
+            self.assertEqual(len(kicked), 2)
+            self.assertEqual(kicked[1], 'w')
+
+
 if __name__ == '__main__':
     unittest.main()

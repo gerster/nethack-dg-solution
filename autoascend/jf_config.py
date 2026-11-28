@@ -1126,6 +1126,13 @@ SOKO_NORTH_HOLE_AND_PRAY_ELB_V1 = True
 # spare exists and boulders_n - 1 >= holes_n, and (4) refresh pick reference after shield takeoff
 # in _soko_pit_walk_break_step (fixes stale-item AssertionError with dwarvish mattock).
 SOKO_ZAPPER_AND_PINNED_V4 = True
+# SOKO_EXHAUST_ZAPPER_AND_ELB3_V1: (1) enable native _soko_endgame_push recovery before dropping
+# an exhausted BotHack table with n <= SOKO_OFFTABLE_MAX_BOULDERS, (2) extend visible-zapper
+# ray-line sidestep to DUNGEONS_OF_DOOM when lacking reflection, (3) allow a 3rd dust-Elbereth
+# retry (cap=3) strictly when unimpaired, all adjacent hostiles respect Elbereth, losing_fight(),
+# and HP < 40%, and (4) open/kick locked doors cleanly in _soko_breakthrough_step instead of
+# infinite-looping agent.move() on 'This door is locked.'.
+SOKO_EXHAUST_ZAPPER_AND_ELB3_V1 = True
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
