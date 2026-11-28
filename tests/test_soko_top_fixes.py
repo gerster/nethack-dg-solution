@@ -2133,5 +2133,82 @@ class TestSokoPinnedRescueV3(unittest.TestCase):
         self.assertTrue(prep._match_supply_item(orange, '__gem__'))
 
 
+class TestSoko41HoleRescueV1(unittest.TestCase):
+    def _setup_solved_4a_with_cut_hole(self, hole=(5, 50), extra_zoo_hole=None, inv_items_list=()):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
+        lv.objects[hole] = SS.S_hole
+        if extra_zoo_hole is not None:
+            lv.objects[extra_zoo_hole] = SS.S_hole
+        lv.soko_holes = {hole} | ({extra_zoo_hole} if extra_zoo_hole else set())
+        ag, gl, _ = _make_agent(lv, y=4, x=50, hp=95, hpmax=95, time=19619)
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.hands_welded = lambda: False
+        ag._soko_terrain_refresh = lambda l, push_boundary=False: None
+        gl._bh_tags = {(Level.SOKOBAN, 1): 'soko-4a'}
+        gl._soko_official_match = lambda l: ('soko-4a', None, None, frozenset({(4, 48), (4, 47)}))
+        gl._soko_bt_min_boulders = lambda: None
+        inv_items = mock.MagicMock()
+        inv_items.off_hand = None
+        inv_items.__iter__ = lambda self_: iter(inv_items_list)
+        ag.inventory = types.SimpleNamespace(
+            items=inv_items,
+            is_known_empty=lambda _w: False,
+        )
+        return ag, gl, lv
+
+    def test_admits_pick_dig_wand_and_zoo_hole_but_refuses_softlock_without_exit(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+
+        # 1) Uncursed earth scroll WITHOUT any exit tool/zoo hole -> MUST refuse (prevents zoo softlock!)
+        earth = types.SimpleNamespace(
+            category=nh.SCROLL_CLASS, text='an uncursed scroll of earth', count=1,
+            status=Item.UNCURSED, shop_status=Item.NOT_SHOP,
+            objs=[types.SimpleNamespace(name='earth')],
+            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='earth'),
+            is_wand=lambda: False,
+        )
+        _, gl0, lv0 = self._setup_solved_4a_with_cut_hole(hole=(15, 50), inv_items_list=[earth])
+        self.assertIsNone(gl0._soko_41_cut_hole_info(lv0))
+
+        # 2) Pick-axe -> admits fetch_44 with exit_mode='pick' and stance (4, 50) for hole (5, 50)
+        pick = types.SimpleNamespace(
+            category=nh.TOOL_CLASS, text='a pick-axe', count=1,
+            status=Item.UNCURSED, shop_status=Item.NOT_SHOP,
+            objs=[types.SimpleNamespace(name='pick-axe')],
+            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='pick-axe'),
+            is_wand=lambda: False,
+        )
+        _, gl1, lv1 = self._setup_solved_4a_with_cut_hole(hole=(5, 50), inv_items_list=[pick])
+        info1 = gl1._soko_41_cut_hole_info(lv1)
+        self.assertIsNotNone(info1)
+        self.assertEqual(info1['exit_mode'], 'pick')
+        self.assertEqual(info1['phase'], 'fetch_44')
+        self.assertEqual(info1['stance'], (4, 50))
+        self.assertEqual(info1['step_dir'], (1, 0))
+
+        # 3) Doorway hole (15, 49) with wand of digging -> stance (15, 50), step west (0, -1), exit_mode='dig_wand'
+        dig_w = types.SimpleNamespace(
+            category=nh.WAND_CLASS, text='a wand of digging', count=1,
+            status=Item.UNCURSED, shop_status=Item.NOT_SHOP, comment='',
+            objs=[types.SimpleNamespace(name='digging')],
+            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='digging'),
+            is_wand=lambda: True,
+        )
+        _, gl2, lv2 = self._setup_solved_4a_with_cut_hole(hole=(15, 49), inv_items_list=[dig_w])
+        info2 = gl2._soko_41_cut_hole_info(lv2)
+        self.assertIsNotNone(info2)
+        self.assertEqual(info2['exit_mode'], 'dig_wand')
+        self.assertEqual(info2['stance'], (15, 50))
+        self.assertEqual(info2['step_dir'], (0, -1))
+
+        # 4) Second zoo hole (17, 48) -> exit_mode='zoo_hole' even with no tools
+        _, gl3, lv3 = self._setup_solved_4a_with_cut_hole(hole=(14, 50), extra_zoo_hole=(17, 48), inv_items_list=[])
+        info3 = gl3._soko_41_cut_hole_info(lv3)
+        self.assertIsNotNone(info3)
+        self.assertEqual(info3['exit_mode'], 'zoo_hole')
+
+
 if __name__ == '__main__':
     unittest.main()
