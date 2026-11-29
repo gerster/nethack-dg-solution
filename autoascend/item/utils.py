@@ -2,8 +2,9 @@ def flatten_items(iterable):
     ret = []
     for item in iterable:
         ret.append(item)
-        if item.is_container():
-            ret.extend(flatten_items(item.content))
+        content = getattr(item, 'content', None)
+        if content is not None:
+            ret.extend(flatten_items(content))
     return ret
 
 

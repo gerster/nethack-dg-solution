@@ -110,8 +110,10 @@ class Item:
 
     @property
     def object(self):
-        assert self.is_unambiguous()
-        return self.objs[0]
+        objs = self.objs
+        if len(objs) != 1:
+            raise AssertionError
+        return objs[0]
 
     ######## WEAPON
 

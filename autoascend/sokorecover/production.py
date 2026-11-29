@@ -58,7 +58,7 @@ class RecoveryEngine(Engine):
                     h_list=[{'position':[i%b.width,i//b.width],'kind':'hole'} for i in indices(rem_state[2])]
                     sub_obs=dict(b.observation,player=[rem_state[0]%b.width,rem_state[0]//b.width],
                                  boulders=b_list,traps=h_list)
-                    sub=solve(sub_obs,Limits(seconds=rem_s,states=200000,expansions=100000,memory_mb=512),
+                    sub=solve(sub_obs,Limits(seconds=rem_s,states=200000,expansions=100000,memory_mb=max(512.0,self.limits.memory_mb)),
                               references=False,skip_missing=False)
                     if sub.get('status')=='solved' and sub.get('commands'):
                         commands=self.commands((b.player,b.boxes,b.goals),prefix)+ref_keys+sub['commands']

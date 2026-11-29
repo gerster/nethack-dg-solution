@@ -51,7 +51,7 @@ def _certify_geometry_local(observation):
         return refuse('unsupported_drop_terrain')
     if any((x,y) in B for y in range(y0-1,y0+2) for x in range(x0-1,x0+2)):
         return refuse('drop_would_stack_boulders')
-    limits=sokorecover.Limits(seconds=1,states=100000,expansions=75000,memory_mb=128)
+    limits=sokorecover.Limits(seconds=1,states=100000,expansions=75000,memory_mb=1024)
     baseline=sokorecover.solve(o,limits)
     if baseline.get('status')!='proven_deadlock':
         answer=refuse('baseline_not_proven_deadlock:'+str(baseline.get('status')))

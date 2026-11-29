@@ -7,11 +7,13 @@ from scipy import signal
 from ..glyph import G, MON, Hunger
 from .. import jf_config, utils
 from ..item import Item
+from ..level import Level
 from ..utils import adjacent
 from .monster_utils import is_monster_faster, is_dangerous_monster, \
     ONLY_RANGED_SLOW_MONSTERS, EXPLODING_MONSTERS, WEAK_MONSTERS, consider_melee_only_ranged_if_hp_full
 from .movement_priority import draw_monster_priority_positive, draw_monster_priority_negative
 from .utils import wielding_ranged_weapon, line_dis_from, inside
+from .wand_safety import safe_striking_path, striking_affects_species, elemental_ray_affects_species
 
 
 def spore_self_blast_unsafe(agent, y, x):
@@ -229,8 +231,8 @@ def ranged_planning_available(agent):
     return permitted if value else bool(nominal)
 
 
-def ranged_priority(agent, dy, dx, monsters):
-    launcher, ammo = permitted_ranged_set(agent)
+def ranged_priority(agent, dy, dx, monsters, _ranged_set=None):
+    launcher, ammo = permitted_ranged_set(agent) if _ranged_set is None else _ranged_set
     if ammo is None:
         return None
     ret = 11
@@ -429,28 +431,31 @@ _WAND_WORTHY_THREATS = frozenset({
 })
 
 
-def get_potential_wand_usages(agent, monsters, dy, dx):
+def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conserve_rays=None, _cand_wands=None):
     ret = []
-    if missiles_risk_the_watch(agent):
+    if (_watch_risk if _watch_risk is not None else missiles_risk_the_watch(agent)):
         return ret
-    player_hp_ratio = agent.blstats.hitpoints / agent.blstats.max_hitpoints
-    conserve_rays = (
-        jf_config.SOKO_WAND_CONSERVE_V1
-        and not getattr(agent, '_soko_prize_logged', False)
-        and player_hp_ratio >= 0.70
-        and not agent.losing_fight()
-    )
+    if _conserve_rays is None:
+        player_hp_ratio = agent.blstats.hitpoints / agent.blstats.max_hitpoints
+        conserve_rays = (
+            jf_config.SOKO_WAND_CONSERVE_V1
+            and not getattr(agent, '_soko_prize_logged', False)
+            and player_hp_ratio >= 0.70
+            and not agent.losing_fight()
+        )
+    else:
+        conserve_rays = _conserve_rays
     # TODO: also get items recursively from bags
-    for item in agent.inventory.items:
+    items_iter = agent.inventory.items if _cand_wands is None else _cand_wands
+    in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
+    for item in items_iter:
         targeted_monsters = set()
         unsafe_spore_blast = False
         has_worthy_target = False
         has_death_worthy_target = False
         # Striking is immediate, not a bouncing ray. Previously absent from
         # ordinary combat and blanket-banned by the Sokoban emergency path.
-        from ..level import Level
-        from .wand_safety import safe_striking_path, striking_affects_species, elemental_ray_affects_species
-        soko_striking = (agent.current_level().dungeon_number == Level.SOKOBAN and
+        soko_striking = (in_soko and
                          item.is_unambiguous() and item.object.name == 'striking' and
                          safe_striking_path(agent, dy, dx))
         if not (item.is_offensive_usable_wand() or soko_striking) or agent.inventory.is_known_empty(item):
@@ -699,18 +704,44 @@ def get_available_actions(agent, monsters):
             else:
                 actions.append((priority, ('melee', dy, dx)))
 
-    # ranged attack actions
-    for dy, dx in product([-1, 0, 1], [-1, 0, 1]):
-        if dy != 0 or dx != 0:
-            ranged_pr = ranged_priority(agent, dy, dx, monsters)
-            if ranged_pr is not None:
-                pri, y, x, monster = ranged_pr
-                pri += elbereth_attack_penalty(agent, monsters, monster)
-                if all(monster[3].mname in ONLY_RANGED_SLOW_MONSTERS for monster in monsters):
-                    pri += 10
-                actions.append((pri, ('ranged', dy, dx)))
+    # ranged attack actions (hoist direction-invariant inventory & watch checks out of 8-dir loop)
+    ranged_set = permitted_ranged_set(agent)
+    has_ranged = ranged_set[1] is not None
+    watch_risk = missiles_risk_the_watch(agent)
+    cand_wands = []
+    conserve_rays = False
+    if not watch_risk:
+        in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
+        for it in agent.inventory.items:
+            if (it.is_offensive_usable_wand() or
+                    (in_soko and it.is_unambiguous() and it.object.name == 'striking')) and \
+                    not agent.inventory.is_known_empty(it):
+                cand_wands.append(it)
+        if cand_wands:
+            player_hp_ratio = agent.blstats.hitpoints / agent.blstats.max_hitpoints
+            conserve_rays = (
+                jf_config.SOKO_WAND_CONSERVE_V1
+                and not getattr(agent, '_soko_prize_logged', False)
+                and player_hp_ratio >= 0.70
+                and not agent.losing_fight()
+            )
+    if has_ranged or cand_wands:
+        for dy, dx in product([-1, 0, 1], [-1, 0, 1]):
+            if dy != 0 or dx != 0:
+                if has_ranged:
+                    ranged_pr = ranged_priority(agent, dy, dx, monsters, _ranged_set=ranged_set)
+                    if ranged_pr is not None:
+                        pri, y, x, monster = ranged_pr
+                        pri += elbereth_attack_penalty(agent, monsters, monster)
+                        if all(monster[3].mname in ONLY_RANGED_SLOW_MONSTERS for monster in monsters):
+                            pri += 10
+                        actions.append((pri, ('ranged', dy, dx)))
 
-            actions.extend(get_potential_wand_usages(agent, monsters, dy, dx))
+                if cand_wands:
+                    actions.extend(get_potential_wand_usages(
+                        agent, monsters, dy, dx,
+                        _watch_risk=False, _conserve_rays=conserve_rays, _cand_wands=cand_wands,
+                    ))
 
     to_pickup = decide_what_to_pickup(agent)
     if to_pickup:

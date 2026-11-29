@@ -68,6 +68,16 @@ class Agent:
 
         self.last_bfs_dis = None
         self.last_bfs_step = None
+        # Cache static diagnostic/runner env flags once per episode (avoids ~500k os.environ lookups)
+        self._env_step_trace = os.environ.get("JF_STEP_TRACE")
+        self._env_screen_at = os.environ.get("JF_SCREEN_AT")
+        self._env_stack_trace = os.environ.get("JF_STACK_TRACE")
+        self._env_pack_food_trace = os.environ.get('JF_PACK_FOOD_TRACE') == '1'
+        self._env_inact_trace = os.environ.get("JF_INACT_TRACE") == "1"
+        self._env_danger_capture = os.environ.get('JF_DANGER_CAPTURE') == '1'
+        self._env_fast_train = os.environ.get('JF_FAST_TRAIN') == '1'
+        self._env_tactical_log_dir = os.environ.get('JF_TACTICAL_LOG_DIR') or ''
+        self._env_path_failure_trace = os.environ.get('JF_PATH_FAILURE_TRACE') == '1'
         self.last_prayer_turn = None
         self._last_prayer_left_hungry_turn = None
         self.prayer_hold_until = -1
@@ -496,7 +506,7 @@ class Agent:
             self._eye_attack_command = False
         if jf_config.TURN_ACCOUNT and getattr(self, 'blstats', None) is not None:
             self._turn_account(action)
-        tr = os.environ.get("JF_STEP_TRACE")   # (2026-09-30) 'T0-T1': every action in that turn window, with its callers
+        tr = getattr(self, '_env_step_trace', None)
         if tr and getattr(self, 'blstats', None) is not None:
             t0, t1 = (int(v) for v in tr.split('-'))
             if t0 <= self.blstats.time <= t1:
@@ -519,13 +529,13 @@ class Agent:
                 self._disoriented_logged = self.blstats.time
                 self.log(f'DISORIENTED next to {reason}: searching instead of moving')
             action = A.Command.SEARCH
-        _sa = os.environ.get("JF_SCREEN_AT")
+        _sa = getattr(self, '_env_screen_at', None)
         if _sa and getattr(self, 'blstats', None) is not None and self.blstats.time >= int(_sa) and \
                 not getattr(self, '_screen_dumped', False):
             self._screen_dumped = True
             for row in self._observation['tty_chars']:
                 self.log('SCREEN ' + bytes(row).decode('latin-1').rstrip())
-        _tr = os.environ.get("JF_STACK_TRACE")
+        _tr = getattr(self, '_env_stack_trace', None)
         if _tr and getattr(self, 'blstats', None) is not None:
             t0, t1 = map(int, _tr.split('-'))
             if t0 <= self.blstats.time <= t1:
@@ -541,7 +551,7 @@ class Agent:
                 self.log(f'TRACE {action!r} {"/".join(getattr(self.env, "dbg_stack", [])[-6:])} '
                          f'msg={(self.message or "")[:100]!r} '
                          f'obs={obs_hash.hexdigest()[:16]} rng={rng_hash}')
-        if os.environ.get('JF_PACK_FOOD_TRACE') == '1':
+        if getattr(self, '_env_pack_food_trace', False):
             try:
                 from .item.floor_food_trace import record
                 record(self, action)
@@ -552,7 +562,7 @@ class Agent:
         observation = {k: v.copy() for k, v in observation.items()}
         self.step_count += 1
         self._hb_actions[getattr(action, 'name', str(action))] += 1
-        if os.environ.get("JF_INACT_TRACE") == "1":
+        if getattr(self, '_env_inact_trace', False):
             tr = self.__dict__.setdefault('_act_trace', [])
             tr.append((getattr(action, 'name', str(action)), (self.single_message or '')[:60],
                        ' | '.join(self.single_popup[:3])[:80] if getattr(self, 'single_popup', None) else ''))
@@ -1304,7 +1314,7 @@ class Agent:
                 observe(self)
             if jf_config.HUNGER_FOOD_EXCURSION:
                 self.global_logic.food_excursion.observe()
-            if os.environ.get('JF_DANGER_CAPTURE') == '1':
+            if getattr(self, '_env_danger_capture', False):
                 from .danger_capture import capture
                 try:
                     capture(self)
@@ -1314,10 +1324,10 @@ class Agent:
             # competes for the next action. Inventory work consumes this
             # assessment now; legacy combat/exploration remains unmigrated.
             if self.blstats is not None and hasattr(self, 'global_logic'):
-                if os.environ.get('JF_FAST_TRAIN') != '1':
+                if not getattr(self, '_env_fast_train', False):
                     from .situation import assess_and_record
                     assess_and_record(self, 'before_strategy_arbitration')
-                if os.environ.get('JF_TACTICAL_LOG_DIR'):
+                if getattr(self, '_env_tactical_log_dir', ''):
                     tlog = getattr(self, '_tactical_logger', None)
                     if tlog is None:
                         from .combat.tactical_logger import TacticalEpisodeLogger, tactical_log_dir
@@ -3770,16 +3780,16 @@ class Agent:
                 and (not use_fg or (last_grids is not None and utils._FG.grids_equal_tuple(cur_grids, last_grids)))):
             # A query from another origin replaces the working masks. Restore
             # the masks belonging to this cached distance map before path().
-            if os.environ.get('JF_PATH_FAILURE_TRACE') == '1' and \
+            if getattr(self, '_env_path_failure_trace', False) and \
                     not np.array_equal(self._bfs_walkable, self._last_bfs_walkable):
                 count = self.__dict__.get('_bfs_mask_restore_count', 0) + 1
                 self._bfs_mask_restore_count = count
                 if count <= 5:
                     self.log(f'BFS cached route masks restored n={count}')
-            self._bfs_walkable = self._last_bfs_walkable.copy()
-            self._bfs_walkable_diagonally = self._last_bfs_walkable_diagonally.copy()
+            self._bfs_walkable = self._last_bfs_walkable
+            self._bfs_walkable_diagonally = self._last_bfs_walkable_diagonally
             return self.last_bfs_dis.copy()
-        if os.environ.get('JF_PATH_FAILURE_TRACE') == '1' and self.last_bfs_step == self.step_count:
+        if getattr(self, '_env_path_failure_trace', False) and self.last_bfs_step == self.step_count:
             count = self.__dict__.get('_bfs_refresh_trace_count', 0) + 1
             self._bfs_refresh_trace_count = count
             if count <= 20 or count % 100 == 0:

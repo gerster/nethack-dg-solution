@@ -16,7 +16,7 @@ def exit_obstruction(component, exits, walkable, boulders):
     """
     seeds = set(component)
     goals = set(exits) - seeds
-    if not goals:
+    if not goals or not boulders.any():
         return None
     height, width = walkable.shape
     costs = {p: (0, 0) for p in seeds}

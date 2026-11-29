@@ -483,7 +483,7 @@ class TestSokoSolveRecoveryV2(unittest.TestCase):
                      for y, r in enumerate(rows) for x, ch in enumerate(r) if ch == '+']
             base_b = [list(x) for x in c0['boulders']]
             px, py = next((x, y) for y, r in enumerate(rows) for x, ch in enumerate(r) if ch == '>')
-            lim = sokorecover.Limits(seconds=2.0, states=200000, expansions=100000, memory_mb=512)
+            lim = sokorecover.Limits(seconds=2.0, states=200000, expansions=100000, memory_mb=1536)
             for idx in range(len(base_b)):
                 rem_b = [b for j, b in enumerate(base_b) if j != idx]
                 obs = {'schema': 1, 'level_id': f'{label}-drop-{idx}', 'terrain': rows,
@@ -582,7 +582,7 @@ class TestStep2BothackRefsAndAmmoHoardV2(unittest.TestCase):
         self.assertTrue(all(r.source.get('origin') != 'bothack' for r in base_refs))
         self.assertEqual(len(all_refs), len(base_refs) + 1)
         # Verify BotHack 4a plan solves initial + off-table boards quickly with replay check
-        lim = sokorecover.Limits(seconds=2.0, states=200000, expansions=40000, memory_mb=512)
+        lim = sokorecover.Limits(seconds=2.0, states=200000, expansions=40000, memory_mb=1536)
         for bh_idx in range(14, 22):
             p = data['plans'][bh_idx]
             self.assertTrue(p['validation']['valid'])

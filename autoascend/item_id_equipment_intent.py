@@ -50,6 +50,8 @@ def _before_ring_action(agent, plan):
 
 def _observe_rings(agent, *, finish=False):
     holds = agent.__dict__.get('_inventory_removed_rings', {})
+    if not holds:
+        return
     rows = public_rows(agent)
     for ref, intent in list(holds.items()):
         if rows is None or ref not in rows or _ring_text(rows[ref]) != intent['public_text']:
@@ -114,6 +116,8 @@ def observe(agent, *, finish=False):
     if ring_intents_enabled():
         _observe_rings(agent, finish=finish)
     holds = agent.__dict__.get('_inventory_removed_armor', {})
+    if not holds:
+        return
     rows = public_rows(agent)
     for ref, intent in list(holds.items()):
         if rows is None or ref not in rows or text_key(rows[ref]) != intent['public_text']:
