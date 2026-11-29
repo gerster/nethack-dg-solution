@@ -343,7 +343,10 @@ class Agent:
         """ Return (line, column) of markers:
         --More-- | (end) | (X of N)
         """
-        if len(regex.findall(' '.join(lines))) > 1:
+        joined = ' '.join(lines)
+        if '--More--' not in joined and '(end)' not in joined and ' of ' not in joined:
+            return None, None
+        if len(regex.findall(joined)) > 1:
             raise ValueError('Too many markers')
 
         result, marker_type = None, None
@@ -981,6 +984,9 @@ class Agent:
                 self.log('PRAYER timeout is 0 (sacrifice message): prayer safe')
         if os.environ.get("JF_LOG_EVENTS") == "1":
             self._log_events()
+        elif jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 and self.message and hasattr(self, 'blstats'):
+            if ('You kill ' in self.message or 'You destroy ' in self.message) and self._EV_KILL.search(self.message):
+                self._last_kill_t = self.blstats.time
         if os.environ.get("JF_NUTRITION") == "1":
             self._nutrition_update()
 
@@ -1287,7 +1293,9 @@ class Agent:
         items._callbacks_pending = False
         if funcs is None:
             funcs = self.on_update
-        assert all((func in self.on_update for func in funcs))
+        else:
+            on_upd_set = set(self.on_update)
+            assert all((func in on_upd_set for func in funcs))
 
         with self.disallow_step_calling():
             self.inventory.meal_equipment.observe()
@@ -1306,8 +1314,21 @@ class Agent:
             # competes for the next action. Inventory work consumes this
             # assessment now; legacy combat/exploration remains unmigrated.
             if self.blstats is not None and hasattr(self, 'global_logic'):
-                from .situation import assess_and_record
-                assess_and_record(self, 'before_strategy_arbitration')
+                if os.environ.get('JF_FAST_TRAIN') != '1':
+                    from .situation import assess_and_record
+                    assess_and_record(self, 'before_strategy_arbitration')
+                if os.environ.get('JF_TACTICAL_LOG_DIR'):
+                    tlog = getattr(self, '_tactical_logger', None)
+                    if tlog is None:
+                        from .combat.tactical_logger import TacticalEpisodeLogger, tactical_log_dir
+                        ldir = tactical_log_dir()
+                        if ldir:
+                            tlog = self._tactical_logger = TacticalEpisodeLogger(ldir)
+                    if tlog is not None:
+                        try:
+                            tlog.note_turn(self)
+                        except Exception:  # noqa: BLE001
+                            pass
             for func in funcs:
                 func()
 
@@ -1317,12 +1338,19 @@ class Agent:
         level.items[self.blstats.y, self.blstats.x] = self.inventory.items_below_me
         level.item_count[self.blstats.y, self.blstats.x] = len(self.inventory.items_below_me)
 
-        # TODO: optimize
-        ignore_mask = utils.isin(self.glyphs, G.MONS, G.PETS)  # TODO: effects, etc
-        item_mask = level.item_count != 0
-        mask = item_mask & ~ignore_mask
-        level.item_disagreement_counter[~mask] = 0
-        for y, x in zip(*mask.nonzero()):
+        if (utils._FG is not None and self.glyphs.flags.c_contiguous
+                and level.item_count.flags.c_contiguous and level.item_disagreement_counter.flags.c_contiguous):
+            mi, ma, lut = utils._resolve_isin_mask((G.MONS, G.PETS))
+            coords = utils._FG.item_check_coords(
+                level.item_count, self.glyphs, mi, ma, lut, level.item_disagreement_counter
+            )
+        else:
+            ignore_mask = utils.isin(self.glyphs, G.MONS, G.PETS)  # TODO: effects, etc
+            item_mask = level.item_count != 0
+            mask = item_mask & ~ignore_mask
+            level.item_disagreement_counter[~mask] = 0
+            coords = list(zip(*mask.nonzero()))
+        for y, x in coords:
             if (level.item_count[y, x] >= 2) == ((self.last_observation['specials'][y, x] & nh.MG_OBJPILE) > 0):
                 glyphs = (glyph for item in level.items[y, x] for glyph in item.display_glyphs())
                 if self.glyphs[y, x] in glyphs:
@@ -1342,10 +1370,13 @@ class Agent:
         return any(o.name in ('pick-axe', 'dwarvish mattock')
                    for item in flatten_items(self.inventory.items) for o in item.objs)
 
+    _SHOP_WELCOME_RE = re.compile(f"Welcome( again)? to [a-zA-Z' ]*({'|'.join(SHOP.name2id.keys())})!")
+
     def _update_level_shops(self):
         level = self.current_level()
 
-        if self._DIG_TOOL_REFUSED.search(self.message):
+        msg = self.message
+        if msg and self._DIG_TOOL_REFUSED.search(msg):
             # the refusal comes as we step into the doorway, the shopkeeper standing just inside it
             y0, x0 = self.blstats.y, self.blstats.x
             inside = [(y, x) for y, x in self.neighbors(y0, x0, shuffle=False)
@@ -1356,14 +1387,19 @@ class Agent:
                 level.dig_tool_refused = self.blstats.time
 
         shop_type = None
-        matches = re.search(f"Welcome( again)? to [a-zA-Z' ]*({'|'.join(SHOP.name2id.keys())})!", self.message)
-        if matches is not None:
-            shop_name = matches.groups()[1]
-            assert shop_name in SHOP.name2id, shop_name
-            shop_type = SHOP.name2id[shop_name]
+        if msg and 'Welcome' in msg:
+            matches = self._SHOP_WELCOME_RE.search(msg)
+            if matches is not None:
+                shop_name = matches.groups()[1]
+                assert shop_name in SHOP.name2id, shop_name
+                shop_type = SHOP.name2id[shop_name]
 
-        shopkeepers = list(
-            zip(*(utils.isin(self.glyphs, G.SHOPKEEPER) & self.monster_tracker.peaceful_monster_mask).nonzero()))
+        pm = self.monster_tracker.peaceful_monster_mask
+        if utils._FG is not None and self.glyphs.flags.c_contiguous and pm.flags.c_contiguous:
+            mi, ma, lut = utils._resolve_isin_mask((G.SHOPKEEPER,))
+            shopkeepers = utils._FG.find_masked_glyphs(self.glyphs, pm, mi, ma, lut, False)
+        else:
+            shopkeepers = list(zip(*(utils.isin(self.glyphs, G.SHOPKEEPER) & pm).nonzero()))
         if jf_config.SHOP_ROOM_BOUNDARIES:
             from .shop_regions import update
             if update(level,shopkeepers,(int(self.blstats.y),int(self.blstats.x)),shop_type):
@@ -1622,13 +1658,30 @@ class Agent:
 
     def _update_level_sessile(self, level):
         """SESSILE_MEMORY: remember where the monsters fight2 never melees sit (molds, jellies, floating eyes, gas
-        spores: ONLY_RANGED_SLOW_MONSTERS). Out of sight, such a square shows the item under the monster, so
-        check_items walked back to 'check' it, found the mold in the way ('Monster on a next tile'), panicked and
-        came back again: a red mold on an item pile cost jf26 s0 219 panics over 3700 grind turns, jf16 s4 247 over
-        3700; a floating eye blocking a Dlvl 6 corridor cost jf26 s1 235 over 3900 dive turns. The BFS keeps such
-        a square closed until we stand next to it and see it empty."""
-        mons = utils.isin(self.glyphs, G.MONS) & ~self.monster_tracker.peaceful_monster_mask
+        spores: ONLY_RANGED_SLOW_MONSTERS)."""
         t = self.blstats.time
+        pm = self.monster_tracker.peaceful_monster_mask
+        if utils._FG is not None and self.glyphs.flags.c_contiguous and pm.flags.c_contiguous:
+            if not self.character.prop.hallu:
+                hits = utils._FG.find_flagged_hostiles(self.glyphs, pm, self._get_bfs_bflags(), 16)
+                for y, x, gl in hits:
+                    mon = MON.permonst(gl)
+                    if (y, x) not in level.sessile:
+                        self.log(f'SESSILE {mon.mname} at {(y, x)} remembered')
+                    if mon.mmove:
+                        for k, v in list(level.sessile.items()):
+                            if k != (y, x) and len(v) > 2 and v[2] == mon.mname and \
+                                    (pm[k] or self.glyphs[k] not in G.MONS) and \
+                                    max(abs(k[0] - y), abs(k[1] - x)) <= 2:
+                                del level.sessile[k]
+                    level.sessile[y, x] = (t, 1000 if mon.mmove == 0 else 150, mon.mname)
+            if level.sessile and not self.character.prop.blind:
+                y0, x0 = self.blstats.y, self.blstats.x
+                for (y, x), (seen, keep, *_) in list(level.sessile.items()):
+                    if (max(abs(y - y0), abs(x - x0)) <= 1 and (pm[y, x] or self.glyphs[y, x] not in G.MONS)) or t - seen > keep:
+                        del level.sessile[(y, x)]
+            return
+        mons = utils.isin(self.glyphs, G.MONS) & ~pm
         if not self.character.prop.hallu:
             for y, x in zip(*mons.nonzero()):
                 mon = MON.permonst(self.glyphs[y, x])
@@ -1656,15 +1709,51 @@ class Agent:
                 if (max(abs(y - y0), abs(x - x0)) <= 1 and not mons[y, x]) or t - seen > keep:
                     del level.sessile[(y, x)]
 
+    def _get_update_level_gflags(self):
+        sink_on = bool(jf_config.SINK_RING_ID)
+        cached = getattr(self, '_update_level_gflags_cache', None)
+        if cached is not None and cached[0] == sink_on:
+            return cached[1]
+        max_g = max(
+            max(G.FLOOR), max(G.STAIR_UP), max(G.STAIR_DOWN), max(G.DOOR_OPENED),
+            max(G.TRAPS), max(G.ALTAR), max(G.FOUNTAIN), max(G.SINK),
+            max(G.MONS), max(G.PETS), max(G.BODIES), max(G.OBJECTS), max(G.STATUES),
+            max(G.WALL), max(G.DOOR_CLOSED), max(G.BARS),
+            max(self._wet_glyphs) if self._wet_glyphs else 0,
+        ) + 1
+        fl = np.zeros(max_g, dtype=np.uint8)
+        for s in (G.FLOOR, G.STAIR_UP, G.STAIR_DOWN, G.DOOR_OPENED, G.TRAPS, G.ALTAR, G.FOUNTAIN):
+            for gv in s:
+                fl[gv] |= 1
+        if sink_on:
+            for gv in G.SINK:
+                fl[gv] |= 1
+        for s in (G.MONS, G.PETS, G.BODIES, G.OBJECTS, G.STATUES):
+            for gv in s:
+                fl[gv] |= 2
+        for s in (G.BODIES, G.OBJECTS):
+            for gv in s:
+                fl[gv] |= 4
+        for s in (G.DOOR_CLOSED, G.WALL):
+            for gv in s:
+                fl[gv] |= 8
+        for s in (G.WALL, G.DOOR_CLOSED, G.BARS):
+            for gv in s:
+                fl[gv] |= 16
+        for gv in self._wet_glyphs:
+            fl[gv] |= 32
+        self._update_level_gflags_cache = (sink_on, fl)
+        return fl
+
     def update_level(self):
-        if utils.isin(self.glyphs, G.SWALLOW).any():
+        if utils.any_in(self.glyphs, G.SWALLOW):
             return
 
         # hypothesis: stepping onto a cockatrice-family corpse to fetch thrown daggers (or feeling it
         # while blind) petrified an XL9 elite game; astra: never touch the corpse. Without gloves,
         # squares showing such a corpse are off-limits for pathing and item gathering.
-        bodies = utils.isin(self.glyphs, self._petrifying_bodies)
-        if bodies.any():
+        if utils.any_in(self.glyphs, self._petrifying_bodies):
+            bodies = utils.isin(self.glyphs, self._petrifying_bodies)
             self.current_level().petrify_until[bodies] = self.blstats.time + 300  # corpses rot in ~250
         # (bug fix 2026-09-29) blind, the corpse isn't shown: rep2 s91386 killed a cockatrice blind, stepped onto its
         # square and felt the corpse (invent.c look_here -> feel_cockatrice: stoned). Kill while blind -> every
@@ -1682,37 +1771,45 @@ class Agent:
 
         level = self.current_level()
 
-        # (2026-10-09) sinks were never mapped (not walkable, absent from level.objects): SINK_RING_ID never saw one
-        mask = utils.isin(self.glyphs, G.FLOOR, G.STAIR_UP, G.STAIR_DOWN, G.DOOR_OPENED, G.TRAPS,
-                          G.ALTAR, G.FOUNTAIN, *((G.SINK,) if jf_config.SINK_RING_ID else ()))
-        level.walkable[mask] = True
-        level.seen[mask] = True
-        level.objects[mask] = self.glyphs[mask]
+        if (utils._FG is not None and self.glyphs.flags.c_contiguous and level.walkable.flags.c_contiguous
+                and level.seen.flags.c_contiguous and level.objects.flags.c_contiguous):
+            gflags = self._get_update_level_gflags()
+            utils._FG.update_level_core(
+                self.glyphs, level.walkable, level.seen, level.objects,
+                gflags, bool(jf_config.DOOR_OBJECT_FIX),
+            )
+        else:
+            # (2026-10-09) sinks were never mapped (not walkable, absent from level.objects): SINK_RING_ID never saw one
+            mask = utils.isin(self.glyphs, G.FLOOR, G.STAIR_UP, G.STAIR_DOWN, G.DOOR_OPENED, G.TRAPS,
+                              G.ALTAR, G.FOUNTAIN, *((G.SINK,) if jf_config.SINK_RING_ID else ()))
+            level.walkable[mask] = True
+            level.seen[mask] = True
+            level.objects[mask] = self.glyphs[mask]
 
-        mask = utils.isin(self.glyphs, G.MONS, G.PETS, G.BODIES, G.OBJECTS, G.STATUES)
-        level.seen[mask] = True
-        level.walkable[mask & (level.objects == -1)] = True
-        # B12 (disc17 s10279, 54k turns in a closet): a door remembered closed but now showing an object can't be closed
-        # any more (objects never lie in a closed doorway or a wall) -- opened, broken or dug; forget it
-        if jf_config.DOOR_OBJECT_FIX:
-            stale = utils.isin(self.glyphs, G.BODIES, G.OBJECTS) & utils.isin(level.objects, G.DOOR_CLOSED, G.WALL)
-            if stale.any():
-                level.objects[stale] = -1
-                level.walkable[stale] = True
+            mask = utils.isin(self.glyphs, G.MONS, G.PETS, G.BODIES, G.OBJECTS, G.STATUES)
+            level.seen[mask] = True
+            level.walkable[mask & (level.objects == -1)] = True
+            # B12 (disc17 s10279, 54k turns in a closet): a door remembered closed but now showing an object can't be closed
+            # any more (objects never lie in a closed doorway or a wall) -- opened, broken or dug; forget it
+            if jf_config.DOOR_OBJECT_FIX:
+                stale = utils.isin(self.glyphs, G.BODIES, G.OBJECTS) & utils.isin(level.objects, G.DOOR_CLOSED, G.WALL)
+                if stale.any():
+                    level.objects[stale] = -1
+                    level.walkable[stale] = True
 
-        mask = utils.isin(self.glyphs, G.WALL, G.DOOR_CLOSED, G.BARS)
-        level.seen[mask] = True
-        level.objects[mask] = self.glyphs[mask]
-        level.walkable[mask] = False
-
-        # water and lava are never walkable once seen (a dive on Medusa's level kept walking into the
-        # water: a monster or item glyph first shown there had made the square 'walkable'; a jf10 grind
-        # fell into a Dlvl 1 pool 30 times in 500 turns, diluting its potions and fading its scrolls)
-        mask = utils.isin(self.glyphs, self._wet_glyphs)
-        if mask.any():
+            mask = utils.isin(self.glyphs, G.WALL, G.DOOR_CLOSED, G.BARS)
             level.seen[mask] = True
             level.objects[mask] = self.glyphs[mask]
             level.walkable[mask] = False
+
+            # water and lava are never walkable once seen (a dive on Medusa's level kept walking into the
+            # water: a monster or item glyph first shown there had made the square 'walkable'; a jf10 grind
+            # fell into a Dlvl 1 pool 30 times in 500 turns, diluting its potions and fading its scrolls)
+            mask = utils.isin(self.glyphs, self._wet_glyphs)
+            if mask.any():
+                level.seen[mask] = True
+                level.objects[mask] = self.glyphs[mask]
+                level.walkable[mask] = False
 
         self._update_level_items()
         self._update_level_shops()
@@ -1739,7 +1836,12 @@ class Agent:
             # the sign square (the message comes on the step onto it; engraving_below_me may not be read yet)
             level.__dict__.setdefault('closed_shop_signs', set()).add((self.blstats.y, self.blstats.x))
 
-        for y, x in zip(*utils.isin(level.objects, G.ALTAR).nonzero()):
+        if utils._FG is not None and level.objects.flags.c_contiguous:
+            mi, ma, lut = utils._resolve_isin_mask((G.ALTAR,))
+            altar_coords = utils._FG.find_glyphs(level.objects, mi, ma, lut)
+        else:
+            altar_coords = zip(*utils.isin(level.objects, G.ALTAR).nonzero())
+        for y, x in altar_coords:
             if (y, x) not in level.altars:
                 level.altars[y, x] = Character.UNKNOWN
 
@@ -2839,7 +2941,18 @@ class Agent:
         """Check our weight model against the game: hack.c calc_capacity() gives the encumbrance level from
         inv_weight() - weight_cap() as (excess * 2 / wc) + 1, capped at 5; NLE reports the real level. Log each new
         disagreement (unknown containers / globs are skipped: their weight is a placeholder)."""
-        items = list(self.inventory.items)
+        inv_items = self.inventory.items
+        wc = self.character.carrying_capacity
+        real = int(self.blstats.carrying_capacity)
+        all_it = getattr(inv_items, 'all_items', None)
+        if all_it is not None:
+            fast_k = (id(all_it), inv_items.total_weight, len(all_it), real, wc)
+            if getattr(self, '_weight_audit_fast_k', None) == fast_k and real == 0:
+                return
+            self._weight_audit_fast_k = fast_k
+            items = list(all_it)
+        else:
+            items = list(inv_items)
         ws = [i.weight() for i in items]
         if any(w >= 10000 for w in ws):
             return
@@ -3583,6 +3696,32 @@ class Agent:
 
         return ret
 
+    def _get_bfs_bflags(self):
+        fl = getattr(self, '_bfs_bflags_cache', None)
+        if fl is not None:
+            return fl
+        max_g = max(
+            max(G.BOULDER), max(G.TRAPS), max(G.DOORS), max(G.MONS),
+            max(self.UNSAFE_TRAPS), max(self.LEVEL_EXIT_TRAPS),
+        ) + 1
+        fl = np.zeros(max_g, dtype=np.uint8)
+        for gv in G.BOULDER:
+            fl[gv] |= 1
+        for gv in G.TRAPS:
+            fl[gv] |= 2
+        for gv in self.UNSAFE_TRAPS:
+            fl[gv] |= 4
+        for gv in self.LEVEL_EXIT_TRAPS:
+            fl[gv] |= 8
+        slow_names = combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS
+        for gv in G.MONS:
+            if MON.permonst(gv).mname in slow_names:
+                fl[gv] |= 16
+        for gv in G.DOORS:
+            fl[gv] |= 32
+        self._bfs_bflags_cache = fl
+        return fl
+
     def bfs(self, y=None, x=None, force_squeeze=False, *, _allow_boulders=False):
         if y is None:
             y = self.blstats.y
@@ -3590,28 +3729,45 @@ class Agent:
             x = self.blstats.x
 
         level = self.current_level()
-        # These public memories also change the masks below, sometimes without
-        # another native step. A distance-only cache must not overlook them.
-        routing_memory = (
-            tuple(sorted(getattr(level, 'sessile', {}))),
-            tuple(sorted(getattr(level, 'soko_holes', set()))),
-            getattr(level, 'dig_tool_refused', None),
-            tuple(sorted(getattr(level, 'refused_doors', {}).items())),
-            self._carries_digging_tool() if getattr(level, 'dig_tool_refused', None) is not None else False,
-            bool(getattr(level, 'angry_shk', False)),
-            *((getattr(level, key).tobytes() for key in ('shop', 'shop_interior'))
-              if getattr(level, 'angry_shk', False) else ()),
-        )
-        signature = (level.key(), int(y), int(x), self.inventory.items.total_weight,
-                     self.inventory.items.gloves is None, self._last_turn,
-                     self._allow_walking_through_traps_turn,
-                     getattr(self, '_rust_exit_permission', None), routing_memory,
-                     *(array.tobytes() for array in (self.glyphs, level.walkable, level.objects,
-                       level.forbidden, level.forbidden_until, level.petrify_until, level.intact_doors,
-                       self.monster_tracker.peaceful_monster_mask)))
-        if not force_squeeze and not _allow_boulders and self.last_bfs_step == self.step_count and y == self.blstats.y and \
-                x == self.blstats.x and signature == getattr(self, '_last_bfs_signature', None) and \
-                hasattr(self, '_last_bfs_walkable'):
+        is_cacheable = (not force_squeeze and not _allow_boulders
+                        and y == self.blstats.y and x == self.blstats.x)
+        signature = None
+        cur_grids = None
+        use_fg = utils._FG is not None
+        if is_cacheable:
+            # These public memories also change the masks below, sometimes without
+            # another native step. A distance-only cache must not overlook them.
+            routing_memory = (
+                tuple(sorted(getattr(level, 'sessile', {}))),
+                tuple(sorted(getattr(level, 'soko_holes', set()))),
+                getattr(level, 'dig_tool_refused', None),
+                tuple(sorted(getattr(level, 'refused_doors', {}).items())),
+                self._carries_digging_tool() if getattr(level, 'dig_tool_refused', None) is not None else False,
+                bool(getattr(level, 'angry_shk', False)),
+                *((getattr(level, key).tobytes() for key in ('shop', 'shop_interior'))
+                  if getattr(level, 'angry_shk', False) else ()),
+            )
+            cur_grids = (
+                self.glyphs, level.walkable, level.objects, level.forbidden,
+                level.forbidden_until, level.petrify_until, level.intact_doors,
+                self.monster_tracker.peaceful_monster_mask,
+            )
+            if use_fg:
+                signature = (level.key(), int(y), int(x), self.inventory.items.total_weight,
+                             self.inventory.items.gloves is None, self._last_turn,
+                             self._allow_walking_through_traps_turn,
+                             getattr(self, '_rust_exit_permission', None), routing_memory)
+            else:
+                signature = (level.key(), int(y), int(x), self.inventory.items.total_weight,
+                             self.inventory.items.gloves is None, self._last_turn,
+                             self._allow_walking_through_traps_turn,
+                             getattr(self, '_rust_exit_permission', None), routing_memory,
+                             *(array.tobytes() for array in cur_grids))
+        last_grids = getattr(self, '_last_bfs_grids', None)
+        if (is_cacheable and self.last_bfs_step == self.step_count
+                and signature == getattr(self, '_last_bfs_signature', None)
+                and hasattr(self, '_last_bfs_walkable')
+                and (not use_fg or (last_grids is not None and utils._FG.grids_equal_tuple(cur_grids, last_grids)))):
             # A query from another origin replaces the working masks. Restore
             # the masks belonging to this cached distance map before path().
             if os.environ.get('JF_PATH_FAILURE_TRACE') == '1' and \
@@ -3629,73 +3785,111 @@ class Agent:
             if count <= 20 or count % 100 == 0:
                 self.log(f'BFS cache refresh n={count}: same-step route inputs changed')
 
-        boulders = utils.isin(self.glyphs, G.BOULDER)
-        if os.environ.get("JF_SOKO_GUARD") == "1" and level.dungeon_number == Level.SOKOBAN:
-            boulders = boulders | self.global_logic.soko_boulders()   # remembered under monsters
-        if _allow_boulders:
-            boulders = np.zeros_like(boulders)
-        walkable = level.walkable & ~boulders & \
-                   ~self.monster_tracker.peaceful_monster_mask & \
-                   ~level.forbidden
-        if jf_config.TEMP_FORBID:
-            walkable &= ~(level.forbidden_until > self.blstats.time)
-        if jf_config.HAZARD_FIXES and self.inventory.items.gloves is None:
-            walkable &= ~(level.petrify_until > self.blstats.time)
-        # (bug fix 2026-09-29) SOKO_HOLE_MEMORY: a Sokoban hole under dropped items shows the items, not '^' -- sok1 s10029
-        # fell through one right after a gold golem died on it and lost its plan. Remember holes until seen filled.
-        if level.dungeon_number == Level.SOKOBAN and jf_config.SOKO_HOLE_MEMORY:
-            holes = level.__dict__.setdefault('soko_holes', set())
-            for hy, hx in zip(*utils.isin(self.glyphs, G.TRAPS).nonzero()):
-                holes.add((int(hy), int(hx)))
-            for hy, hx in list(holes):
-                g = self.glyphs[hy, hx]
-                if g in G.FLOOR or g in G.BOULDER:   # plugged (floor) or a boulder sitting in it
-                    holes.discard((hy, hx))
-                elif (hy, hx) != (y, x):
-                    walkable[hy, hx] = False
-
         from .rust_exit_recovery import permitted_cell
         rust_cell = permitted_cell(self, level)
-        rust_was_walkable = bool(walkable[rust_cell]) if rust_cell is not None else False
+        trap_mask = 0
         if self._last_turn - self._allow_walking_through_traps_turn > 50:
-            walkable &= ~utils.isin(level.objects, G.TRAPS)
+            trap_mask = 2
         elif jf_config.SAFE_TRAP_WALK:
-            # walking through known traps is a last resort: never into the ones that can wreck the game
-            # (polymorph, fire, sleeping gas, magic, anti-magic, rust), nor off the level during the tour or while
-            # climbing out of a branch (CLIMB_NO_FALL)
             dive = self.global_logic.dive
             exits_ok = dive.diving and not (jf_config.CLIMB_NO_FALL and dive.climbing())
-            walkable &= ~utils.isin(level.objects, self.UNSAFE_TRAPS if exits_ok
-                                    else self.UNSAFE_TRAPS | self.LEVEL_EXIT_TRAPS)
+            trap_mask = 4 if exits_ok else (4 | 8)
 
-        # A bounded recovery can admit one necessary rust-trap tile, never
-        # another trap type or foreign level. Preserve all other path masks.
-        if rust_cell is not None:
-            walkable[rust_cell] = rust_was_walkable
+        if (use_fg and rust_cell is None
+                and self.glyphs.flags.c_contiguous and level.walkable.flags.c_contiguous
+                and level.objects.flags.c_contiguous and self.monster_tracker.peaceful_monster_mask.flags.c_contiguous
+                and level.forbidden.flags.c_contiguous and level.forbidden_until.flags.c_contiguous
+                and level.petrify_until.flags.c_contiguous):
+            bflags = self._get_bfs_bflags()
+            walkable = utils._FG.bfs_build_walkable(
+                self.glyphs, level.walkable, level.objects,
+                self.monster_tracker.peaceful_monster_mask, level.forbidden,
+                level.forbidden_until, level.petrify_until, bflags,
+                int(self.blstats.time), bool(jf_config.TEMP_FORBID),
+                bool(jf_config.HAZARD_FIXES and self.inventory.items.gloves is None),
+                bool(_allow_boulders), int(trap_mask),
+            )
+            if (not _allow_boulders and level.dungeon_number == Level.SOKOBAN
+                    and os.environ.get("JF_SOKO_GUARD") == "1"):
+                walkable &= ~self.global_logic.soko_boulders()
+            if level.dungeon_number == Level.SOKOBAN and jf_config.SOKO_HOLE_MEMORY:
+                holes = level.__dict__.setdefault('soko_holes', set())
+                for hy, hx in zip(*utils.isin(self.glyphs, G.TRAPS).nonzero()):
+                    holes.add((int(hy), int(hx)))
+                for hy, hx in list(holes):
+                    g = self.glyphs[hy, hx]
+                    if g in G.FLOOR or g in G.BOULDER:
+                        holes.discard((hy, hx))
+                    elif (hy, hx) != (y, x):
+                        walkable[hy, hx] = False
+            if level.dig_tool_refused is not None and self.blstats.time - level.dig_tool_refused < 5000 and \
+                    self._carries_digging_tool():
+                for (dy, dx), (iy, ix) in level.refused_doors.items():
+                    if (dy, dx) != (y, x):
+                        walkable[dy, dx] = False
+                        continue
+                    for ny, nx in {(dy + iy, dx + ix), (dy + iy, dx + (ix or 1)), (dy + iy, dx - (ix or 1)),
+                                   (dy + (iy or 1), dx + ix), (dy - (iy or 1), dx + ix)}:
+                        if (ny, nx) != (dy, dx) and 0 <= ny < walkable.shape[0] and 0 <= nx < walkable.shape[1] and \
+                                max(abs(ny - dy - iy), abs(nx - dx - ix)) <= 1 and \
+                                (ny - dy) * iy + (nx - dx) * ix > 0:
+                            walkable[ny, nx] = False
+        else:
+            boulders = utils.isin(self.glyphs, G.BOULDER)
+            if os.environ.get("JF_SOKO_GUARD") == "1" and level.dungeon_number == Level.SOKOBAN:
+                boulders = boulders | self.global_logic.soko_boulders()   # remembered under monsters
+            if _allow_boulders:
+                boulders = np.zeros_like(boulders)
+            walkable = level.walkable & ~boulders & \
+                       ~self.monster_tracker.peaceful_monster_mask & \
+                       ~level.forbidden
+            if jf_config.TEMP_FORBID:
+                walkable &= ~(level.forbidden_until > self.blstats.time)
+            if jf_config.HAZARD_FIXES and self.inventory.items.gloves is None:
+                walkable &= ~(level.petrify_until > self.blstats.time)
+            # (bug fix 2026-09-29) SOKO_HOLE_MEMORY: a Sokoban hole under dropped items shows the items, not '^' -- sok1 s10029
+            # fell through one right after a gold golem died on it and lost its plan. Remember holes until seen filled.
+            if level.dungeon_number == Level.SOKOBAN and jf_config.SOKO_HOLE_MEMORY:
+                holes = level.__dict__.setdefault('soko_holes', set())
+                for hy, hx in zip(*utils.isin(self.glyphs, G.TRAPS).nonzero()):
+                    holes.add((int(hy), int(hx)))
+                for hy, hx in list(holes):
+                    g = self.glyphs[hy, hx]
+                    if g in G.FLOOR or g in G.BOULDER:   # plugged (floor) or a boulder sitting in it
+                        holes.discard((hy, hx))
+                    elif (hy, hx) != (y, x):
+                        walkable[hy, hx] = False
 
-        # a shopkeeper blocks the door to anyone carrying a pick-axe or mattock ('Will you please leave
-        # your pick-axe outside?'): walking to the goods (check_items) looped at shop doors for 3000-16000
-        # turns in 25 of ~330 games, fainting through hunger prayers. While we carry one, the refusing door
-        # is closed to us -- when standing in it, the squares on the shopkeeper's side of it.
-        # (Only the door: AutoAscend's shop mask can leak through a door into the corridors.)
-        if level.dig_tool_refused is not None and self.blstats.time - level.dig_tool_refused < 5000 and \
-                self._carries_digging_tool():
-            for (dy, dx), (iy, ix) in level.refused_doors.items():
-                if (dy, dx) != (y, x):
-                    walkable[dy, dx] = False
-                    continue
-                # the inward direction, and its two neighbours along the wall side
-                for ny, nx in {(dy + iy, dx + ix), (dy + iy, dx + (ix or 1)), (dy + iy, dx - (ix or 1)),
-                               (dy + (iy or 1), dx + ix), (dy - (iy or 1), dx + ix)}:
-                    if (ny, nx) != (dy, dx) and 0 <= ny < walkable.shape[0] and 0 <= nx < walkable.shape[1] and \
-                            max(abs(ny - dy - iy), abs(nx - dx - ix)) <= 1 and \
-                            (ny - dy) * iy + (nx - dx) * ix > 0:
-                        walkable[ny, nx] = False
+            rust_was_walkable = bool(walkable[rust_cell]) if rust_cell is not None else False
+            if trap_mask == 2:
+                walkable &= ~utils.isin(level.objects, G.TRAPS)
+            elif trap_mask == 4:
+                walkable &= ~utils.isin(level.objects, self.UNSAFE_TRAPS)
+            elif trap_mask == (4 | 8):
+                walkable &= ~utils.isin(level.objects, self.UNSAFE_TRAPS | self.LEVEL_EXIT_TRAPS)
 
-        for my, mx in list(zip(*np.nonzero(utils.isin(self.glyphs, G.MONS)))):
-            mon = MON.permonst(self.glyphs[my][mx])
-            if mon.mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS:
-                walkable[my, mx] = False
+            # A bounded recovery can admit one necessary rust-trap tile, never
+            # another trap type or foreign level. Preserve all other path masks.
+            if rust_cell is not None:
+                walkable[rust_cell] = rust_was_walkable
+
+            if level.dig_tool_refused is not None and self.blstats.time - level.dig_tool_refused < 5000 and \
+                    self._carries_digging_tool():
+                for (dy, dx), (iy, ix) in level.refused_doors.items():
+                    if (dy, dx) != (y, x):
+                        walkable[dy, dx] = False
+                        continue
+                    for ny, nx in {(dy + iy, dx + ix), (dy + iy, dx + (ix or 1)), (dy + iy, dx - (ix or 1)),
+                                   (dy + (iy or 1), dx + ix), (dy - (iy or 1), dx + ix)}:
+                        if (ny, nx) != (dy, dx) and 0 <= ny < walkable.shape[0] and 0 <= nx < walkable.shape[1] and \
+                                max(abs(ny - dy - iy), abs(nx - dx - ix)) <= 1 and \
+                                (ny - dy) * iy + (nx - dx) * ix > 0:
+                            walkable[ny, nx] = False
+
+            for my, mx in list(zip(*np.nonzero(utils.isin(self.glyphs, G.MONS)))):
+                mon = MON.permonst(self.glyphs[my][mx])
+                if mon.mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS:
+                    walkable[my, mx] = False
         if jf_config.SESSILE_MEMORY and level.sessile:
             # ...also while out of sight (see _update_level_sessile) -- but not in Sokoban (lit throughout: a monster
             # there would show), where a stale square cut the solver's pushes off (2026-09-29)
@@ -3704,8 +3898,13 @@ class Agent:
                 if (my, mx) != (y, x) and not soko_lit:
                     walkable[my, mx] = False
 
-        walkable_diagonally = walkable & ~utils.isin(level.objects, G.DOORS) & (level.objects != -1) \
-            & ~level.intact_doors
+        if use_fg and walkable.flags.c_contiguous and level.objects.flags.c_contiguous and level.intact_doors.flags.c_contiguous:
+            walkable_diagonally = utils._FG.bfs_build_diag(
+                walkable, level.objects, level.intact_doors, self._get_bfs_bflags(),
+            )
+        else:
+            walkable_diagonally = walkable & ~utils.isin(level.objects, G.DOORS) & (level.objects != -1) \
+                & ~level.intact_doors
         # (2026-09-30) kept for the Sokoban solver: it plans walks on exactly what go_to will walk (a plan through a
         # square this BFS refuses sent the bot after unreachable stand squares for thousands of turns)
         self._bfs_walkable = walkable
@@ -3726,10 +3925,18 @@ class Agent:
                         can_squeeze=can_squeeze,
                         )
 
-        if y == self.blstats.y and x == self.blstats.x and not force_squeeze and not _allow_boulders:
+        if is_cacheable:
             self.last_bfs_dis = dis
             self.last_bfs_step = self.step_count
             self._last_bfs_signature = signature
+            if use_fg and cur_grids is not None:
+                prev = getattr(self, '_last_bfs_grids', None)
+                if prev is not None and len(prev) == len(cur_grids) and all(
+                    a.dtype == b.dtype and a.shape == b.shape for a, b in zip(cur_grids, prev)
+                ):
+                    utils._FG.copy_grids_into(cur_grids, prev)
+                else:
+                    self._last_bfs_grids = tuple(a.copy() for a in cur_grids)
             self._last_bfs_walkable = self._bfs_walkable.copy()
             self._last_bfs_walkable_diagonally = self._bfs_walkable_diagonally.copy()
 
@@ -4116,6 +4323,29 @@ class Agent:
                 self._outlook_logged = self.blstats.time
                 self.log(f'OUTLOOK losing: predicted end HP {o:.2f} of max (hp {self.blstats.hitpoints}/{self.blstats.max_hitpoints})')
             return True
+        if jf_config.TACTICAL_MLP_DISENGAGE_V1 and jf_config.TACTICAL_VALUE_MLP_PATH:
+            bl = self.blstats
+            cache_k = (int(bl.time), int(bl.y), int(bl.x), int(bl.hitpoints))
+            cached = getattr(self, '_tactical_disengage_cache', None)
+            if cached is not None and cached[0] == cache_k:
+                return cached[1]
+            res = False
+            if bl.hitpoints * 10 < bl.max_hitpoints * 8:
+                from .combat.tactical_mlp import get_cached_model
+                tmodel = get_cached_model(jf_config.TACTICAL_VALUE_MLP_PATH)
+                if tmodel is not None:
+                    mons = self.fight_monsters()
+                    if mons and any(max(abs(int(m[1]) - int(bl.y)), abs(int(m[2]) - int(bl.x))) <= 2 for m in mons):
+                        from .combat.tactical_features import capture_public_tactical_snapshot, extract_base_features
+                        snap = capture_public_tactical_snapshot(self, monsters=mons)
+                        p_surv = float(tmodel.predict_batch(extract_base_features(snap)[None, :])[0][0])
+                        if p_surv < float(jf_config.TACTICAL_MLP_DISENGAGE_THR):
+                            res = True
+                            if getattr(self, '_mlp_disengage_logged', None) != bl.time:
+                                self._mlp_disengage_logged = bl.time
+                                self.log(f'TACTICAL_MLP_DISENGAGE losing: p_surv={p_surv:.3f} < {jf_config.TACTICAL_MLP_DISENGAGE_THR} (hp {bl.hitpoints}/{bl.max_hitpoints})')
+            self._tactical_disengage_cache = (cache_k, res)
+            return res
         return False
 
     def _mobile_hostile_adjacent(self, radius=1):
@@ -4336,7 +4566,31 @@ class Agent:
     def get_visible_monsters(self):
         """ Returns list of tuples (distance, y, x, permonst, monster_glyph)
         """
-        mask = self.monster_tracker.monster_mask & ~self.monster_tracker.peaceful_monster_mask
+        mm = self.monster_tracker.monster_mask
+        pm = self.monster_tracker.peaceful_monster_mask
+        if utils._FG is not None and mm.flags.c_contiguous and pm.flags.c_contiguous:
+            if not utils._FG.has_hostile(mm, pm):
+                return []
+            dis = self.bfs()
+            raw = utils._FG.visible_hostiles(mm, pm, dis, self.glyphs)
+            if not raw:
+                return []
+            ret = []
+            by, bx = self.blstats.y, self.blstats.x
+            for d, y, x, gl in raw:
+                if gl == nh.GLYPH_INVISIBLE or not MON.is_monster(gl):
+                    if utils.adjacent((by, bx), (y, x)):
+                        class dummy_permonst:
+                            mname = 'unknown'
+                            mlet = '0'
+                            mmove = 12
+                        ret.append((d, y, x, dummy_permonst(), gl))
+                else:
+                    ret.append((d, y, x, MON.permonst(gl), gl))
+            ret.sort()
+            return ret
+
+        mask = mm & ~pm
         if not mask.any():
             return []
 
@@ -4815,7 +5069,59 @@ class Agent:
                 continue
             feye_empty_turns = 0
 
+            tlog = getattr(self, '_tactical_logger', None)
+            if tlog is None and os.environ.get('JF_TACTICAL_LOG_DIR'):
+                from .combat.tactical_logger import TacticalEpisodeLogger, tactical_log_dir
+                ldir = tactical_log_dir()
+                if ldir:
+                    tlog = self._tactical_logger = TacticalEpisodeLogger(ldir)
+            use_tactical_mlp = bool(jf_config.TACTICAL_VALUE_MLP_V1 and jf_config.TACTICAL_VALUE_MLP_PATH)
+            tactical_snap = None
+            tactical_cand_X = None
+            if actions and (use_tactical_mlp or tlog is not None):
+                from .combat.tactical_features import capture_public_tactical_snapshot, extract_action_features
+                enc_turns = (
+                    tlog.turns_in_current_encounter(int(self.blstats.time), self.current_level().key())
+                    if tlog is not None else 0
+                )
+                tactical_snap = capture_public_tactical_snapshot(
+                    self, monsters=monsters, dis=dis, turns_in_encounter=enc_turns,
+                )
+                tactical_cand_X = extract_action_features(tactical_snap, [a[1] for a in actions])
+                if use_tactical_mlp:
+                    from .combat.tactical_mlp import get_cached_model
+                    tmodel = get_cached_model(jf_config.TACTICAL_VALUE_MLP_PATH)
+                    if tmodel is not None:
+                        ml_vals = tmodel.score_actions(
+                            tactical_cand_X,
+                            alpha_surv=float(jf_config.TACTICAL_VALUE_MLP_ALPHA_SURV),
+                            alpha_hp=float(jf_config.TACTICAL_VALUE_MLP_ALPHA_HP),
+                        )
+                        w_ml = float(jf_config.TACTICAL_VALUE_MLP_WEIGHT)
+                        actions = [
+                            (float(pri) + w_ml * float(ml_vals[idx]), act)
+                            for idx, (pri, act) in enumerate(actions)
+                        ]
+
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
+            # Controlled safe tactical exploration during self-play data generation ONLY
+            # (strictly post-veto safe actions, within heuristic margin <= 8.0, HP > 35%).
+            exp_p_raw = os.environ.get('JF_TACTICAL_EXPLORE_P', '')
+            if exp_p_raw and len(actions) >= 2 and self.blstats.hitpoints * 20 > self.blstats.max_hitpoints * 7:
+                try:
+                    exp_p = float(exp_p_raw)
+                except ValueError:
+                    exp_p = 0.0
+                if exp_p > 0.0:
+                    rng_exp = getattr(self, '_tactical_exp_rng', None)
+                    if rng_exp is None:
+                        rng_exp = self._tactical_exp_rng = np.random.default_rng(
+                            (os.getpid() * 1000003 + int(self.blstats.time)) & 0xFFFFFFFF
+                        )
+                    if rng_exp.random() < exp_p:
+                        ranked = sorted(actions, key=lambda x: x[0], reverse=True)
+                        if ranked[0][0] - ranked[1][0] <= 8.0:
+                            priority, best_action = ranked[1]
             if (jf_config.SOKO_TOP_RESCUE_V1
                     and best_action is not None
                     and best_action[0] == 'move'
@@ -4837,6 +5143,17 @@ class Agent:
                     self.log(f'SOKO_TOP_RESCUE doorway melee {best_action} instead of retreating '
                              f'at {(int(self.blstats.y), int(self.blstats.x))} '
                              f'hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
+            if tlog is not None and tactical_snap is not None and best_action is not None:
+                chosen_vec = None
+                if tactical_cand_X is not None:
+                    for idx, (_, act) in enumerate(actions):
+                        if act is best_action or act == best_action:
+                            chosen_vec = tactical_cand_X[idx]
+                            break
+                try:
+                    tlog.record_combat_step(tactical_snap, chosen_action=best_action, chosen_vec=chosen_vec)
+                except Exception:  # noqa: BLE001
+                    pass
             if jf_config.SLOW_MONSTER_PREPARATION and best_action[0] in ('move', 'go_to', 'wait'):
                 from .combat.slow_preparation import SlowPreparation
                 owner=getattr(self,'_slow_preparation',None)
@@ -5262,6 +5579,8 @@ class Agent:
             yield False
         yield True
         self._unbox_since = (here, self.blstats.time)   # one round per 100 turns
+        if jf_config.SOKO_STALL_AND_TERRAIN_FIX_V1:
+            self._unbox_evals = 0
         if stance != (y0, x0):
             self.go_to(*stance)
             if (self.blstats.y, self.blstats.x) != stance or self.current_level() is not level:
@@ -5280,7 +5599,7 @@ class Agent:
                 r = self.global_logic._soko_endgame_push()
             except (AgentPanic, AssertionError):
                 r = None
-            if r is not None:
+            if r is not None and (not jf_config.SOKO_STALL_AND_TERRAIN_FIX_V1 or r is True or (self.blstats.y, self.blstats.x) != (y0, x0)):
                 self.log(f'UNBOX boxed in on a Sokoban level at {(y0, x0)}: following the solver plan instead')
                 return
         self.log(f'UNBOX boxed in by {len(boulders)} boulder(s) at {(y0, x0)}: pushing')
@@ -7320,5 +7639,11 @@ class Agent:
         except AgentFinished:
             pass
         finally:
+            tlog = getattr(self, '_tactical_logger', None)
+            if tlog is not None:
+                try:
+                    tlog.flush(reason='agent_main_finally')
+                except Exception:  # noqa: BLE001
+                    pass
             from .item_id_opportunity_audit import flush
             flush(self)

@@ -1156,6 +1156,37 @@ SOKO_H2H_BUGFIX_V1 = True
 # (2) sync _elbereth_rest_damage_blocked() typo_retry_window with agent.engrave()'s <60% HP & TTD<3
 # 3rd dust-Elbereth try so 'ELBERETH not protecting us' doesn't cancel the granted 3rd try (973298708).
 SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1 = True
+# SOKO_STALL_AND_TERRAIN_FIX_V1:
+# Fix UNBOX Sokoban livelock (reset _unbox_evals on attempt, and don't treat _soko_endgame_push()==False
+# without position change as a completed unbox). Kept False by default until checkpoint-verified.
+SOKO_STALL_AND_TERRAIN_FIX_V1 = False
+# SOKO_41_PRIZE_AND_RESCUE_V1: fixes four verified 4:1 Sokoban prize-loss bugs (zero-peeking, 100% public obs):
+# (1) always track agent._last_kill_t on kill messages (was dead code without JF_LOG_EVENTS=1) and protect
+#     solved 4:1 zoo clearing / prize walking / underfoot pickup / zoo-ready waiting from false 1500t TOUR stalls;
+# (2) scan remembered floor piles lv.items[y, x] in _soko_prize_floor_sweep() (catches monster-looted prizes
+#     buried under other items) and refresh get_items_below_me() on prize closet squares;
+# (3) unblock SOKO BREAKTHROUGH when a peaceful monster stalls a 1-wide corridor (step back to let it pass)
+#     and allow an uncursed non-empty wand of striking as a breakthrough boulder-breaker fallback;
+# (4) allow Burdened (tier-1) headroom and up to 24-rock single-trip burst pickup in last-resort pinned-blocker
+#     ammo scavenging so monsters cannot regenerate between tiny 3-rock trips.
+SOKO_41_PRIZE_AND_RESCUE_V1 = True
+# TACTICAL_VALUE_MLP_V1: opt-in pure-NumPy 3-layer Leaf Value MLP (68->112->56->2)
+# blended into fight2 action scoring: Score(s,a) = Heuristic(s,a) + w_ml * V_ml(phi(s,a)).
+# Kept False by default until trained on disjoint Gen-0+ seeds and validated on the blind lockbox.
+TACTICAL_VALUE_MLP_V1 = False
+TACTICAL_VALUE_MLP_WEIGHT = 4.0
+TACTICAL_VALUE_MLP_ALPHA_SURV = 1.0
+TACTICAL_VALUE_MLP_ALPHA_HP = 1.0
+TACTICAL_VALUE_MLP_PATH = ''
+# TACTICAL_MLP_DISENGAGE_V1: opt-in calibrated survival-probability disengage assist in
+# Agent.losing_fight() when crude fight_outlook() didn't trigger yet.
+TACTICAL_MLP_DISENGAGE_V1 = False
+TACTICAL_MLP_DISENGAGE_THR = 0.85
+# MACRO_VALUE_ENSEMBLE_V1: opt-in counterfactual macro ensemble (HistGradientBoosting + Ridge/LogReg)
+# scoring grind-exit (XL 6/7/8/9) via V(exit_now) - V(grind_more).
+MACRO_VALUE_ENSEMBLE_V1 = False
+MACRO_VALUE_ENSEMBLE_SCALE = 1.0
+MACRO_VALUE_ENSEMBLE_PATH = ''
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

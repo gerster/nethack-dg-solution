@@ -9,9 +9,14 @@ import toolz
 
 from .strategy import Strategy
 
+try:
+    from . import _fastgrid as _FG
+except ImportError:
+    _FG = None
+
 
 @nb.njit(cache=True)
-def bfs(y, x, *, walkable, walkable_diagonally, can_squeeze):
+def _bfs_numba(y, x, *, walkable, walkable_diagonally, can_squeeze):
     dis = np.zeros(walkable.shape, dtype=np.int32)
     dis[:] = -1
     dis[y, x] = 0
@@ -40,6 +45,14 @@ def bfs(y, x, *, walkable, walkable_diagonally, can_squeeze):
     return dis
 
 
+def bfs(y, x, *, walkable, walkable_diagonally, can_squeeze):
+    if (_FG is not None and walkable.flags.c_contiguous and walkable_diagonally.flags.c_contiguous
+            and walkable.dtype == np.bool_ and walkable_diagonally.dtype == np.bool_
+            and walkable.size <= 4096):
+        return _FG.bfs(int(y), int(x), walkable, walkable_diagonally, bool(can_squeeze))
+    return _bfs_numba(y, x, walkable=walkable, walkable_diagonally=walkable_diagonally, can_squeeze=can_squeeze)
+
+
 def translate(array, y_offset, x_offset, out=None):
     if out is None:
         out = np.zeros_like(array)
@@ -58,6 +71,79 @@ def translate(array, y_offset, x_offset, out=None):
     sy, sx = max(y_offset, 0), max(x_offset, 0)
     out[sy: sy + array.shape[0], sx: sx + array.shape[1]] = array
     return out
+
+
+@nb.njit(cache=True)
+def bfs_grids_equal(g1, g2, w1, w2, o1, o2, f1, f2, fu1, fu2, pu1, pu2, d1, d2, pm1, pm2):
+    H, W = g1.shape
+    for y in range(H):
+        for x in range(W):
+            if (g1[y, x] != g2[y, x]
+                    or w1[y, x] != w2[y, x]
+                    or o1[y, x] != o2[y, x]
+                    or f1[y, x] != f2[y, x]
+                    or fu1[y, x] != fu2[y, x]
+                    or pu1[y, x] != pu2[y, x]
+                    or d1[y, x] != d2[y, x]
+                    or pm1[y, x] != pm2[y, x]):
+                return False
+    return True
+
+
+def to_search_prio_kernel(search_count, is_door, is_stone, is_wall, walkable, dis):
+    if (_FG is not None and search_count.flags.c_contiguous and is_door.flags.c_contiguous
+            and is_stone.flags.c_contiguous and is_wall.flags.c_contiguous
+            and walkable.flags.c_contiguous and dis.flags.c_contiguous):
+        return _FG.to_search_prio(search_count, is_door, is_stone, is_wall, walkable, dis)
+    return _to_search_prio_numba(search_count, is_door, is_stone, is_wall, walkable, dis)
+
+
+@nb.njit(cache=True)
+def _to_search_prio_numba(search_count, is_door, is_stone, is_wall, walkable, dis):
+    H, W = search_count.shape
+    prio = np.empty((H, W), dtype=np.float32)
+    neg_inf = np.float32(-np.inf)
+    for y in range(H):
+        for x in range(W):
+            if not walkable[y, x] or dis[y, x] == -1:
+                prio[y, x] = neg_inf
+                continue
+            stones = 0
+            walls = 0
+            for dy in (-1, 0, 1):
+                ny = y - dy
+                if ny < 0 or ny >= H:
+                    continue
+                for dx in (-1, 0, 1):
+                    if dy == 0 and dx == 0:
+                        continue
+                    nx = x - dx
+                    if nx < 0 or nx >= W:
+                        continue
+                    if is_stone[ny, nx]:
+                        stones += 1
+                    if is_wall[ny, nx]:
+                        walls += 1
+            if stones == 0 and walls == 0:
+                prio[y, x] = neg_inf
+                continue
+            sc = np.float32(search_count[y, x])
+            p = np.float32(-1.0) - sc * sc * np.float32(2.0)
+            if is_door[y, x] and stones > 3:
+                p += np.float32(250.0)
+            w4 = 0
+            if y > 0 and walkable[y - 1, x]:
+                w4 += 1
+            if y + 1 < H and walkable[y + 1, x]:
+                w4 += 1
+            if x > 0 and walkable[y, x - 1]:
+                w4 += 1
+            if x + 1 < W and walkable[y, x + 1]:
+                w4 += 1
+            if w4 <= 1:
+                p += np.float32(250.0)
+            prio[y, x] = p
+    return prio
 
 
 @nb.njit('b1[:,:](i2[:,:],i2,i2,b1[:])', cache=True)
@@ -92,25 +178,75 @@ def _isin_mask_kernel(elems):
     return mi, ma, ret
 
 
-def isin(array, *elems):
-    assert array.dtype == np.int16
+_ISIN_ID_CACHE = {}
+_ISIN_ID_REFS = []
 
-    # for memoization
-    elems = tuple((
+
+def _resolve_isin_mask(elems):
+    n = len(elems)
+    if n == 1:
+        e0 = elems[0]
+        if type(e0) in (frozenset, tuple):
+            k = (id(e0),)
+            cached = _ISIN_ID_CACHE.get(k)
+            if cached is not None:
+                return cached
+            if len(_ISIN_ID_CACHE) < 1024:
+                mi, ma, mask = _isin_mask((e0,))
+                res = (int(mi), int(ma), mask)
+                _ISIN_ID_CACHE[k] = res
+                _ISIN_ID_REFS.append(e0)
+                return res
+    elif n == 2:
+        e0, e1 = elems
+        if type(e0) in (frozenset, tuple) and type(e1) in (frozenset, tuple):
+            k = (id(e0), id(e1))
+            cached = _ISIN_ID_CACHE.get(k)
+            if cached is not None:
+                return cached
+            if len(_ISIN_ID_CACHE) < 1024:
+                mi, ma, mask = _isin_mask((e0, e1))
+                res = (int(mi), int(ma), mask)
+                _ISIN_ID_CACHE[k] = res
+                _ISIN_ID_REFS.append((e0, e1))
+                return res
+    elif n > 2 and all(type(e) in (frozenset, tuple) for e in elems):
+        k = tuple(id(e) for e in elems)
+        cached = _ISIN_ID_CACHE.get(k)
+        if cached is not None:
+            return cached
+        if len(_ISIN_ID_CACHE) < 1024:
+            mi, ma, mask = _isin_mask(elems)
+            res = (int(mi), int(ma), mask)
+            _ISIN_ID_CACHE[k] = res
+            _ISIN_ID_REFS.append(elems)
+            return res
+
+    norm = tuple((
         e if isinstance(e, tuple) else
         e if isinstance(e, frozenset) else
         tuple(e) if isinstance(e, list) else
         frozenset(e) if isinstance(e, set) else
         e
         for e in elems))
+    mi, ma, mask = _isin_mask(norm)
+    return int(mi), int(ma), mask
 
-    mi, ma, mask = _isin_mask(elems)
+
+def isin(array, *elems):
+    assert array.dtype == np.int16
+    mi, ma, mask = _resolve_isin_mask(elems)
+    if _FG is not None and array.flags.c_contiguous and array.ndim == 2:
+        return _FG.isin(array, mi, ma, mask)
     return _isin_kernel(array, mi, ma, mask)
 
 
 def any_in(array, *elems):
-    # TODO: optimize
-    return isin(array, *elems).any()
+    assert array.dtype == np.int16
+    mi, ma, mask = _resolve_isin_mask(elems)
+    if _FG is not None and array.flags.c_contiguous and array.ndim == 2:
+        return _FG.any_in(array, mi, ma, mask)
+    return bool(_isin_kernel(array, mi, ma, mask).any())
 
 
 @toolz.curry

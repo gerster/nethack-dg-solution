@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""High-throughput direct in-process NLE Sokoban runner & action-tape checkpoint harness.
+
+Eliminates:
+  1. Arena subprocess Pipe pickle (~18 KB/step)
+  2. ArenaEnvAdapter worker-thread queue.Queue / threading.wait handoffs (~15% CPU)
+  3. Per-turn bot_*.log & forensics diary disk spam
+  4. Gehennom tail stragglers after SOKO DROP (--early-stop-soko-drop, 30-50% wall-time win)
+
+Also supports:
+  - Recording compact action-tape checkpoints at Sokoban 4:4 and 4:1 entry (--record-checkpoints-dir)
+  - Replaying checkpoints at ~88,000 steps/s (~0.25s fast-forward) straight into Sokoban 4:4 or 4:1
+    for 5x-15x faster Sokoban iteration and dense 4:1 tactical training data (--replay-checkpoints-dir)
+  - Authoritative engine-verified PrizeOracle (u.uachieve.finish_sokoban) strictly outside the agent
+  - Standard arena.json + prize-game-*.json + optional tactical_logs/ output compatible with build_dataset.py
+
+NOTE: Keep ./run_batch.sh as the official provenance-checked harness for blind lockbox & final gates!
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import sys
+import time
+import traceback
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+NETHACK_ROOT = Path('/Users/davidgerster/Claude/nethack')
+
+DEFAULT_GAME_ENV = {
+    'PYTHONHASHSEED': '0',
+    'JF_FEYE_UNSTICK': '1',
+    'JF_FEYE_RANGED': '1',
+    'JF_SOKO_STALL_RETRY': '2',
+    'JF_SOKO_STALL_DIG': '1',
+    'JF_EAT_FIX': '1',
+    'JF_FEYE_SAFE': '1',
+    'JF_LOG_EVENTS': '1',
+    'JF_NUTRITION': '1',
+    'JF_SOKO_ENDGAME': '1',
+    'JF_SOKO_REP_ESCAPE': '1',
+    'JF_BOT_SEED': '0',
+    'JF_ENGRAVE_FIX': '1',
+    'JF_WAND_SMART': '1',
+    'JF_WAND_BOUNCE': '1',
+    'JF_ELBERETH_BURN': '1',
+    'JF_ARRANGE_FIX': '1',
+    'JF_SOKO_JUNK': '1',
+    'JF_SOKO_DIGBREAK': '1',
+    'JF_SOKO_DIGBREAK_NUT': '300',
+    'JF_EAT_WHEN_HUNGRY': '1',
+    'JF_NO_DIG': '1',
+    'JF_SOKO_ROUTE': '1',
+    'JF_SOKO_FIRST': '1',
+    'JF_SOKO_FIND': '1',
+    'JF_SOKO_NAV': '1',
+    'JF_SOKO_MIN_XL': '8',
+    'JF_SOKO_MB': '1',
+    'JF_SOKO_RETURN': '1',
+    'JF_SOKO_OVERSHOOT': '1',
+    'JF_SOKO_BOTHACK': '1',
+    'JF_SOKO_GUARD': '1',
+    'JF_SOKO_NOPET': '1',
+    'JF_SOKO_THROW': '1',
+    'JF_SOKO_KILL2': '1',
+    'JF_TRIP_ESCAPE': '1',
+    'JF_WAND_DANGER': '1',
+    'JF_DITCH_PET': '1',
+    'JF_SOKO_WAIT': '1',
+    'JF_SOKO_SEARCH_TURNS': '10000',
+    'JF_FAST_TRAIN': '1',
+}
+
+DEFAULT_CFG = {
+    'HAIKU_HIGH_VALUE_ONLY': True,
+    'HAIKU_ACTION_MENU': True,
+    'HAIKU_SELECTIVE': True,
+    'SPORE_SAFE': True,
+    'FEYE_FIX': True,
+    'LR_ELBERETH': True,
+    'ENGULF_WIELD': True,
+    'DEMON_NO_REDIP': True,
+    'WELD_PRAY': True,
+    'BUY_FOOD_UNTIL': 100000,
+    'EAT_NEARBY_CORPSES': True,
+    'LICHEN_RESERVE': 2,
+    'THREAT_PRAYER_GAP': 1100,
+    'DIVE_FAINT_PRAYER_GAP': 900,
+    'DIVE_WEAK_PRAYER_GAP': 1000,
+    'DIVE_GAP_MIN_DEPTH': 1,
+    'TOUR_FAINT_PRAYER_GAP': 900,
+    'TOUR_WEAK_PRAYER_GAP': 1000,
+    'GEMINI_ITEM_ID': False,
+    'ITEM_ID_OBSERVE': False,
+    'GEMINI_NEON_ZOO_COMMANDER': False,
+    'NEON_ZOO_COMMANDER': False,
+    'GEMINI_ZOO_COMMANDER': False,
+    'GEMINI_STUCK_SOLVER': False,
+    'GEMINI_RARE_EXPERT': False,
+    'NEON_FALLBACK_MONITOR_V1': False,
+}
+
+
+class DirectNLEAdapter:
+    """Zero-IPC single-thread adapter connecting AutoAscend Agent directly to NLE."""
+
+    def __init__(
+        self,
+        nle_env,
+        initial_obs: Dict[str, Any],
+        oracle,
+        *,
+        seed: int,
+        max_steps: int = 50000,
+        wall_budget: float = 600.0,
+        early_stop_soko_drop: bool = False,
+        record_ckpt_dir: Optional[Path] = None,
+        pre_actions: Optional[List[int]] = None,
+    ) -> None:
+        import nle.nethack as nh
+        self._env = nle_env
+        self._oracle = oracle
+        self._seed = int(seed)
+        self._max_steps = int(max_steps)
+        self._wall_budget = float(wall_budget)
+        self._early_stop_soko_drop = bool(early_stop_soko_drop)
+        self._record_ckpt_dir = record_ckpt_dir
+        self._action_to_idx = {int(a): i for i, a in enumerate(nh.ACTIONS)}
+
+        self._t0 = time.monotonic()
+        self.steps = 0
+        self.last_obs = initial_obs
+        self.last_info: Dict[str, Any] = {}
+        self.terminated = False
+        self.truncated = False
+        self.finish_sokoban = bool(oracle.flag()) if oracle is not None else False
+        self.early_stopped_drop = False
+        self.wall_stopped = False
+        self.entered_soko = False
+        self.reached_41 = False
+        self.max_depth = int(initial_obs['blstats'][12])
+        self.agent_ref = None
+        self.native_interface_enabled = False
+
+        self._tape: Optional[bytearray] = bytearray(pre_actions or ()) if record_ckpt_dir is not None else None
+        self._saved_44 = False
+        self._saved_41 = False
+
+    def _maybe_record_ckpt(self, obs: Dict[str, Any]) -> None:
+        bl = obs['blstats']
+        dnum, dlev = int(bl[23]), int(bl[24])
+        if dnum == 4:
+            self.entered_soko = True
+            if dlev == 1:
+                self.reached_41 = True
+        if self._record_ckpt_dir is None or self._tape is None:
+            return
+        if dnum == 4 and dlev == 4 and not self._saved_44:
+            self._saved_44 = True
+            self._save_ckpt('4_4', obs)
+        elif dnum == 4 and dlev == 1 and not self._saved_41:
+            self._saved_41 = True
+            self._save_ckpt('4_1', obs)
+
+    def _save_ckpt(self, stage: str, obs: Dict[str, Any]) -> None:
+        assert self._record_ckpt_dir is not None and self._tape is not None
+        self._record_ckpt_dir.mkdir(parents=True, exist_ok=True)
+        bl = obs['blstats']
+        out = self._record_ckpt_dir / f'ckpt_{stage}_s{self._seed}.npz'
+        np.savez_compressed(
+            out,
+            seed=np.int64(self._seed),
+            stage=np.array(stage),
+            actions=np.frombuffer(bytes(self._tape), dtype=np.uint8),
+            turn=np.int32(bl[20]),
+            xl=np.int32(bl[18]),
+            hp=np.int32(bl[10]),
+            max_hp=np.int32(bl[11]),
+            ac=np.int32(bl[17]),
+            dnum=np.int32(bl[23]),
+            dlev=np.int32(bl[24]),
+        )
+
+    def step(self, action: Any):
+        from autoascend.agent import AgentFinished
+        from autoascend.global_logic import Milestone
+
+        idx = self._action_to_idx[int(action)]
+        obs, reward, terminated, truncated, info = self._env.step(idx)
+        self.steps += 1
+        self.last_obs = obs
+        self.last_info = info
+        if self._tape is not None:
+            self._tape.append(idx)
+
+        bl = obs['blstats']
+        depth = int(bl[12])
+        if depth > self.max_depth:
+            self.max_depth = depth
+        self._maybe_record_ckpt(obs)
+
+        if self._oracle is not None and self._oracle.flag():
+            self.finish_sokoban = True
+            raise AgentFinished()
+
+        if terminated or truncated:
+            self.terminated = bool(terminated)
+            self.truncated = bool(truncated)
+            raise AgentFinished()
+
+        if self.steps >= self._max_steps:
+            self.truncated = True
+            raise AgentFinished()
+
+        if (self.steps & 63) == 0:
+            if time.monotonic() - self._t0 >= self._wall_budget:
+                self.wall_stopped = True
+                self.truncated = True
+                raise AgentFinished()
+            if self._early_stop_soko_drop and not self.finish_sokoban and int(bl[23]) != 4:
+                ag = self.agent_ref
+                gl = getattr(ag, 'global_logic', None) if ag is not None else None
+                ms = getattr(gl, 'milestone', None)
+                if (ms is not None and int(ms) > int(Milestone.SOLVE_SOKOBAN)) or depth >= 14:
+                    self.early_stopped_drop = True
+                    raise AgentFinished()
+
+        return obs, float(reward), False, {}
+
+    def debug_tiles(self, *args, **kwargs):
+        return contextlib.nullcontext()
+
+    def debug_log(self, *args, **kwargs):
+        return contextlib.nullcontext()
+
+
+def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
+    # Configure env BEFORE importing autoascend so jf_config resolves cleanly.
+    for k, v in DEFAULT_GAME_ENV.items():
+        os.environ.setdefault(k, v)
+    for k, v in (task.get('extra_env') or {}).items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = str(v)
+
+    cfg = dict(DEFAULT_CFG)
+    cfg.update(task.get('cfg_extra') or {})
+    os.environ['JF_CFG'] = json.dumps(cfg)
+
+    sol_root = str(task['solution_dir'])
+    if sol_root not in sys.path:
+        sys.path.insert(0, sol_root)
+    if str(NETHACK_ROOT) not in sys.path:
+        sys.path.insert(0, str(NETHACK_ROOT))
+
+    # Keep numba cache shared across workers
+    import tempfile
+    cache_root = Path(tempfile.gettempdir()) / 'nethack_arena_submission_cache'
+    cache_root.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault('NUMBA_CACHE_DIR', str(cache_root / 'numba'))
+
+    from nethackers.arena.environment import NLEEnvironment
+    from nethackers.arena.seeds import trajectory_spec
+    from nethackers.contracts.models import DEFAULT_NO_PROGRESS_TIMEOUT
+    from probe_prize.oracle import PrizeOracle
+    from autoascend.agent import Agent, AgentFinished
+
+    seed = int(task['seed'])
+    ckpt_path = task.get('checkpoint_path')
+    max_steps = int(task['max_steps'])
+    wall_budget = float(task['wall_budget'])
+    early_stop = bool(task['early_stop_soko_drop'])
+    record_ckpt_dir = Path(task['record_checkpoints_dir']) if task.get('record_checkpoints_dir') else None
+
+    t_start = time.monotonic()
+    ff_seconds = 0.0
+    ff_steps = 0
+    error_str = None
+    cause = None
+    end_status = ''
+    bl_end = None
+
+    arena_env = NLEEnvironment(
+        max_steps=max_steps + 60000,
+        no_progress_timeout=DEFAULT_NO_PROGRESS_TIMEOUT,
+        character='val-dwa-law-fem',
+    )
+    spec = trajectory_spec('public', 'local', seed)
+    env = arena_env._env
+    # Bypass NetHackChallenge Python _reward_fn (~0.23s/4k steps, ~2x slower than C nethack.step);
+    # DirectNLEAdapter ignores reward and uses authoritative PrizeOracle (u.uachieve.finish_sokoban).
+    env._reward_fn = lambda *a, **kw: 0.0
+    try:
+        obs = arena_env.reset(spec)
+        oracle = PrizeOracle(arena_env)
+
+        pre_actions = None
+        resumed = False
+        if ckpt_path is not None:
+            ck = np.load(ckpt_path, allow_pickle=False)
+            acts = ck['actions']
+            t_ff = time.monotonic()
+            for a in acts:
+                obs, _, term, trunc, _ = env.step(int(a))
+                if term or trunc:
+                    raise RuntimeError(f'Checkpoint replay ended prematurely on seed {seed}')
+            ff_seconds = time.monotonic() - t_ff
+            ff_steps = int(len(acts))
+            resumed = True
+
+        adapter = DirectNLEAdapter(
+            env, obs, oracle,
+            seed=seed,
+            max_steps=max_steps,
+            wall_budget=wall_budget,
+            early_stop_soko_drop=early_stop,
+            record_ckpt_dir=record_ckpt_dir,
+            pre_actions=pre_actions,
+        )
+        # Check initial observation for Sokoban stage
+        adapter._maybe_record_ckpt(obs)
+        agent = Agent(adapter, panic_on_errors=True)
+        agent.resumed_game = resumed
+        adapter.agent_ref = agent
+        try:
+            agent.main()
+        except AgentFinished:
+            pass
+        except Exception:
+            error_str = traceback.format_exc(limit=8)
+
+        # Ensure tactical logger flushes with this process's PID and exact episode_seq
+        tlog = getattr(agent, '_tactical_logger', None)
+        ep_seq = int(getattr(tlog, 'seq', 0)) if tlog is not None else 0
+        if tlog is not None:
+            try:
+                tlog.flush(reason='fast_runner_end')
+            except Exception:
+                pass
+
+        bl_end = adapter.last_obs['blstats']
+        info = adapter.last_info or {}
+        end_status = str(info.get('end_status', ''))
+        if adapter.finish_sokoban:
+            cause = None
+            end_status = '0'
+        elif adapter.early_stopped_drop:
+            cause = 'soko_drop_early_stop'
+            end_status = '1'
+        elif adapter.wall_stopped or adapter.truncated:
+            cause = 'truncated'
+            end_status = 'timeout'
+        else:
+            msg = bytes(adapter.last_obs['message']).split(b'\x00', 1)[0].decode('latin-1', errors='ignore')
+            # Extract real cause from tty_chars (e.g. "killed by a leocrotta") when message is cleared on death screen
+            tty = adapter.last_obs.get('tty_chars')
+            tty_cause = ''
+            if tty is not None:
+                import re as _re
+                screen_txt = ' '.join(bytes(r).decode('latin-1', errors='ignore').strip() for r in tty)
+                m = _re.search(r'(?:killed by|poisoned by|petrified by|died of|choked on|burned to a crisp by|drowned in|slipped while)[^.,\n]{1,50}', screen_txt, _re.I)
+                if m:
+                    tty_cause = m.group(0).strip()
+            cause = tty_cause or msg or 'died'
+            end_status = '1'
+
+        wall = time.monotonic() - t_start
+        pid = os.getpid()
+        result = dict(
+            seed=seed,
+            bot_pid=pid,
+            episode_seq=ep_seq,
+            status='valid' if error_str is None else 'error',
+            finish_sokoban=bool(adapter.finish_sokoban),
+            entered_soko=bool(adapter.entered_soko or adapter.finish_sokoban),
+            reached_41=bool(adapter.reached_41 or adapter.finish_sokoban),
+            early_stopped_drop=bool(adapter.early_stopped_drop),
+            truncated=bool(adapter.truncated),
+            steps=int(adapter.steps),
+            ff_steps=ff_steps,
+            turns=int(bl_end[20]) if bl_end is not None else 0,
+            max_depth=int(adapter.max_depth),
+            xl=int(bl_end[18]) if bl_end is not None else 1,
+            wall_seconds=round(wall, 3),
+            ff_seconds=round(ff_seconds, 3),
+            cause_of_death=cause,
+            end_status=end_status,
+            error=error_str,
+        )
+    finally:
+        arena_env.close()
+
+    # Write per-game prize-game-<seed>.json if out_dir requested
+    out_dir = Path(task['out_dir'])
+    (out_dir / f'prize-game-{seed}.json').write_text(json.dumps(result, indent=2))
+    return result
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description='Fast direct in-process NLE Sokoban runner & checkpoint harness.')
+    ap.add_argument('--tag', required=True, help='Output folder name under bench/')
+    ap.add_argument('--solution', default=str(REPO_ROOT), help='Path to dg_dev or dg_solution')
+    ap.add_argument('--first-seed', type=int, default=975100001)
+    ap.add_argument('--count', type=int, default=24)
+    ap.add_argument('--parallel', type=int, default=12)
+    ap.add_argument('--max-steps', type=int, default=50000)
+    ap.add_argument('--wall-budget', type=float, default=600.0)
+    ap.add_argument('--early-stop-soko-drop', action='store_true',
+                    help='Stop episode immediately after SOKO DROP or depth>=14 without prize')
+    ap.add_argument('--cfg-extra', default='{}', help='JSON overrides for jf_config')
+    ap.add_argument('--tactical-log-dir', default='', help='Optional directory for tactical_pid*.npz logs')
+    ap.add_argument('--tactical-explore-p', type=float, default=0.0)
+    ap.add_argument('--macro-explore-p', type=float, default=0.0)
+    ap.add_argument('--record-checkpoints-dir', default='', help='Save 4:4 and 4:1 action-tape checkpoints here')
+    ap.add_argument('--replay-checkpoints-dir', default='', help='Replay saved action-tape checkpoints from here')
+    ap.add_argument('--checkpoint-stage', choices=('4_4', '4_1'), default='4_4')
+    args = ap.parse_args()
+
+    out_dir = NETHACK_ROOT / 'bench' / args.tag
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cfg_extra = json.loads(args.cfg_extra)
+
+    extra_env: Dict[str, Optional[str]] = {}
+    if args.tactical_log_dir:
+        extra_env['JF_TACTICAL_LOG_DIR'] = args.tactical_log_dir
+    else:
+        extra_env['JF_TACTICAL_LOG_DIR'] = None
+    extra_env['JF_TACTICAL_EXPLORE_P'] = str(args.tactical_explore_p) if args.tactical_explore_p > 0 else None
+    extra_env['JF_MACRO_EXPLORE_P'] = str(args.macro_explore_p) if args.macro_explore_p > 0 else None
+
+    tasks: List[Dict[str, Any]] = []
+    if args.replay_checkpoints_dir:
+        ck_files = sorted(Path(args.replay_checkpoints_dir).glob(f'ckpt_{args.checkpoint_stage}_s*.npz'))
+        if args.count > 0:
+            ck_files = ck_files[:args.count]
+        for cf in ck_files:
+            seed = int(cf.stem.split('_s')[-1])
+            tasks.append(dict(
+                seed=seed,
+                checkpoint_path=str(cf),
+                solution_dir=args.solution,
+                out_dir=str(out_dir),
+                max_steps=args.max_steps,
+                wall_budget=args.wall_budget,
+                early_stop_soko_drop=args.early_stop_soko_drop,
+                cfg_extra=cfg_extra,
+                extra_env=extra_env,
+                record_checkpoints_dir=args.record_checkpoints_dir or None,
+            ))
+    else:
+        for seed in range(args.first_seed, args.first_seed + args.count):
+            tasks.append(dict(
+                seed=seed,
+                checkpoint_path=None,
+                solution_dir=args.solution,
+                out_dir=str(out_dir),
+                max_steps=args.max_steps,
+                wall_budget=args.wall_budget,
+                early_stop_soko_drop=args.early_stop_soko_drop,
+                cfg_extra=cfg_extra,
+                extra_env=extra_env,
+                record_checkpoints_dir=args.record_checkpoints_dir or None,
+            ))
+
+    t0 = time.monotonic()
+    results: List[Dict[str, Any]] = []
+    # Fresh process per episode guarantees 100% determinism and zero cross-episode global-state leakage
+    # (and with C++ _fastgrid eliminating Numba JIT startup, cold process overhead is <0.4s).
+    with ProcessPoolExecutor(max_workers=min(args.parallel, 12), max_tasks_per_child=1) as pool:
+        futs = {pool.submit(_run_one_worker, t): t['seed'] for t in tasks}
+        for fut in as_completed(futs):
+            s = futs[fut]
+            try:
+                r = fut.result()
+            except Exception as exc:
+                r = dict(
+                    seed=s, bot_pid=0, episode_seq=0, status='error',
+                    finish_sokoban=False, entered_soko=False, reached_41=False,
+                    early_stopped_drop=False, truncated=True, steps=0, ff_steps=0,
+                    turns=0, max_depth=0, xl=1, wall_seconds=0.0, ff_seconds=0.0,
+                    cause_of_death='error', end_status='error', error=str(exc),
+                )
+            results.append(r)
+
+    results.sort(key=lambda r: r['seed'])
+    wall_total = time.monotonic() - t0
+    arena_rows = [
+        dict(
+            trajectory_id=r['seed'],
+            status='completed' if r['status'] == 'valid' else 'error',
+            steps=r['steps'],
+            turns=r['turns'],
+            max_depth=r['max_depth'],
+            end_status=r['end_status'],
+            cause_of_death=r['cause_of_death'],
+            error=r['error'],
+            wall_seconds=r['wall_seconds'],
+        )
+        for r in results
+    ]
+    (out_dir / 'arena.json').write_text(json.dumps(arena_rows, indent=2))
+
+    n = len(results)
+    wins = sum(1 for r in results if r['finish_sokoban'])
+    enter = sum(1 for r in results if r['entered_soko'])
+    r41 = sum(1 for r in results if r['reached_41'])
+    drops = sum(1 for r in results if r['early_stopped_drop'])
+    errs = sum(1 for r in results if r['error'] is not None)
+    tot_steps = sum(r['steps'] for r in results)
+    tot_wall = sum(r['wall_seconds'] for r in results)
+    mean_ff = float(np.mean([r['ff_seconds'] for r in results])) if results else 0.0
+    summary = dict(
+        tag=args.tag,
+        n=n,
+        wins=wins,
+        win_rate=round(100.0 * wins / max(1, n), 1),
+        entered_soko=enter,
+        reached_41=r41,
+        conv_41=round(100.0 * wins / max(1, r41), 1),
+        early_stopped_drops=drops,
+        errors=errs,
+        wall_total_s=round(wall_total, 1),
+        eps_per_hour=round(3600.0 * n / max(1.0, wall_total), 1),
+        mean_steps_per_sec=round(tot_steps / max(0.1, tot_wall), 1),
+        mean_ff_s=round(mean_ff, 3),
+    )
+    (out_dir / 'fast_summary.json').write_text(json.dumps(summary, indent=2))
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == '__main__':
+    main()

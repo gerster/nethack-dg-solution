@@ -3647,7 +3647,9 @@ class GlobalLogic:
         start = self.__dict__.setdefault('_soko_sweep_start', int(bl.time))
         done = self.__dict__.setdefault('_soko_sweep_done', set())
         tries = self.__dict__.setdefault('_soko_sweep_tries', {})
-        if int(bl.time) - start > 400 or len(done) >= 8:
+        sweep_tcap = 600 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 400
+        sweep_dcap = 16 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 8
+        if int(bl.time) - start > sweep_tcap or len(done) >= sweep_dcap:
             return False
 
         def _is_prize_glyph(g):
@@ -3660,6 +3662,25 @@ class GlobalLogic:
                 return False
             return bool(ps) and any(isinstance(o, O.Amulet) or o.name == 'bag of holding' for o in ps)
 
+        def _has_remembered_prize_item(yy, xx):
+            if not jf_config.SOKO_41_PRIZE_AND_RESCUE_V1:
+                return False
+            try:
+                cell = lv.items[yy, xx]
+            except Exception:
+                return False
+            if not cell:
+                return False
+            for it in cell:
+                if it.shop_status == Item.UNPAID or not it.text:
+                    continue
+                if it.is_unambiguous() and it.object.name not in ('bag of holding', 'amulet of reflection'):
+                    continue
+                if (' bag' in it.text or 'amulet' in it.text
+                        or (it.objs and any(isinstance(o, O.Amulet) or o.name == 'bag of holding' for o in it.objs))):
+                    return True
+            return False
+
         bfs = agent.bfs()
         H, W = bfs.shape
         cands = []
@@ -3668,7 +3689,9 @@ class GlobalLogic:
             for x in range(W):
                 if (y, x) in done:
                     continue
-                if _is_prize_glyph(agent.glyphs[y, x]) or _is_prize_glyph(lv.objects[y, x]):
+                if (_is_prize_glyph(agent.glyphs[y, x])
+                        or _is_prize_glyph(lv.objects[y, x])
+                        or _has_remembered_prize_item(y, x)):
                     if bfs[y, x] >= 0:
                         cands.append((int(bfs[y, x]), y, x))
                     elif lv.walkable[y, x]:
@@ -4904,6 +4927,11 @@ class GlobalLogic:
                 walked = self.__dict__.setdefault('_bh_prize_walked', set())
                 here = (agent.blstats.x, agent.blstats.y + 1)
                 if here in prize:
+                    if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1:
+                        try:
+                            agent.inventory.get_items_below_me()
+                        except (AgentPanic, AssertionError):
+                            pass
                     if jf_config.SOKO_PRIZE_SWEEP_V1 and self._soko_prize_below(lv):
                         return False
                     walked.add(here)
@@ -4946,6 +4974,67 @@ class GlobalLogic:
                                           f'prayer safe {agent.is_safe_to_pray(1000)}')
                             agent.search(20)
                         else:
+                            if (jf_config.SOKO_41_PRIZE_AND_RESCUE_V1
+                                    and lv.key() == (Level.SOKOBAN, 1)
+                                    and tries[target] >= 80
+                                    and bl_.hitpoints >= max(40, int(0.6 * bl_.max_hitpoints))):
+                                # A passive sessile jelly/mold on the 1-wide east corridor (x=50) or zoo
+                                # doorway seals off all prize closets while SESSILE_MEMORY hides it from
+                                # BFS forever (975200126: spotted jelly at (6, 50)). Walk adjacent and
+                                # arm PASSIVE_BLOCKER (never floating eye or gas spore!).
+                                safe_passives = frozenset((
+                                    'spotted jelly', 'ochre jelly', 'blue jelly', 'brown pudding',
+                                    'acid blob', 'yellow mold', 'green mold', 'red mold',
+                                    'brown mold', 'lichen', 'shrieker',
+                                ))
+                                corr_blk = None
+                                for m_ in agent.get_visible_monsters():
+                                    my_, mx_ = int(m_[1]), int(m_[2])
+                                    if ((mx_ == 50 and 4 <= my_ <= 16) or (my_, mx_) in ((15, 49), (16, 49))) \
+                                            and getattr(m_[3], 'mname', '') in safe_passives:
+                                        corr_blk = (my_, mx_, m_[3].mname)
+                                        break
+                                if corr_blk is None and getattr(lv, 'sessile', None):
+                                    for (sy_, sx_) in list(lv.sessile.keys()):
+                                        if (sx_ == 50 and 4 <= sy_ <= 16) or (sy_, sx_) in ((15, 49), (16, 49)):
+                                            g_ = int(agent.glyphs[sy_, sx_])
+                                            if MON.is_monster(g_) and MON.permonst(g_).mname not in safe_passives:
+                                                continue
+                                            # Only clear remembered sessile if adjacent tile is reachable so we can inspect/engage
+                                            adj_r = [(int(bfs[ay_, ax_]), ay_, ax_)
+                                                     for ay_, ax_ in ((sy_ - 1, sx_), (sy_ + 1, sx_), (sy_, sx_ - 1), (sy_, sx_ + 1))
+                                                     if 0 <= ay_ < bfs.shape[0] and 0 <= ax_ < bfs.shape[1] and bfs[ay_, ax_] >= 0]
+                                            if adj_r:
+                                                corr_blk = (int(sy_), int(sx_), 'remembered sessile')
+                                                break
+                                if corr_blk is not None:
+                                    by_, bx_, bname_ = corr_blk
+                                    here_yx = (int(bl_.y), int(bl_.x))
+                                    if utils.adjacent(here_yx, (by_, bx_)):
+                                        g_ = int(agent.glyphs[by_, bx_])
+                                        if MON.is_monster(g_) and MON.permonst(g_).mname in safe_passives:
+                                            lv.sessile.pop((by_, bx_), None)
+                                            lv.forbidden_until[by_, bx_] = 0
+                                            agent._attack_blocker = (*lv.key(), by_, bx_, bl_.time)
+                                            agent.log(f'SOKO_41_PRIZE_AND_RESCUE_V1 arming PASSIVE_BLOCKER on {MON.permonst(g_).mname} at {(by_, bx_)}')
+                                            return False
+                                        elif not MON.is_monster(g_):
+                                            lv.sessile.pop((by_, bx_), None)
+                                            lv.forbidden_until[by_, bx_] = 0
+                                            agent.search()
+                                            return False
+                                    else:
+                                        adj_r = sorted((int(bfs[ay_, ax_]), ay_, ax_)
+                                                       for ay_, ax_ in ((by_ - 1, bx_), (by_ + 1, bx_), (by_, bx_ - 1), (by_, bx_ + 1))
+                                                       if 0 <= ay_ < bfs.shape[0] and 0 <= ax_ < bfs.shape[1] and bfs[ay_, ax_] >= 0)
+                                        if adj_r:
+                                            _, ay_, ax_ = adj_r[0]
+                                            agent.log(f'SOKO_41_PRIZE_AND_RESCUE_V1 approaching corridor {bname_} at {(by_, bx_)} via {(ay_, ax_)}')
+                                            try:
+                                                agent.go_to(ay_, ax_)
+                                            except (AgentPanic, AssertionError):
+                                                agent.search()
+                                            return False
                             if (jf_config.SOKO_H2H_BUGFIX_V1 and lv.key() == (Level.SOKOBAN, 1)
                                     and tries[target] >= 80):
                                 min_b = self._soko_bt_min_boulders()
@@ -6079,7 +6168,8 @@ class GlobalLogic:
         lr_trips = self.__dict__.setdefault('_soko_lr_scavenge_trips', {})
         lr_cap = 16 if jf_config.SOKO_DROP_CLEANUP_V1 else 8
         if preparation is not None and lr_trips.get(tk, 0) < lr_cap:
-            rem_budget = max(12, tcap - thrown.get(tk, 0))
+            lr_burst = 24 if (jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 and key == (Level.SOKOBAN, 1)) else 12
+            rem_budget = max(lr_burst, tcap - thrown.get(tk, 0))
             proposal = preparation.propose(
                 (ay - 1, ax), (by - 1, bx),
                 t - since, rem_budget,
@@ -6087,7 +6177,7 @@ class GlobalLogic:
             )
             if proposal is not None:
                 lr_trips[tk] = lr_trips.get(tk, 0) + 1
-                thrown[tk] = min(thrown.get(tk, 0), max(0, tcap - 12))
+                thrown[tk] = min(thrown.get(tk, 0), max(0, tcap - lr_burst))
                 if proposal.get('supply_name') == '__wand__':
                     zapped[tk] = min(zapped.get(tk, 0), max(0, zcap - 4))
                 # Do not let intentional rescue walks trip BotHack's walked-back-40x off-table fallback.
@@ -7283,7 +7373,7 @@ class GlobalLogic:
         if (jf_config.SOKO_BREAKTHROUGH or jf_config.SOKO_TOP_RESCUE_V1) and lv == (Level.SOKOBAN, 1) and \
                 lv not in self.__dict__.get('_bt_failed', set()) and \
                 self.__dict__.get('_bh_tags', {}).get(lv) in self._BT_PRIZE:
-            can_bt = self._bt_pick() is not None
+            can_bt = self._bt_pick() is not None or self._bt_strike() is not None
             if not can_bt and jf_config.SOKO_TOP_RESCUE_V1:
                 # Even without a pick-axe, rescue if any prize closet is already reachable with 0 boulder breaks!
                 can_bt = self._soko_bt_min_boulders() == 0
@@ -7345,6 +7435,19 @@ class GlobalLogic:
                     sh = agent.inventory.items.off_hand
                     if sh is not None and sh.is_armor() and sh.status == Item.CURSED:
                         continue
+                return i
+        return None
+
+    def _bt_strike(self):
+        if not jf_config.SOKO_41_PRIZE_AND_RESCUE_V1:
+            return None
+        agent = self.agent
+        if agent.hands_welded():
+            return None
+        for i in agent.inventory.items:
+            if (i.is_wand() and i.is_unambiguous() and i.object.name == 'striking'
+                    and i.status != Item.CURSED and not agent.inventory.is_known_empty(i)
+                    and i.comment != 'EMPT'):
                 return i
         return None
 
@@ -7684,10 +7787,67 @@ class GlobalLogic:
                 path.append(c)
                 c = prev[c]
         ny, nx = path[-1]
+        if (jf_config.SOKO_41_PRIZE_AND_RESCUE_V1
+                and bl.time < getattr(self, '_bt_retreat_until', -1)):
+            # Walk back toward the north room (row 4) so a peaceful monster in the 1-wide
+            # east corridor (x=50) can pass out instead of 1-tile tangoing forever (975200018).
+            holes = utils.isin(lv.objects, G.TRAPS)
+            walls = (utils.isin(lv.objects, G.WALL) | utils.isin(agent.glyphs, G.WALL)
+                     | utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS)
+                     | utils.isin(lv.objects, G.DOOR_CLOSED))
+            hh_, ww_ = lv.objects.shape
+            moved_retreat = False
+            for rdy, rdx in ((-1, 0), (0, -1), (0, 1)):
+                ry, rx = int(bl.y) + rdy, int(bl.x) + rdx
+                if (0 <= ry < hh_ and 0 <= rx < ww_
+                        and not walls[ry, rx] and not holes[ry, rx] and not boulders[ry, rx]
+                        and not agent.monster_tracker.monster_mask[ry, rx]):
+                    if int(bl.y) > 4 or rx < int(bl.x):
+                        try:
+                            agent.move(ry, rx)
+                            moved_retreat = True
+                            break
+                        except (AgentPanic, AssertionError):
+                            pass
+            if not moved_retreat:
+                agent.search()
+            return False
         if not boulders[ny, nx]:
             if jf_config.SOKO_TOP_RESCUE_V1 and agent.monster_tracker.monster_mask[ny, nx]:
+                if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1:
+                    here_yx = (int(bl.y), int(bl.x))
+                    if getattr(self, '_bt_mwait_pos', None) != (here_yx, (ny, nx)):
+                        self._bt_mwait_pos = (here_yx, (ny, nx))
+                        self._bt_mwait_n = 0
+                    self._bt_mwait_n += 1
+                    is_peaceful = bool(agent.monster_tracker.peaceful_monster_mask[ny, nx])
+                    if is_peaceful and self._bt_mwait_n >= 6:
+                        if int(bl.x) == 50 and int(bl.y) >= 5:
+                            self._bt_retreat_until = int(bl.time) + 25
+                            self._bt_mwait_n = 0
+                            agent.log(f'SOKO BREAKTHROUGH peaceful corridor blocker at {(ny, nx)}: retreating north 25t')
+                            return False
+                        dy_b, dx_b = int(bl.y) - ny, int(bl.x) - nx
+                        holes = utils.isin(lv.objects, G.TRAPS)
+                        walls = (utils.isin(lv.objects, G.WALL) | utils.isin(agent.glyphs, G.WALL)
+                                 | utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS)
+                                 | utils.isin(lv.objects, G.DOOR_CLOSED))
+                        hh_, ww_ = lv.objects.shape
+                        for rdy, rdx in ((dy_b, dx_b), (-1, 0), (0, -1), (0, 1), (1, 0)):
+                            ry, rx = int(bl.y) + rdy, int(bl.x) + rdx
+                            if (ry, rx) == (ny, nx) or not (0 <= ry < hh_ and 0 <= rx < ww_):
+                                continue
+                            if (not walls[ry, rx] and not holes[ry, rx] and not boulders[ry, rx]
+                                    and not agent.monster_tracker.monster_mask[ry, rx]):
+                                try:
+                                    agent.move(ry, rx)
+                                    self._bt_mwait_n = 0
+                                    return False
+                                except (AgentPanic, AssertionError):
+                                    pass
                 agent.search()
                 return False
+            self._bt_mwait_n = 0
             if (jf_config.SOKO_EXHAUST_ZAPPER_AND_ELB3_V1
                     and (lv.objects[ny, nx] in G.DOOR_CLOSED or agent.glyphs[ny, nx] in G.DOOR_CLOSED)):
                 from .door_reach import zoo_entry_ready
@@ -7720,8 +7880,31 @@ class GlobalLogic:
             agent.log(f'SOKO BREAKTHROUGH stops: {self._bt_breaks} breaks, hunger {bl.hunger_state}')
             return None
         pick = self._bt_pick()
-        if pick is None:
+        strike = None if pick is not None else self._bt_strike()
+        if pick is None and strike is None:
             return None
+        if pick is None:
+            d = agent.calc_direction(bl.y, bl.x, ny, nx)
+            agent.log(f'SOKO BREAKTHROUGH zapping {strike.text!r} at boulder {(ny, nx)} '
+                      f'({len(path)} steps to the prize)')
+            self._bt_breaks += 1
+            agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1),
+                                            (bl.time // 600 + self._bt_breaks) * 600 + 2)
+            try:
+                agent.zap(strike, d)
+            except (AgentPanic, AssertionError) as e:
+                agent.log(f'SOKO BREAKTHROUGH strike failed: {e}')
+            finally:
+                m = agent.message or ''
+                fractured = ('falls apart' in m or 'crumbling sound' in m
+                             or agent.glyphs[ny, nx] not in G.BOULDER)
+                if fractured and getattr(agent, '_boulder_msg_t', None) != agent.blstats.time:
+                    agent._boulder_msg_t = agent.blstats.time
+                    lv.soko_broken = getattr(lv, 'soko_broken', 0) + 1
+                if 'Nothing happens' in m or 'You wrest' in m:
+                    agent.inventory.mark_empty(strike)
+            agent.inventory.items.update(force=True)
+            return False
         shield = agent.inventory.items.off_hand
         if pick.object.name == 'dwarvish mattock' and shield is not None and shield.is_armor() and shield.equipped:
             agent.inventory.takeoff(shield)
@@ -7902,12 +8085,29 @@ class GlobalLogic:
             self._stall_anchor = None
             return False
         key = self.agent.current_level().key()
+        solved_41 = (jf_config.SOKO_41_PRIZE_AND_RESCUE_V1
+                     and self.milestone == Milestone.SOLVE_SOKOBAN
+                     and key == (Level.SOKOBAN, 1)
+                     and not self._soko_puzzle_open(self.agent.current_level()))
+        if solved_41:
+            lv41 = self.agent.current_level()
+            walked_n = len(self.__dict__.get('_bh_prize_walked', ()))
+            zoo_w = int(getattr(self, '_zoo_wait', 0))
+            if (bl.time - getattr(self.agent, '_last_kill_t', -10 ** 9) < 300
+                    or self._soko_prize_below(lv41)
+                    or walked_n != getattr(self, '_stall_41_walked_n', 0)
+                    or zoo_w != getattr(self, '_stall_41_zoo_wait', 0)):
+                self._stall_41_walked_n = walked_n
+                self._stall_41_zoo_wait = zoo_w
+                self._stall_anchor = None
+                return False
         a = self._stall_anchor
         if a is None or a[0] != key or a[3] != self.milestone or \
                 max(abs(bl.y - a[1][0]), abs(bl.x - a[1][1])) > 8:
             self._stall_anchor = (key, (bl.y, bl.x), bl.time, self.milestone)
             return False
-        return bl.time - a[2] >= jf_config.TOUR_STALL_TURNS
+        stall_lim = 2500 if solved_41 else jf_config.TOUR_STALL_TURNS
+        return bl.time - a[2] >= stall_lim
 
     @staticmethod
     def _stall_goal_met(goal):

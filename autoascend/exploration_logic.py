@@ -431,10 +431,12 @@ class ExplorationLogic:
             if not stone.any() and not doors.any():
                 return stone
 
+            from .door_reach import diagonal_allowed
+            diagonal_doors = diagonal_allowed(self.agent, level)
+            if utils._FG is not None and stone.flags.c_contiguous and doors.flags.c_contiguous:
+                return utils._FG.dilate_visit(stone, doors, bool(diagonal_doors))
             to_visit = np.zeros((C.SIZE_Y, C.SIZE_X), dtype=bool)
             tmp = np.zeros((C.SIZE_Y, C.SIZE_X), dtype=bool)
-            from .door_reach import diagonal_allowed
-            diagonal_doors=diagonal_allowed(self.agent,level)
             for dy in [-1, 0, 1]:
                 for dx in [-1, 0, 1]:
                     if dy != 0 or dx != 0:
@@ -446,10 +448,6 @@ class ExplorationLogic:
         def to_search_func(prio_limit=0, return_prio=False):
             level = self.agent.current_level()
             dis = self.agent.bfs()
-
-            prio = np.zeros((C.SIZE_Y, C.SIZE_X), np.float32)
-            prio[:] = -1
-            prio -= level.search_count ** 2 * 2
 
             counts = level.search_count[level.search_count > 0]
             search_diff = 0
@@ -465,25 +463,12 @@ class ExplorationLogic:
                     self.agent.stats_logger.log_event('allow_attack_all')
                     self.agent._allow_attack_all_turn = self.agent._last_turn
 
-            # is_on_corridor = utils.isin(level.objects, G.CORRIDOR)
             is_on_door = utils.isin(level.objects, G.DOORS)
-
-            stones = np.zeros((C.SIZE_Y, C.SIZE_X), np.int32)
-            walls = np.zeros((C.SIZE_Y, C.SIZE_X), np.int32)
-
-            tmp = np.zeros((C.SIZE_Y, C.SIZE_X), dtype=self.agent.glyphs.dtype)
-            for dy in [-1, 0, 1]:
-                for dx in [-1, 0, 1]:
-                    if dy != 0 or dx != 0:
-                        stones += utils.isin(utils.translate(level.objects, dy, dx, out=tmp), G.STONE)
-                        walls += utils.isin(utils.translate(level.objects, dy, dx, out=tmp), G.WALL)
-
-            prio += (is_on_door & (stones > 3)) * 250
-            prio += (np.stack([utils.translate(level.walkable, y, x, out=tmp).astype(np.int32)
-                               for y, x in [(1, 0), (-1, 0), (0, 1), (0, -1)]]).sum(0) <= 1) * 250
-            prio[(stones == 0) & (walls == 0)] = -np.inf
-
-            prio[~level.walkable | (dis == -1)] = -np.inf
+            is_stone = utils.isin(level.objects, G.STONE)
+            is_wall = utils.isin(level.objects, G.WALL)
+            prio = utils.to_search_prio_kernel(
+                level.search_count, is_on_door, is_stone, is_wall, level.walkable, dis
+            )
 
             if return_prio:
                 return prio

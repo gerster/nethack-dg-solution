@@ -4204,6 +4204,23 @@ class DiveLogic:
         """The tour's Dlvl 1 grind ends at XL 8 (DT6A), or earlier for a tool run."""
         xl = self.agent.blstats.experience_level
         target_xl = int(jf_config.GRIND_END_XL)
+        # Controlled macro exploration during self-play data generation (0% when unset).
+        mexp_raw = os.environ.get('JF_MACRO_EXPLORE_P', '')
+        if mexp_raw:
+            exp_xl = getattr(self, '_macro_exp_target_xl', None)
+            if exp_xl is None:
+                try:
+                    mexp_p = float(mexp_raw)
+                except ValueError:
+                    mexp_p = 0.0
+                rng_m = np.random.default_rng((os.getpid() * 2654435761) & 0xFFFFFFFF)
+                if mexp_p > 0.0 and rng_m.random() < mexp_p:
+                    exp_xl = int(rng_m.choice([6, 7, 8, 9], p=[0.25, 0.35, 0.25, 0.15]))
+                else:
+                    exp_xl = target_xl
+                self._macro_exp_target_xl = exp_xl
+                self.agent.log(f'MACRO_EXPLORE grind target_xl={exp_xl} (default={target_xl})')
+            target_xl = exp_xl
         stagnant_xl7 = False
         if (jf_config.PRE_SOKO_SURVIVAL_V1 or jf_config.PRE_SOKO_STAG_LUCK_V1) and xl == target_xl - 1 and target_xl >= 8:
             t = int(self.agent.blstats.time)
@@ -4216,9 +4233,42 @@ class DiveLogic:
         stagnant_low = False
         if jf_config.PRE_SOKO_STAG_LUCK_V1 and 5 <= xl <= target_xl - 2 and int(self.agent.blstats.time) >= 11000:
             stagnant_low = True
+        gates_ok = self.fed_for_dive() and self.prayer_ready_for_dive() and self.hp_ready_for_dive()
+        # Optional counterfactual Macro Value Ensemble for XL 6..9 grind-exit timing.
+        macro_exit = False
+        macro_hold = False
+        if (jf_config.MACRO_VALUE_ENSEMBLE_V1 and jf_config.MACRO_VALUE_ENSEMBLE_PATH
+                and gates_ok and 6 <= xl <= 9):
+            mcache_k = (xl, int(self.agent.blstats.time) // 50)
+            mcache = getattr(self, '_macro_eval_cache', None)
+            if mcache is not None and mcache[0] == mcache_k:
+                macro_exit, macro_hold = mcache[1]
+            else:
+                from .macro_value import extract_macro_features, get_cached_macro_model
+                mmodel = get_cached_macro_model(jf_config.MACRO_VALUE_ENSEMBLE_PATH)
+                if mmodel is not None:
+                    s_adv = extract_macro_features(self.agent, action_advance_soko=1.0)
+                    s_stay = extract_macro_features(self.agent, action_advance_soko=0.0)
+                    dv = mmodel.counterfactual_delta(s_adv, s_stay)
+                    heur = 0.08 * (xl - target_xl)
+                    score = heur + float(jf_config.MACRO_VALUE_ENSEMBLE_SCALE) * dv
+                    if score >= 0.0:
+                        macro_exit = True
+                    elif xl == target_xl and score < -0.05:
+                        macro_hold = True
+                self._macro_eval_cache = (mcache_k, (macro_exit, macro_hold))
         # DIVE_FED / DIVE_PRAYER_GAP hold the grind (the milestone would otherwise move on to the Mines tour)
-        ready = (xl >= target_xl or stagnant_xl7 or stagnant_low or (TOOL_RUN_XL is not None and xl >= TOOL_RUN_XL)) and self.fed_for_dive() and \
-            self.prayer_ready_for_dive() and self.hp_ready_for_dive()
+        ready = (
+            (macro_exit or (not macro_hold and (xl >= target_xl or stagnant_xl7 or stagnant_low or (TOOL_RUN_XL is not None and xl >= TOOL_RUN_XL))))
+            and gates_ok
+        )
+        # Log macro decision snapshot at grind-exit boundary when tactical logger is active.
+        tlog = getattr(self.agent, '_tactical_logger', None)
+        if tlog is not None and gates_ok and 6 <= xl <= 9:
+            mdec_key = (xl, int(ready))
+            if getattr(self, '_macro_dec_logged', None) != mdec_key:
+                self._macro_dec_logged = mdec_key
+                tlog.record_macro_snapshot(self.agent, action_advance_soko=(1.0 if ready else 0.0), kind=(2 if ready else 1))
         if ready and not getattr(self, '_grind_exit_logged', False):
             self._grind_exit_logged = True
             if stagnant_xl7:

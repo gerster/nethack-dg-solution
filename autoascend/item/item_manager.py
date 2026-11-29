@@ -706,102 +706,9 @@ class ItemManager:
         elif name == 'knives':
             name = 'knife'
 
-        # object identified (look on names)
-        obj_ids = set()
-        prefixes = [
-            ('scroll of ', nh.SCROLL_CLASS),
-            ('scrolls of ', nh.SCROLL_CLASS),
-            ('spellbook of ', nh.SPBOOK_CLASS),
-            ('spellbooks of ', nh.SPBOOK_CLASS),
-            ('ring of ', nh.RING_CLASS),
-            ('rings of ', nh.RING_CLASS),
-            ('wand of ', nh.WAND_CLASS),
-            ('wands of ', nh.WAND_CLASS),
-            ('', nh.AMULET_CLASS),
-            ('potion of ', nh.POTION_CLASS),
-            ('potions of ', nh.POTION_CLASS),
-            ('', nh.GEM_CLASS),
-            ('', nh.ARMOR_CLASS),
-            ('pair of ', nh.ARMOR_CLASS),
-            ('set of ', nh.ARMOR_CLASS),   # (bug fix 2026-09-29) objnam.c: 'a set of yellow dragon scales'
-            ('sets of ', nh.ARMOR_CLASS),
-            ('', nh.WEAPON_CLASS),
-            ('', nh.TOOL_CLASS),
-            ('', nh.FOOD_CLASS),
-            ('', nh.COIN_CLASS),
-            ('', nh.ROCK_CLASS),
-            ('', nh.BALL_CLASS),    # (2026-09-29) 'a heavy iron ball (chained to you)' after a scroll of punishment
-            ('', nh.CHAIN_CLASS),
-        ]
-        suffixes = [
-            ('s', nh.GEM_CLASS),
-            ('s', nh.WEAPON_CLASS),
-            ('s', nh.TOOL_CLASS),
-            ('s', nh.FOOD_CLASS),
-            ('s', nh.COIN_CLASS),
-        ]
-        for i in range(nh.NUM_OBJECTS):
-            for pref, c in prefixes:
-                if ord(nh.objclass(i).oc_class) == c:
-                    obj_name = nh.objdescr.from_idx(i).oc_name
-                    if obj_name and name == pref + obj_name:
-                        obj_ids.add(i)
-
-            for suf, c in suffixes:
-                if ord(nh.objclass(i).oc_class) == c:
-                    obj_name = nh.objdescr.from_idx(i).oc_name
-                    if obj_name and (name == obj_name + suf or \
-                                     (c == nh.FOOD_CLASS and \
-                                      name == obj_name.split()[0] + suf + ' ' + ' '.join(obj_name.split()[1:]))):
-                        obj_ids.add(i)
-
-        # object unidentified (look on descriptions)
-        appearance_ids = set()
-        prefixes = [
-            ('scroll labeled ', nh.SCROLL_CLASS),
-            ('scrolls labeled ', nh.SCROLL_CLASS),
-            ('', nh.ARMOR_CLASS),
-            ('pair of ', nh.ARMOR_CLASS),
-            ('', nh.WEAPON_CLASS),
-            ('', nh.TOOL_CLASS),
-            ('', nh.FOOD_CLASS),
-            ('', nh.BALL_CLASS),
-        ]
-        suffixes = [
-            (' amulet', nh.AMULET_CLASS),
-            (' amulets', nh.AMULET_CLASS),
-            (' gem', nh.GEM_CLASS),
-            (' gems', nh.GEM_CLASS),
-            (' stone', nh.GEM_CLASS),
-            (' stones', nh.GEM_CLASS),
-            (' potion', nh.POTION_CLASS),
-            (' potions', nh.POTION_CLASS),
-            (' spellbook', nh.SPBOOK_CLASS),
-            (' spellbooks', nh.SPBOOK_CLASS),
-            (' ring', nh.RING_CLASS),
-            (' rings', nh.RING_CLASS),
-            (' wand', nh.WAND_CLASS),
-            (' wands', nh.WAND_CLASS),
-            ('s', nh.ARMOR_CLASS),
-            ('s', nh.WEAPON_CLASS),
-            ('s', nh.TOOL_CLASS),
-            ('s', nh.FOOD_CLASS),
-        ]
-
-        for i in range(nh.NUM_OBJECTS):
-            for pref, c in prefixes:
-                if ord(nh.objclass(i).oc_class) == c:
-                    obj_descr = nh.objdescr.from_idx(i).oc_descr
-                    if obj_descr and name == pref + obj_descr:
-                        appearance_ids.add(i)
-
-            for suf, c in suffixes:
-                if ord(nh.objclass(i).oc_class) == c:
-                    obj_descr = nh.objdescr.from_idx(i).oc_descr
-                    if obj_descr and name == obj_descr + suf:
-                        appearance_ids.add(i)
-
-        appearance_ids = list(appearance_ids)
+        obj_map, app_map = ItemManager._get_parse_name_tables()
+        obj_ids = set(obj_map.get(name, ()))
+        appearance_ids = list(app_map.get(name, ()))
         assert len(appearance_ids) == 0 or len({ord(nh.objclass(i).oc_class) for i in appearance_ids}), name
 
         # assert (len(obj_ids) > 0) ^ (len(appearance_ids) > 0), (name, obj_ids, appearance_ids)
@@ -824,3 +731,95 @@ class ItemManager:
                 name
 
         return objs, glyphs
+
+    @staticmethod
+    @functools.lru_cache(1)
+    def _get_parse_name_tables():
+        """Pre-index all NetHack object names & appearances once (O(1) parse_name lookup)."""
+        obj_map = {}
+        app_map = {}
+        id_prefixes = [
+            ('scroll of ', nh.SCROLL_CLASS),
+            ('scrolls of ', nh.SCROLL_CLASS),
+            ('spellbook of ', nh.SPBOOK_CLASS),
+            ('spellbooks of ', nh.SPBOOK_CLASS),
+            ('ring of ', nh.RING_CLASS),
+            ('rings of ', nh.RING_CLASS),
+            ('wand of ', nh.WAND_CLASS),
+            ('wands of ', nh.WAND_CLASS),
+            ('', nh.AMULET_CLASS),
+            ('potion of ', nh.POTION_CLASS),
+            ('potions of ', nh.POTION_CLASS),
+            ('', nh.GEM_CLASS),
+            ('', nh.ARMOR_CLASS),
+            ('pair of ', nh.ARMOR_CLASS),
+            ('set of ', nh.ARMOR_CLASS),
+            ('sets of ', nh.ARMOR_CLASS),
+            ('', nh.WEAPON_CLASS),
+            ('', nh.TOOL_CLASS),
+            ('', nh.FOOD_CLASS),
+            ('', nh.COIN_CLASS),
+            ('', nh.ROCK_CLASS),
+            ('', nh.BALL_CLASS),
+            ('', nh.CHAIN_CLASS),
+        ]
+        id_suffixes = [
+            ('s', nh.GEM_CLASS),
+            ('s', nh.WEAPON_CLASS),
+            ('s', nh.TOOL_CLASS),
+            ('s', nh.FOOD_CLASS),
+            ('s', nh.COIN_CLASS),
+        ]
+        app_prefixes = [
+            ('scroll labeled ', nh.SCROLL_CLASS),
+            ('scrolls labeled ', nh.SCROLL_CLASS),
+            ('', nh.ARMOR_CLASS),
+            ('pair of ', nh.ARMOR_CLASS),
+            ('', nh.WEAPON_CLASS),
+            ('', nh.TOOL_CLASS),
+            ('', nh.FOOD_CLASS),
+            ('', nh.BALL_CLASS),
+        ]
+        app_suffixes = [
+            (' amulet', nh.AMULET_CLASS),
+            (' amulets', nh.AMULET_CLASS),
+            (' gem', nh.GEM_CLASS),
+            (' gems', nh.GEM_CLASS),
+            (' stone', nh.GEM_CLASS),
+            (' stones', nh.GEM_CLASS),
+            (' potion', nh.POTION_CLASS),
+            (' potions', nh.POTION_CLASS),
+            (' spellbook', nh.SPBOOK_CLASS),
+            (' spellbooks', nh.SPBOOK_CLASS),
+            (' ring', nh.RING_CLASS),
+            (' rings', nh.RING_CLASS),
+            (' wand', nh.WAND_CLASS),
+            (' wands', nh.WAND_CLASS),
+            ('s', nh.ARMOR_CLASS),
+            ('s', nh.WEAPON_CLASS),
+            ('s', nh.TOOL_CLASS),
+            ('s', nh.FOOD_CLASS),
+        ]
+        for i in range(nh.NUM_OBJECTS):
+            oc = ord(nh.objclass(i).oc_class)
+            od = nh.objdescr.from_idx(i)
+            obj_name = od.oc_name
+            if obj_name:
+                for pref, c in id_prefixes:
+                    if oc == c:
+                        obj_map.setdefault(pref + obj_name, set()).add(i)
+                for suf, c in id_suffixes:
+                    if oc == c:
+                        obj_map.setdefault(obj_name + suf, set()).add(i)
+                        if c == nh.FOOD_CLASS:
+                            parts = obj_name.split()
+                            obj_map.setdefault(parts[0] + suf + ' ' + ' '.join(parts[1:]), set()).add(i)
+            obj_descr = od.oc_descr
+            if obj_descr:
+                for pref, c in app_prefixes:
+                    if oc == c:
+                        app_map.setdefault(pref + obj_descr, set()).add(i)
+                for suf, c in app_suffixes:
+                    if oc == c:
+                        app_map.setdefault(obj_descr + suf, set()).add(i)
+        return obj_map, app_map

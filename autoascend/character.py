@@ -91,15 +91,24 @@ class Property:
 
     @property
     def polymorph(self):
+        ag = self.agent
+        obs = getattr(ag, 'last_observation', None)
+        cache_k = (getattr(ag, 'step_count', None), id(obs))
+        cached = getattr(self, '_polymorph_cache', None)
+        if cached is not None and cached[0] == cache_k:
+            return cached[1]
         from .character_form import public_polymorph
-        observed = public_polymorph(getattr(self.agent, 'last_observation', None))
+        observed = public_polymorph(obs)
         if observed is not None:
-            return observed
-        # Legacy observations without public status retain the glyph fallback.
-        # A terrain/object glyph must not override explicit displayed HD.
-        if not nh.glyph_is_monster(self.agent.glyphs[self.agent.blstats.y, self.agent.blstats.x]):
-            return False
-        return self.agent.character.self_glyph != self.agent.glyphs[self.agent.blstats.y, self.agent.blstats.x]
+            res = bool(observed)
+        elif not nh.glyph_is_monster(ag.glyphs[ag.blstats.y, ag.blstats.x]):
+            # Legacy observations without public status retain the glyph fallback.
+            # A terrain/object glyph must not override explicit displayed HD.
+            res = False
+        else:
+            res = bool(ag.character.self_glyph != ag.glyphs[ag.blstats.y, ag.blstats.x])
+        self._polymorph_cache = (cache_k, res)
+        return res
 
 
 class Character:
@@ -300,41 +309,43 @@ class Character:
         self.teleportitis = False
         self.teleport_control = False
 
+    _PASSIVE_EVENTS = {
+        'You feel a momentary chill.': ('fire resistance', True),
+        "You be chillin'.": ('fire resistance', True),
+        'You feel wide awake.': ('sleep resistance', True),
+        'You feel full of hot air.': ('cold resistance', True),
+        'You feel very firm.': ('disintegration resistance', True),
+        'You feel totally together, man.': ('disintegration resistance', True),
+        'Your health currently feels amplified!': ('shock resistance', True),
+        'You feel grounded in reality.': ('shock resistance', True),
+        'You feel healthy.': ('poison resistance', True),
+        'You feel especially healthy.': ('poison resistance', True),
+        'You feel stealthy.': ('stealth', True),
+        'You feel warmer.': ('fire resistance', False),
+        'You feel cooler.': ('cold resistance', False),
+        'You feel a little sick!': ('poison resistance', False),
+        'You feel clumsy.': ('stealth', False),
+        'You thought you saw something!': ('see invisible', False),
+        'You tawt you taw a puttie tat!': ('see invisible', False),
+        'You feel quick!': ('intrinsic speed (Fast)', True),
+        'You speed up.': ('intrinsic speed (Fast)', True),
+        'Your quickness feels more natural.': ('intrinsic speed (Fast)', True),
+        'You feel slow!': ('intrinsic speed (Fast)', False),
+        'You slow down.': ('intrinsic speed (Fast)', False),
+        'Your quickness feels less natural.': ('intrinsic speed (Fast)', False),
+        'You feel slower.': ('intrinsic speed (Fast)', False),
+    }
+    _PASSIVE_EVENTS_RE = re.compile('|'.join(re.escape(text) for text in _PASSIVE_EVENTS))
+
     def _track_passive_intrinsics(self, msg):
         # Public messages: eat.c:864-909,2040-2044; sit.c:405-475.
         # Verified bound public quaff effects also enter this same ledger.
         # Process gains/losses in message order; a historical gain is not current truth.
-        events = {
-            'You feel a momentary chill.': ('fire resistance', True),
-            "You be chillin'.": ('fire resistance', True),
-            'You feel wide awake.': ('sleep resistance', True),
-            'You feel full of hot air.': ('cold resistance', True),
-            'You feel very firm.': ('disintegration resistance', True),
-            'You feel totally together, man.': ('disintegration resistance', True),
-            'Your health currently feels amplified!': ('shock resistance', True),
-            'You feel grounded in reality.': ('shock resistance', True),
-            'You feel healthy.': ('poison resistance', True),
-            'You feel especially healthy.': ('poison resistance', True),
-            'You feel stealthy.': ('stealth', True),
-            'You feel warmer.': ('fire resistance', False),
-            'You feel cooler.': ('cold resistance', False),
-            'You feel a little sick!': ('poison resistance', False),
-            'You feel clumsy.': ('stealth', False),
-            # sit.c:449-453: gremlin loss of intrinsic see invisible.
-            'You thought you saw something!': ('see invisible', False),
-            'You tawt you taw a puttie tat!': ('see invisible', False),
-            # attrib.c:80-83 (role Fast), zap.c:2406-2416, mhitu.c:131-139,
-            # sit.c:457-461. Track observed intrinsic Fast; this is not Very_fast.
-            'You feel quick!': ('intrinsic speed (Fast)', True),
-            'You speed up.': ('intrinsic speed (Fast)', True),
-            'Your quickness feels more natural.': ('intrinsic speed (Fast)', True),
-            'You feel slow!': ('intrinsic speed (Fast)', False),
-            'You slow down.': ('intrinsic speed (Fast)', False),
-            'Your quickness feels less natural.': ('intrinsic speed (Fast)', False),
-            'You feel slower.': ('intrinsic speed (Fast)', False),
-        }
+        if not msg or ('You ' not in msg and 'Your ' not in msg):
+            return
         state = self.__dict__.setdefault('observed_passive_intrinsics', {})
-        for match in re.finditer('|'.join(re.escape(text) for text in events), msg):
+        events = self._PASSIVE_EVENTS
+        for match in self._PASSIVE_EVENTS_RE.finditer(msg):
             name, present = events[match.group()]
             state[name] = present
 
