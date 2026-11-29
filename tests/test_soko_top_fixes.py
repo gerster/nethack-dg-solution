@@ -1767,7 +1767,8 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {'JF_SOKO_ROUTE': '1', 'JF_NO_RESCUE_DIVE': '0'}):
             # OFF: rescue dive hijacks self.diving = True and abandons Sokoban
-            with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', False):
+            with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', False), \
+                 mock.patch.object(jf_config, 'PRE_SOKO_RESCUE_V2', False):
                 self.assertTrue(dive.should_dive())
                 self.assertTrue(dive.diving)
             # Reset & ON: stays on Sokoban route (should_dive=False)
@@ -4003,6 +4004,44 @@ class TestPackage20SokoSurvivalAndDropRescue(unittest.TestCase):
         self.assertEqual(job['started'], 19500)
         self.assertEqual(job['target_lv'], (Level.SOKOBAN, 2))
         self.assertEqual(job['phase'], 'fetch_44')
+
+
+class TestPackage21PreSokoRescueV2(unittest.TestCase):
+    def test_prayer_failed_exits_first_level_without_killing_sokoban_route(self):
+        import os
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 3))
+        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=60, hpmax=60, time=11500, diving=False)
+        ag.blstats.experience_level = 5
+        ag.blstats.hunger_state = 4
+        ag.prayer_failed = True
+        ag.edible_carried_food = lambda: []
+        gl.milestone = Milestone.BE_ON_FIRST_LEVEL
+        dive.fed_for_dive = lambda: False
+        dive.prayer_ready_for_dive = lambda: False
+        dive.hp_ready_for_dive = lambda: True
+
+        with mock.patch.dict(os.environ, {'JF_SOKO_ROUTE': '1', 'JF_NO_RESCUE_DIVE': '0'}), \
+             mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', False), \
+             mock.patch.object(jf_config, 'PRE_SOKO_RESCUE_V2', True):
+            self.assertFalse(dive.should_dive())
+            self.assertFalse(dive.diving)
+            self.assertTrue(dive.first_level_done())
+
+    def test_stagnant_low_xl_exits_at_13000_but_protects_xl7(self):
+        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=70, hpmax=70, time=13500)
+        ag.prayer_failed = False
+        dive.fed_for_dive = lambda: True
+        dive.prayer_ready_for_dive = lambda: True
+        dive.hp_ready_for_dive = lambda: True
+        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', False), \
+             mock.patch.object(jf_config, 'PRE_SOKO_STAG_LUCK_V1', False), \
+             mock.patch.object(jf_config, 'PRE_SOKO_RESCUE_V2', True), \
+             mock.patch.object(jf_config, 'GRIND_END_XL', 8):
+            ag.blstats.experience_level = 7
+            self.assertFalse(dive.first_level_done())
+            ag.blstats.experience_level = 6
+            self.assertTrue(dive.first_level_done())
 
 
 if __name__ == '__main__':

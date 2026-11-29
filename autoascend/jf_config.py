@@ -1193,6 +1193,12 @@ SOKO_41_COMBAT_SURVIVAL_V1 = True
 #     food (fortune cookie/pancake/carrot/tripe ration/candy bar/cream pie; extra rations when >=4) (975200075, 100, 116, 130);
 # (3) allow non-known-cursed dwarvish mattock in _soko_dig_break() at last-resort pre-drop when boulders > holes (975200081).
 SOKO_DROP_RESCUE_V3 = True
+# PRE_SOKO_RESCUE_V2: strictly failure-path-only pre-Sokoban survival fixes (0% touch on non-failing runs):
+# (1) on prayer_failed in BE_ON_FIRST_LEVEL / FIND_SOKOBAN under JF_SOKO_ROUTE=1 (t < 30000), do NOT flip
+#     self.diving=True (which permanently killed Sokoban on 14/96 games, including XL9 AC-2 Excalibur 975200062);
+#     instead exit BE_ON_FIRST_LEVEL into FIND_SOKOBAN so the hero finds floor food/shops/fountains and enters Sokoban;
+# (2) exit stagnant BE_ON_FIRST_LEVEL grinds at t>=13000 (4<=xl<=6, gates_ok) to stop 18k-60k turn prayer loops (027, 038, 040).
+PRE_SOKO_RESCUE_V2 = True
 # SOKO_41_PRIZE_AND_RESCUE_V1: fixes four verified 4:1 Sokoban prize-loss bugs (zero-peeking, 100% public obs):
 # (1) always track agent._last_kill_t on kill messages (was dead code without JF_LOG_EVENTS=1) and protect
 #     solved 4:1 zoo clearing / prize walking / underfoot pickup / zoo-ready waiting from false 1500t TOUR stalls;

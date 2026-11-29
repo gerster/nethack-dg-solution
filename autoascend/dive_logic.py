@@ -1109,7 +1109,8 @@ class DiveLogic:
         rescue = rescue or (EARLY_DIVE and gl.milestone == Milestone.BE_ON_FIRST_LEVEL and
                             agent.blstats.time >= EARLY_DIVE_TURN)
         if (os.environ.get("JF_NO_RESCUE_DIVE") == "1"
-                or (jf_config.NO_RESCUE_DIVE_SOKO_V1
+                or ((jf_config.NO_RESCUE_DIVE_SOKO_V1
+                     or (jf_config.PRE_SOKO_RESCUE_V2 and int(agent.blstats.time) < 30000))
                     and os.environ.get("JF_SOKO_ROUTE") == "1"
                     and gl.milestone < Milestone.FIND_MINES_END)) and agent.prayer_failed:
             # (ours) after a failed hunger prayer (pray.c p_type 0: timeout +rnz(250), Luck -3, god upset -- no more
@@ -4244,8 +4245,17 @@ class DiveLogic:
                 self._grind_xl7_since = t
             elif t - since >= thresh:
                 stagnant_xl7 = True
+        if (jf_config.PRE_SOKO_RESCUE_V2
+                and os.environ.get("JF_SOKO_ROUTE") == "1"
+                and getattr(self.agent, 'prayer_failed', False)):
+            if not getattr(self, '_grind_exit_logged', False):
+                self._grind_exit_logged = True
+                self.agent.log(f'PRE_SOKO_RESCUE_V2 exiting BE_ON_FIRST_LEVEL -> FIND_SOKOBAN on prayer_failed (xl={xl}, t={int(self.agent.blstats.time)})')
+            return True
         stagnant_low = False
         if jf_config.PRE_SOKO_STAG_LUCK_V1 and 5 <= xl <= target_xl - 2 and int(self.agent.blstats.time) >= 11000:
+            stagnant_low = True
+        if jf_config.PRE_SOKO_RESCUE_V2 and 4 <= xl <= target_xl - 2 and int(self.agent.blstats.time) >= 13000:
             stagnant_low = True
         gates_ok = self.fed_for_dive() and self.prayer_ready_for_dive() and self.hp_ready_for_dive()
         # Optional counterfactual Macro Value Ensemble for XL 6..9 grind-exit timing.
