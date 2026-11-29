@@ -180,12 +180,15 @@ class Inventory:
         self.item_manager.update()
         self.items.update()
 
-        if self._previous_blstats is None or \
-                (self._previous_blstats.y, self._previous_blstats.x, \
-                 self._previous_blstats.level_number, self._previous_blstats.dungeon_number) != \
-                (self.agent.blstats.y, self.agent.blstats.x, \
-                 self.agent.blstats.level_number, self.agent.blstats.dungeon_number) or \
-                (self.engraving_below_me is None or self.engraving_below_me.lower() == 'elbereth'):
+        if (
+            self._previous_blstats is None or
+            self.engraving_below_me is None or
+            self.engraving_below_me.lower() == 'elbereth' or
+            (self._previous_blstats.y, self._previous_blstats.x,
+             self._previous_blstats.level_number, self._previous_blstats.dungeon_number) !=
+            (self.agent.blstats.y, self.agent.blstats.x,
+             self.agent.blstats.level_number, self.agent.blstats.dungeon_number)
+        ):
             assume_appropriate_message = self._previous_blstats is not None and not self.engraving_below_me
 
             self._previous_blstats = self.agent.blstats
@@ -2744,10 +2747,34 @@ class Inventory:
         # Explicit native ownership refresh also works inside an atomic purchase.
         # Otherwise a paid item can remain cached as UNPAID and be dropped back.
         self.items.update(force=True)
+        unpaid = [i for i in flatten_items(self.items) if i.shop_status == Item.UNPAID]
         if debt and ("don't have enough gold" in (self.agent.message or '') or
                      "don't seem to have enough" in (self.agent.message or '')):
             self.agent.log(f'SHOP cannot pay the debt: {(self.agent.message or "")[:90]!r}')
-        unpaid = [i for i in flatten_items(self.items) if i.shop_status == Item.UNPAID]
+            if jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and not unpaid:
+                # Consumed-merchandise debt with no unpaid items left to drop: sell 1 non-essential owned
+                # item in the shop (shk.c credits our bill), or back off 300t to stop infinite PAY loops (s975200180).
+                lv_ = self.agent.current_level()
+                in_shop = bool(lv_.shop_interior[self.agent.blstats.y, self.agent.blstats.x])
+                keep_names = frozenset(('bag of holding', 'amulet of reflection', 'pick-axe', 'dwarvish mattock',
+                                        'unicorn horn', 'luckstone', 'lizard corpse'))
+                sellable = [
+                    i for i in flatten_items(self.items)
+                    if not i.equipped and i.shop_status == Item.NOT_SHOP and i.objs
+                    and i.category in (nh.RING_CLASS, nh.GEM_CLASS, nh.SCROLL_CLASS, nh.WAND_CLASS,
+                                       nh.POTION_CLASS, nh.ARMOR_CLASS, nh.TOOL_CLASS, nh.WEAPON_CLASS)
+                    and not any(o.name in keep_names for o in i.objs)
+                    and 'Excalibur' not in (i.text or '') and 'Mjollnir' not in (i.text or '')
+                ] if in_shop else []
+                if sellable:
+                    self.agent.log(f'SHOP selling {sellable[0].text!r} to pay consumed-item debt')
+                    try:
+                        self.drop([sellable[0]], smart=False)
+                        return
+                    except (AgentPanic, AssertionError):
+                        pass
+                self._unpaid_stuck_until = self.agent.blstats.time + 300
+                return
         if unpaid:
             self.agent.log(f'SHOP could not pay for {[i.text for i in unpaid]}: dropping')
             worn = [i for i in unpaid if i.equipped and i.is_armor()]

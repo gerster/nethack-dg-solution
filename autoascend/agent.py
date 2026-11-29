@@ -4976,7 +4976,7 @@ class Agent:
             if self.character.prop.polymorph:
                 actions = list(filter(lambda x: x[1][0] != 'ranged', actions))
             # (ours) JF_SOKO_SAVE_AMMO: in Sokoban a missile thrown in an ordinary fight often ends in a hole or
-            # behind a boulder; keep them for monsters trapped behind boulders (bots had 0-1 missiles there)
+            # behind a boulder; keep them for monsters trapped behind boulders (bots had 0-1 missiles there).
             if os.environ.get("JF_SOKO_SAVE_AMMO") == "1" and self.current_level().dungeon_number == Level.SOKOBAN \
                     and self.blstats.hitpoints >= 0.5 * self.blstats.max_hitpoints:
                 actions = list(filter(lambda x: x[1][0] != 'ranged', actions))
@@ -5054,7 +5054,8 @@ class Agent:
                              or (dive is not None and (dive.shot_recently() or dive.pyrolisk_gaze_exposed())))
                     )
                     if soko_stuck or faint_stuck or under_fire:
-                        use_long = soko_stuck or (jf_config.FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1 and in_soko and faint_stuck)
+                        use_long = (soko_stuck
+                                    or (jf_config.FRESH_ELBERETH_HOLD_AND_SOKO_FEYE_V1 and in_soko and faint_stuck))
                         dur = jf_config.FIGHT_IGNORE_TURNS if use_long else (30 if under_fire else 15)
                         for _, y, x, _mon, glyph in monsters:
                             self._fight_ignored[(key, glyph)] = [int(y), int(x), self.blstats.time + dur, True]
@@ -7289,7 +7290,7 @@ class Agent:
         if not jf_config.WERE_REFETCH or not piles or self.character.prop.polymorph:
             yield False
         # (2026-10-09, early_deaths.md C) never walk back for the pile with a hostile next to us: the refetch looped
-        # ('Monster on a next tile') while a rothe hit the bot from 20 to 9 HP (edsm1 s10350); fight first
+        # ('Monster on a next tile') while a rothe hit the bot from 20 to 9 HP (edsm1 s10350); fight first.
         if self._mobile_hostile_adjacent(2):
             yield False
         key = self.current_level().key()
@@ -7305,13 +7306,16 @@ class Agent:
             self.go_to(y, x)
             if (self.blstats.y, self.blstats.x) != (y, x):
                 return
-        piles.remove(pile)
+        if not jf_config.PRE_SOKO_STALL_AND_LYCAN_V1:
+            piles.remove(pile)
         self.inventory.unreachable_items_until.pop((dn, ln, y, x), None)
         self.inventory.get_items_below_me()
         items = [i for i in self.inventory.items_below_me if not i.is_corpse()]
         self.log(f'LYCAN back to normal: picking up the {len(items)} items dropped at t{t0}')
         if items:
             self.inventory.pickup(items)
+        if jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and pile in piles:
+            piles.remove(pile)
 
     _TIN_SMELL = re.compile(r'It smells like (?:the )?([A-Za-z -]+?)\.')
     _BAD_TIN_WORDS = ('cockatrice', 'chickatrice', 'Medusa', 'green slime', 'were', 'little dog', 'large dog',

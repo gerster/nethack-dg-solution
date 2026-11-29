@@ -223,9 +223,12 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         # seconds stay only as a hang-watchdog safety net. A first search that runs out is always deferred to the next
         # step and retried once with the long budget.
         long_ = was_pending
+        long_exp = jf_config.DET_SOKO_EXP_LONG
+        if long_ and jf_config.SOKO_COMBAT_AND_RESCUE_V2 and level_id == (4, 1):
+            long_exp = max(long_exp, 250_000)
         lim = sokorecover.Limits(seconds=jf_config.DET_SOKO_SAFETY_S,
                                  states=6_000_000 if long_ else 2_000_000,
-                                 expansions=jf_config.DET_SOKO_EXP_LONG if long_ else jf_config.DET_SOKO_EXP,
+                                 expansions=long_exp if long_ else jf_config.DET_SOKO_EXP,
                                  memory_mb=1536 if long_ else 1024)
         try:
             r = sokorecover.solve(obs, lim, skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),

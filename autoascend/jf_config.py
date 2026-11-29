@@ -1158,8 +1158,41 @@ SOKO_H2H_BUGFIX_V1 = True
 SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1 = True
 # SOKO_STALL_AND_TERRAIN_FIX_V1:
 # Fix UNBOX Sokoban livelock (reset _unbox_evals on attempt, and don't treat _soko_endgame_push()==False
-# without position change as a completed unbox). Kept False by default until checkpoint-verified.
+# without position change as a completed unbox).
 SOKO_STALL_AND_TERRAIN_FIX_V1 = False
+# SOKO_STEP_BUDGET_AND_STALL_V1: eliminate Sokoban stall/loop/PIT_WALK failures:
+# (1) block SOKO_GO_UP from bouncing hero back up '<' while _soko_xfloor_ammo is active and cap descends<=12;
+# (2) ignore non-blocking unofficial holes on solved 4:1 when prize closet is reachable with 0 boulders;
+# (3) detect 1-turn monster-blocked boulder pushes in _soko_endgame_push;
+# (4) allow meleeing a blocking brown pudding after 40t without ammo + 300t cap on stance monster waits;
+# (5) retreat from peaceful blockers in 4:4 PIT_WALK corridors + wand-of-striking break fallback.
+SOKO_STEP_BUDGET_AND_STALL_V1 = True
+# SOKO_COMBAT_AND_RESCUE_V2: strictly failure-path-only Sokoban rescue (100% public obs, zero peeking):
+# (1) Rung 4 expanded safe non-glass junk throwing over boulders strictly at t-since>300 pre-drop
+#     (known-empty wands, whistles/flutes/drums, unopened tins, excess cheap fruit; never mirrors/glass);
+# (2) 4:1 last-resort heavy floor weapons (<=150 wt) scavenge;
+# (3) 2-hole contiguous north-corridor 4:1 scroll-of-earth rescue using both guaranteed 4:4 scrolls;
+# (4) raised 4:1 long-retry deterministic expansion budget (80k -> 250k) before SOKO DROP.
+SOKO_COMBAT_AND_RESCUE_V2 = True
+# PRE_SOKO_STALL_AND_LYCAN_V1: four strictly failure-path-only pre-Sokoban loop & recovery fixes:
+# (1) eliminate Dlvl 5-9 Oracle stair ping-pong when '>' is not yet known on candidate floor (975200078: 399x);
+# (2) yield fight2 after 40 consecutive empty-action FLOATING_EYE melee veto turns outside Sokoban (975200003: 6155x, 975200031: 2550x);
+# (3) keep _were_piles entry until pickup finishes in were_refetch (prevents permanent AC=10 armor loss on interrupt);
+# (4) sell 1 non-essential owned item (or 300t backoff) on unpayable consumed-item shop debt (975200180).
+PRE_SOKO_STALL_AND_LYCAN_V1 = True
+# SOKO_41_COMBAT_SURVIVAL_V1: strictly failure-path-only Sokoban survival fixes (0% pre-Sokoban touch, 100% public obs):
+# (1) Sokoban wand_danger fixes: yield to critically-low-HP safe prayer (975200184) and skip slow-monster wand
+#     when surrounded by 2+ hostiles or when Elbereth holds (975200186);
+# (2) execute _soko_breakthrough_step() inside solved-4:1 handoff so SOKO_H2H_BUGFIX_V1 never 0-turn loops (975200020).
+SOKO_41_COMBAT_SURVIVAL_V1 = True
+# SOKO_DROP_RESCUE_V3: strictly failure-path-only Sokoban drop recovery (0% risk to winning runs, 100% public obs):
+# (1) open-room scroll-of-earth deadlock rescue inside _soko_drop() when 1 <= holes - boulders <= 6 on 4:1/4:2/4:3:
+#     fetches 1 guaranteed 4:4 scroll of earth and reads it on a 3x3 open tile with 2-step push exit (975200147, 975200159);
+# (2) expand Rung 4 pre-drop safe non-glass junk throwing (strictly at t-since>300) to include non-offensive utility
+#     wands (light/enlightenment/nothing/secret door detection/locking/opening/speed monster) and excess non-essential
+#     food (fortune cookie/pancake/carrot/tripe ration/candy bar/cream pie; extra rations when >=4) (975200075, 100, 116, 130);
+# (3) allow non-known-cursed dwarvish mattock in _soko_dig_break() at last-resort pre-drop when boulders > holes (975200081).
+SOKO_DROP_RESCUE_V3 = True
 # SOKO_41_PRIZE_AND_RESCUE_V1: fixes four verified 4:1 Sokoban prize-loss bugs (zero-peeking, 100% public obs):
 # (1) always track agent._last_kill_t on kill messages (was dead code without JF_LOG_EVENTS=1) and protect
 #     solved 4:1 zoo clearing / prize walking / underfoot pickup / zoo-ready waiting from false 1500t TOUR stalls;

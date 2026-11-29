@@ -99,8 +99,9 @@ class ObservedAmmoPreparation(ResourcePreparation):
                     return None
                 if len(poss) == 1 and poss[0].name in allowed_projectiles:
                     return (0, poss[0].name, int(poss[0].wt))
+                max_wpn_wt = 150 if (v3 and jf_config.SOKO_COMBAT_AND_RESCUE_V2 and key == (4, 1)) else 60
                 if all(isinstance(o, O.Weapon) and o.name not in ('pick-axe', 'dwarvish mattock')
-                       and int(o.wt) <= 60 for o in poss):
+                       and int(o.wt) <= max_wpn_wt for o in poss):
                     return (1, '__weapon__', max(int(o.wt) for o in poss))
                 if v3:
                     # Non-gray gems (dothrow.c: 1d3 damage; never luckstone/loadstone/touchstone)

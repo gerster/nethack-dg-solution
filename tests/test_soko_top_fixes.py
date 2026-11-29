@@ -3923,5 +3923,87 @@ class TestSokoDeathRayD7AndElb3SyncV1(unittest.TestCase):
                 self.assertTrue(dive._elbereth_rest_damage_blocked([leo], mode='rest'))
 
 
+class TestPackage20SokoSurvivalAndDropRescue(unittest.TestCase):
+    def test_pray_before_wand_in_sokoban(self):
+        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
+        yeti = (1, 10, 11, MON.permonst(MON.from_name('yeti')), MON.from_name('yeti'))
+        ag, _, dive = _make_agent(lv, y=10, x=10, hp=5, hpmax=113, time=20000, monsters=[yeti], losing=True)
+        ag.prayer_hold_until = -1
+        ag._critically_low_hp = lambda: True
+        ag.is_safe_to_pray = lambda gap=500: True
+        ag.character.prop.polymorph = False
+        ag.character.prop.blind = False
+        ag.inventory = types.SimpleNamespace(items=[])
+        with mock.patch.object(jf_config, 'SOKO_41_COMBAT_SURVIVAL_V1', True):
+            self.assertFalse(next(dive.wand_danger().strategy()))
+
+    def test_soko_drop_rescue_v3_junk_throw_util_wands_and_snacks(self):
+        import nle.nethack as nh
+        from autoascend.item import Item
+        from autoascend.global_logic import Hunger
+        lv = _make_level(key=(Level.SOKOBAN, 2), holes_filled=False)
+        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=80, hpmax=100, time=18000, monsters=[])
+        ag.character.prop.blind = False
+        ag.blstats.hunger_state = Hunger.SATIATED
+        ag.nutrition = lambda: 500
+        def _mk(name, cat, count=1, is_wand=False):
+            o = types.SimpleNamespace(name=name)
+            return types.SimpleNamespace(
+                text=f'a {name}', count=count, equipped=False, shop_status=Item.NOT_SHOP,
+                category=cat, objs=[o], object=o, comment='',
+                is_wand=lambda: is_wand, is_unambiguous=lambda: True,
+                unit_weight=lambda with_content=True: 10,
+            )
+        wand_light = _mk('light', nh.WAND_CLASS, is_wand=True)
+        ration = _mk('food ration', nh.FOOD_CLASS, count=3)
+        cookie = _mk('fortune cookie', nh.FOOD_CLASS, count=2)
+        ag.inventory = types.SimpleNamespace(
+            items=[ration, cookie, wand_light],
+            is_known_empty=lambda _i: False,
+        )
+        with mock.patch.object(jf_config, 'SOKO_COMBAT_AND_RESCUE_V2', True), \
+             mock.patch.object(jf_config, 'SOKO_DROP_RESCUE_V3', True):
+            self.assertIs(gl._soko_junk_throw_item(last_resort=True), wand_light)
+            ag.inventory.items = [ration, cookie]
+            self.assertIs(gl._soko_junk_throw_item(last_resort=True), cookie)
+            ag.inventory.items = [_mk('food ration', nh.FOOD_CLASS, count=1), cookie]
+            self.assertIsNone(gl._soko_junk_throw_item(last_resort=True))
+
+    def test_soko_drop_rescue_v3_open_room_earth_dict_has_started(self):
+        from autoascend.agent import AgentPanic
+        from autoascend.global_logic import Hunger
+        lv = _make_level(key=(Level.SOKOBAN, 2), holes_filled=False)
+        lv.objects = np.full((21, 79), SS.S_stone, dtype=np.int16)
+        lv.walkable = np.zeros((21, 79), dtype=bool)
+        lv.walkable[4:12, 10:18] = True
+        lv.objects[4:12, 10:18] = SS.S_room
+        lv.objects[4, 17] = next(iter(G.TRAPS))
+        lv.objects[5, 17] = next(iter(G.TRAPS))
+        lv.soko_holes = {(4, 17), (5, 17)}
+        ag, gl, _ = _make_agent(lv, y=7, x=13, hp=90, hpmax=100, time=19500, monsters=[])
+        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
+        ag.glyphs[4, 10] = next(iter(G.BOULDER))
+        ag.blstats.hunger_state = Hunger.NOT_HUNGRY
+        ag.character.prop.blind = False
+        ag.character.prop.hallu = False
+        ag.character.prop.polymorph = False
+        ag.inventory = types.SimpleNamespace(items=[])
+        ag.bfs = lambda *a, **k: np.zeros((21, 79), dtype=np.int32)
+        gl.soko_boulders = lambda: (ag.glyphs == next(iter(G.BOULDER)))
+        gl._soko_41_earth_scroll_count = lambda: 0
+        with mock.patch.object(jf_config, 'SOKO_DROP_RESCUE_V3', True), \
+             mock.patch.object(jf_config, 'SOKO_41_HOLE_RESCUE_V1', False), \
+             mock.patch.object(jf_config, 'SOKO_PIT_WALK', False), \
+             mock.patch.object(jf_config, 'NEON_FALLBACK_MONITOR_V1', False):
+            with self.assertRaises(AgentPanic):
+                gl._soko_drop('proven_deadlock test')
+        job = gl._soko_hole_rescue
+        self.assertIsNotNone(job)
+        self.assertEqual(job['mode'], 'open_room')
+        self.assertEqual(job['started'], 19500)
+        self.assertEqual(job['target_lv'], (Level.SOKOBAN, 2))
+        self.assertEqual(job['phase'], 'fetch_44')
+
+
 if __name__ == '__main__':
     unittest.main()

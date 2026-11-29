@@ -2349,6 +2349,11 @@ class DiveLogic:
                 i.object.name in ('healing', 'extra healing', 'full healing')
                 for i in flatten_items(agent.inventory.items)):
             yield False
+        if (jf_config.SOKO_41_COMBAT_SURVIVAL_V1
+                and agent.current_level().dungeon_number == Level.SOKOBAN
+                and hasattr(agent, 'prayer_hold_until')
+                and agent._critically_low_hp() and agent.is_safe_to_pray(500)):
+            yield False
         dpts = [(escalation.their_dpt(getattr(m[3], 'mname', ''), bl.armor_class), m) for m in adj]
         total = sum(d for d, _ in dpts)
         # (ours) JF_WAND_EARLY: zap attack wands well before the last moment (72-game baseline: 28 danger zaps, 1
@@ -2441,6 +2446,15 @@ class DiveLogic:
             allow_soko_tp = solved_soko_top and (safe_striking_path(agent, dy, dx) or bl.hitpoints < 0.5 * bl.max_hitpoints)
             order = [w for w in order if (w not in ('teleportation', 'polymorph', 'make invisible') or (w == 'teleportation' and allow_soko_tp))
                      and (w != 'striking' or safe_striking)]
+            if jf_config.SOKO_41_COMBAT_SURVIVAL_V1 and 'slow monster' in order:
+                # Never waste a lethal turn zapping slow-monster when surrounded by 2+ hostiles or when
+                # Elbereth can stop every adjacent monster (975200186); keep slow-monster if shot_recently
+                # or elbereth_blocked prevents Elbereth (975200140).
+                can_eng = (hasattr(agent.inventory.items, 'main_hand') and agent.can_engrave()
+                           and not self.shot_recently() and not agent.elbereth_blocked())
+                if len(adj) >= 2 or (total > 0 and bl.hitpoints / total < 2.5 and can_eng
+                                     and not any(self._ignores_elbereth(m[3]) for m in adj)):
+                    order = [w for w in order if w != 'slow monster']
             if not order:
                 yield False
         # (ours) a wand of digging zapped down is the one escape that works even when held (owlbear): a hole to the

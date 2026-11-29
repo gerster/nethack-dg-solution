@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-NETHACK_ROOT = Path('/Users/davidgerster/Claude/nethack')
+NETHACK_ROOT = Path(os.environ.get('NETHACK_ROOT', str(REPO_ROOT.parent)))
 
 DEFAULT_GAME_ENV = {
     'PYTHONHASHSEED': '0',
