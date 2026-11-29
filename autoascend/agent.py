@@ -6,7 +6,6 @@ from collections import namedtuple, Counter, defaultdict
 from functools import partial
 
 import nle.nethack as nh
-import nltk
 import numpy as np
 from nle.nethack import actions as A
 
@@ -16,17 +15,38 @@ from . import jf_config, jf_log, jf_scenario
 from . import power
 from . import utils
 from .character import Character
+from .command_protocol import at_command_boundary as _at_command_boundary, \
+    detection_view_finished as _detection_view_finished
 from .exceptions import AgentPanic, AgentFinished, AgentChangeStrategy, RouteUnavailable
 from .exploration_logic import ExplorationLogic
 from .global_logic import GlobalLogic, Milestone
 from .glyph import MON, C, Hunger, G, SHOP, SS
 from .item import Item, flatten_items
 from .item.inventory import Inventory
+from .item_id_equipment_intent import observe as _observe_equipment_intent
+from .item_id_hero_context import observe as _observe_attributes
 from .level import Level
 from .calm_ownership import legacy_allowed
 from .monster_tracker import MonsterTracker, disappearance_mask
+from .ranged_knowledge import observe as _observe_zaps
+from .rust_exit_recovery import permitted_cell as _rust_permitted_cell
+from .shop_regions import update as _shop_regions_update
+from .soko_prize import observe as _observe_soko_prize
 from .stats_logger import StatsLogger
 from .strategy import Strategy
+
+
+def _edit_distance(s1: str, s2: str) -> int:
+    """Standard Levenshtein edit distance (replaces slow 1.5s `import nltk`)."""
+    if len(s1) < len(s2):
+        s1, s2 = s2, s1
+    prev = list(range(len(s2) + 1))
+    for i, c1 in enumerate(s1, 1):
+        curr = [i]
+        for j, c2 in enumerate(s2, 1):
+            curr.append(min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (c1 != c2)))
+        prev = curr
+    return prev[-1]
 
 BLStats = namedtuple('BLStats',
                      'x y strength_percentage strength dexterity constitution intelligence wisdom charisma score hitpoints max_hitpoints depth gold energy max_energy armor_class monster_level experience_level experience_points time hunger_state carrying_capacity dungeon_number level_number prop_mask alignment')
@@ -836,14 +856,11 @@ class Agent:
                 from .combat.soko_lightning_retreat import LightningRetreat
                 self._soko_lightning_retreat = LightningRetreat()
             self._soko_lightning_retreat.observe(observation)
-        from .item_id_hero_context import observe as observe_attributes
-        observe_attributes(self, observation)
+        _observe_attributes(self, observation)
         if jf_config.ESCAPE_ZAPPERS:
-            from .ranged_knowledge import observe as observe_zaps
-            observe_zaps(self, observation)
+            _observe_zaps(self, observation)
         done = self.update_message_and_popup(observation)
-        from .soko_prize import observe
-        observe(self, observation)
+        _observe_soko_prize(self, observation)
         # (port 2026-09-29) pray.c dosacrifice(): 'You have a feeling of reconciliation' = the prayer timeout just hit 0
         # (and Luck < 0 was reset); a four-leaf clover / 'something brushed your foot' = it already was 0. Either way a
         # prayer is safe now (the angry-god branch prints other messages).
@@ -1004,11 +1021,10 @@ class Agent:
         # Complete transient effect views before any updater may issue a
         # command. Native request ownership is authoritative even when misc
         # flags say normal input (detect.c:58-72/830-843).
-        from .command_protocol import detection_view_finished
         detection_stats = BLStats(*observation['blstats'])
         detection_boundary = (int(detection_stats.time), int(detection_stats.dungeon_number),
                               int(detection_stats.level_number))
-        if detection_view_finished(self, self.single_message, detection_boundary):
+        if _detection_view_finished(self, self.single_message, detection_boundary):
             self.log('PROTOCOL detection map closed before queued input')
             self.step(A.Command.ESC)
             return
@@ -1240,8 +1256,7 @@ class Agent:
 
     def update_state(self, allow_update=True, allow_callbacks=True):
         assert not self._no_step_calls
-        from .command_protocol import at_command_boundary
-        if not at_command_boundary(self):
+        if not _at_command_boundary(self):
             return  # Prompt owner must finish before command-issuing updaters.
 
         if self._is_updating_state:
@@ -1257,7 +1272,7 @@ class Agent:
                                    ('monsters', self.monster_tracker.update),
                                    ('terrain', partial(self.check_terrain, force=False)),
                                    ('level', self.update_level), ('global', self.global_logic.update)]:
-                    if not at_command_boundary(self):
+                    if not _at_command_boundary(self):
                         break
                     if name == 'global' and (self.inventory.items._refreshing or
                                              not self.inventory.items._inventory_valid):
@@ -1284,7 +1299,7 @@ class Agent:
                         self.message = message
                         self.popup = popup
 
-            if allow_callbacks and at_command_boundary(self):
+            if allow_callbacks and _at_command_boundary(self):
                 if jf_config.ITEM_ID_OPPORTUNITY_AUDIT:
                     from .item_id_opportunity_audit import observe
                     observe(self)
@@ -1310,8 +1325,7 @@ class Agent:
         with self.disallow_step_calling():
             self.inventory.meal_equipment.observe()
             if jf_config.ITEM_ID_PERSISTENT_PLANS:
-                from .item_id_equipment_intent import observe
-                observe(self)
+                _observe_equipment_intent(self)
             if jf_config.HUNGER_FOOD_EXCURSION:
                 self.global_logic.food_excursion.observe()
             if getattr(self, '_env_danger_capture', False):
@@ -1411,8 +1425,7 @@ class Agent:
         else:
             shopkeepers = list(zip(*(utils.isin(self.glyphs, G.SHOPKEEPER) & pm).nonzero()))
         if jf_config.SHOP_ROOM_BOUNDARIES:
-            from .shop_regions import update
-            if update(level,shopkeepers,(int(self.blstats.y),int(self.blstats.x)),shop_type):
+            if _shop_regions_update(level,shopkeepers,(int(self.blstats.y),int(self.blstats.x)),shop_type):
                 return
         for y, x in shopkeepers:
             wall_mask = utils.isin(level.objects, G.WALL)
@@ -1868,8 +1881,8 @@ class Agent:
                 level.walkable[y, x] = False  # necessary for the exit route from vaults
 
         # ad aerarium -- avoid valut entrance
-        if self.inventory.engraving_below_me and nltk.edit_distance(self.inventory.engraving_below_me,
-                                                                    "ad aerarium") <= 6:
+        if self.inventory.engraving_below_me and _edit_distance(self.inventory.engraving_below_me,
+                                                                "ad aerarium") <= 6:
             self.stats_logger.log_event('ad_aerarium_below_me')
             for dy, dx in [(0, 1), (0, -1), (1, 0), (-1, 0)]:
                 y, x = self.blstats.y + dy, self.blstats.x + dx
@@ -3795,8 +3808,7 @@ class Agent:
             if count <= 20 or count % 100 == 0:
                 self.log(f'BFS cache refresh n={count}: same-step route inputs changed')
 
-        from .rust_exit_recovery import permitted_cell
-        rust_cell = permitted_cell(self, level)
+        rust_cell = _rust_permitted_cell(self, level)
         trap_mask = 0
         if self._last_turn - self._allow_walking_through_traps_turn > 50:
             trap_mask = 2

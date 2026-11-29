@@ -6,10 +6,17 @@ from .monster_utils import WEAK_MONSTERS, ONLY_RANGED_SLOW_MONSTERS, consider_me
     imminent_death_on_melee, EXPLODING_MONSTERS, WEIRD_MONSTERS
 
 
+_RANGED_PLANNING_FN = None
+
+
 def _ranged_available(agent):
-    # Local import avoids the existing heatmap/action-selector module cycle.
-    from .fight_heur import ranged_planning_available
-    return ranged_planning_available(agent)
+    global _RANGED_PLANNING_FN
+    fn = _RANGED_PLANNING_FN
+    if fn is None:
+        # Local import avoids the existing heatmap/action-selector module cycle.
+        from .fight_heur import ranged_planning_available
+        _RANGED_PLANNING_FN = fn = ranged_planning_available
+    return fn(agent)
 
 
 def _draw_around(priority, y, x, value, radius=1, operation='add'):

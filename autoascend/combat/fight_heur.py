@@ -180,8 +180,18 @@ def missiles_risk_the_watch(agent):
     out of sight angers the Watch (a volley killed a Mordor orc and its 2nd dagger hit a hobbit behind it;
     the watchmen killed the XL8). Melee only there."""
     gl = agent.global_logic
-    if gl.minetown_level is not None and agent.current_level().key() == gl.minetown_level:
+    lv_key = agent.current_level().key()
+    if gl.minetown_level is not None and lv_key == gl.minetown_level:
         return True
+    step = getattr(agent, 'step_count', None)
+    if step is not None:
+        key = (step, id(agent.glyphs), lv_key, gl.minetown_level)
+        cache = getattr(agent, '_watch_risk_cache', None)
+        if cache is not None and cache[0] == key:
+            return cache[1]
+        res = bool(utils.any_in(agent.glyphs, WATCH_GLYPHS))
+        agent._watch_risk_cache = (key, res)
+        return res
     return utils.any_in(agent.glyphs, WATCH_GLYPHS)
 
 
@@ -209,8 +219,10 @@ def ranged_planning_available(agent):
     value = jf_config.RANGED_PLANNING_PERMISSION
     if type(value) is not bool:
         raise ValueError('Invalid ranged planning permission flag')
-    nominal = agent.inventory.get_ranged_combinations()
     permitted = permitted_ranged_set(agent)[1] is not None
+    if value and permitted:
+        return True
+    nominal = agent.inventory.get_ranged_combinations()
     if nominal and not permitted:
         # Public diagnostic only: this is not a clear-shot test or turn-savings
         # claim. Bound repeated receipts without affecting the readiness answer.

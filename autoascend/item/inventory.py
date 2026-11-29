@@ -1302,11 +1302,46 @@ class Inventory:
 
     ######## STRATEGIES helpers
 
+    def _combat_cache_key(self):
+        ag = getattr(self, 'agent', None)
+        if ag is None:
+            return None
+        step = getattr(ag, 'step_count', None)
+        bl = getattr(ag, 'blstats', None)
+        it = getattr(self, 'items', None)
+        me = getattr(self, 'meal_equipment', None)
+        if step is None or bl is None or it is None or not hasattr(it, 'all_items'):
+            return None
+        flat = flatten_items(it)
+        return (
+            step,
+            int(bl.time),
+            int(bl.strength),
+            int(bl.strength_percentage),
+            int(bl.dexterity),
+            int(bl.experience_level),
+            id(getattr(it, 'main_hand', None)),
+            bool(getattr(me, 'active', False)),
+            bool(getattr(me, 'pending', False)),
+            getattr(me, 'expected', None),
+            tuple(
+                (id(x), x.status, x.equipped, x.shop_status, x.count, x.text,
+                 len(x.objs), getattr(x, 'enchantment', None))
+                for x in flat
+            ),
+        )
+
     def get_best_melee_weapon(self, items=None, *, return_dps=False, allow_unknown_status=False):
         if self.agent.character.role == Character.MONK:
             return None
 
+        ck = None
         if items is None:
+            ck = self._combat_cache_key()
+            if ck is not None:
+                c = getattr(self, '_melee_cache', None)
+                if c is not None and c[0] == ck and c[1] == allow_unknown_status:
+                    return (c[2], c[3]) if return_dps else c[2]
             items = self.items
         # select the best
         best_item = None
@@ -1321,12 +1356,23 @@ class Inventory:
                 if best_dps < dps:
                     best_dps = dps
                     best_item = item
+        if ck is not None:
+            self._melee_cache = (ck, allow_unknown_status, best_item, best_dps)
         if return_dps:
             return best_item, best_dps
         return best_item
 
     def get_ranged_combinations(self, items=None, throwing=True, allow_best_melee=False, allow_wielded_melee=False,
                                 allow_unknown_status=False, additional_ammo=[]):
+        ck = None
+        args_k = None
+        if items is None and not additional_ammo:
+            ck = self._combat_cache_key()
+            if ck is not None:
+                args_k = (throwing, allow_best_melee, allow_wielded_melee, allow_unknown_status)
+                c = getattr(self, '_rcomb_cache', None)
+                if c is not None and c[0] == ck and c[1] == args_k:
+                    return c[2].copy()
         if items is None:
             items = self.items
         items = flatten_items(items)
@@ -1356,11 +1402,23 @@ class Inventory:
                                        if not self.meal_equipment.protects(i) and i.is_thrown_projectile()
                                        and i != best_melee_weapon and i != wielded_melee_weapon])
 
+        if ck is not None:
+            self._rcomb_cache = (ck, args_k, valid_combinations)
+            return valid_combinations.copy()
         return valid_combinations
 
     def get_best_ranged_set(self, items=None, *, throwing=True, allow_best_melee=False,
                             allow_wielded_melee=False,
                             return_dps=False, allow_unknown_status=False, additional_ammo=[]):
+        ck = None
+        args_k = None
+        if items is None and not additional_ammo:
+            ck = self._combat_cache_key()
+            if ck is not None:
+                args_k = (throwing, allow_best_melee, allow_wielded_melee, allow_unknown_status)
+                c = getattr(self, '_rbest_cache', None)
+                if c is not None and c[0] == ck and c[1] == args_k:
+                    return (c[2], c[3], c[4]) if return_dps else (c[2], c[3])
         if items is None:
             items = self.items
         # never throw unpaid goods (you owe for them, and a shopkeeper kills a thief)
@@ -1374,6 +1432,8 @@ class Inventory:
             dps = utils.calc_dps(to_hit, dmg)
             if dps > best_dps:
                 best_launcher, best_ammo, best_dps = launcher, ammo, dps
+        if ck is not None:
+            self._rbest_cache = (ck, args_k, best_launcher, best_ammo, best_dps)
         if return_dps:
             return best_launcher, best_ammo, best_dps
         return best_launcher, best_ammo
