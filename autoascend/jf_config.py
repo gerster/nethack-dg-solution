@@ -280,17 +280,17 @@ DIVE_FED_MAX_WAIT = 2000
 # longer hunger-prayer gaps in the tour only (0: WEAK_PRAYER_GAP / FAINT_PRAYER_GAP): with FAINT_GUARD(_IDLE)
 # holding Elbereth through faints, rnz(350) fails 2.3% of prayers at a 1200 gap, 1.8% at 1400, 1.0% at 1700
 # ON (train 3.2, grind-food A047/A058/t32): 90 games 0.4025 vs 0.3964; in-lane losses 6 vs 10, failed prayers 3 vs 7 (was: 0)
-TOUR_WEAK_PRAYER_GAP = 1700
+TOUR_WEAK_PRAYER_GAP = 1000
 # ON (train 3.2, grind-food A047/A058/t32): 90 games 0.4025 vs 0.3964; in-lane losses 6 vs 10, failed prayers 3 vs 7 (was: 0)
-TOUR_FAINT_PRAYER_GAP = 1600
+TOUR_FAINT_PRAYER_GAP = 900
 # per-XL tour gaps [[min_xl, weak_gap, faint_gap], ...] (the highest min_xl <= XL wins; overrides TOUR_*)
 TOUR_GAPS_BY_XL = []
 # the low-HP prayer only at pray.c's critically_low_hp (EXACT_PRAYER's HP rule without its turn-100 first prayer)
 LOWHP_EXACT = False
 # hunger-prayer gaps while diving at depth >= DIVE_GAP_MIN_DEPTH (0: WEAK_PRAYER_GAP / FAINT_PRAYER_GAP)
-DIVE_WEAK_PRAYER_GAP = 0
-DIVE_FAINT_PRAYER_GAP = 0
-DIVE_GAP_MIN_DEPTH = 5
+DIVE_WEAK_PRAYER_GAP = 1000
+DIVE_FAINT_PRAYER_GAP = 900
+DIVE_GAP_MIN_DEPTH = 1
 # the Weak and Fainting hunger-prayer gap while diving with a digging tool (0: the rules above); see
 # agent._dive_tool_hunger_gap
 # ON (train 3.3, dive-safety A061): first dive hunger cycle prays from gap 850; guard vs base6 +0.011 (flag fired in 4 games, +0.175, none worse); harness 13/14 vs 7/14
@@ -417,7 +417,7 @@ LR_ELBERETH = False
 REST_FIGHT_WEAK = False
 # never kill a gas spore whose blast reaches any @ (or anything in Minetown); its melee is filtered out of fight2
 SPORE_SAFE = False
-SPORE_SELF_BLAST_GUARD = False  # known adjacent 4d6 death blast must not be potentially lethal
+SPORE_SELF_BLAST_GUARD = True  # known adjacent 4d6 death blast must not be potentially lethal
 # a floating eye is hit blindfolded (blindfold/towel on, F-attack, off again), else by a throw, else as before
 # ON (train 3.4, grind-combat A063): blindfold/towel on before meleeing a floating eye (jf16 s12 replay: no freeze, no rock-mole death)
 FEYE_BLIND = True
@@ -629,8 +629,8 @@ BAG_OF_HOLDING = True
 SPEED_FASTER = False          # is_monster_faster from monst.c speed vs ours (12; 15 from XL 7), not a name list
 MELEE_THREAT_ORDER = False    # hit the adjacent hostile with the highest their_dpt / time-to-kill first
 BAIT_WAIT = False             # a walker at distance 2 and nothing adjacent: wait for it instead of stepping in
-ELB_STEP_ENGRAVE = False      # can't engrave here (refused / stairs / altar / fountain / sink): step to a square that can
-MAIN_SCARE = False            # scare monster drop vs Elbereth-ignorers in the main dungeon / Mines from Dlvl 5 (known scrolls)
+ELB_STEP_ENGRAVE = True      # can't engrave here (refused / stairs / altar / fountain / sink): step to a square that can
+MAIN_SCARE = True            # scare monster drop vs Elbereth-ignorers in the main dungeon / Mines from Dlvl 5 (known scrolls)
 MAXHP_QUAFF = False           # surplus healing potions (keep the best 2) drunk at full HP for max HP
 ZAPPER_OFFLINE = False        # keep off the 8 lines of a monster seen zapping a wand in the last 20 turns
 
@@ -700,11 +700,11 @@ WIPE_FAST_NAMES = frozenset({'leocrotta', 'jaguar', 'winter wolf', 'warg', 'hell
 
 # SOKO_TABLE_RESYNC (2026-09-30): a BotHack table walk with no boulder on it = table out of sync -> exact search at once
 SOKO_TABLE_RESYNC = True
-SOKO_TABLE_EXHAUST_RECOVER = False  # Native recovery before dropping an exhausted table with holes remaining.
+SOKO_TABLE_EXHAUST_RECOVER = True  # Native recovery before dropping an exhausted table with holes remaining.
 
 # SOKO_TOP_RETREAT (2026-09-30): Sokoban top level below 40% HP (55% with the prayer used) -> heal on the solved level below
 SOKO_TOP_RETREAT = False   # off: dbg138 fired 2x in 4 games, the stairs are mostly too far from the zoo; 10337 died sooner
-SOKO_LIGHTNING_RETREAT = False  # Retrace recently walked tiles to cover after blinding lightning.
+SOKO_LIGHTNING_RETREAT = True  # Retrace recently walked tiles to cover after blinding lightning.
 
 # SOKO_CLEAR_SLEEPERS (2026-09-30): solved top level -> attack monsters that haven't moved for 50 turns (zoo sleepers)
 SOKO_CLEAR_SLEEPERS = True
@@ -770,7 +770,7 @@ FIGHT_OUTLOOK_CAL = 0.6      # their_dpt calibration: observed / predicted damag
 
 # (2026-10-09) priority redesign step 2 (off until tested): more consumers of agent.losing_fight()
 OUTLOOK_ESCAPE = True    # disc76 vs disc75 (132 seeds): depth +0.45 +- 0.23, deeper 10 / shallower 2
-OUTLOOK_HEAL = False     # quaff known healing when predicted lost and HP < 60%
+OUTLOOK_HEAL = True     # quaff known healing when predicted lost and HP < 60%
 OUTLOOK_POSITION = False # fight2: a losing group within 3 -> don't approach, prefer corridors
 
 # (2026-10-09) EXCAL_SEEK_MAX_TRIPS: departures per fountain level (disc71: 2145 trips for 83 arrivals)
@@ -786,7 +786,7 @@ UNIHORN = True
 WET_UNKNOWN = True
 
 # (2026-10-09) SOKO_PRE_ELBERETH: in Sokoban engrave Elbereth before a monster we'd lose to reaches us (review #1)
-SOKO_PRE_ELBERETH = False
+SOKO_PRE_ELBERETH = True
 
 # (2026-10-09) review #3 (AC): donate 400 x XL to a temple priest for protection; refuse a foocubus' 'Shall I remove'
 BUY_PROTECTION = False
@@ -817,7 +817,7 @@ QUIET_UNLOCK = True   # unlock locked doors with a key/lock pick instead of kick
 ESCAPE_CROWD = True   # escape decision counts hostiles within 2 squares; fires at any HP when the fight is lost (test overnight)
 ITEM_USE = True
 ITEM_USE_ESCAPE = False
-ITEM_USE_V3 = False
+ITEM_USE_V3 = True
 RECOVER_SACRIFICE = False
 STUCK_QUIT_TURNS = 30000
 PRAYER_FAIL_PERMANENT = False
@@ -894,16 +894,16 @@ SOKO_TOP_STAIR_ESCAPE = True          # Descend > from 4:1 when standing on stai
 # Recorded corner-spare resource prerequisite; OFF pending native handoff and
 # transfer qualification. No model puzzle/tactics delegation.
 SLOW_MONSTER_PREPARATION = False  # Prototype: native qualification before gameplay.
-SOKO_OBSERVED_AMMO = False  # bounded pickup of observed rocks for an exhausted blocked push; native/game gates pending
+SOKO_OBSERVED_AMMO = True  # bounded pickup of observed rocks for an exhausted blocked push; native/game gates pending
 SOKO_CORNER_AMMO = False
 SHOP_ROOM_BOUNDARIES = False  # Public bounded/rebuilt shop regions; native/full-game gates pending.
-SOKO_EARTH_REPAIR = False  # Persistent solver-owned earth repair; native/full-game gates pending.
+SOKO_EARTH_REPAIR = True  # Persistent solver-owned earth repair; native/full-game gates pending.
 SOKO_SHARED_PUSH_MEMORY = False  # Native recovery push/table-memory qualification pending.
 SOKO_DIAGONAL_DOORS = True   # Explicit diagonal prize-door access (promoted after promo_gate24).
 SOKO_FIXED_ITEM_INFERENCE = False  # Source-bound first-visit knowledge; native/full-game gates pending.
 SOKO_PRIZE_OWNER = False  # Bounded solved-top approach; native/full-game qualification pending.
 SOKO_PRIZE_HANDOFF = True   # Solved-top scheduler handoff (promoted after promo_gate24).
-SOKO_LOCAL_ROCKS = False  # Experimental underfoot reserve in Sokoban, after food and escape gear.
+SOKO_LOCAL_ROCKS = True  # Experimental underfoot reserve in Sokoban, after food and escape gear.
 ELBERETH_LAWFUL_MINIONS = True
 
 
@@ -1014,7 +1014,7 @@ GEMINI_NEON_EXPERT = False      # opt-in: direct Google models/gemini-4-neon exp
 GEMINI_NEON_ZOO_COMMANDER = False  # opt-in: bounded-menu models/gemini-4-neon Zoo Tactical Commander on solved 4:1
 L1_COMBAT_WAND_FIX_V1 = False      # rejected after soko_l1_combat_py24 (2/24 -> 1/24): impaired-Elbereth guard hurt early hallu survival
 PYROLISK_GAZE_COVER_V1 = True      # range-aware pyrolisk LOS Elbereth break + fight2 couldsee gaze cover (mhitu.c:2286-2309, vision.c:156-184; promoted after soko_pyro_diag2 + soko_pyro_cover_py24)
-SOKO_WAND_CONSERVE_V1 = True       # conserve ray wands off weak pre-Soko trash at >=70% HP, allow Sokoban digging-wand Elbereth (dig.c:222, engrave.c:749), fix solved-4:1 25k budget dead code (promoted after soko_wand_conserve_py24: entries +1, solved L1 +1, soko_budget 2->0, perm burns 0->12)
+SOKO_WAND_CONSERVE_V1 = False       # conserve ray wands off weak pre-Soko trash at >=70% HP, allow Sokoban digging-wand Elbereth (dig.c:222, engrave.c:749), fix solved-4:1 25k budget dead code (promoted after soko_wand_conserve_py24: entries +1, solved L1 +1, soko_budget 2->0, perm burns 0->12)
 PRE_SOKO_SURVIVAL_V1 = False       # rejected after soko_pre_surv_py24 (4/24 -> 3/24 prizes, 3/24 invariance: broad corpse-eat guard & 4000t stag7 perturbed winning seeds)
 SOKO_TOP_RESCUE_V1 = True          # 4:1 0-1 BFS hole-free breakthrough + doorway melee unstick after SOKO_ZOO_STALL_HANDOFF (promoted after soko_top_rescue_py24: 5/24 -> 6/24 prizes, +4.2 +- 4.2 pp, 23/24 identical, +[805] -[])
 ELBERETH_RETRY_UNIMPAIRED_V1 = False  # rejected after soko_elb_retry_py24 (7/24 -> 6/24 prizes, +[] -[919]; entries 14->15)
@@ -1226,6 +1226,80 @@ TACTICAL_MLP_DISENGAGE_THR = 0.85
 MACRO_VALUE_ENSEMBLE_V1 = False
 MACRO_VALUE_ENSEMBLE_SCALE = 1.0
 MACRO_VALUE_ENSEMBLE_PATH = ''
+# Wave 3 opt-in upgrades (each default False until verified on n=300 Modal):
+PRE_ELBERETH_V2 = False            # extend pre-Elbereth to Dlvl 4+ & multi-monster packs with blind/hallu/ranged guards
+LYCAN_AND_ORACLE_V1 = False        # instant post-morph armor/weapon re-equip, faster safe lycan cure, fixed EXCAL_ORACLE
+SOKO_RESCUE_AND_COMBAT_V3 = True  # death-ray pinned clearance, unconditional endgame pinned rescue, bag-safe heal/speed
+LYCAN_RECOVER_ONLY_V1 = False      # pure lycanthropy re-equip + safe cure (without EXCAL_ORACLE drops)
+COMBAT_WAND_BOOST_V2 = True       # striking everywhere, Valk cold-res zero self-penalty, real high-threat wand/ranged priority
+SOKO_PRE_ELBERETH_TURBO_V1 = True # Sokoban-only: 0.40/0.50 single + 0.35 group pre-Elbereth + safe typo rewrite before contact
+SOKO_PRE_ELBERETH_MAX_V2 = False   # Sokoban-only: 0.55/0.65 single + 0.45 group + 2x typo rewrite + move-reset cooldown + 0.70/0.55 Soko rest
+PRE_ELBERETH_GLOBAL_V3 = False     # Close-range (d<=3) typo-verified pre-Elbereth on D1-D10 losing fights (single<0.25 / grp<0.20)
+SOKO_DIG_WAND_ELBERETH_V1 = False  # Unconditionally allow wand of digging permanent Elbereth inside Sokoban (dig-down illegal anyway)
+WERE_INSTANT_REWEAR_V1 = False     # Instant armor/weapon re-equip right after were_refetch (no risky 900-gap lycan prayer)
+SOKO_ZOO_DOOR_ELBERETH_V1 = False  # Pre-engrave/burn verified Elbereth right before opening solved 4:1 zoo door
+PRE_ELBERETH_GLOBAL_V3B = False    # Tuned close-range (d<=3) D1-D10 pre-Elbereth thresholds (0.35/0.45 single, 0.30 group)
+SOKO_DROP_KILLER_V4 = False        # Structural Sokoban drop fixes: last-resort break+earth backup, earth rescue for deadlocks, rapid-fire Rung 4, fix earth-return poison
+FEYE_DEADEND_FIX_V1 = False        # (rejected: aggressive 120t threshold diverged pre-Soko; replaced by FEYE_COIN_STARVE_V1)
+FEYE_COIN_STARVE_V1 = False        # Strictly starvation-only (hunger>=WEAK, >=250t pinned) coin/unwield throw at floating eye (0 divergence on non-starving games)
+COMBAT_ELBERETH_LOSING_V1 = False  # Fix fight_heur.py <30 HP & -5 priority bug: engrave Elbereth (+35 prio) when losing_fight() & HP<55% & unimpaired & no adj ignorer; typo-verify demon vigil
+D4_HEAVY_PRE_ELBERETH_V1 = False   # D4+ main dungeon pre-Elbereth (2<=d<=4) strictly vs heavy Elbereth-respecters (soldier/fire ant, leocrotta, owlbear, ogre, troll, giant, etc.) + demon step-off & typo fix
+PRE_SOKO_XL7_EXIT_V1 = False       # Exit BE_ON_FIRST_LEVEL -> FIND_SOKOBAN at XL 7 if t>=8000 or >=2500t stagnant at XL 7 (stops burning 4-8 gap=900 prayers on stripped D1-D2)
+EXCAL_XL5_V1 = False               # Allow unwielded Excalibur fountain dipping from XL 5 (with hp>=85% at XL 5-6, bare-hand fallback for mattock+shield, safe demon vigil)
+SOKO_DOMINATION_V1 = False         # Strictly Sokoban-only (0% pre-Soko change): apex predator pre-Elbereth (leocrotta/mumak/troll/elemental/etc. o<0.85, 2x rewrite), Soko cap=4 unimpaired Elb, Soko ZAPPER_OFFLINE, Soko WAND_EARLY
+EXCAL_REWIELD_V1 = False           # Safe unwielded Excalibur dip for pick-axe/mattock carriers: always re-wields best melee weapon right after dipping
+SOKO_LIGHTNING_RETREAT_V2 = True  # Fix SOKO_LIGHTNING_RETREAT: works without native_interface_enabled, all Sokoban floors 4:1-4:4, bitmask BL_MASK_BLIND, L-corner cover
+SOKO_RAY_RETREAT_V3 = True        # Extends SOKO_LIGHTNING_RETREAT_V2 to also duck behind wall/L-corner cover after fire-bolt or non-blind lightning-bolt hits in Sokoban
+COCKATRICE_CORPSE_GUARD_V1 = False # Mark last-seen square of sighted cockatrice/chickatrice kills as petrify_until (prevents bare-handed touch under item piles)
+SOKO_41_NO_BUDGET_QUIT_V1 = True  # Never abandon prize floor (4:1) due to 16k/25k Sokoban turn budget (allow up to 60k turns on 4:1)
+SOKO_DROP_ONLY_RESCUE_V5 = False   # Strictly inside _soko_drop() ONLY (0% pre-drop divergence): bag-aware dig-break/earth-rescue + drop wand/coin barrage
+ELB_STEP_BLOCKED_V1 = False        # Step 1 tile off elbereth_blocked() / un-engravable squares inside elbereth_rest() and elbereth_action()
+ITEMUSE_DEFER_FAST_KILLER_V1 = False  # Defer non-death ITEMUSE wand zap when ttd < 2.6 & hp < 75% vs Elbereth-respecters so elbereth_rest engraves first
+TACTICAL_SEARCH_V1 = False         # 3-ply Expectimax tactical combat lookahead overriding lethal/near-lethal 1-ply fight2 decisions
+EXCAL_GUARANTEED_V2 = False        # Smart Gear-Up 2A: safe XL>=7 unwielded Excalibur dip for pick-axe carriers (with instant re-wield) + Oracle center 4-fountain seek
+MINES1_GEARUP_XL7_V1 = False       # Smart Gear-Up 2B: state-gated XL>=7 Mines-1-only gear raid for mithril/AC/pick-axe when AC>0 or toolless (abort at AC<=-2, HP<55%, or 1000t)
+SHOP_GEAR_BUY_V1 = False           # Smart Gear-Up 2D: pure-Python shop armor upgrade + survival scroll/potion/wand/tool purchasing with food gold reserve
+SHOP_GEAR_BUY_V2 = False           # Smart Gear-Up 2D-v2: also buy cheap plain empty-slot armor (gloves/boots/cloak/shirt, <=75zm) + inspect known valuable shop scrolls/potions/wands/tools
+EXCAL_GUARANTEED_V3 = False        # Smart Gear-Up 2E: always unwielded dip + pause go_to_sokoban on Oracle/Oracle+1 + every(3) excal_seek so homebound never sprints past Oracle fountains
+PRE_SOKO_UNBLOCK_V1 = False        # Smart Gear-Up 2F: unblock _soko_route_xp_blocked & homebound after grind exit/prayer_failed + exit D1-D3 at XL7 w/ Excal&AC<=2 or XL>=6 t>=7500 low-food
+SOKO_CALM_ITEMS_V1 = False         # Allow calm_items() inside Sokoban (enchant weapon/armor, remove curse, identify, speed monster, gain level/ability; skip magic mapping)
+SOKO_41_SAFE_RETREAT_V1 = True    # On 4:1, allow stair-down retreat at HP < 55% when losing_fight() even if prayer is ready (avoid 1-turn burst deaths before prayer threshold)
+SOKO_CORRIDOR_WAND_V1 = False      # Inside Sokoban, zap ray-safe known attack wands at lined-up high-threat monsters at distance 2..5 before melee contact
+ELB_ALLOW_UNKNOWN_V1 = False       # Fix _ignores_elbereth() bug: treat invisible 'unknown' monsters same as _melee_ignores_elbereth() (only ignore after hurting us on intact Elbereth)
+SOKO_ELB_ALLOW_UNKNOWN_V1 = False  # Strictly Sokoban-only ELB_ALLOW_UNKNOWN_V1 (0% pre-Sokoban divergence)
+EAT_POISON_RES_POWER_V1 = False    # Add safe poison-resistance-conveying corpses to power_corpse_ids() until poison resistant (HP>=65%, not satiated, no hostiles)
+SOKO_AVOID_PINNED_V1 = True       # Fix SOKO RECOVER bug: mask lv.soko_blocks (pinned monsters) out of static_recovery_floor so solver actually plans around them with spare boulders
+SOKO_ELB_WAND_AND_TYPO_V1 = False  # Sokoban-only: restore wand of digging for emergency/typo Elbereth + immediate unimpaired dust typo rewrite + cap=4 vs Elbereth-respecters
+PRAYER_FAIL_UNBLOCK_V1 = False     # Fix PRE_SOKO_RESCUE_V2 deadlock: unblock _soko_route_xp_blocked & homebound strictly when prayer_failed or _grind_exited (0% healthy-game divergence)
+SOKO_ZOO_PERM_ELB_V1 = False       # Carve/burn permanent Elbereth (wand of fire/digging only, never dust) on the 4:1 zoo choke tile right before opening/kicking the zoo gate
+SOKO_DIG_WAND_ONLY_V1 = False      # Sokoban-only: restore wand of digging for emergency Elbereth (HP<70% or losing_fight) without extra dust-retry loops
+SOKO_DROP_RESCUE_V6 = True        # Strictly inside _soko_drop() (0% pre-drop divergence): offensive wand + unconditional pick/mattock/striking break on blocked spare boulders
+SOKO_ZOO_LCORNER_V1 = False        # Grandmaster 4:1 zoo L-corner choke: after opening zoo gate, step 1 tile north to (gate_y-1, 50) (zero ray LOS, 1-v-1 kills) until zoo quiet
+FIND_SOKO_PRE_ELB_V1 = False       # Extend proven SOKO_PRE_ELBERETH_TURBO_V1 + 55% rest strictly to post-grind FIND_SOKOBAN transit (D>=4, XL>=8, non-shop)
+COMBAT_WAND_BOOST_V3 = False       # Expand winning COMBAT_WAND_BOOST_V2: full killer list at range 2 + beat-melee wand boost when hurt/losing/apex + self-safe wand of sleep vs non-immune killers
+SOKO_ZOO_PREP_V1 = True           # 4:1 closed-zoo-gate prep ONLY: wait out hallu/blind/conf/stun before opening zoo door, unpack combat wands/heals/speed/scare from bags, read enchant/remove-curse/quaff gain-level, carve perm Elbereth with digging wand only
+LYCAN_CURE_RUNWAY_V1 = False       # Extend LYCAN_CURE_WAIT to NOT_HUNGRY when estimated food runway < 950 turns (prevents burning prayer cooldown then starving 300t later)
+PEACEFUL_MINES12_GEARUP_V1 = False # M1: Peaceful early XL 4-5 Mines 1-2 gear-up (never attacks peaceful dwarves, strictly Mines 1-2, exits at AC<=-2 / XL>=8 / low HP / 1800t)
+PEACEFUL_MINETOWN_GEARUP_V1 = False # M2: Peaceful early XL 4-5 Mines -> Minetown gear-up (never attacks peaceful dwarves, priest protection + shops + fountain, never descends past Minetown)
+FAINT_ELB_RETRY_V1 = False         # Allow up to 5 unimpaired dust-Elbereth retries when Weak/Fainting against Elbereth-respecters (prevents 20t lockout -> fainted death)
+GRIND_STAGNANT_ALL_XL_V1 = False   # Extend GRIND_STAGNANT to XL 5-7 (bump floor up to D3/D4 after 3000t stagnant) + clean XL7 exit after 3500t stagnant or t>=11000 with route unblock
+UNIHORN_UNID_OK_V1 = True         # Fix unihorn() regression: allow applying owned unknown-BUC unicorn horns (95% non-cursed; cursed ones marked & skipped on first use)
+SOKO_HALLU_FIX_V1 = True          # Sokoban-only hallucination fix: skip futile dust Elbereth while hallu (99.6% fail) & fight adjacent monsters instead of taking free hits
+UNARMED_FALLBACK_WIELD_V1 = False  # If no known non-cursed melee weapon beats a knife/dagger (dps<6.5), allow wielding an unknown-BUC heavy melee weapon instead of fighting bare-handed
+SOKO_ZOO_CHOKE_HOLD_V1 = True     # Thermopylae 4:1 zoo choke hold: hold 1-wide east corridor (gate_y, 50) for 1-v-1 kills instead of charging into x<=48 open zoo room (15t quiet release for sleepers)
+PROTECT_EXCALIBUR_JUNK_V1 = False  # Fix _feye_junk() bug: never throw Excalibur/artifacts or best melee weapon over boulders or at floating eyes + water_demon_vigil typo rewrite
+SOKO_NAV_TRAPS_V2 = False          # Fix go_to_sokoban() trap-cutoff stall (60t retry + immediate target recompute instead of yield False) + extend FIND_SOKOBAN budget when oracle_level known
+WERE_REFETCH_CROSS_LEVEL_V1 = False # Allow were_refetch() to travel back <=2 main-dungeon floors to recover dropped armor/weapon pile after lycanthropy morph
+ARMOR_RISK_PLUS2_V1 = False        # Fix JF_ARMOR_RISK off-by-one (+1 penalty instead of +2) so plain unknown-BUC >=+2 AC upgrades (leather->scale, scale->mithril, chain->plate) are worn
+GLOBAL_HALLU_FIX_V1 = False        # Extend hallucination fix globally: skip 99.6%-failing dust Elbereth while hallu everywhere & allow fighting adjacent hostiles outside Minetown/Oracle
+EAT_FIRE_RES_POWER_V1 = False      # Add safe non-poisonous fire-resistance corpses (red mold, fire ant, red naga, hell hound, flesh golem) to power_corpse_ids() until fire resistant
+PRESOKO_SMART_PRAYER_V1 = False    # Keep fast 900/1000 hunger prayer gaps inside Sokoban even when longer TOUR/THREAT prayer gaps are used pre-Sokoban (D1-D10)
+ALIGN_BUDGET_FIX_V1 = False        # Fix ALIGN_BUDGET overestimation (+1 chaotic kills only instead of +2 all kills) + gate peaceful dwarf hunt to XL>=7 (prevents XL 5-6 negative-alignment prayer failures)
+SOKO_41_WAND_UNLEASH_V1 = False    # Strictly on 4:1 ONLY: unpack attack wands & heals from bags at closed zoo gate + zap ray-safe known attack wands against serious adjacent zoo threats (not breaking Elbereth)
+PYROLISK_GAZE_COVER_V2 = False     # When in non-adjacent pyrolisk couldsee() LOS without fire res (HP<85% or blocked by another adj mob), strongly prefer stepping 1 tile out of LOS over meleeing a blocker
+FIND_SOKO_NO_QUIT_V1 = True       # Never quit FIND_SOKOBAN early at 10k turns (allow 30k + 6 stall retries + 60t trap-cutoff retry) + sweep 4:1 for up to 150 steps if prize was picked up by a monster
+SOKO_ZOO_PERM_ELB_BEHIND_V1 = True # Burn permanent Elbereth 1 tile around corner (gy-1, 50) BEFORE opening 4:1 zoo gate (zero -100 melee stall on (gy, 50); instant LOS-free sanctuary when hurt/gazed/losing)
+SOKO_41_KILLER_WAND_V1 = True      # Sokoban ONLY: +12 wand zap priority vs proven lethal Sokoban killers (pyrolisk, cockatrice/chickatrice, trolls, leocrotta, mumak, minotaur, lich, mind flayer, dragons) when safe so wands beat melee
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

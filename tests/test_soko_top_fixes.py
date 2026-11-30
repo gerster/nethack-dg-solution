@@ -1398,7 +1398,8 @@ class TestSokoWandConserveV1(unittest.TestCase):
         # 3. _soko_budget_expired: solved 4:1 does NOT abort at 12,500 turns even without JF_SOKO_IDLE_BUDGET
         ag._soko_top_solved = lambda: True
         ag.blstats.time = 25000
-        with mock.patch.dict(os.environ, {'JF_SOKO_IDLE_BUDGET': '0', 'JF_SOKO_SOLVE_TURNS': '8000'}):
+        with mock.patch.dict(os.environ, {'JF_SOKO_IDLE_BUDGET': '0', 'JF_SOKO_SOLVE_TURNS': '8000'}), \
+             mock.patch.object(jf_config, 'SOKO_41_NO_BUDGET_QUIT_V1', False):
             with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', False):
                 self.assertTrue(gl._soko_budget_expired(12500))  # 12500 > 12000 -> aborts!
             with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True):
@@ -1595,7 +1596,8 @@ class TestSokoPitWalkBreakAndStagLuckV1(unittest.TestCase):
         gl._pw_dig_tries = 0
 
         # OFF: returns None (would drop all of Sokoban)
-        with mock.patch.object(jf_config, 'SOKO_PIT_WALK_BREAK_V1', False):
+        with mock.patch.object(jf_config, 'SOKO_PIT_WALK_BREAK_V1', False), \
+             mock.patch.object(jf_config, 'SOKO_DROP_RESCUE_V6', False):
             self.assertIsNone(gl._soko_pit_walk_step())
 
         # ON: breaks blocking boulder, increments _pw_breaks, sets _luck_penalty_until
@@ -3307,6 +3309,7 @@ class TestSokoFeyeRangedAndItemuseV1(unittest.TestCase):
         gl._iu_turn = 0
 
         with mock.patch.object(jf_config, 'ITEM_USE', True), \
+             mock.patch.object(jf_config, 'ITEM_USE_V3', False), \
              mock.patch.object(jf_config, 'ITEM_USE_WAND_V1', True), \
              mock.patch.object(jf_config, 'ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1', True), \
              mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \

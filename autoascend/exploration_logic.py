@@ -404,6 +404,24 @@ class ExplorationLogic:
                     if not yielded:
                         yielded = True
                         yield True
+                    if (jf_config.SOKO_ZOO_DOOR_ELBERETH_V1
+                            and level.key() == (Level.SOKOBAN, 1)
+                            and px >= 40
+                            and self.agent._soko_top_solved()
+                            and not self.agent.get_visible_monsters()
+                            and (self.agent.inventory.engraving_below_me or '').lower() != 'elbereth'
+                            and self.agent.can_engrave()
+                            and not self.agent.elbereth_blocked()
+                            and not self.agent.character.prop.blind
+                            and not self.agent.character.prop.hallu
+                            and level.objects[y0, x0] not in (G.STAIR_UP | G.STAIR_DOWN | G.DOORS)):
+                        self.agent.log(f'SOKO_ZOO_DOOR_ELBERETH pre-engraving at {(y0, x0)} before opening {(py, px)}')
+                        for _ in range(3):
+                            self.agent.engrave('Elbereth')
+                            if (self.agent.inventory.engraving_below_me or '').lower() == 'elbereth':
+                                break
+                            if self.agent.get_visible_monsters() or not self.agent.can_engrave():
+                                break
                     with self.agent.panic_if_position_changes():
                         if not self.agent.open_door(py, px):
                             if not 'locked' in self.agent.message:

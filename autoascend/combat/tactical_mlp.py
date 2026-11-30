@@ -156,6 +156,8 @@ def get_cached_model(path: str) -> Optional[TacticalValueMLP]:
         return None
     if path not in _MODEL_CACHE:
         p = Path(path)
+        if not p.is_absolute() and not p.exists():
+            p = Path(__file__).resolve().parent / path
         if not p.exists():
             _MODEL_CACHE[path] = None
         else:

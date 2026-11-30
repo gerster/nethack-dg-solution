@@ -1,4 +1,5 @@
 import contextlib
+import math
 import os
 import re
 from functools import partial
@@ -14,6 +15,7 @@ from autoascend import power
 from autoascend.character import Character
 from autoascend.exceptions import AgentPanic, RouteUnavailable
 from autoascend.glyph import G, MON, Hunger
+from autoascend.level import Level
 from autoascend import jf_config
 from autoascend.item import ItemManager, Item, ContainerContent, check_if_triggered_container_trap, \
     find_equivalent_item, flatten_items
@@ -1356,6 +1358,23 @@ class Inventory:
                 if best_dps < dps:
                     best_dps = dps
                     best_item = item
+        if jf_config.UNARMED_FALLBACK_WIELD_V1 and not allow_unknown_status and (best_item is None or best_dps < 6.5):
+            _HEAVY_FALLBACK = frozenset((
+                'long sword', 'broadsword', 'katana', 'silver saber', 'war hammer',
+                'morning star', 'battle-axe', 'axe', 'dwarvish broadsword',
+                'elven broadsword', 'runed broadsword', 'scimitar', 'short sword',
+                'dwarvish short sword', 'elven short sword', 'spear', 'dwarvish spear',
+                'elven spear', 'trident', 'mace', 'flail',
+            ))
+            for item in flatten_items(items):
+                if (item.is_weapon() and item.status == Item.UNKNOWN
+                        and item.is_unambiguous() and item.object.name in _HEAVY_FALLBACK
+                        and item.shop_status != Item.UNPAID):
+                    to_hit, dmg = self.agent.character.get_melee_bonus(item, large_monster=False)
+                    dps = utils.calc_dps(to_hit, dmg)
+                    if best_dps < dps:
+                        best_dps = dps
+                        best_item = item
         if ck is not None:
             self._melee_cache = (ck, allow_unknown_status, best_item, best_dps)
         if return_dps:
@@ -1497,7 +1516,7 @@ class Inventory:
                 continue
 
             slot = item.object.sub
-            ac = item.get_ac() + (2 if risky else 0)
+            ac = item.get_ac() + ((1 if jf_config.ARMOR_RISK_PLUS2_V1 else 2) if risky else 0)
 
             if self.agent.character.role == Character.MONK and slot == O.ARM_SUIT:
                 continue
@@ -3075,6 +3094,309 @@ class Inventory:
             i.shop_status == Item.UNPAID for i in flatten_items(self.items))
         a.log(f'SHOP identify purchase verified={verified}: price {price}, gold {gold}->{a.blstats.gold}, owned {[i.text for i in paid]}')
         record_bot_receipt(a, 'shop identify purchase', before_public, a.message or '')
+
+    # ---- Smart Gear-Up 2D (SHOP_GEAR_BUY_V1): pure-Python shop armor & survival consumable buying
+    _SHOP_GEAR_SCROLLS = {
+        'enchant armor': (250, 95.0, 99),
+        'enchant weapon': (250, 90.0, 99),
+        'remove curse': (200, 85.0, 2),
+        'scare monster': (200, 80.0, 2),
+        'earth': (300, 85.0, 2),
+        'teleportation': (200, 75.0, 2),
+    }
+    _SHOP_GEAR_POTIONS = {
+        'full healing': (450, 110.0, 99),
+        'extra healing': (300, 95.0, 99),
+        'healing': (180, 75.0, 3),
+        'gain level': (450, 100.0, 99),
+    }
+    _SHOP_GEAR_WANDS = {
+        'death': (800, 120.0, 99),
+        'fire': (450, 90.0, 3),
+        'cold': (450, 90.0, 3),
+        'lightning': (450, 90.0, 3),
+        'sleep': (450, 90.0, 3),
+        'digging': (400, 85.0, 2),
+        'teleportation': (400, 85.0, 2),
+        'striking': (350, 75.0, 2),
+    }
+    _SHOP_GEAR_TOOLS = {
+        'unicorn horn': (300, 100.0, 1),
+        'magic lamp': (600, 115.0, 2),
+        'bag of holding': (500, 105.0, 1),
+    }
+
+    def _shop_gear_weight_cap(self):
+        bl = self.agent.blstats
+        cap = max(0, min(1000, (int(bl.strength_percentage) + int(bl.constitution)) * 25 + 50) - 180)
+        bound = getattr(self.agent, '_cap_bound', None)
+        if bound is not None and bl.time < bound[1]:
+            cap = min(cap, int(bound[0]))
+        if bl.time < getattr(self.agent, '_squeeze_cap_until', -1):
+            cap = min(cap, 550)
+        return cap
+
+    def _shop_gear_item_score(self, item, best_ac, budget, cap, owned_counts):
+        """Return (score, max_price, reason) if `item` is a worthwhile public shop purchase, else None."""
+        if not item.is_unambiguous() or item.status == Item.CURSED:
+            return None
+        if self.items.total_weight + item.unit_weight() > cap:
+            return None
+        name = item.object.name
+        cat = item.category
+        if item.is_armor():
+            if item.count != 1:
+                return None
+            from .. import power as gear_power
+            if jf_config.KEEP_MAGIC_BOOTS and gear_power.never_wear(item):
+                return None
+            slot = item.object.sub
+            if self.agent.character.role == Character.MONK and slot == O.ARM_SUIT:
+                return None
+            main = self.items.main_hand
+            if slot == O.ARM_SHIELD and main and getattr(main.objs[0], 'bi', False):
+                return None
+            if main and main.status == Item.CURSED:
+                if slot == O.ARM_GLOVES or (slot in (O.ARM_SUIT, O.ARM_SHIRT) and getattr(main.objs[0], 'bi', False)):
+                    return None
+            if slot in (O.ARM_SUIT, O.ARM_SHIRT) and self.items.cloak and self.items.cloak.status == Item.CURSED:
+                return None
+            if slot == O.ARM_SHIRT and self.items.suit and self.items.suit.status == Item.CURSED:
+                return None
+            worn_slot = next((i for i in self.items if i.is_armor() and i.equipped and i.objs[0].sub == slot), None)
+            if worn_slot is not None and worn_slot.status == Item.CURSED:
+                return None
+            risky = (os.environ.get('JF_ARMOR_RISK') == '1' and item.status == Item.UNKNOWN
+                     and getattr(item.object, 'mgc', 1) == 0)
+            if item.status == Item.UNKNOWN and not risky:
+                return None
+            if getattr(item.object, 'mgc', 0) and item.status not in (Item.UNCURSED, Item.BLESSED):
+                return None
+            eff_ac = item.get_ac() + (2 if risky else 0)
+            cur_ac = best_ac[slot] if 0 <= slot < len(best_ac) else None
+            hard_helm = (slot == O.ARM_HELM and O.IRON <= item.object.metal <= O.MITHRIL)
+            worn_hard_helm = bool(worn_slot and all(o.sub == O.ARM_HELM and O.IRON <= o.metal <= O.MITHRIL for o in worn_slot.objs))
+            base_cur = 0 if cur_ac is None else cur_ac
+            ac_gain = base_cur - item.get_ac()
+            if cur_ac is None:
+                v2_empty = bool(jf_config.SHOP_GEAR_BUY_V2 and ac_gain >= 1 and getattr(item.object, 'mgc', 1) == 0)
+                if not (ac_gain >= 2 or (hard_helm and not worn_hard_helm) or (ac_gain >= 1 and not risky) or v2_empty):
+                    return None
+            else:
+                if eff_ac >= cur_ac and not (hard_helm and not worn_hard_helm and eff_ac <= cur_ac):
+                    return None
+            max_p = min(budget, 500 if ac_gain >= 3 else 250 if ac_gain >= 2 else (75 if cur_ac is None and risky else 100))
+            return (100.0 + 30.0 * max(1, ac_gain), max_p, f'armor({name},ac_gain={ac_gain})')
+        if cat == nh.SCROLL_CLASS and name in self._SHOP_GEAR_SCROLLS:
+            max_p, sc, lim = self._SHOP_GEAR_SCROLLS[name]
+            if owned_counts.get((cat, name), 0) < lim:
+                return (sc, min(budget, max_p), f'scroll({name})')
+        elif cat == nh.POTION_CLASS and name in self._SHOP_GEAR_POTIONS:
+            max_p, sc, lim = self._SHOP_GEAR_POTIONS[name]
+            if owned_counts.get((cat, name), 0) < lim:
+                return (sc, min(budget, max_p), f'potion({name})')
+        elif cat == nh.WAND_CLASS and name in self._SHOP_GEAR_WANDS:
+            if ':0)' in (item.text or ''):
+                return None
+            max_p, sc, lim = self._SHOP_GEAR_WANDS[name]
+            if owned_counts.get((cat, name), 0) < lim:
+                return (sc, min(budget, max_p), f'wand({name})')
+        elif cat == nh.TOOL_CLASS and name in self._SHOP_GEAR_TOOLS:
+            max_p, sc, lim = self._SHOP_GEAR_TOOLS[name]
+            if owned_counts.get((cat, name), 0) < lim:
+                return (sc, min(budget, max_p), f'tool({name})')
+        return None
+
+    def _shop_gear_owned_counts(self):
+        counts = {}
+        for it in flatten_items(self.items):
+            if it.shop_status == Item.NOT_SHOP and it.is_unambiguous():
+                k = (it.category, it.object.name)
+                counts[k] = counts.get(k, 0) + max(1, int(it.count or 1))
+        return counts
+
+    def _shop_gear_safe(self):
+        agent = self.agent
+        bl = agent.blstats
+        level = agent.current_level()
+        if (not (jf_config.SHOP_GEAR_BUY_V1 or jf_config.SHOP_GEAR_BUY_V2) or bl.gold < 40
+                or level.dungeon_number == Level.SOKOBAN
+                or not level.shop_interior.any()
+                or bl.hunger_state >= Hunger.WEAK
+                or bl.hitpoints < 0.7 * bl.max_hitpoints
+                or int(bl.carrying_capacity) != 0
+                or self.items.free_slots() < 2
+                or agent.in_atom_operation
+                or agent.character.prop.blind or agent.character.prop.hallu or agent.character.prop.polymorph
+                or (int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION])
+                    & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_LEV))
+                or (agent.character.teleportitis and not agent.character.teleport_control)
+                or getattr(agent, '_shop_debt', False)
+                or agent._carries_digging_tool()
+                or self._food_shop_busy()
+                or any(i.shop_status == Item.UNPAID for i in flatten_items(self.items))):
+            return False
+        if self.__dict__.get('_buy_gear_count', {}).get(level.key(), 0) >= 8:
+            return False
+        return True
+
+    @utils.debug_log('inventory.buy_shop_gear')
+    @Strategy.wrap
+    def buy_shop_gear(self):
+        if not self._shop_gear_safe():
+            yield False
+            return
+        agent = self.agent
+        bl = agent.blstats
+        level = agent.current_level()
+        food_reserve = 0 if self.carried_nutrition() >= 1000 else 80
+        budget = int(bl.gold) - food_reserve
+        if budget < 30:
+            yield False
+            return
+        dis = agent.bfs()
+        blocked = self.__dict__.setdefault('_buy_gear_blocked', {})
+        _, best_ac = self.get_best_armorset(return_ac=True)
+        cap = self._shop_gear_weight_cap()
+        owned_counts = self._shop_gear_owned_counts()
+
+        # Pass 1: known priced FOR_SALE gear in level.items
+        best_buy = None
+        for y, x in zip(*(level.shop_interior & (level.item_count > 0)).nonzero()):
+            y, x = int(y), int(x)
+            if dis[y, x] < 0 or blocked.get((*level.key(), y, x), (0, -1))[1] > bl.time:
+                continue
+            for item in (level.items[y, x] or ()):
+                if item.shop_status != Item.FOR_SALE or not item.price:
+                    continue
+                unit = math.ceil(item.price / max(1, int(item.count or 1)))
+                if unit <= 0 or unit > budget:
+                    continue
+                val = self._shop_gear_item_score(item, best_ac, budget, cap, owned_counts)
+                if val is None:
+                    continue
+                base_score, max_p, reason = val
+                if unit > max_p:
+                    continue
+                score = base_score - unit / 50.0 - float(dis[y, x]) / 20.0
+                if best_buy is None or score > best_buy[0]:
+                    best_buy = (score, y, x, item.object.name, item.category, unit, reason)
+
+        # Pass 2: if no priced buy yet and budget >= 80, inspect one visible unambiguous armor upgrade square
+        inspect_target = None
+        if best_buy is None and budget >= 80:
+            looked = level.__dict__.setdefault('shop_gear_looked', set())
+            if len(looked) < 10:
+                best_insp = None
+                for y, x in zip(*level.shop_interior.nonzero()):
+                    y, x = int(y), int(x)
+                    if (y, x) in looked or dis[y, x] < 0 or blocked.get((*level.key(), y, x), (0, -1))[1] > bl.time:
+                        continue
+                    # Inspect unpriced armor upgrades (and under V2, empty-slot plain armor + known valuable consumables)
+                    glyph = int(agent.glyphs[y, x])
+                    if glyph not in G.NORMAL_OBJECTS:
+                        continue
+                    cat = ord(nh.objclass(nh.glyph_to_obj(glyph)).oc_class)
+                    objs = self.item_manager.possible_objects_from_glyph(glyph)
+                    if len(objs) != 1:
+                        continue
+                    obj = objs[0]
+                    if cat == nh.ARMOR_CLASS:
+                        if getattr(obj, 'mgc', 1) != 0:
+                            continue
+                        slot = obj.sub
+                        cur_ac = best_ac[slot] if 0 <= slot < len(best_ac) else None
+                        obj_ac = int(getattr(obj, 'ac', 0))
+                        hard_helm = (slot == O.ARM_HELM and O.IRON <= obj.metal <= O.MITHRIL)
+                        cur_val = 0 if cur_ac is None else cur_ac
+                        need_gain = 1 if (jf_config.SHOP_GEAR_BUY_V2 and cur_ac is None) else 2
+                        if cur_val - obj_ac < need_gain and not hard_helm:
+                            continue
+                    elif jf_config.SHOP_GEAR_BUY_V2:
+                        oname = obj.name
+                        want = (
+                            (cat == nh.SCROLL_CLASS and oname in self._SHOP_GEAR_SCROLLS
+                             and owned_counts.get((cat, oname), 0) < self._SHOP_GEAR_SCROLLS[oname][2])
+                            or (cat == nh.POTION_CLASS and oname in self._SHOP_GEAR_POTIONS
+                                and owned_counts.get((cat, oname), 0) < self._SHOP_GEAR_POTIONS[oname][2])
+                            or (cat == nh.WAND_CLASS and oname in self._SHOP_GEAR_WANDS
+                                and owned_counts.get((cat, oname), 0) < self._SHOP_GEAR_WANDS[oname][2])
+                            or (cat == nh.TOOL_CLASS and oname in self._SHOP_GEAR_TOOLS
+                                and owned_counts.get((cat, oname), 0) < self._SHOP_GEAR_TOOLS[oname][2])
+                        )
+                        if not want:
+                            continue
+                    else:
+                        continue
+                    if best_insp is None or dis[y, x] < best_insp[0]:
+                        best_insp = (int(dis[y, x]), y, x)
+                if best_insp is not None:
+                    inspect_target = best_insp[1:]
+
+        if best_buy is None and inspect_target is None:
+            yield False
+            return
+
+        yield True
+        if inspect_target is not None:
+            iy, ix = inspect_target
+            level.__dict__.setdefault('shop_gear_looked', set()).add((iy, ix))
+            key = (*level.key(), iy, ix)
+            agent.log(f'SHOP_GEAR_INSPECT checking armor at {(iy, ix)} (gold {agent.blstats.gold})')
+            if (agent.blstats.y, agent.blstats.x) != (iy, ix):
+                try:
+                    agent.go_to(iy, ix)
+                except RouteUnavailable:
+                    fails = blocked.get(key, (0, -1))[0] + 1
+                    blocked[key] = (fails, agent.blstats.time + 2000 if fails >= 2 else -1)
+                    return
+                if (agent.blstats.y, agent.blstats.x) != (iy, ix):
+                    fails = blocked.get(key, (0, -1))[0] + 1
+                    blocked[key] = (fails, agent.blstats.time + 2000 if fails >= 2 else -1)
+                    return
+            self.get_items_below_me()
+            return
+
+        _, y, x, name, cat, quoted_unit, reason = best_buy
+        key = (*level.key(), y, x)
+        if (agent.blstats.y, agent.blstats.x) != (y, x):
+            try:
+                agent.go_to(y, x)
+            except RouteUnavailable:
+                fails = blocked.get(key, (0, -1))[0] + 1
+                blocked[key] = (fails, agent.blstats.time + 2000 if fails >= 2 else -1)
+                return
+            if agent.current_level() is not level or (agent.blstats.y, agent.blstats.x) != (y, x):
+                fails = blocked.get(key, (0, -1))[0] + 1
+                blocked[key] = (fails, agent.blstats.time + 2000 if fails >= 2 else -1)
+                return
+        self.get_items_below_me()
+        matches = [i for i in (self.items_below_me or ())
+                   if i.shop_status == Item.FOR_SALE and i.is_unambiguous()
+                   and i.category == cat and i.object.name == name and i.price]
+        if not matches:
+            blocked[key] = (2, agent.blstats.time + 1000)
+            return
+        target = matches[0]
+        unit = math.ceil(target.price / max(1, int(target.count or 1)))
+        cur_budget = int(agent.blstats.gold) - (0 if self.carried_nutrition() >= 1000 else 80)
+        if unit <= 0 or unit > cur_budget:
+            blocked[key] = (2, agent.blstats.time + 500)
+            return
+        gold_before = int(agent.blstats.gold)
+        agent.log(f'SHOP_GEAR_BUY buying {reason} for {unit} (gold {gold_before}) at {(y, x)}')
+        with agent.atom_operation():
+            self.pickup(target, 1)
+            self.items.update(force=True)
+            self.pay_or_drop_unpaid(max_total=int(unit))
+            self.items.update(force=True)
+        spent = gold_before - int(agent.blstats.gold)
+        if spent > 0:
+            cnt = self.__dict__.setdefault('_buy_gear_count', {})
+            cnt[level.key()] = cnt.get(level.key(), 0) + 1
+        else:
+            fails = blocked.get(key, (0, -1))[0] + 1
+            blocked[key] = (fails, agent.blstats.time + 2000 if fails >= 2 else -1)
 
     # ---- sell-offer price identification (jf_config.SELL_PRICE_ID)
     # Dropping an item in a shop that buys its class makes the shopkeeper offer its base price / 2, or 3/8 of it

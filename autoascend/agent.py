@@ -851,7 +851,7 @@ class Agent:
             stats = observation['blstats']
             if (stats[nh.NLE_BL_DNUM], stats[nh.NLE_BL_DLEVEL]) == (Level.SOKOBAN, 1):
                 self._soko_gaze_exposure = tuple(int(stats[i]) for i in (nh.NLE_BL_TIME, nh.NLE_BL_Y, nh.NLE_BL_X))
-        if jf_config.SOKO_LIGHTNING_RETREAT:
+        if jf_config.SOKO_LIGHTNING_RETREAT or jf_config.SOKO_LIGHTNING_RETREAT_V2:
             if not hasattr(self, '_soko_lightning_retreat'):
                 from .combat.soko_lightning_retreat import LightningRetreat
                 self._soko_lightning_retreat = LightningRetreat()
@@ -1191,7 +1191,9 @@ class Agent:
             # (2026-10-09, doctrine audit PR7) mon.c: killing a peaceful costs -5 alignment and maybe Luck (prayer is our
             # food source). Only the pick-axe hunt of dwarves says yes on purpose
             if jf_config.PEACEFUL_NO and 'Really attack' in self.single_message and \
-                    not ('dwarf' in self.single_message and jf_config.DWARF_HUNT_PEACEFUL):
+                    not ('dwarf' in self.single_message and jf_config.DWARF_HUNT_PEACEFUL
+                         and not jf_config.PEACEFUL_MINES12_GEARUP_V1
+                         and not jf_config.PEACEFUL_MINETOWN_GEARUP_V1):
                 self.log(f'PEACEFUL: declined {self.single_message[:70]!r}')
                 self.type_text('n')
                 return
@@ -1778,6 +1780,26 @@ class Agent:
         if utils.any_in(self.glyphs, self._petrifying_bodies):
             bodies = utils.isin(self.glyphs, self._petrifying_bodies)
             self.current_level().petrify_until[bodies] = self.blstats.time + 300  # corpses rot in ~250
+        if jf_config.COCKATRICE_CORPSE_GUARD_V1:
+            _cg = getattr(self, '_cockatrice_mon_glyphs', None)
+            if _cg is None:
+                _cg = self._cockatrice_mon_glyphs = frozenset(
+                    nh.GLYPH_MON_OFF + i for i in range(nh.NUMMONS)
+                    if MON.permonst(nh.GLYPH_MON_OFF + i).mname in ('cockatrice', 'chickatrice')
+                )
+            _ck = self.__dict__.setdefault('_last_cockatrice_seen', {})
+            _lvkey = self.current_level().key()
+            if utils.any_in(self.glyphs, _cg):
+                for _cy, _cx in zip(*utils.isin(self.glyphs, _cg).nonzero()):
+                    _ck[(_lvkey, int(_cy), int(_cx))] = self.blstats.time
+            if (not self.character.prop.blind
+                    and re.search(r'cockatrice|chickatrice', self.message or '')
+                    and re.search(r'You kill|is killed|falls|corpse', self.message or '')):
+                _pu = self.current_level().petrify_until
+                _y0, _x0 = int(self.blstats.y), int(self.blstats.x)
+                for (_k, _cy, _cx), _ct in list(_ck.items()):
+                    if _k == _lvkey and self.blstats.time - _ct <= 2 and (_cy, _cx) != (_y0, _x0):
+                        _pu[_cy, _cx] = max(int(_pu[_cy, _cx]), self.blstats.time + 300)
         # (bug fix 2026-09-29) blind, the corpse isn't shown: rep2 s91386 killed a cockatrice blind, stepped onto its
         # square and felt the corpse (invent.c look_here -> feel_cockatrice: stoned). Kill while blind -> every
         # neighbour square is off-limits for a corpse's lifetime.
@@ -2092,6 +2114,8 @@ class Agent:
     def SAFE_HUNGER_PRAYER_GAP(self):
         # TOUR_WEAK_PRAYER_GAP: a longer Weak gap in the tour only (the dive has no faint guard);
         # DIVE_WEAK_PRAYER_GAP: a shorter one deep in the dive (castle: a faint beside a troll is worse)
+        if jf_config.PRESOKO_SMART_PRAYER_V1 and self.current_level().dungeon_number == Level.SOKOBAN:
+            return 1000
         if not self.global_logic.dive.diving:
             by_xl = self._tour_gaps_by_xl()
             if by_xl is not None:
@@ -2134,6 +2158,8 @@ class Agent:
         return jf_config.DIVE_TOOL_HUNGER_GAP
 
     def _faint_prayer_gap(self):
+        if jf_config.PRESOKO_SMART_PRAYER_V1 and self.current_level().dungeon_number == Level.SOKOBAN:
+            return 900
         if not self.global_logic.dive.diving:
             by_xl = self._tour_gaps_by_xl()
             if by_xl is not None:
@@ -2579,6 +2605,11 @@ class Agent:
         )
         if any(msg in messages for msg in self.PRAYER_FAILURE_MESSAGES):
             self.prayer_failed = True
+            self._prayer_fail_info = (
+                f"t={int(self.blstats.time)} gap={int(self.blstats.time - self.last_prayer_turn) if self.last_prayer_turn is not None else -1} "
+                f"xl={int(self.blstats.experience_level)} dw={getattr(getattr(self, 'global_logic', None), 'dive', None) and getattr(self.global_logic.dive, '_dwarves_killed', 0)} "
+                f"msg={messages[:110]}"
+            )
             outcome = 'FAILED'
         elif wrong_deity:
             # pray.c:938-940: neutral/opposite altar deity does not fix hunger/HP
@@ -2808,6 +2839,15 @@ class Agent:
                     self.log('JUNK retained Mjollnir: not expendable throwable ammunition')
                     self._junk_mjollnir_logged = True
                 continue
+            if jf_config.PROTECT_EXCALIBUR_JUNK_V1:
+                txt_j = i.text or ''
+                if ('Excalibur' in txt_j or 'Stormbringer' in txt_j
+                        or 'Grayswandir' in txt_j or 'Frost Brand' in txt_j
+                        or 'Fire Brand' in txt_j or getattr(i, 'dmg_bonus', None) is not None):
+                    continue
+                best_m = self.inventory.get_best_melee_weapon()
+                if best_m is not None and i is best_m:
+                    continue
             if i.category == nh.WEAPON_CLASS and name not in ('pick-axe', 'dwarvish mattock') or \
                     name in ('rock', 'flint stone'):
                 return i
@@ -3501,9 +3541,15 @@ class Agent:
         # In Sokoban, dig.c:222,582 (!Can_dig_down) forbids digging down anyway, while engrave.c:749-756
         # lets WAN_DIGGING carve zero-smudge ENGRAVE Elbereth during Sokoban combat emergencies.
         names = ('digging', 'fire') if jf_config.ELBERETH_DIG_WAND else ('fire',)
-        if (jf_config.SOKO_WAND_CONSERVE_V1 and 'digging' not in names
-                and self.current_level().dungeon_number == Level.SOKOBAN
-                and (self.blstats.hitpoints < 0.60 * self.blstats.max_hitpoints or self.losing_fight())):
+        if ('digging' not in names and self.current_level().dungeon_number == Level.SOKOBAN
+                and (jf_config.SOKO_DIG_WAND_ELBERETH_V1 or (
+                    (jf_config.SOKO_WAND_CONSERVE_V1 or jf_config.SOKO_ELB_WAND_AND_TYPO_V1 or jf_config.SOKO_DIG_WAND_ONLY_V1)
+                    and (self.blstats.hitpoints < (0.70 if (jf_config.SOKO_ELB_WAND_AND_TYPO_V1 or jf_config.SOKO_DIG_WAND_ONLY_V1) else 0.60) * self.blstats.max_hitpoints
+                         or self.losing_fight()
+                         or (jf_config.SOKO_ELB_WAND_AND_TYPO_V1
+                             and bool(self.inventory.engraving_below_me)
+                             and (self.inventory.engraving_below_me or '').lower() != 'elbereth'))
+                ))):
             names = names + ('digging',)
         if jf_config.ELBERETH_LIGHTNING and self.blstats.hitpoints < 0.5 * self.blstats.max_hitpoints:
             # (2026-09-30, David) lightning burns too (engrave.c), but blinds for up to 50 turns: only in an emergency;
@@ -3536,10 +3582,27 @@ class Agent:
         # (2026-10-09) engrave.c:1055 -- each dust character has a 1/25 typo chance: (24/25)^8 = 72% come out right
         # ('El<ereth', 'ElberPth' in the disc83 Sokoban deaths, then the bot meleed from the useless square). When the
         # fight is predicted lost (losing_fight), rewrite at once, up to 3 tries in all (~98%).
-        if text == 'Elbereth' and jf_config.ELBERETH_RETRY_LOSING:
+        if text == 'Elbereth' and (jf_config.ELBERETH_RETRY_LOSING or (
+                jf_config.SOKO_ELB_WAND_AND_TYPO_V1
+                and self.current_level().dungeon_number == Level.SOKOBAN)):
             for k in range(2):
-                if (self.inventory.engraving_below_me or '').lower() == 'elbereth' or not self.losing_fight() or \
-                        self.character.prop.blind:
+                if (self.inventory.engraving_below_me or '').lower() == 'elbereth' or self.character.prop.blind:
+                    break
+                if jf_config.SOKO_ELB_WAND_AND_TYPO_V1 and not jf_config.ELBERETH_RETRY_LOSING:
+                    bl_r = self.blstats
+                    impaired_r = (self.character.prop.hallu
+                                  or bool(getattr(bl_r, 'prop_mask', 0) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN)))
+                    if impaired_r or not ret:
+                        break
+                    adj_r = [m for m in self.get_visible_monsters()
+                             if max(abs(m[1] - bl_r.y), abs(m[2] - bl_r.x)) <= 1
+                             and not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+                    dive_r = self.global_logic.dive
+                    if any(dive_r._melee_ignores_elbereth(m[3]) for m in adj_r):
+                        break
+                    if adj_r and not (self.losing_fight() or bl_r.hitpoints * 5 < bl_r.max_hitpoints * 3):
+                        break
+                elif not self.losing_fight():
                     break
                 self.log(f'ELBERETH garbled {self.inventory.engraving_below_me!r} while losing: rewriting (try {k + 2})')
                 ret = self._engrave_impl(text)
@@ -3559,7 +3622,10 @@ class Agent:
                 fails.append(bl.time)
                 self._elb_fails[key] = fails
                 cap = 2
-                if jf_config.ELBERETH_RETRY_UNIMPAIRED_V1 and adj and ret:
+                _elb_unimp = (jf_config.ELBERETH_RETRY_UNIMPAIRED_V1
+                              or ((jf_config.SOKO_DOMINATION_V1 or jf_config.SOKO_ELB_WAND_AND_TYPO_V1)
+                                  and self.current_level().dungeon_number == Level.SOKOBAN))
+                if _elb_unimp and adj and ret:
                     # NetHack 3.6.7 engrave.c:1055-1057: unimpaired dust engraving has
                     # (24/25)^8 = 72.1% success per try (7.8% chance of 2 typos in a row,
                     # only 0.6% chance of 4). Do not lock out Elbereth after 2 unlucky dust
@@ -3599,6 +3665,16 @@ class Agent:
                             if len(fails) == 2:
                                 self.log(f'ELBERETH critical losing dust typo 2/3 '
                                          f'({self.inventory.engraving_below_me!r}, hp {bl.hitpoints}/{bl.max_hitpoints}): allowing 3rd try')
+                if jf_config.FAINT_ELB_RETRY_V1 and adj and ret and bl.hunger_state >= Hunger.WEAK and cap < 5:
+                    impaired = (self.character.prop.blind or self.character.prop.hallu
+                                or bool(getattr(bl, 'prop_mask', 0) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN)))
+                    dive = self.global_logic.dive
+                    all_respect = not any(dive._melee_ignores_elbereth(m[3]) for m in adj_mons)
+                    engravable = (self._forbidden_engrave_position != (bl.y, bl.x)
+                                  and getattr(self, '_last_engrave_material_refusal', None)
+                                  != (self.current_level().key(), int(bl.y), int(bl.x)))
+                    if not impaired and all_respect and engravable:
+                        cap = 5
                 if adj and len(fails) >= cap:
                     self._elbereth_block = (key, bl.time + 20)
                     self.log(f'ELBERETH failed {len(fails)}x here under attack: no more engraving here for 20 turns')
@@ -4131,8 +4207,14 @@ class Agent:
             trouble |= nh.BL_MASK_BLIND
         if not trouble or self.blstats.time - getattr(self, '_unihorn_turn', -9) < 1:
             yield False
-        from .item_id_horn import known_noncursed_owned_horns
+        from .item_id_horn import known_noncursed_owned_horns, _owned_horns
         horn = next((item for _, item in known_noncursed_owned_horns(self)), None)
+        if horn is None and jf_config.UNIHORN_UNID_OK_V1:
+            bad_h = getattr(self, '_cursed_horn_refs', set())
+            horn = next((
+                item for ref, item in _owned_horns(self)
+                if item.status != Item.CURSED and ref not in bad_h
+            ), None)
         if horn is None:
             yield False
         yield True
@@ -4143,8 +4225,10 @@ class Agent:
             if 'What do you want to use or apply' in (self.single_message or self.message or ''):
                 self.type_text(letter)
         self.log(f'UNIHORN applied for condition {trouble:#x} -> {(self.message or "")[:80]!r}')
-        if 'You feel' in (self.message or '') and any(w in self.message for w in ('worse', 'sicker', 'more confused')):
+        m_uh = (self.message or '').lower()
+        if any(w in m_uh for w in ('worse', 'sicker', 'more confused', 'vibrates ominously', 'black light', 'dizzy')):
             horn.status = Item.CURSED     # a cursed horn: don't use it again
+            self.__dict__.setdefault('_cursed_horn_refs', set()).add(letter)
 
     @utils.debug_log('buy_protection')
     @Strategy.wrap
@@ -4950,7 +5034,12 @@ class Agent:
                 # in Minetown not even when hurt: a hallucinating XL10 hit a peaceful there, killed four
                 # angry watchmen ('You murderer!' x4 = Luck -8, every later prayer failed) and starved;
                 # dive_logic.leave_minetown_hallucinating takes the stairs out instead
-                monsters = []
+                if (jf_config.SOKO_HALLU_FIX_V1
+                        and self.current_level().dungeon_number == Level.SOKOBAN
+                        and any(dis <= 1 for dis, *_ in monsters)):
+                    monsters = [m for m in monsters if m[0] <= 1]
+                else:
+                    monsters = []
             allow_attack_all = self._last_turn - self._allow_attack_all_turn < 3
             # (ours) JF_FEYE_IGNORE: a floating eye never attacks, so it is no fight: with FEYE_FIX filtering its
             # melee, fight2 held control with nothing to do (search loop, eat preempt starved: s10027). Leave it
@@ -5127,6 +5216,28 @@ class Agent:
                         ]
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
+            if jf_config.TACTICAL_SEARCH_V1 and len(actions) >= 2:
+                from .combat.tactical_search import evaluate_actions_3ply
+                sim_res = evaluate_actions_3ply(self, monsters, actions)
+                if sim_res is not None:
+                    best_heur_idx = max(range(len(actions)), key=lambda idx: actions[idx][0])
+                    h_sc, h_ps, h_ehp, _ = sim_res[best_heur_idx]
+                    best_sim_idx = max(range(len(actions)), key=lambda idx: (sim_res[idx][0], actions[idx][0]))
+                    s_sc, s_ps, s_ehp, _ = sim_res[best_sim_idx]
+                    # Override 1-ply heuristic ONLY when it faces lethal/high-risk 3-ply survival
+                    # AND another safe legal action provides a decisive survival/HP gain.
+                    if best_sim_idx != best_heur_idx and (
+                        (h_ps < 0.72 and s_ps >= h_ps + 0.20)
+                        or (h_ehp < 0.22 and s_ehp >= h_ehp + 0.22 and s_ps >= h_ps + 0.12)
+                    ):
+                        old_act = best_action[0]
+                        priority, best_action = actions[best_sim_idx]
+                        if getattr(self, '_tsearch_log_t', -1) != self.blstats.time:
+                            self._tsearch_log_t = self.blstats.time
+                            self.log(
+                                f'TACTICAL_SEARCH override {old_act}->{best_action[0]} '
+                                f'(p_surv {h_ps:.2f}->{s_ps:.2f}, end_hp {h_ehp:.2f}->{s_ehp:.2f})'
+                            )
             # Controlled safe tactical exploration during self-play data generation ONLY
             # (strictly post-veto safe actions, within heuristic margin <= 8.0, HP > 35%).
             exp_p_raw = os.environ.get('JF_TACTICAL_EXPLORE_P', '')
@@ -5272,18 +5383,30 @@ class Agent:
         if st is None or st[0] != here:
             self._feye_block_since = (here, bl.time)
             st = self._feye_block_since
+        area_pinned = False
+        if jf_config.FEYE_DEADEND_FIX_V1:
+            ast = getattr(self, '_feye_area_since', None)
+            if (ast is None or ast[0][:2] != here[:2]
+                    or max(abs(int(ast[0][2]) - int(bl.y)), abs(int(ast[0][3]) - int(bl.x))) > 2):
+                self._feye_area_since = (here, bl.time)
+                ast = self._feye_area_since
+            wait_thr = 40 if bl.hunger_state >= Hunger.HUNGRY else 120
+            area_pinned = (bl.time - ast[1] >= wait_thr)
         weak_pinned = False
-        if jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1:
+        if jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1 or jf_config.FEYE_COIN_STARVE_V1:
             if bl.hunger_state >= Hunger.WEAK:
                 wst = getattr(self, '_feye_weak_since', None)
                 if (wst is None or wst[0][:2] != here[:2]
                         or max(abs(int(wst[0][2]) - int(bl.y)), abs(int(wst[0][3]) - int(bl.x))) > 2):
                     self._feye_weak_since = (here, bl.time)
                     wst = self._feye_weak_since
-                weak_pinned = (bl.time - wst[1] >= 200)
+                if jf_config.FEYE_COIN_STARVE_V1:
+                    weak_pinned = (bl.hunger_state >= Hunger.FAINTING) or (bl.time - wst[1] >= 25)
+                else:
+                    weak_pinned = (bl.time - wst[1] >= 200)
             else:
                 self._feye_weak_since = None
-        if (bl.time - st[1] < 300 and not forced and not weak_pinned) or bl.hitpoints < bl.max_hitpoints / 2:
+        if (bl.time - st[1] < 300 and not forced and not weak_pinned and not area_pinned) or bl.hitpoints < bl.max_hitpoints / 2:
             yield False
         mons = self.get_visible_monsters()
         if forced:
@@ -5326,11 +5449,14 @@ class Agent:
         # (bug fix 2026-09-30) not while resting/fainting next to it (that isn't 'pinned'), and only with HP to spare and
         # no mobile hostile within 7 that can walk up while we're frozen: dev103 s10317 (39/78 HP, bats + homunculus +
         # rock mole about) and s10284 (fainting, kitten + rock mole) were killed during the paralysis
+        # Note: under FEYE_DEADEND_FIX_V1, feye_blocker NEVER melees (ranged throws/zaps only, 0 paralysis risk),
+        # so mobile hostiles trapped behind the eye at d=2..7 must not veto safe ranged clearance (d<=1 already vetoed above).
         if ((not jf_config.FEYE_VETO_FIX_V1 and bl.hunger_state >= Hunger.WEAK)
-                or bl.hitpoints < 0.75 * bl.max_hitpoints or \
-                any(m[3].mname not in self._FIGHT_PASSIVE and getattr(m[3], 'mmove', 12) > 3 and
+                or (not jf_config.FEYE_DEADEND_FIX_V1 and not (jf_config.FEYE_COIN_STARVE_V1 and weak_pinned) and bl.hitpoints < 0.75 * bl.max_hitpoints)
+                or (not jf_config.FEYE_DEADEND_FIX_V1 and not (jf_config.FEYE_COIN_STARVE_V1 and weak_pinned) and any(
+                    m[3].mname not in self._FIGHT_PASSIVE and getattr(m[3], 'mmove', 12) > 3 and
                     not self.monster_tracker.peaceful_monster_mask[m[1], m[2]] and
-                    max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons)):
+                    max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 7 for m in mons))):
             yield False
         _, y, x, _, _ = eyes[0]
         # Admission must be read-only. A blocker with no executable ranged
@@ -5361,9 +5487,10 @@ class Agent:
             # (2026-10-10) never anything that breaks: a thrown mirror shatters, Luck -2 (dothrow.c breakobj) -- disc137
             # threw looking glasses 7 times in 6 games, then hunger prayers failed at 1000-1700-turn gaps
             ammo = min(junk, key=lambda i: (item_values.value(i), i.unit_weight(with_content=False)), default=None)
-        if (ammo is None and jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1
-                and bl.hunger_state >= Hunger.WEAK and (bl.time - st[1] >= 300 or weak_pinned)):
-            # Starvation emergency pinned >=300t next to a 9-HP floating eye: throw any non-fragile
+        if (ammo is None and (jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1 or jf_config.FEYE_DEADEND_FIX_V1 or jf_config.FEYE_COIN_STARVE_V1)
+                and (bl.hunger_state >= Hunger.WEAK or (jf_config.FEYE_DEADEND_FIX_V1 and area_pinned))
+                and (bl.time - st[1] >= 300 or weak_pinned or area_pinned)):
+            # Starvation emergency pinned next to a 9-HP floating eye: throw any non-fragile
             # unequipped item (picked right back up 1 tile away once the eye dies) instead of starving.
             from . import item_values
             _ban = ('mirror', 'crystal ball', 'expensive camera', 'magic lamp', 'magic marker',
@@ -5381,6 +5508,15 @@ class Agent:
                 and not (i.objs and any(o.name in _ban for o in i.objs))
             ]
             ammo = min(desp, key=lambda i: (item_values.value(i), i.unit_weight(with_content=False)), default=None)
+            if ammo is None and (jf_config.FEYE_DEADEND_FIX_V1 or (jf_config.FEYE_COIN_STARVE_V1 and weak_pinned)):
+                # Throw single gold coins (1d2 dmg) or non-cursed non-artifact wielded weapon (picked right back up!)
+                ammo = next((i for i in self.inventory.items if i.category == nh.COIN_CLASS and i.count > 0), None)
+            if ammo is None and (jf_config.FEYE_DEADEND_FIX_V1 or (jf_config.FEYE_COIN_STARVE_V1 and weak_pinned)) and not self.hands_welded():
+                mh = self.inventory.items.main_hand
+                if (mh is not None and mh.status != Item.CURSED and mh.shop_status != Item.UNPAID
+                        and 'Excalibur' not in (mh.text or '') and 'Mjollnir' not in (mh.text or '')
+                        and mh.unit_weight(with_content=False) <= 100):
+                    ammo = mh
         # a miss flies on past the eye: not with a pet or a peaceful within 8 behind it
         dy_, dx_ = y - self.blstats.y, x - self.blstats.x
         behind_friend = False
@@ -6436,6 +6572,37 @@ class Agent:
         str_max = bl.strength >= 18 and bl.strength_percentage >= 100 or bl.strength > 18
         if not str_max and bl.hunger_state >= Hunger.NOT_HUNGRY:
             ids.update(MON.id_from_name(n) for n in self._GIANTS if n != 'minotaur')
+        if (jf_config.EAT_POISON_RES_POWER_V1
+                and 'poison resistance' not in getattr(self, '_intrinsics_logged', set())
+                and bl.hunger_state >= Hunger.NOT_HUNGRY
+                and bl.hitpoints >= max(30, 0.65 * bl.max_hitpoints)):
+            pois_ids = getattr(self, '_poison_res_corpse_ids', None)
+            if pois_ids is None:
+                pois_ids = frozenset(
+                    mid for mid in range(nh.NUMMONS)
+                    if (getattr(MON.permonst(mid + nh.GLYPH_MON_OFF), 'mconveys', 0) & 0x20)
+                    and not (MON.permonst(mid + nh.GLYPH_MON_OFF).mflags1 & MON.M1_ACID)
+                    and not (MON.permonst(mid + nh.GLYPH_MON_OFF).mflags2 & (MON.M2_WERE | MON.M2_DWARF))
+                    and ord(MON.permonst(mid + nh.GLYPH_MON_OFF).mlet) not in (MON.S_COCKATRICE, MON.S_MIMIC)
+                )
+                self._poison_res_corpse_ids = pois_ids
+            ids.update(pois_ids)
+        if (jf_config.EAT_FIRE_RES_POWER_V1
+                and 'fire resistance' not in getattr(self, '_intrinsics_logged', set())
+                and not getattr(self.character.prop, 'observed_passive_intrinsics', {}).get('fire resistance')
+                and bl.hunger_state >= Hunger.NOT_HUNGRY
+                and bl.hitpoints >= 0.5 * bl.max_hitpoints):
+            fire_ids = getattr(self, '_fire_res_corpse_ids', None)
+            if fire_ids is None:
+                fire_ids = frozenset(
+                    mid for mid in range(nh.NUMMONS)
+                    if (getattr(MON.permonst(mid + nh.GLYPH_MON_OFF), 'mconveys', 0) & 0x01)
+                    and not (MON.permonst(mid + nh.GLYPH_MON_OFF).mflags1 & (MON.M1_ACID | MON.M1_POIS))
+                    and not (MON.permonst(mid + nh.GLYPH_MON_OFF).mflags2 & (MON.M2_WERE | MON.M2_DWARF | MON.M2_HUMAN | MON.M2_UNDEAD))
+                    and ord(MON.permonst(mid + nh.GLYPH_MON_OFF).mlet) not in (MON.S_COCKATRICE, MON.S_MIMIC)
+                )
+                self._fire_res_corpse_ids = fire_ids
+            ids.update(fire_ids)
         return frozenset(ids)
 
     @utils.debug_log('eat_corpses_from_ground')
@@ -7319,6 +7486,27 @@ class Agent:
         dis = self.bfs()
         here = [p for p in piles if (p[0], p[1]) == key and dis[p[2], p[3]] != -1]
         if not here:
+            if (jf_config.WERE_REFETCH_CROSS_LEVEL_V1
+                    and key[0] == Level.DUNGEONS_OF_DOOM
+                    and not self.hostile_near(3)
+                    and self.blstats.hitpoints * 2 >= self.blstats.max_hitpoints):
+                tries_xl = self.__dict__.setdefault('_were_refetch_xl_tries', {})
+                cands = [
+                    p for p in reversed(piles)
+                    if p[0] == Level.DUNGEONS_OF_DOOM and abs(p[1] - key[1]) <= 2
+                    and tries_xl.get(p[:4], 0) < 3
+                ]
+                for p in cands:
+                    path = self.exploration.get_path_to_level(p[0], p[1])
+                    if path:
+                        yield True
+                        tries_xl[p[:4]] = tries_xl.get(p[:4], 0) + 1
+                        self.log(f'WERE refetch cross-level: heading from {key} to {(p[0], p[1])} for pile at {(p[2], p[3])}')
+                        try:
+                            self.exploration.follow_level_path_strategy(path, self.exploration.go_to_strategy).run()
+                        except (AgentPanic, AssertionError):
+                            pass
+                        return
             yield False
         yield True
         pile = min(here, key=lambda p: dis[p[2], p[3]])
@@ -7338,6 +7526,15 @@ class Agent:
             self.inventory.pickup(items)
         if jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and pile in piles:
             piles.remove(pile)
+        if (jf_config.LYCAN_AND_ORACLE_V1 or jf_config.LYCAN_RECOVER_ONLY_V1 or jf_config.WERE_INSTANT_REWEAR_V1) and not self.character.prop.polymorph and not self._mobile_hostile_adjacent(1):
+            try:
+                if self.inventory.items.main_hand is None:
+                    best_wep = self.inventory.get_best_melee_weapon()
+                    if best_wep is not None and not best_wep.equipped:
+                        self.inventory.wield(best_wep)
+                self.inventory.wear_best_stuff().run()
+            except (AgentPanic, AssertionError):
+                pass
 
     _TIN_SMELL = re.compile(r'It smells like (?:the )?([A-Za-z -]+?)\.')
     _BAD_TIN_WORDS = ('cockatrice', 'chickatrice', 'Medusa', 'green slime', 'were', 'little dog', 'large dog',
@@ -7460,17 +7657,23 @@ class Agent:
             # estimate plus carried food lasts until the next prayer is safe (Weak below 50: eat.c newuhs).
             # (dev2 smoke: waiting while Not Hungry kept 2 games lycanthropic for 600+ turns -- rat form at 10 HP, pack
             # dropped, an HP prayer, dead as a rat. Wait only while Hungry: Weak is ~100 turns off (eat.c: 150 -> 50))
-            if jf_config.LYCAN_CURE_WAIT and self.blstats.hunger_state == Hunger.HUNGRY:
+            if jf_config.LYCAN_CURE_WAIT and (
+                    self.blstats.hunger_state == Hunger.HUNGRY
+                    or (jf_config.LYCAN_CURE_RUNWAY_V1 and self.blstats.hunger_state == Hunger.NOT_HUNGRY)):
                 est = self.nutrition()
                 if est is None:
                     est = 150 if self.blstats.hunger_state >= Hunger.HUNGRY else 500
                 runway = est + self.inventory.carried_nutrition() - 50
-                if runway < jf_config.WEAK_PRAYER_GAP:
+                need_runway = 950 if (jf_config.LYCAN_CURE_RUNWAY_V1 and self.blstats.hunger_state == Hunger.NOT_HUNGRY) else jf_config.WEAK_PRAYER_GAP
+                if runway < need_runway:
                     if self.__dict__.get('_lycan_wait_logged') != self.blstats.time // 500:
                         self._lycan_wait_logged = self.blstats.time // 500
-                        self.log(f'LYCAN cure prayer waits: food runway {runway:.0f} < {jf_config.WEAK_PRAYER_GAP} turns')
+                        self.log(f'LYCAN cure prayer waits: food runway {runway:.0f} < {need_runway} turns')
                     yield False
-            if self.is_safe_to_pray(jf_config.WEAK_PRAYER_GAP):
+            cure_gap = (900 if ((jf_config.LYCAN_AND_ORACLE_V1 or jf_config.LYCAN_RECOVER_ONLY_V1)
+                                and self.blstats.hunger_state <= Hunger.NOT_HUNGRY)
+                        else jf_config.WEAK_PRAYER_GAP)
+            if self.is_safe_to_pray(cure_gap):
                 yield True
                 self.pray()
                 return

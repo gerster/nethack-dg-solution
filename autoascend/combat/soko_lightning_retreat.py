@@ -4,6 +4,7 @@ from collections import deque
 
 import nle.nethack as nh
 
+from .. import jf_config
 from ..command_protocol import at_command_boundary
 from ..exceptions import AgentPanic
 from ..glyph import G
@@ -16,14 +17,22 @@ class LightningRetreat:
         self.trail = deque(maxlen=7)
         self.was_blind = False
         self.hit = None
+        self.last_dlevel = None
 
     def observe(self, observation):
         stats = observation['blstats']
-        if (stats[nh.NLE_BL_DNUM], stats[nh.NLE_BL_DLEVEL]) != (Level.SOKOBAN, 1):
+        dnum, dlevel = int(stats[nh.NLE_BL_DNUM]), int(stats[nh.NLE_BL_DLEVEL])
+        v3 = bool(jf_config.SOKO_RAY_RETREAT_V3)
+        v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3)
+        in_scope = (dnum == Level.SOKOBAN) if v2 else ((dnum, dlevel) == (Level.SOKOBAN, 1))
+        if not in_scope or (v2 and self.last_dlevel is not None and self.last_dlevel != (dnum, dlevel)):
             self.trail.clear()
             self.was_blind = False
             self.hit = None
-            return
+            self.last_dlevel = (dnum, dlevel) if in_scope else None
+            if not in_scope:
+                return
+        self.last_dlevel = (dnum, dlevel)
         now = int(stats[nh.NLE_BL_TIME])
         here = int(stats[nh.NLE_BL_Y]), int(stats[nh.NLE_BL_X])
         if not self.trail or self.trail[-1][1] != here:
@@ -31,9 +40,17 @@ class LightningRetreat:
                 self.trail.clear()
             self.trail.append((now, here))
         blind = bool(stats[nh.NLE_BL_CONDITION] & nh.BL_MASK_BLIND)
-        if not blind:
+        msg_bytes = bytes(observation['message'])
+        hit_bolt = b'The bolt of lightning hits you!' in msg_bytes
+        hit_fire = v3 and (b'The bolt of fire hits you!' in msg_bytes)
+        if v3:
+            if hit_bolt or hit_fire:
+                self.hit = now, here
+            elif self.hit is not None and (now - self.hit[0] > 1 or here != self.hit[1]):
+                self.hit = None
+        elif not blind:
             self.hit = None
-        elif not self.was_blind and b'The bolt of lightning hits you!' in bytes(observation['message']):
+        elif (v2 and hit_bolt) or (not self.was_blind and hit_bolt):
             self.hit = now, here
         self.was_blind = blind
 
@@ -46,12 +63,13 @@ class LightningRetreat:
         if now - hit_time > 1 or here != hit_square or not self.trail or self.trail[-1][1] != here:
             return ()
         level = agent.current_level()
+        v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or jf_config.SOKO_RAY_RETREAT_V3)
         route = []
         for turn, target in reversed(list(self.trail)[:-1]):
             if now - turn > 8 or not _walkable(agent, target):
                 break
             route.append(target)
-            if _wall_between(level, here, target):
+            if _wall_between(level, here, target) or (v2 and _corner_cover(level, here, target)):
                 return tuple(route)
         return ()
 
@@ -75,11 +93,30 @@ def _wall_between(level, start, end):
                for i in range(1, length))
 
 
+def _corner_cover(level, start, end):
+    # Off-axis L-turn (e.g. ducking around a corridor corner): start and end
+    # are not on any cardinal/diagonal ray, AND at least one corner tile of
+    # their bounding rectangle is a remembered wall.
+    dy, dx = end[0] - start[0], end[1] - start[1]
+    if dy == 0 or dx == 0 or abs(dy) == abs(dx):
+        return False
+    return (level.objects[start[0], end[1]] in G.WALL
+            or level.objects[end[0], start[1]] in G.WALL)
+
+
 def _ready(agent):
     obs = agent.last_observation
-    return (agent.current_level().key() == (Level.SOKOBAN, 1)
-            and int(obs['blstats'][nh.NLE_BL_CONDITION]) == nh.BL_MASK_BLIND
-            and getattr(agent.env, 'native_interface_enabled', False)
+    v3 = bool(jf_config.SOKO_RAY_RETREAT_V3)
+    v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3)
+    lv_ok = (agent.current_level().dungeon_number == Level.SOKOBAN) if v2 else (
+        agent.current_level().key() == (Level.SOKOBAN, 1)
+    )
+    cond = int(obs['blstats'][nh.NLE_BL_CONDITION])
+    blind_ok = True if v3 else (bool(cond & nh.BL_MASK_BLIND) if v2 else (cond == nh.BL_MASK_BLIND))
+    native_ok = True if v2 else getattr(agent.env, 'native_interface_enabled', False)
+    return (lv_ok
+            and blind_ok
+            and native_ok
             and at_command_boundary(agent)
             and not agent.hostile_near(1))
 

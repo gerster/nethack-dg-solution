@@ -251,7 +251,7 @@ def build_dataset(
             if not prize and _is_noncombat_starvation(am, np.asarray(data['tl_hostiles_r6'])):
                 stats['dropped_starvation'] += 1
                 continue
-            died_in_combat = not prize
+            died_in_combat = (not prize) and (not bool(pm.get('early_stopped_drop'))) and ('soko_drop_early_stop' not in str(am.get('cause_of_death') or ''))
             X, ys, yd, ye, w, rid, eid, trn = label_episode(
                 data,
                 run_id=seed,

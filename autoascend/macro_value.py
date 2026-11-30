@@ -275,5 +275,7 @@ def get_cached_macro_model(path: str) -> Optional[MacroValueEnsemble]:
         return None
     if path not in _MACRO_CACHE:
         p = Path(path)
+        if not p.is_absolute() and not p.exists():
+            p = Path(__file__).resolve().parent / path
         _MACRO_CACHE[path] = MacroValueEnsemble.load(p) if p.exists() else None
     return _MACRO_CACHE[path]

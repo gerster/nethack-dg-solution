@@ -76,6 +76,8 @@ DEFAULT_GAME_ENV = {
     'JF_SOKO_WAIT': '1',
     'JF_SOKO_SEARCH_TURNS': '10000',
     'JF_FAST_TRAIN': '1',
+    'JF_SKILL_PRIO': '1',
+    'JF_ARMOR_RISK': '1',
 }
 
 DEFAULT_CFG = {
@@ -192,6 +194,8 @@ class DirectNLEAdapter:
         from autoascend.agent import AgentFinished
         from autoascend.global_logic import Milestone
 
+        if self.terminated or self.truncated or self.finish_sokoban or self.early_stopped_drop:
+            raise AgentFinished()
         idx = self._action_to_idx[int(action)]
         obs, reward, terminated, truncated, info = self._env.step(idx)
         self.steps += 1
@@ -374,6 +378,33 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
 
         wall = time.monotonic() - t_start
         pid = os.getpid()
+        diag = {}
+        try:
+            from autoascend.item import flatten_items as _flat_it
+            _all_i = list(_flat_it(agent.inventory.items))
+            _txts = [str(getattr(i, 'text', '') or '') for i in _all_i]
+            _gl = getattr(agent, 'global_logic', None)
+            diag = dict(
+                end_dnum=int(bl_end[23]) if bl_end is not None else -1,
+                end_dlvl=int(bl_end[24]) if bl_end is not None else -1,
+                end_ac=int(bl_end[16]) if bl_end is not None else 99,
+                end_hp=int(bl_end[10]) if bl_end is not None else 0,
+                end_hpmax=int(bl_end[11]) if bl_end is not None else 0,
+                end_hunger=int(bl_end[21]) if bl_end is not None else 0,
+                prayer_failed=bool(getattr(agent, 'prayer_failed', False)),
+                has_excal=any('Excalibur' in t for t in _txts),
+                has_pick=any('pick-axe' in t or 'mattock' in t for t in _txts),
+                heal_pots=sum(int(getattr(i, 'count', 1) or 1) for i in _all_i if getattr(i, 'is_unambiguous', lambda: False)() and getattr(getattr(i, 'object', None), 'name', '') in ('healing', 'extra healing', 'full healing')),
+                atk_wands=sum(1 for i in _all_i if getattr(i, 'is_unambiguous', lambda: False)() and getattr(getattr(i, 'object', None), 'name', '') in ('death', 'fire', 'cold', 'lightning', 'magic missile', 'striking', 'sleep')),
+                soko_drop_reason=getattr(_gl, '_last_soko_drop_reason', None) if _gl is not None else None,
+                soko_bh_done=bool(getattr(_gl, '_soko_bh_done', False)) if _gl is not None else False,
+                soko_budget_hit=bool(getattr(_gl, '_soko_budget_hit', False)) if _gl is not None else False,
+                soko_tour_stall=getattr(_gl, '_last_tour_stall_ms', None) if _gl is not None else None,
+                prize_walked_n=len(getattr(_gl, '_bh_prize_walked', ())) if _gl is not None else 0,
+                prayer_fail_info=getattr(agent, '_prayer_fail_info', None),
+            )
+        except Exception:
+            pass
         result = dict(
             seed=seed,
             bot_pid=pid,
@@ -394,6 +425,7 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
             cause_of_death=cause,
             end_status=end_status,
             error=error_str,
+            **diag,
         )
     finally:
         arena_env.close()
@@ -410,11 +442,14 @@ def main() -> None:
     ap.add_argument('--solution', default=str(REPO_ROOT), help='Path to dg_dev or dg_solution')
     ap.add_argument('--first-seed', type=int, default=975100001)
     ap.add_argument('--count', type=int, default=24)
+    ap.add_argument('--stride', type=int, default=1)
     ap.add_argument('--parallel', type=int, default=12)
     ap.add_argument('--max-steps', type=int, default=50000)
     ap.add_argument('--wall-budget', type=float, default=600.0)
     ap.add_argument('--early-stop-soko-drop', action='store_true',
                     help='Stop episode immediately after SOKO DROP or depth>=14 without prize')
+    ap.add_argument('--min-wins', type=int, default=-1, help='Early-stop if max possible wins drops below this')
+    ap.add_argument('--max-presoko', type=int, default=-1, help='Early-stop if pre-Soko deaths reach this')
     ap.add_argument('--cfg-extra', default='{}', help='JSON overrides for jf_config')
     ap.add_argument('--tactical-log-dir', default='', help='Optional directory for tactical_pid*.npz logs')
     ap.add_argument('--tactical-explore-p', type=float, default=0.0)
@@ -422,6 +457,7 @@ def main() -> None:
     ap.add_argument('--record-checkpoints-dir', default='', help='Save 4:4 and 4:1 action-tape checkpoints here')
     ap.add_argument('--replay-checkpoints-dir', default='', help='Replay saved action-tape checkpoints from here')
     ap.add_argument('--checkpoint-stage', choices=('4_4', '4_1'), default='4_4')
+    ap.add_argument('--order-from-arena', default='', help='Optional arena.json to schedule slowest seeds first (LPT)')
     args = ap.parse_args()
 
     out_dir = NETHACK_ROOT / 'bench' / args.tag
@@ -456,7 +492,8 @@ def main() -> None:
                 record_checkpoints_dir=args.record_checkpoints_dir or None,
             ))
     else:
-        for seed in range(args.first_seed, args.first_seed + args.count):
+        for i_s in range(args.count):
+            seed = args.first_seed + i_s * max(1, args.stride)
             tasks.append(dict(
                 seed=seed,
                 checkpoint_path=None,
@@ -470,11 +507,24 @@ def main() -> None:
                 record_checkpoints_dir=args.record_checkpoints_dir or None,
             ))
 
+    if args.order_from_arena and Path(args.order_from_arena).exists():
+        try:
+            _ref = json.loads(Path(args.order_from_arena).read_text())
+            _wall = {int(r['trajectory_id']): float(r.get('wall_seconds', 0.0)) for r in _ref}
+            tasks.sort(key=lambda t: _wall.get(int(t['seed']), 0.0), reverse=True)
+        except Exception:
+            pass
+
     t0 = time.monotonic()
     results: List[Dict[str, Any]] = []
+    wins_live = enter_live = r41_live = pre_dead_live = errs_live = 0
+    pruned = False
+    prune_reason = None
+    report_every = max(1, min(25, len(tasks) // 4))
     # Fresh process per episode guarantees 100% determinism and zero cross-episode global-state leakage
     # (and with C++ _fastgrid eliminating Numba JIT startup, cold process overhead is <0.4s).
-    with ProcessPoolExecutor(max_workers=min(args.parallel, 12), max_tasks_per_child=1) as pool:
+    pool = ProcessPoolExecutor(max_workers=max(1, args.parallel), max_tasks_per_child=1)
+    try:
         futs = {pool.submit(_run_one_worker, t): t['seed'] for t in tasks}
         for fut in as_completed(futs):
             s = futs[fut]
@@ -489,6 +539,41 @@ def main() -> None:
                     cause_of_death='error', end_status='error', error=str(exc),
                 )
             results.append(r)
+            if r.get('finish_sokoban'):
+                wins_live += 1
+            if r.get('entered_soko'):
+                enter_live += 1
+            else:
+                pre_dead_live += 1
+            if r.get('reached_41'):
+                r41_live += 1
+            if r.get('error') is not None:
+                errs_live += 1
+            done = len(results)
+            if done % report_every == 0 or done == len(tasks):
+                print(
+                    f'  [{done}/{len(tasks)}] wins={wins_live} ({100.0*wins_live/done:.1f}%) '
+                    f'soko={enter_live} 4:1={r41_live} pre_dead={pre_dead_live} err={errs_live} '
+                    f'elapsed={time.monotonic()-t0:.1f}s',
+                    flush=True,
+                )
+            rem = len(tasks) - done
+            if args.max_presoko > 0 and pre_dead_live >= args.max_presoko:
+                pruned = True
+                prune_reason = f'pre_dead={pre_dead_live} >= {args.max_presoko} (done={done})'
+                print(f'  [EARLY STOP] {prune_reason}', flush=True)
+                for f_ in futs:
+                    f_.cancel()
+                break
+            if args.min_wins >= 0 and wins_live + rem < args.min_wins:
+                pruned = True
+                prune_reason = f'max_possible_wins={wins_live + rem} < {args.min_wins} (done={done})'
+                print(f'  [EARLY STOP] {prune_reason}', flush=True)
+                for f_ in futs:
+                    f_.cancel()
+                break
+    finally:
+        pool.shutdown(wait=not pruned, cancel_futures=True)
 
     results.sort(key=lambda r: r['seed'])
     wall_total = time.monotonic() - t0
