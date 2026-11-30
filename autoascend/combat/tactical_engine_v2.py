@@ -1,0 +1,1224 @@
+"""Gen-2 Exact-Physics 4-Ply Beam-Expectimax Tactical Combat Engine (TacticalEngineV2).
+
+Stockfish-inspired tactical search for NetHack 3.6.7 (100% public observations):
+- Uses exact NetHack 3.6.7 monster attack dice, speed, AC, and resistances (combat_physics.py)
+- Uses persistent public-observation monster HP estimates (monster_hp_tracker.py)
+- Simulates true 12-tick NetHack energy-clock movement & attack cadence (exact speed-18 kiting)
+- Full multi-ply action continuations (melee, ranged, wand zap, 8-dir legal movement,
+  corridor chokepoint pulling, dust/burn Elbereth, waiting on Elbereth, and stair escape)
+- Tail-risk burst survival evaluation (penalizes 95th-percentile 1-turn burst deaths,
+  especially when a safe prayer is available)
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from .. import jf_config
+from ..glyph import G, MON
+from ..level import Level
+from .combat_physics import (
+    can_step_legal,
+    clear_ray,
+    get_profile,
+    hero_melee_damage,
+    hero_ranged_damage,
+    hero_resistances,
+    hero_speed,
+    monster_damage_stats,
+    walkable_degree,
+)
+from .monster_hp_tracker import MonsterHPTracker
+
+_DIRS8: Tuple[Tuple[int, int], ...] = (
+    (-1, -1), (-1, 0), (-1, 1),
+    (0, -1),           (0, 1),
+    (1, -1),  (1, 0),  (1, 1),
+)
+
+_M2_STALK = 0x01000000
+_PASSIVE_ONLY_RANGED = frozenset({'floating eye', 'gas spore', 'blue jelly', 'spotted jelly', 'ochre jelly'})
+
+
+def _build_glyph_lut(glyph_set) -> np.ndarray:
+    mx = max((int(g) for g in glyph_set), default=0) + 1
+    lut = np.zeros(max(mx, 6144), dtype=bool)
+    for g in glyph_set:
+        ig = int(g)
+        if 0 <= ig < len(lut):
+            lut[ig] = True
+    return lut
+
+
+_DOOR_LUT = _build_glyph_lut(G.DOORS)
+_BOULDER_LUT = _build_glyph_lut(G.BOULDER)
+_STAIR_UP_LUT = _build_glyph_lut(G.STAIR_UP)
+_STAIR_DOWN_LUT = _build_glyph_lut(G.STAIR_DOWN)
+
+
+def _precompute_deg_map(walkable: np.ndarray, boulders: Optional[np.ndarray]) -> np.ndarray:
+    """Vectorized 8-neighbor walkable degree map (replaces ~1500 Python walkable_degree calls/turn)."""
+    free = (walkable & ~boulders).astype(np.int8) if boulders is not None else walkable.astype(np.int8)
+    H, W = free.shape
+    p = np.zeros((H + 2, W + 2), dtype=np.int8)
+    p[1:H + 1, 1:W + 1] = free
+    return (
+        p[0:H, 0:W] + p[0:H, 1:W + 1] + p[0:H, 2:W + 2]
+        + p[1:H + 1, 0:W] + p[1:H + 1, 2:W + 2]
+        + p[2:H + 2, 0:W] + p[2:H + 2, 1:W + 1] + p[2:H + 2, 2:W + 2]
+    )
+
+
+@dataclass(frozen=True)
+class MonStatic:
+    """Static per-decision physical profile of a single tracked hostile monster."""
+    name: str
+    speed: float
+    ac: int
+    level: int
+    exp_dmg_act: float      # Expected melee damage per single monster action
+    burst95_act: float      # Conservative 95th-pct melee burst per single action
+    special_act: float      # Equivalent HP danger per action (poison/stone/drain/blind/engulf)
+    ranged_dmg_act: float   # Expected ranged/gaze damage per action when non-adjacent in LOS
+    ranged_burst_act: float
+    respects_elbereth: bool
+    is_stalker: bool
+    is_feye: bool
+    is_spore: bool
+    is_pyrolisk: bool
+    resists: frozenset
+    max_hp: float
+
+
+@dataclass(frozen=True)
+class SimContext:
+    """Read-only board & hero physics context shared across a single 4-ply search."""
+    H: int
+    W: int
+    walkable: np.ndarray
+    doors: np.ndarray
+    boulders: Optional[np.ndarray]
+    objects: np.ndarray
+    h_speed: float
+    hp_max: float
+    melee_dmg: float
+    ranged_dmg: float
+    ranged_range: int
+    ammo_count: int
+    can_ranged: bool
+    can_engrave: bool
+    engrave_prob: float       # 1.0 for burn/marker, 0.72 for dust
+    pray_ok: bool
+    in_soko: bool
+    stairs_dist: Optional[np.ndarray]   # BFS distance to nearest usable stairs, or None
+    usable_stairs_mask: Optional[np.ndarray]
+    zoo_choke_wall_x: Optional[int]     # If set (e.g. 48 on Soko 4:1), heavily penalize x <= wall_x
+    mon_statics: Tuple[MonStatic, ...]
+    # Best available offensive wand summary for multi-ply continuation (optional)
+    best_wand_name: str = ''
+    best_wand_dmg: float = 0.0
+    best_wand_cost: float = 12.0
+    deg_map: Optional[np.ndarray] = None
+
+
+@dataclass(slots=True)
+class SimState:
+    """Compact mutable/copyable search node state."""
+    hy: int
+    hx: int
+    hp: float
+    p_dead: float
+    elbereth: float
+    escaped: bool
+    resource_cost: float
+    # Tuple of (my, mx, m_idx, rem_hp, energy, disabled_turns)
+    monsters: Tuple[Tuple[int, int, int, float, float, int], ...]
+    root_killed_dmg: float = 0.0
+    root_kills: int = 0
+
+
+def _wand_effect(wand_name: str, mon_resists: frozenset, mname: str) -> Tuple[float, int, float]:
+    """Return (expected_damage, disable_turns, resource_cost) of zapping wand_name at a monster."""
+    nm = (wand_name or '').lower()
+    if nm == 'death':
+        if 'undead' in mon_resists or 'demon' in mon_resists or 'zombie' in mname or 'vampire' in mname or 'mummy' in mname:
+            return (0.0, 0, 18.0)
+        return (999.0, 0, 18.0)
+    if nm == 'teleportation':
+        return (999.0, 0, 15.0)
+    if nm == 'fire':
+        return (0.0 if 'fire' in mon_resists else 21.0, 0, 10.0)
+    if nm == 'cold':
+        return (0.0 if 'cold' in mon_resists else 21.0, 0, 10.0)
+    if nm == 'lightning':
+        return (0.0 if 'elec' in mon_resists else 21.0, 0, 10.0)
+    if nm == 'striking':
+        return (13.0, 0, 7.5)
+    if nm == 'magic missile':
+        return (7.5, 0, 7.5)
+    if nm == 'sleep':
+        if 'sleep' in mon_resists:
+            return (0.0, 0, 8.0)
+        return (0.0, 6, 8.0)
+    if nm == 'digging':
+        return (0.0, 0, 20.0)
+    return (12.0, 0, 11.0)
+
+
+def _burst_death_prob(hp_before: float, mean_dmg: float, burst95_dmg: float) -> float:
+    """Smooth probability of dying from a single turn's damage distribution (mean, p95)."""
+    if hp_before <= 0.0:
+        return 1.0
+    if burst95_dmg <= 0.0:
+        return 0.0
+    if mean_dmg >= hp_before:
+        # Mean alone kills or nearly kills us
+        excess = (mean_dmg - hp_before) / max(3.0, 0.35 * mean_dmg)
+        return min(0.99, 0.55 + 0.44 * math.tanh(excess))
+    if burst95_dmg < hp_before * 0.85:
+        return 0.0
+    # Interpolate tail risk cleanly between 0.85*hp and hp (where p95 >= hp means >=5% death chance!)
+    sigma = max(2.0, (burst95_dmg - mean_dmg) / 1.645)
+    z = (hp_before - mean_dmg) / sigma
+    # Normal tail approximation: P(N(0,1) >= z) = 0.5 * erfc(z / sqrt(2))
+    p = 0.5 * math.erfc(z / 1.41421356237)
+    return max(0.0, min(0.99, p))
+
+
+def _greedy_monster_step(
+    my: int,
+    mx: int,
+    hy: int,
+    hx: int,
+    occupied: set,
+    ctx: SimContext,
+) -> Tuple[int, int]:
+    """Advance monster 1 legal NetHack tile toward (hy, hx), avoiding occupied squares."""
+    best_y, best_x = my, mx
+    best_key = (max(abs(my - hy), abs(mx - hx)), abs(my - hy) + abs(mx - hx))
+    for dy, dx in _DIRS8:
+        ny, nx = my + dy, mx + dx
+        if (ny, nx) == (hy, hx) or (ny, nx) in occupied:
+            continue
+        if not can_step_legal(my, mx, ny, nx, ctx.walkable, ctx.doors, ctx.boulders, ctx.H, ctx.W):
+            continue
+        k = (max(abs(ny - hy), abs(nx - hx)), abs(ny - hy) + abs(nx - hx))
+        if k < best_key:
+            best_key = k
+            best_y, best_x = ny, nx
+    return best_y, best_x
+
+
+def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
+    """Advance SimState by exactly 1 hero action + exact 12-tick monster energy-clock response."""
+    if state.escaped or state.hp <= 0.0:
+        return state
+
+    hy, hx = state.hy, state.hx
+    hp = state.hp
+    p_dead = state.p_dead
+    elb = state.elbereth
+    escaped = False
+    res_cost = state.resource_cost
+    dmg_done = state.root_killed_dmg
+    kills = state.root_kills
+
+    # Mutable list of monsters: [my, mx, m_idx, rem_hp, energy, disabled]
+    mons = [list(m) for m in state.monsters]
+    act_kind = action[0]
+
+    # --- 1. Execute Hero Action ---
+    if act_kind == 'stairs':
+        # Climbing usable stairs immediately exits the encounter safely
+        return SimState(
+            hy=hy, hx=hx, hp=hp, p_dead=p_dead, elbereth=0.0,
+            escaped=True, resource_cost=res_cost,
+            monsters=state.monsters, root_killed_dmg=dmg_done, root_kills=kills,
+        )
+
+    elif act_kind == 'move':
+        _, dy, dx = action
+        ny, nx = hy + int(dy), hx + int(dx)
+        if can_step_legal(hy, hx, ny, nx, ctx.walkable, ctx.doors, ctx.boulders, ctx.H, ctx.W):
+            # Cannot walk onto a living monster
+            if not any(m[0] == ny and m[1] == nx and m[3] > 0.0 for m in mons):
+                hy, hx = ny, nx
+                elb = 0.0
+
+    elif act_kind == 'melee' or act_kind == 'kick':
+        _, dy, dx = action
+        ty, tx = hy + int(dy), hx + int(dx)
+        elb = 0.0  # Attacking in NetHack forfeits Elbereth protection (mon.c:2895)
+        for m in mons:
+            if m[0] == ty and m[1] == tx and m[3] > 0.0:
+                ms = ctx.mon_statics[m[2]]
+                if ms.is_feye:
+                    # Absolute safety: never melee floating eye
+                    p_dead = min(0.99, p_dead + 0.85)
+                    break
+                # Slight AC adjustment relative to average AC 5
+                ac_scale = max(0.55, min(1.35, 1.0 + 0.04 * (ms.ac - 5)))
+                hit_dmg = ctx.melee_dmg * ac_scale * (0.6 if act_kind == 'kick' else 1.0)
+                dealt = min(m[3], hit_dmg)
+                m[3] -= hit_dmg
+                dmg_done += dealt
+                if m[3] <= 0.0:
+                    kills += 1
+                    if ms.is_spore:
+                        # Gas spore death explosion: 4d6 (mean 14, max 24)
+                        p_burst = _burst_death_prob(hp, 14.0, 22.0)
+                        p_dead = 1.0 - (1.0 - p_dead) * (1.0 - p_burst)
+                        hp -= 14.0
+                break
+
+    elif act_kind == 'ranged':
+        _, dy, dx = action
+        sy = 0 if dy == 0 else (1 if dy > 0 else -1)
+        sx = 0 if dx == 0 else (1 if dx > 0 else -1)
+        elb = 0.0
+        # Preserve 12-missile Sokoban quiver (don't burn scarce daggers unless kiting saves real HP)
+        res_cost += (2.8 if ctx.ammo_count <= 12 else 1.2)
+        # Hit first living monster along the ray within ranged_range
+        cy, cx = hy + sy, hx + sx
+        for step_i in range(ctx.ranged_range):
+            if not (0 <= cy < ctx.H and 0 <= cx < ctx.W) or not ctx.walkable[cy, cx]:
+                break
+            hit_m = None
+            for m in mons:
+                if m[0] == cy and m[1] == cx and m[3] > 0.0:
+                    hit_m = m
+                    break
+            if hit_m is not None:
+                ms = ctx.mon_statics[hit_m[2]]
+                ac_scale = max(0.60, min(1.30, 1.0 + 0.035 * (ms.ac - 5)))
+                hit_dmg = ctx.ranged_dmg * ac_scale
+                dealt = min(hit_m[3], hit_dmg)
+                hit_m[3] -= hit_dmg
+                dmg_done += dealt
+                if hit_m[3] <= 0.0:
+                    kills += 1
+                    if ms.is_spore and step_i == 0:
+                        p_burst = _burst_death_prob(hp, 14.0, 22.0)
+                        p_dead = 1.0 - (1.0 - p_dead) * (1.0 - p_burst)
+                        hp -= 14.0
+                break
+            cy += sy
+            cx += sx
+
+    elif act_kind == 'zap':
+        dy, dx = int(action[1]), int(action[2])
+        sy = 0 if dy == 0 else (1 if dy > 0 else -1)
+        sx = 0 if dx == 0 else (1 if dx > 0 else -1)
+        elb = 0.0
+        wand_name = ''
+        if len(action) >= 4 and action[3] is not None:
+            wobj = getattr(action[3], 'object', None)
+            wand_name = getattr(wobj, 'name', '') if wobj is not None else str(action[3])
+        else:
+            wand_name = ctx.best_wand_name
+        is_ray = wand_name in ('fire', 'cold', 'lightning', 'magic missile', 'sleep', 'death', 'teleportation')
+        max_r = 7 if is_ray else 6
+        cy, cx = hy + sy, hx + sx
+        charged = False
+        for _ in range(max_r):
+            if not (0 <= cy < ctx.H and 0 <= cx < ctx.W) or not ctx.walkable[cy, cx]:
+                break
+            for m in mons:
+                if m[0] == cy and m[1] == cx and m[3] > 0.0:
+                    ms = ctx.mon_statics[m[2]]
+                    wdmg, wdis, wcost = _wand_effect(wand_name, ms.resists, ms.name)
+                    if not charged:
+                        res_cost += wcost
+                        charged = True
+                    if wdmg > 0.0:
+                        dealt = min(m[3], wdmg)
+                        m[3] -= wdmg
+                        dmg_done += dealt
+                        if m[3] <= 0.0:
+                            kills += 1
+                    if wdis > 0:
+                        m[5] = max(m[5], wdis)
+                    if not is_ray:
+                        cy = -999
+                        break
+            if cy == -999:
+                break
+            cy += sy
+            cx += sx
+        if not charged:
+            res_cost += 12.0
+
+    elif act_kind == 'elbereth':
+        elb = max(elb, ctx.engrave_prob)
+        res_cost += 3.5
+
+    elif act_kind in ('wait', 'bait'):
+        # Mild natural regeneration while waiting safely
+        if elb > 0.5:
+            hp = min(ctx.hp_max, hp + 0.35)
+
+    elif act_kind == 'pickup':
+        # Picking up thrown projectiles underfoot preserves Sokoban quiver (never treat as a penalty!)
+        res_cost -= 6.0
+
+    elif act_kind == 'go_to':
+        # Simulate 1 legal step toward the go_to target instead of treating as a no-op
+        ty, tx = int(action[1]), int(action[2])
+        sy = 0 if ty == hy else (1 if ty > hy else -1)
+        sx = 0 if tx == hx else (1 if tx > hx else -1)
+        ny, nx = hy + sy, hx + sx
+        if can_step_legal(hy, hx, ny, nx, ctx.walkable, ctx.doors, ctx.boulders, ctx.H, ctx.W):
+            if not any(m[0] == ny and m[1] == nx and m[3] > 0.0 for m in mons):
+                hy, hx = ny, nx
+                elb = 0.0
+
+    # Remove dead monsters
+    mons = [m for m in mons if m[3] > 0.0]
+
+    # --- 2. Advance Monsters on Exact 12-Tick NetHack Energy Clock ---
+    occupied = {(m[0], m[1]) for m in mons}
+    total_mean_dmg = 0.0
+    total_special = 0.0
+    total_burst_var = 0.0
+    total_burst_lin = 0.0
+
+    for m in mons:
+        ms = ctx.mon_statics[m[2]]
+        if m[5] > 0:
+            m[5] -= 1
+            continue
+        m[4] += 12.0 * (ms.speed / ctx.h_speed)
+        while m[4] >= 12.0:
+            m[4] -= 12.0
+            dist = max(abs(m[0] - hy), abs(m[1] - hx))
+            if dist == 1:
+                # Adjacent: attacks hero unless held by Elbereth
+                elb_leak = (1.0 - elb) if ms.respects_elbereth else 1.0
+                if elb_leak > 0.01:
+                    md = ms.exp_dmg_act * elb_leak
+                    mb = ms.burst95_act * elb_leak
+                    total_mean_dmg += md
+                    total_special += ms.special_act * elb_leak
+                    # Combine independent monster variance accurately while keeping tail conservative
+                    sd = max(0.0, (mb - md) / 1.645)
+                    total_burst_var += sd * sd
+                    total_burst_lin = max(total_burst_lin, mb)
+            elif dist > 1:
+                # Check ranged / gaze attack if applicable
+                if ms.ranged_dmg_act > 0.0 and dist <= 7:
+                    if ms.is_pyrolisk or clear_ray(ctx.walkable, ctx.objects, m[0], m[1], hy, hx, max_range=7):
+                        total_mean_dmg += ms.ranged_dmg_act
+                        sd_r = max(0.0, (ms.ranged_burst_act - ms.ranged_dmg_act) / 1.645)
+                        total_burst_var += sd_r * sd_r
+                # Move 1 legal step closer unless scared off by Elbereth when close
+                if not (dist <= 2 and ms.respects_elbereth and elb >= 0.70):
+                    occupied.discard((m[0], m[1]))
+                    ny, nx = _greedy_monster_step(m[0], m[1], hy, hx, occupied, ctx)
+                    m[0], m[1] = ny, nx
+                    occupied.add((ny, nx))
+
+    if total_mean_dmg > 0.0 or total_special > 0.0:
+        combined_burst95 = max(total_burst_lin, total_mean_dmg + 1.645 * math.sqrt(total_burst_var))
+        p_turn_die = _burst_death_prob(hp, total_mean_dmg, combined_burst95)
+        p_dead = 1.0 - (1.0 - p_dead) * (1.0 - p_turn_die)
+        hp -= (total_mean_dmg + 0.55 * total_special)
+        if hp <= 0.0:
+            p_dead = max(p_dead, 0.98)
+
+    return SimState(
+        hy=hy,
+        hx=hx,
+        hp=hp,
+        p_dead=p_dead,
+        elbereth=elb,
+        escaped=escaped,
+        resource_cost=res_cost,
+        monsters=tuple(tuple(m) for m in mons),
+        root_killed_dmg=dmg_done,
+        root_kills=kills,
+    )
+
+
+def evaluate_leaf(state: SimState, ctx: SimContext) -> float:
+    """Physically grounded leaf evaluation in HP-equivalent units."""
+    # 1. Dominant survival penalty (extra steep when a free safe prayer is waiting!)
+    death_w = 460.0 if ctx.pray_ok else 360.0
+    score = -death_w * state.p_dead
+    if state.hp <= 0.0:
+        return score - 120.0 + 0.2 * state.root_killed_dmg
+
+    # 2. Clean escape via usable stairs
+    if state.escaped:
+        # Small retreat reluctance so we don't flee easily winnable fights,
+        # but overwhelmingly preferred over risky/lethal fights!
+        reluctance = 26.0 if ctx.in_soko else 18.0
+        return score + state.hp - reluctance - state.resource_cost + 0.6 * state.root_killed_dmg
+
+    # 3. Sokoban 4:1 zoo chokepoint safety wall
+    if ctx.zoo_choke_wall_x is not None and state.hx <= ctx.zoo_choke_wall_x:
+        score -= 120.0
+
+    # 4. Quiescence estimate for remaining alive monsters after the 4-ply horizon
+    alive = state.monsters
+    if not alive:
+        # All visible threats eliminated!
+        return score + state.hp + 28.0 + 12.0 * state.root_kills + 0.7 * state.root_killed_dmg - state.resource_cost
+
+    deg = int(ctx.deg_map[state.hy, state.hx]) if ctx.deg_map is not None else walkable_degree(ctx.walkable, ctx.boulders, state.hy, state.hx)
+    # In a corridor (deg <= 2), at most 1-2 monsters can hit simultaneously!
+    max_engaged = max(1, min(len(alive), deg))
+
+    # Compute per-monster DPT & remaining turns to kill
+    threat_list = []
+    tot_rem_turns = 0.0
+    all_slower = True
+    any_ignorer = False
+    min_dist = 99
+    for my, mx, m_idx, rem_hp, _en, dis_t in alive:
+        ms = ctx.mon_statics[m_idx]
+        d = max(abs(my - state.hy), abs(mx - state.hx))
+        if d < min_dist:
+            min_dist = d
+        if ms.speed >= ctx.h_speed:
+            all_slower = False
+        if not ms.respects_elbereth:
+            any_ignorer = True
+        if ms.is_feye or ms.is_spore:
+            continue
+        spd_r = ms.speed / ctx.h_speed
+        dpt = (ms.exp_dmg_act + 0.55 * ms.special_act) * spd_r
+        ranged_dpt = ms.ranged_dmg_act * spd_r
+        ttk = rem_hp / max(2.0, ctx.melee_dmg)
+        if dis_t > 0:
+            dpt *= 0.25
+        threat_list.append((dpt, ms.burst95_act * max(1.0, math.ceil(spd_r)), ranged_dpt, ttk, d))
+        tot_rem_turns += ttk
+
+    # Sort highest-DPT monsters into the engaged melee slots
+    threat_list.sort(key=lambda x: x[0], reverse=True)
+    engaged_dpt = sum(t[0] for t in threat_list[:max_engaged])
+    # Non-engaged ranged monsters still contribute ranged damage
+    ranged_extra = sum(t[2] for t in threat_list[max_engaged:])
+
+    # Discount remaining damage ONLY if hero can genuinely kite with ranged ammo!
+    # Running away without ranged ammo does NOT reduce total damage needed to kill (prevents horizon-effect dancing).
+    kite_factor = 1.0
+    if all_slower and ctx.can_ranged and ctx.ammo_count >= 3 and min_dist >= 2:
+        kite_factor = 0.30
+
+    # Elbereth protects while healing when genuinely hurt (<55% HP) or surviving a losing fight,
+    # NOT as a stall loop at 60-100% HP!
+    hp_frac = state.hp / max(1.0, ctx.hp_max)
+    raw_rem_dmg = (engaged_dpt * kite_factor + ranged_extra) * min(20.0, tot_rem_turns)
+    if state.elbereth >= 0.70 and not any_ignorer:
+        if hp_frac < 0.55 or (state.hp - raw_rem_dmg) < 0.20 * ctx.hp_max:
+            heal_gain = min(ctx.hp_max - state.hp, 0.45 * ctx.hp_max) * state.elbereth
+            est_rem_dmg = max(0.0, raw_rem_dmg - heal_gain)
+            if state.hp - raw_rem_dmg < 0.12 * ctx.hp_max:
+                est_rem_dmg *= (1.0 - 0.50 * state.elbereth)
+        else:
+            # Healthy in a winnable fight: sitting on Elbereth wastes food/turns
+            est_rem_dmg = raw_rem_dmg + 8.0
+    else:
+        est_rem_dmg = raw_rem_dmg
+
+    proj_end_hp = state.hp - est_rem_dmg
+
+    # Additional tail-burst risk if 1-turn burst threatens remaining HP
+    top_burst = sum(t[1] for t in threat_list[:max_engaged] if t[4] <= 2)
+    if state.elbereth >= 0.70 and not any_ignorer:
+        top_burst *= (1.0 - state.elbereth)
+    if top_burst >= state.hp * 0.85 and state.hp > 0:
+        leaf_p_die = _burst_death_prob(state.hp, engaged_dpt * (1.0 - state.elbereth if not any_ignorer else 1.0), top_burst)
+        score -= (0.50 * death_w) * leaf_p_die
+
+    if proj_end_hp <= 0.0:
+        score += proj_end_hp * 2.0 - 35.0
+    else:
+        score += proj_end_hp
+
+    # Positional geometry bonuses:
+    # (a) Corridor chokepoint advantage when facing >= 2 melee threats
+    if len(threat_list) >= 2 and deg <= 2:
+        score += 10.0 * (len(threat_list) - 1)
+    # (b) Dead-end trap penalty when cornered with losing outlook & no Elbereth/stairs
+    on_stairs = bool(ctx.usable_stairs_mask is not None and ctx.usable_stairs_mask[state.hy, state.hx])
+    if deg <= 1 and not on_stairs and state.elbereth < 0.70 and proj_end_hp < 0.45 * ctx.hp_max:
+        score -= 18.0
+    # (c) Stair proximity bonus when the fight is dangerous/losing!
+    if ctx.stairs_dist is not None and proj_end_hp < 0.45 * ctx.hp_max:
+        sd = int(ctx.stairs_dist[state.hy, state.hx])
+        if 0 <= sd <= 6:
+            urgency = min(1.0, (0.45 * ctx.hp_max - proj_end_hp) / max(10.0, 0.45 * ctx.hp_max))
+            score += urgency * (24.0 - 3.5 * sd)
+
+    # Progress & resource accounting
+    score += 0.85 * state.root_killed_dmg + 14.0 * state.root_kills - state.resource_cost
+    return score
+
+
+def _expand_continuation_actions(state: SimState, ctx: SimContext) -> List[Tuple]:
+    """Compact tactical continuation set (<=8 actions) for plies 1..3."""
+    if state.escaped or state.hp <= 0.0 or not state.monsters:
+        return []
+
+    hy, hx = state.hy, state.hx
+    occupied = {(m[0], m[1]) for m in state.monsters}
+    cands: List[Tuple] = []
+
+    # 1. Climb stairs if standing on usable stairs and no adjacent stalker
+    if ctx.usable_stairs_mask is not None and ctx.usable_stairs_mask[hy, hx]:
+        if not any(
+            ctx.mon_statics[m[2]].is_stalker and max(abs(m[0] - hy), abs(m[1] - hx)) <= 1
+            for m in state.monsters
+        ):
+            cands.append(('stairs', 'esc'))
+
+    # 2. Best adjacent melee (highest DPT/HP ratio, never floating eye or unsafe spore)
+    best_melee = None
+    best_m_val = -1e9
+    for my, mx, m_idx, rem_hp, _en, _dis in state.monsters:
+        if max(abs(my - hy), abs(mx - hx)) == 1:
+            ms = ctx.mon_statics[m_idx]
+            if ms.is_feye:
+                continue
+            if ms.is_spore and state.hp <= 24.0:
+                continue
+            val = (ms.exp_dmg_act + 0.5 * ms.special_act + 1.0) / max(3.0, rem_hp)
+            if val > best_m_val:
+                best_m_val = val
+                best_melee = ('melee', my - hy, mx - hx)
+    if best_melee is not None:
+        cands.append(best_melee)
+
+    # 3. Best clear-ray ranged shot (if hero has ranged weapon & ammo)
+    if ctx.can_ranged and ctx.ammo_count > 0:
+        best_r = None
+        best_r_val = -1e9
+        for my, mx, m_idx, rem_hp, _en, _dis in state.monsters:
+            ms = ctx.mon_statics[m_idx]
+            d = max(abs(my - hy), abs(mx - hx))
+            if 1 <= d <= ctx.ranged_range and (my == hy or mx == hx or abs(my - hy) == abs(mx - hx)):
+                if clear_ray(ctx.walkable, ctx.objects, hy, hx, my, mx, max_range=ctx.ranged_range):
+                    val = (ms.exp_dmg_act + ms.ranged_dmg_act + 1.0) / max(3.0, rem_hp)
+                    if val > best_r_val:
+                        best_r_val = val
+                        sy = 0 if my == hy else (1 if my > hy else -1)
+                        sx = 0 if mx == hx else (1 if mx > hx else -1)
+                        best_r = ('ranged', sy, sx)
+        if best_r is not None:
+            cands.append(best_r)
+
+    # 4. Best offensive wand zap (if available)
+    if ctx.best_wand_name:
+        best_z = None
+        best_z_val = 0.0
+        for my, mx, m_idx, rem_hp, _en, _dis in state.monsters:
+            ms = ctx.mon_statics[m_idx]
+            d = max(abs(my - hy), abs(mx - hx))
+            if 1 <= d <= 6 and (my == hy or mx == hx or abs(my - hy) == abs(mx - hx)):
+                if clear_ray(ctx.walkable, ctx.objects, hy, hx, my, mx, max_range=6):
+                    wdmg, wdis, _ = _wand_effect(ctx.best_wand_name, ms.resists, ms.name)
+                    eff = min(rem_hp, wdmg) + (12.0 if wdis > 0 else 0.0)
+                    if eff > best_z_val:
+                        best_z_val = eff
+                        sy = 0 if my == hy else (1 if my > hy else -1)
+                        sx = 0 if mx == hx else (1 if mx > hx else -1)
+                        best_z = ('zap', sy, sx, ctx.best_wand_name)
+        if best_z is not None:
+            cands.append(best_z)
+
+    # 5. Smart 1-step moves: best kite/retreat, best corridor chokepoint, best stair step
+    legal_moves = []
+    for dy, dx in _DIRS8:
+        ny, nx = hy + dy, hx + dx
+        if (ny, nx) in occupied:
+            continue
+        if can_step_legal(hy, hx, ny, nx, ctx.walkable, ctx.doors, ctx.boulders, ctx.H, ctx.W):
+            if ctx.zoo_choke_wall_x is not None and nx <= ctx.zoo_choke_wall_x:
+                continue
+            legal_moves.append((dy, dx, ny, nx))
+
+    if legal_moves:
+        picked_moves = set()
+        dm = ctx.deg_map
+        # Precompute (min_dist_to_mons, deg, dy, dx, ny, nx) once per legal move
+        scored_mv = []
+        for dy, dx, ny, nx in legal_moves:
+            md = 99
+            for m in state.monsters:
+                d = abs(ny - m[0])
+                dxm = abs(nx - m[1])
+                if dxm > d:
+                    d = dxm
+                if d < md:
+                    md = d
+            dg = int(dm[ny, nx]) if dm is not None else walkable_degree(ctx.walkable, ctx.boulders, ny, nx)
+            scored_mv.append((md, dg, dy, dx, ny, nx))
+
+        # (a) Best kite / retreat tile (maximize min distance to dangerous monsters)
+        best_ret = max(scored_mv, key=lambda mv: (mv[0], -mv[1]))
+        picked_moves.add((best_ret[2], best_ret[3]))
+
+        # (b) Best corridor chokepoint tile (lowest walkable degree >= 2)
+        best_cor = min(scored_mv, key=lambda mv: (mv[1] if mv[1] >= 2 else 9, -mv[0]))
+        picked_moves.add((best_cor[2], best_cor[3]))
+
+        # (c) Best step toward usable stairs (if stairs within 7 steps)
+        if ctx.stairs_dist is not None:
+            best_st = min(
+                scored_mv,
+                key=lambda mv: int(ctx.stairs_dist[mv[4], mv[5]]) if ctx.stairs_dist[mv[4], mv[5]] >= 0 else 999,
+            )
+            sd = int(ctx.stairs_dist[best_st[4], best_st[5]])
+            if 0 <= sd <= 7:
+                picked_moves.add((best_st[2], best_st[3]))
+
+        for dy, dx in picked_moves:
+            cands.append(('move', dy, dx))
+
+    # 6. Engrave Elbereth or wait on Elbereth
+    if state.elbereth >= 0.70:
+        cands.append(('wait',))
+    elif ctx.can_engrave and any(ctx.mon_statics[m[2]].respects_elbereth for m in state.monsters):
+        cands.append(('elbereth',))
+
+    return cands
+
+
+def beam_expectimax_search(
+    root_state: SimState,
+    root_actions: Sequence[Tuple],
+    ctx: SimContext,
+    depth: int = 4,
+    beam_width: int = 3,
+) -> List[Tuple[float, SimState]]:
+    """Evaluate each root action with a `depth`-ply beam-expectimax search.
+
+    Returns a list of (best_leaf_score, best_leaf_state) aligned 1-to-1 with `root_actions`.
+    """
+    if ctx.deg_map is None:
+        ctx = SimContext(
+            **{**ctx.__dict__, 'deg_map': _precompute_deg_map(ctx.walkable, ctx.boulders)}
+        )
+    # Ply-1 pass over all root actions first so clearly dominated moves skip deep expansion
+    ply1: List[Tuple[float, SimState]] = []
+    for act in root_actions:
+        st1 = simulate_ply(root_state, act, ctx)
+        ply1.append((evaluate_leaf(st1, ctx), st1))
+
+    if depth <= 1 or not ply1:
+        return ply1
+
+    best_p1 = max(sc for sc, _ in ply1)
+    # Keep top-6 root candidates (plus all non-move tactical options & anything within 45 pts of best_p1)
+    ranked_idx = sorted(range(len(root_actions)), key=lambda i: ply1[i][0], reverse=True)
+    expand_set = set(ranked_idx[:6])
+    for i, act in enumerate(root_actions):
+        if act[0] != 'move' or ply1[i][0] >= best_p1 - 45.0:
+            expand_set.add(i)
+
+    results: List[Tuple[float, SimState]] = list(ply1)
+    for i in expand_set:
+        sc1, st1 = ply1[i]
+        if st1.escaped or st1.hp <= 0.0 or not st1.monsters:
+            continue
+
+        frontier: List[SimState] = [st1]
+        best_val = sc1
+        best_st = st1
+
+        for _ply in range(1, depth):
+            next_nodes: List[Tuple[float, SimState]] = []
+            for st in frontier:
+                if st.escaped or st.hp <= 0.0 or not st.monsters:
+                    next_nodes.append((evaluate_leaf(st, ctx), st))
+                    continue
+                cands = _expand_continuation_actions(st, ctx)
+                if not cands:
+                    next_nodes.append((evaluate_leaf(st, ctx), st))
+                    continue
+                for ca in cands:
+                    nst = simulate_ply(st, ca, ctx)
+                    next_nodes.append((evaluate_leaf(nst, ctx), nst))
+            if not next_nodes:
+                break
+            next_nodes.sort(key=lambda pair: pair[0], reverse=True)
+            best_val, best_st = next_nodes[0]
+            frontier = [st for _, st in next_nodes[:beam_width]]
+
+        results[i] = (best_val, best_st)
+    return results
+
+
+def _bfs_from_sources(
+    walkable: np.ndarray,
+    doors: np.ndarray,
+    boulders: Optional[np.ndarray],
+    sources: List[Tuple[int, int]],
+    max_dist: int = 8,
+) -> np.ndarray:
+    """Fast local BFS (capped at max_dist) from stair tiles for stair-escape guidance."""
+    H, W = walkable.shape
+    dist = np.full((H, W), -1, dtype=np.int16)
+    q = []
+    for sy, sx in sources:
+        dist[sy, sx] = 0
+        q.append((sy, sx, 0))
+    head = 0
+    while head < len(q):
+        y, x, d = q[head]
+        head += 1
+        if d >= max_dist:
+            continue
+        nd = d + 1
+        for dy, dx in _DIRS8:
+            ny, nx = y + dy, x + dx
+            if not (0 <= ny < H and 0 <= nx < W) or dist[ny, nx] != -1:
+                continue
+            if can_step_legal(ny, nx, y, x, walkable, doors, boulders, H, W):
+                dist[ny, nx] = nd
+                q.append((ny, nx, nd))
+    return dist
+
+
+def _usable_stairs(agent) -> Tuple[List[Tuple[int, int]], Optional[np.ndarray]]:
+    """Return usable escape stairs on the current level (matching NetHack & Sokoban rules)."""
+    bl = agent.blstats
+    if agent.character.prop.blind or agent.character.prop.polymorph or agent.in_pit():
+        return [], None
+    if int(bl.time) < getattr(agent, '_te2_stair_cd_until', -1):
+        return [], None
+    level = agent.current_level()
+    soko = level.dungeon_number == Level.SOKOBAN
+    # Never flee out of Sokoban via stairs (causes Sokoban floor-state/drop churn)
+    if soko:
+        return [], None
+    top = level.key() == (Level.DUNGEONS_OF_DOOM, 1)
+    objs = level.objects
+    H, W = objs.shape
+    mask = np.zeros((H, W), dtype=bool)
+    coords: List[Tuple[int, int]] = []
+    # Check nearby stairs (within Chebyshev 9 of hero to stay O(1) fast)
+    hy, hx = int(bl.y), int(bl.x)
+    y0, y1 = max(0, hy - 9), min(H, hy + 10)
+    x0, x1 = max(0, hx - 9), min(W, hx + 10)
+    sub = objs[y0:y1, x0:x1]
+    sub_clipped = np.clip(sub, 0, len(_STAIR_DOWN_LUT) - 1)
+    hits = _STAIR_DOWN_LUT[sub_clipped] | (_STAIR_UP_LUT[sub_clipped] if (not top and not soko) else False)
+    if hits.any():
+        for ry, rx in np.argwhere(hits):
+            sy, sx = y0 + int(ry), x0 + int(rx)
+            mask[sy, sx] = True
+            coords.append((sy, sx))
+    return coords, (mask if coords else None)
+
+
+def _ranged_attack_stats(prof, resists: frozenset) -> Tuple[float, float]:
+    """Expected and p95 ranged/gaze damage per monster action."""
+    if prof is None:
+        return (0.0, 0.0)
+    if prof.name == 'pyrolisk':
+        return (0.0, 0.0) if 'fire' in resists else (7.0, 12.0)
+    mean_r = 0.0
+    max_r = 0.0
+    for atype, dkind, n, d in prof.attacks:
+        if atype not in ('brea', 'spit', 'magc'):
+            continue
+        if dkind == 'fire' and 'fire' in resists:
+            continue
+        if dkind == 'cold' and 'cold' in resists:
+            continue
+        if dkind == 'elec' and 'elec' in resists:
+            continue
+        if n > 0 and d > 0:
+            # Breath/spell monsters don't use ranged every single turn (~35% chance)
+            m = 0.35 * n * (d + 1.0) / 2.0
+            mean_r += m
+            max_r += float(n * d)
+    return (mean_r, min(max_r, mean_r + 0.65 * max_r))
+
+
+def augment_candidates_v2(agent, monsters: List[Tuple], actions: List[Tuple[float, Tuple]]) -> List[Tuple[float, Tuple]]:
+    """Safely expand fight2's candidate list with stair escape, surplus dangerous-monster
+    ranged shots (above 4-missile Sokoban floor), and defensive Elbereth when legal."""
+    from . import fight_heur
+
+    bl = agent.blstats
+    hy, hx = int(bl.y), int(bl.x)
+    level = agent.current_level()
+    out = list(actions)
+    existing_kinds = {a[1][0] for a in out}
+    existing_acts = {a[1] for a in out if a[1][0] in ('ranged', 'stairs', 'elbereth')}
+
+    # 1. Usable stairs directly underfoot (no adjacent stalker)
+    coords, stair_mask = _usable_stairs(agent)
+    if stair_mask is not None and stair_mask[hy, hx]:
+        stalker_adj = any(
+            (getattr(m[3], 'mflags2', 0) & _M2_STALK) and max(abs(int(m[1]) - hy), abs(int(m[2]) - hx)) <= 1
+            for m in monsters
+        )
+        if not stalker_adj:
+            direction = 'up' if level.objects[hy, hx] in G.STAIR_UP else 'down'
+            act = ('stairs', direction)
+            if act not in existing_acts:
+                out.append((-5.0, act))
+                existing_acts.add(act)
+
+    # 2. Surplus ranged shots against truly lethal threats (strictly respects SOKO_AMMO_HOARD_V2 12-missile quiver!)
+    if ('ranged' not in existing_kinds
+            and not agent.character.prop.polymorph
+            and not agent.character.prop.hallu
+            and not fight_heur.missiles_risk_the_watch(agent)):
+        launcher, ammo = agent.inventory.get_best_ranged_set()
+        n_thrown = sum(i.count for i in agent.inventory.items if i.is_thrown_projectile())
+        hp_frac = float(bl.hitpoints) / float(max(1, bl.max_hitpoints))
+        if ammo is not None and (launcher is not None or n_thrown > 6):
+            h_spd = hero_speed(agent)
+            res = hero_resistances(agent)
+            hero_ac = int(bl.armor_class)
+            has_dangerous = False
+            for m in monsters:
+                if max(abs(int(m[1]) - hy), abs(int(m[2]) - hx)) < 2:
+                    continue
+                dpt, b95, spec = monster_damage_stats(m[3].mname, hero_ac, h_spd, res)
+                # Strictly preserve 12-missile Sokoban quiver (only augment above 12 thrown missiles or with a launcher)
+                if launcher is not None or (n_thrown > 12 and (dpt >= 8.0 or b95 >= 16.0 or spec >= 8.0)):
+                    has_dangerous = True
+                    break
+            if has_dangerous:
+                for dy, dx in _DIRS8:
+                    rpr = fight_heur.ranged_priority(agent, dy, dx, monsters, _ranged_set=(launcher, ammo))
+                    if rpr is not None:
+                        _, ty, tx, _ = rpr
+                        if max(abs(int(ty) - hy), abs(int(tx) - hx)) < 2:
+                            continue
+                        act = ('ranged', dy, dx)
+                        if act not in existing_acts:
+                            out.append((float(rpr[0]), act))
+                            existing_acts.add(act)
+
+    # 3. Defensive Elbereth ONLY when genuinely hurt (<55% HP) or facing lethal burst risk
+    hp_frac_e = float(bl.hitpoints) / float(max(1, bl.max_hitpoints))
+    if ('elbereth' not in existing_kinds
+            and (agent.inventory.engraving_below_me or '').lower() != 'elbereth'
+            and not agent.character.prop.blind
+            and not agent.character.prop.hallu
+            and not agent.elbereth_blocked()
+            and agent.can_engrave()):
+        dive = getattr(agent.global_logic, 'dive', None)
+        h_spd_e = hero_speed(agent)
+        res_e = hero_resistances(agent)
+        hero_ac_e = int(bl.armor_class)
+        need_elb = False
+        for m in monsters:
+            if max(abs(int(m[1]) - hy), abs(int(m[2]) - hx)) <= 3 and (dive is None or not dive._ignores_elbereth(m[3])):
+                if hp_frac_e < 0.55:
+                    need_elb = True
+                    break
+                _, b95_e, _ = monster_damage_stats(m[3].mname, hero_ac_e, h_spd_e, res_e)
+                if b95_e >= 0.45 * float(bl.hitpoints):
+                    need_elb = True
+                    break
+        if need_elb:
+            out.append((-2.0, ('elbereth',)))
+
+    return out
+
+
+def choose_action_v2(
+    agent,
+    monsters: List[Tuple],
+    actions: List[Tuple[float, Tuple]],
+    hp_tracker: Optional[MonsterHPTracker] = None,
+) -> Optional[Tuple[int, float, float, str]]:
+    """Run TacticalEngineV2 on a non-trivial combat turn.
+
+    Returns (chosen_action_index, chosen_score, heur_best_score, debug_summary)
+    or None if the fight is trivial (fast-path skip).
+    """
+    if not actions or len(actions) < 2 or not monsters:
+        return None
+    # Never feed hallucinated fake monster species (e.g. "Vlad the Impaler" on D2) into exact physics
+    if agent.character.prop.hallu:
+        return None
+
+    bl = agent.blstats
+    hy, hx = int(bl.y), int(bl.x)
+    hp = float(bl.hitpoints)
+    hp_max = float(max(1, bl.max_hitpoints))
+    hero_ac = int(bl.armor_class)
+    h_spd = hero_speed(agent)
+    resists = hero_resistances(agent)
+    level = agent.current_level()
+    in_soko = (level.dungeon_number == Level.SOKOBAN)
+    dive = getattr(agent.global_logic, 'dive', None)
+
+    # Sync public-observation MonsterHPTracker
+    hp_map: Dict[Tuple[int, int], Tuple[float, float]] = {}
+    if hp_tracker is not None:
+        last_dmg = float(getattr(agent, '_te2_last_dmg', 0.0))
+        last_pos = getattr(agent, '_te2_last_tpos', None)
+        hp_map = hp_tracker.sync_and_estimate(
+            level_key=level.key(),
+            turn=int(bl.time),
+            visible_monsters=monsters,
+            last_action_dmg=last_dmg,
+            last_target_pos=last_pos,
+            last_message=str(getattr(agent, 'message', '') or ''),
+        )
+
+    # Select up to 6 closest / highest-threat visible monsters within dist <= 8
+    scored_m = []
+    max_b95 = 0.0
+    sum_dpt = 0.0
+    any_special = False
+    any_ranged_mon = False
+
+    for m in monsters:
+        _, my, mx, mon, _ = m
+        my, mx = int(my), int(mx)
+        dist = max(abs(my - hy), abs(mx - hx))
+        if dist > 8:
+            continue
+        mname = mon.mname
+        prof = get_profile(mname)
+        dpt, b95, spec = monster_damage_stats(mname, hero_ac, h_spd, resists)
+        r_dmg, r_b95 = _ranged_attack_stats(prof, resists)
+        if b95 > max_b95:
+            max_b95 = b95
+        sum_dpt += dpt + r_dmg
+        if spec >= 4.0 or mname in _PASSIVE_ONLY_RANGED:
+            any_special = True
+        if r_dmg > 0.0:
+            any_ranged_mon = True
+        priority_key = (dpt + r_dmg + 0.5 * spec + 0.25 * b95) / max(1.0, float(dist))
+        scored_m.append((priority_key, my, mx, mon, prof, dpt, b95, spec, r_dmg, r_b95))
+
+    if not scored_m:
+        return None
+
+    # Surgical activation gate: skip trivial D1-D3 XP grinding (zero early-game churn!)
+    # Activate ONLY when genuinely hurt, facing meaningful burst/DPT relative to HP, or special/ranged threats.
+    is_nontrivial = (
+        hp < 0.65 * hp_max
+        or max_b95 >= max(14.0, 0.25 * hp)
+        or sum_dpt >= max(6.5, 0.14 * hp)
+        or any_special
+        or any_ranged_mon
+    )
+    if not is_nontrivial:
+        return None
+
+    scored_m.sort(key=lambda x: x[0], reverse=True)
+    top_m = scored_m[:6]
+
+    mon_statics: List[MonStatic] = []
+    init_mons: List[Tuple[int, int, int, float, float, int]] = []
+    for idx, (_, my, mx, mon, prof, dpt, b95, spec, r_dmg, r_b95) in enumerate(top_m):
+        mname = mon.mname
+        m_spd = float(prof.speed if prof is not None else max(3, getattr(mon, 'mmove', 12) or 12))
+        spd_r = max(0.1, m_spd / h_spd)
+        # Convert per-hero-turn stats back to exact per-monster-action stats for the 12-tick clock
+        exp_act = dpt / spd_r
+        burst_acts = max(1.0, math.ceil(spd_r))
+        b95_act = b95 / burst_acts
+        spec_act = spec / spd_r
+        respects = True if dive is None else (not dive._ignores_elbereth(mon))
+        is_stalk = bool(getattr(mon, 'mflags2', 0) & _M2_STALK)
+        est_hp, max_hp = hp_map.get((my, mx), (MonsterHPTracker.initial_hp(mname, getattr(mon, 'mlevel', 1)), MonsterHPTracker.initial_hp(mname, getattr(mon, 'mlevel', 1))))
+        mon_statics.append(MonStatic(
+            name=mname,
+            speed=m_spd,
+            ac=int(prof.ac if prof is not None else getattr(mon, 'ac', 5)),
+            level=int(prof.level if prof is not None else getattr(mon, 'mlevel', 1)),
+            exp_dmg_act=exp_act,
+            burst95_act=b95_act,
+            special_act=spec_act,
+            ranged_dmg_act=r_dmg,
+            ranged_burst_act=r_b95,
+            respects_elbereth=respects,
+            is_stalker=is_stalk,
+            is_feye=(mname == 'floating eye'),
+            is_spore=(mname == 'gas spore'),
+            is_pyrolisk=(mname == 'pyrolisk'),
+            resists=(prof.resists if prof is not None else frozenset()),
+            max_hp=max_hp,
+        ))
+        # Initialize energy at 6.0 (half-tick average phase) so even slower monsters threaten realistically
+        init_mons.append((my, mx, idx, float(est_hp), 6.0, 0))
+
+    walkable = np.asarray(level.walkable, dtype=bool)
+    objs = np.asarray(level.objects, dtype=np.int16)
+    H, W = walkable.shape
+    objs_c = np.clip(objs, 0, len(_DOOR_LUT) - 1)
+    doors = _DOOR_LUT[objs_c]
+    glyphs = np.asarray(agent.glyphs, dtype=np.int16)
+    boulders = _BOULDER_LUT[np.clip(glyphs, 0, len(_BOULDER_LUT) - 1)] if in_soko else None
+    deg_map = _precompute_deg_map(walkable, boulders)
+
+    stair_coords, stair_mask = _usable_stairs(agent)
+    stairs_dist = _bfs_from_sources(walkable, doors, boulders, stair_coords, max_dist=8) if stair_coords else None
+
+    # Hero weapon / ranged / wand physics
+    # CRITICAL: Only enable simulated ranged continuations when ranged is ACTUALLY permitted right now
+    # (prevents phantom-dagger melee->move dancing when SOKO_AMMO_HOARD_V2 reserves daggers!).
+    m_dmg = hero_melee_damage(agent, target_ac=5)
+    has_ranged_act = any(a[1][0] == 'ranged' for a in actions)
+    r_dmg, r_rng, r_ammo = hero_ranged_damage(agent, target_ac=5)
+    ranged_permitted_now = (r_ammo is not None) or has_ranged_act
+    if r_ammo is None and has_ranged_act:
+        launcher, ammo = agent.inventory.get_best_ranged_set()
+        if ammo is not None:
+            r_ammo = ammo
+            xl = max(1, int(bl.experience_level))
+            r_dmg = max(4.5, 4.5 + 0.25 * xl)
+            r_rng = 6
+    ammo_cnt = int(getattr(r_ammo, 'count', 0)) if r_ammo is not None else 0
+
+    best_w_name = ''
+    best_w_dmg = 0.0
+    for _, act in actions:
+        if act[0] == 'zap' and len(act) >= 4 and act[3] is not None:
+            wobj = getattr(act[3], 'object', None)
+            wnm = getattr(wobj, 'name', '') if wobj is not None else ''
+            wd, wdis, _ = _wand_effect(wnm, frozenset(), '')
+            eff = wd + (15.0 if wdis > 0 else 0.0)
+            if eff > best_w_dmg:
+                best_w_dmg = eff
+                best_w_name = wnm
+
+    # Check if standing on intact Elbereth or able to burn-engrave
+    cur_elb = 1.0 if (agent.inventory.engraving_below_me or '').lower() == 'elbereth' else 0.0
+    can_eng = bool(
+        not agent.character.prop.blind
+        and not agent.character.prop.hallu
+        and not agent.elbereth_blocked()
+        and agent.can_engrave()
+    )
+    # Check if hero carries a burn/permanent engraving tool (athame, wand of fire/lightning)
+    eng_prob = 0.72
+    try:
+        for it in agent.inventory.items:
+            if it.is_unambiguous() and it.object.name in ('athame', 'fire', 'lightning'):
+                if it.object.name == 'athame' or not agent.inventory.is_known_empty(it):
+                    eng_prob = 0.96
+                    break
+    except Exception:  # noqa: BLE001
+        pass
+
+    pray_ok = False
+    try:
+        pray_ok = bool(not getattr(agent, 'prayer_failed', False) and agent.is_safe_to_pray(500))
+    except Exception:  # noqa: BLE001
+        pass
+
+    # Preserve Sokoban 4:1 zoo chokepoint safety wall (matches fight_heur.py:1047-1050)
+    zoo_wall_x = None
+    if jf_config.SOKO_ZOO_CHOKE_HOLD_V1 and level.key() == (Level.SOKOBAN, 1) and hx in (49, 50) and 10 <= hy <= 18:
+        if any(m[1] <= 48 for m in init_mons):
+            zoo_wall_x = 49 if hx == 50 else 48
+
+    ctx = SimContext(
+        H=H,
+        W=W,
+        walkable=walkable,
+        doors=doors,
+        boulders=boulders,
+        objects=objs,
+        h_speed=h_spd,
+        hp_max=hp_max,
+        melee_dmg=m_dmg,
+        ranged_dmg=r_dmg,
+        ranged_range=max(1, r_rng),
+        ammo_count=ammo_cnt,
+        can_ranged=(ranged_permitted_now and r_dmg > 0.0 and ammo_cnt > 0),
+        can_engrave=can_eng,
+        engrave_prob=eng_prob,
+        pray_ok=pray_ok,
+        in_soko=in_soko,
+        stairs_dist=stairs_dist,
+        usable_stairs_mask=stair_mask,
+        zoo_choke_wall_x=zoo_wall_x,
+        mon_statics=tuple(mon_statics),
+        best_wand_name=best_w_name,
+        best_wand_dmg=best_w_dmg,
+        deg_map=deg_map,
+    )
+
+    root_state = SimState(
+        hy=hy,
+        hx=hx,
+        hp=hp,
+        p_dead=0.0,
+        elbereth=cur_elb,
+        escaped=False,
+        resource_cost=0.0,
+        monsters=tuple(init_mons),
+    )
+
+    # Evaluate all root actions with 4-ply beam-expectimax (beam_width=3 + ply-1 pruning)
+    root_acts = [a[1] for a in actions]
+    sim_out = beam_expectimax_search(root_state, root_acts, ctx, depth=4, beam_width=3)
+
+    heur_idx = max(range(len(actions)), key=lambda i: actions[i][0])
+    best_idx = max(range(len(actions)), key=lambda i: (sim_out[i][0], actions[i][0]))
+    h_score, h_st = sim_out[heur_idx]
+    b_score, b_st = sim_out[best_idx]
+
+    # Require meaningful improvement to override baseline (prevents noisy twitching & protects safe pickups/Elbereth)
+    if best_idx != heur_idx:
+        h_kind = actions[heur_idx][1][0]
+        b_kind = actions[best_idx][1][0]
+        # Inside Sokoban with SOKO_RESCUE mode (TACTICAL_ENGINE_V2_SOKO=False):
+        # strictly override ONLY when baseline faces material burst/death risk!
+        if in_soko and not jf_config.TACTICAL_ENGINE_V2_SOKO:
+            if not (h_st.p_dead >= 0.08 and b_st.p_dead <= h_st.p_dead - 0.05 and b_score >= h_score + 6.0):
+                best_idx = heur_idx
+                b_score = h_score
+        # Never override safe underfoot ammo pickup (preserves Sokoban quiver!)
+        elif h_kind == 'pickup' and h_st.p_dead < 0.03 and hp >= 0.40 * hp_max:
+            best_idx = heur_idx
+            b_score = h_score
+        # Never override baseline's emergency Elbereth into a risky melee swing at low HP
+        elif (h_kind == 'elbereth'
+                and b_kind in ('melee', 'kick')
+                and hp < 0.35 * hp_max
+                and not (b_st.root_kills >= 1 and b_st.p_dead < 0.01)):
+            best_idx = heur_idx
+            b_score = h_score
+        else:
+            risk_cut = (h_st.p_dead >= 0.06 and b_st.p_dead <= h_st.p_dead - 0.04)
+            margin = 10.0 if h_st.p_dead < 0.03 else 4.0
+            if not risk_cut and b_score < h_score + margin:
+                best_idx = heur_idx
+                b_score = h_score
+
+    # Record expected damage & target pos for MonsterHPTracker on next turn
+    chosen_act = actions[best_idx][1]
+    if chosen_act[0] in ('melee', 'kick'):
+        agent._te2_last_dmg = m_dmg * (0.6 if chosen_act[0] == 'kick' else 1.0)
+        agent._te2_last_tpos = (hy + int(chosen_act[1]), hx + int(chosen_act[2]))
+    elif chosen_act[0] == 'ranged':
+        agent._te2_last_dmg = r_dmg
+        sy = 0 if chosen_act[1] == 0 else (1 if chosen_act[1] > 0 else -1)
+        sx = 0 if chosen_act[2] == 0 else (1 if chosen_act[2] > 0 else -1)
+        tpos = None
+        for my, mx, *_ in init_mons:
+            dy, dx = my - hy, mx - hx
+            if (dy == 0 and sy == 0 and dx * sx > 0) or (dx == 0 and sx == 0 and dy * sy > 0) or (abs(dy) == abs(dx) and dy * sy > 0 and dx * sx > 0):
+                tpos = (my, mx)
+                break
+        agent._te2_last_tpos = tpos
+    else:
+        agent._te2_last_dmg = 0.0
+        agent._te2_last_tpos = None
+
+    dbg = (
+        f"TE2 {actions[heur_idx][1][0]}({h_score:.1f})->{chosen_act[0]}({b_score:.1f}) "
+        f"hp={hp:.0f}/{hp_max:.0f} spd={h_spd:.0f} n={len(init_mons)}"
+    )
+    return best_idx, b_score, h_score, dbg

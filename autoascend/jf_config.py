@@ -1256,6 +1256,9 @@ SOKO_DROP_ONLY_RESCUE_V5 = False   # Strictly inside _soko_drop() ONLY (0% pre-d
 ELB_STEP_BLOCKED_V1 = False        # Step 1 tile off elbereth_blocked() / un-engravable squares inside elbereth_rest() and elbereth_action()
 ITEMUSE_DEFER_FAST_KILLER_V1 = False  # Defer non-death ITEMUSE wand zap when ttd < 2.6 & hp < 75% vs Elbereth-respecters so elbereth_rest engraves first
 TACTICAL_SEARCH_V1 = False         # 3-ply Expectimax tactical combat lookahead overriding lethal/near-lethal 1-ply fight2 decisions
+TACTICAL_ENGINE_V2 = True          # Gen-2 Exact-Physics 4-ply Beam-Expectimax tactical combat engine (12-tick energy clock, persistent HP tracker, burst risk, stairs/kiting/corridor; promoted Package 25: 182/600 n=600, 259/900 all 3 splits)
+TACTICAL_ENGINE_V2_SOKO = False    # Full TacticalEngineV2 inside Sokoban (False = survival-only rescue in Sokoban when TACTICAL_ENGINE_V2_SOKO_RESCUE=True)
+TACTICAL_ENGINE_V2_SOKO_RESCUE = True  # Inside Sokoban, override baseline ONLY when baseline faces material death risk (p_dead >= 0.08)
 EXCAL_GUARANTEED_V2 = False        # Smart Gear-Up 2A: safe XL>=7 unwielded Excalibur dip for pick-axe carriers (with instant re-wield) + Oracle center 4-fountain seek
 MINES1_GEARUP_XL7_V1 = False       # Smart Gear-Up 2B: state-gated XL>=7 Mines-1-only gear raid for mithril/AC/pick-axe when AC>0 or toolless (abort at AC<=-2, HP<55%, or 1000t)
 SHOP_GEAR_BUY_V1 = False           # Smart Gear-Up 2D: pure-Python shop armor upgrade + survival scroll/potion/wand/tool purchasing with food gold reserve

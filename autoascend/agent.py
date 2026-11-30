@@ -5216,7 +5216,27 @@ class Agent:
                         ]
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
-            if jf_config.TACTICAL_SEARCH_V1 and len(actions) >= 2:
+            if jf_config.TACTICAL_ENGINE_V2 and actions and (
+                jf_config.TACTICAL_ENGINE_V2_SOKO
+                or jf_config.TACTICAL_ENGINE_V2_SOKO_RESCUE
+                or self.current_level().dungeon_number != Level.SOKOBAN
+            ):
+                from .combat.monster_hp_tracker import MonsterHPTracker
+                from .combat.tactical_engine_v2 import augment_candidates_v2, choose_action_v2
+                hp_tr = getattr(self, '_te2_hp_tracker', None)
+                if hp_tr is None:
+                    hp_tr = self._te2_hp_tracker = MonsterHPTracker()
+                cand_actions = augment_candidates_v2(self, monsters, actions) if not allow_attack_all else actions
+                te2_res = choose_action_v2(self, monsters, cand_actions, hp_tracker=hp_tr)
+                if te2_res is not None:
+                    best_idx, b_sc, h_sc, dbg = te2_res
+                    old_act = best_action[0] if best_action is not None else None
+                    priority, best_action = cand_actions[best_idx]
+                    actions = cand_actions
+                    if old_act != best_action[0] and getattr(self, '_te2_log_t', -1) != self.blstats.time:
+                        self._te2_log_t = self.blstats.time
+                        self.log(dbg)
+            elif jf_config.TACTICAL_SEARCH_V1 and len(actions) >= 2:
                 from .combat.tactical_search import evaluate_actions_3ply
                 sim_res = evaluate_actions_3ply(self, monsters, actions)
                 if sim_res is not None:
@@ -6249,6 +6269,13 @@ class Agent:
             self.go_to(target_y, target_x, stop_one_before=True, max_steps=1,
                        debug_tiles_args=dict(color=(255, 0, 0), is_path=True))
             return wait_counter
+        elif best_action[0] == 'stairs':
+            direction = best_action[1]
+            self.log(f'TACTICAL_ENGINE_V2 stairs escape {"<" if direction == "up" else ">"} '
+                     f'at hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
+            self.step(A.MiscDirection.UP if direction == 'up' else A.MiscDirection.DOWN)
+            self._te2_stair_cd_until = int(self.blstats.time) + 30
+            return 0
         raise NotImplementedError(best_action)
 
     @utils.debug_log('engulfed_fight')

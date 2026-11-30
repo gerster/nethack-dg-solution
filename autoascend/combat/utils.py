@@ -38,5 +38,7 @@ def action_str(agent, action):
         return f'{priority:.1f}{a[0][0]}'
     elif a[0] == 'go_to':
         return f'{priority}goto:{a[1]},{a[2]}'
+    elif a[0] == 'stairs':
+        return f'{priority:.1f}st:{a[1]}'
     else:
         return f'{priority}{a[0][0]}:{a[1]},{a[2]}'
