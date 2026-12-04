@@ -601,6 +601,17 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                         for _, _, m_ in targeted_monsters
                     )):
                 priority += 12  # Beat plain melee (16) vs top Sokoban killers when ray is safe
+            if (jf_config.PRESOKO_KILLER_WAND_AND_EARLY_V1 and not in_soko and priority > 0
+                    and (player_hp_ratio < 0.70 or agent.losing_fight())
+                    and any(
+                        m_[3].mname in (
+                            'soldier ant', 'queen bee', 'killer bee', 'water moccasin', 'pit viper',
+                            'owlbear', 'leocrotta', 'rothe', 'mumak', 'yeti', 'troll', 'rock troll',
+                            'Uruk-hai', 'water demon', 'black unicorn', 'stone golem', 'minotaur',
+                        ) or 'dragon' in m_[3].mname
+                        for _, _, m_ in targeted_monsters
+                    )):
+                priority += 12  # Beat plain melee vs lethal Pre-Sokoban killers when hurt or losing
             if jf_config.AT_ELBERETH_FIX:
                 # a zap wipes nothing (zap.c has no u_wipe_engr); only hitting a monster the engraving scares
                 # erases it (mon.c setmangry: 'You feel like a hypocrite')

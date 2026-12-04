@@ -2536,7 +2536,8 @@ class DiveLogic:
         # and in that early window only the attack wands (no dig-down escape, no teleporting the monster away)
         early_only = False
         _wand_early = (os.environ.get("JF_WAND_EARLY") == "1"
-                       or (jf_config.SOKO_DOMINATION_V1 and agent.current_level().dungeon_number == Level.SOKOBAN))
+                       or (jf_config.SOKO_DOMINATION_V1 and agent.current_level().dungeon_number == Level.SOKOBAN)
+                       or (jf_config.PRESOKO_KILLER_WAND_AND_EARLY_V1 and agent.current_level().dungeon_number != Level.SOKOBAN))
         if total > 0 and _wand_early and 4 <= bl.hitpoints / total < 8:
             early_only = True
         elif total <= 0 or bl.hitpoints / total >= 4:

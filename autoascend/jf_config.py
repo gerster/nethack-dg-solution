@@ -1236,7 +1236,7 @@ SOKO_PRE_ELBERETH_TURBO_V1 = True # Sokoban-only: 0.40/0.50 single + 0.35 group 
 SOKO_PRE_ELBERETH_MAX_V2 = False   # Sokoban-only: 0.55/0.65 single + 0.45 group + 2x typo rewrite + move-reset cooldown + 0.70/0.55 Soko rest
 PRE_ELBERETH_GLOBAL_V3 = False     # Close-range (d<=3) typo-verified pre-Elbereth on D1-D10 losing fights (single<0.25 / grp<0.20)
 SOKO_DIG_WAND_ELBERETH_V1 = False  # Unconditionally allow wand of digging permanent Elbereth inside Sokoban (dig-down illegal anyway)
-WERE_INSTANT_REWEAR_V1 = False     # Instant armor/weapon re-equip right after were_refetch (no risky 900-gap lycan prayer)
+WERE_INSTANT_REWEAR_V1 = True      # Instant armor/weapon re-equip right after were_refetch (no risky 900-gap lycan prayer)
 SOKO_ZOO_DOOR_ELBERETH_V1 = False  # Pre-engrave/burn verified Elbereth right before opening solved 4:1 zoo door
 PRE_ELBERETH_GLOBAL_V3B = False    # Tuned close-range (d<=3) D1-D10 pre-Elbereth thresholds (0.35/0.45 single, 0.30 group)
 SOKO_DROP_KILLER_V4 = False        # Structural Sokoban drop fixes: last-resort break+earth backup, earth rescue for deadlocks, rapid-fire Rung 4, fix earth-return poison
@@ -1292,7 +1292,7 @@ UNARMED_FALLBACK_WIELD_V1 = False  # If no known non-cursed melee weapon beats a
 SOKO_ZOO_CHOKE_HOLD_V1 = True     # Thermopylae 4:1 zoo choke hold: hold 1-wide east corridor (gate_y, 50) for 1-v-1 kills instead of charging into x<=48 open zoo room (15t quiet release for sleepers)
 PROTECT_EXCALIBUR_JUNK_V1 = False  # Fix _feye_junk() bug: never throw Excalibur/artifacts or best melee weapon over boulders or at floating eyes + water_demon_vigil typo rewrite
 SOKO_NAV_TRAPS_V2 = False          # Fix go_to_sokoban() trap-cutoff stall (60t retry + immediate target recompute instead of yield False) + extend FIND_SOKOBAN budget when oracle_level known
-WERE_REFETCH_CROSS_LEVEL_V1 = False # Allow were_refetch() to travel back <=2 main-dungeon floors to recover dropped armor/weapon pile after lycanthropy morph
+WERE_REFETCH_CROSS_LEVEL_V1 = True  # Allow were_refetch() to travel back <=2 main-dungeon floors to recover dropped armor/weapon pile after lycanthropy morph
 ARMOR_RISK_PLUS2_V1 = False        # Fix JF_ARMOR_RISK off-by-one (+1 penalty instead of +2) so plain unknown-BUC >=+2 AC upgrades (leather->scale, scale->mithril, chain->plate) are worn
 GLOBAL_HALLU_FIX_V1 = False        # Extend hallucination fix globally: skip 99.6%-failing dust Elbereth while hallu everywhere & allow fighting adjacent hostiles outside Minetown/Oracle
 EAT_FIRE_RES_POWER_V1 = False      # Add safe non-poisonous fire-resistance corpses (red mold, fire ant, red naga, hell hound, flesh golem) to power_corpse_ids() until fire resistant
@@ -1304,6 +1304,7 @@ FIND_SOKO_NO_QUIT_V1 = True       # Never quit FIND_SOKOBAN early at 10k turns (
 SOKO_ZOO_PERM_ELB_BEHIND_V1 = True # Burn permanent Elbereth 1 tile around corner (gy-1, 50) BEFORE opening 4:1 zoo gate (zero -100 melee stall on (gy, 50); instant LOS-free sanctuary when hurt/gazed/losing)
 SOKO_41_KILLER_WAND_V1 = True      # Sokoban ONLY: +12 wand zap priority vs proven lethal Sokoban killers (pyrolisk, cockatrice/chickatrice, trolls, leocrotta, mumak, minotaur, lich, mind flayer, dragons) when safe so wands beat melee
 D13_PROACTIVE_ALTAR_RESET_V1 = True # Pre-Sokoban D1-D3 ONLY: keep offering fresh corpses on a reachable co-aligned altar even after _got_artifact whenever prayer timeout needs reset or god angered (resets u.ublesscnt=0 / Luck)
+PRESOKO_KILLER_WAND_AND_EARLY_V1 = True  # Pre-Sokoban ONLY: early attack-wand danger zaps (4<=ttd<8) + +12 killer-wand priority vs lethal Pre-Soko threats when hurt or losing
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
