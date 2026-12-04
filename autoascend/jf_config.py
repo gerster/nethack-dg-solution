@@ -1303,6 +1303,7 @@ PYROLISK_GAZE_COVER_V2 = False     # When in non-adjacent pyrolisk couldsee() LO
 FIND_SOKO_NO_QUIT_V1 = True       # Never quit FIND_SOKOBAN early at 10k turns (allow 30k + 6 stall retries + 60t trap-cutoff retry) + sweep 4:1 for up to 150 steps if prize was picked up by a monster
 SOKO_ZOO_PERM_ELB_BEHIND_V1 = True # Burn permanent Elbereth 1 tile around corner (gy-1, 50) BEFORE opening 4:1 zoo gate (zero -100 melee stall on (gy, 50); instant LOS-free sanctuary when hurt/gazed/losing)
 SOKO_41_KILLER_WAND_V1 = True      # Sokoban ONLY: +12 wand zap priority vs proven lethal Sokoban killers (pyrolisk, cockatrice/chickatrice, trolls, leocrotta, mumak, minotaur, lich, mind flayer, dragons) when safe so wands beat melee
+D13_PROACTIVE_ALTAR_RESET_V1 = True # Pre-Sokoban D1-D3 ONLY: keep offering fresh corpses on a reachable co-aligned altar even after _got_artifact whenever prayer timeout needs reset or god angered (resets u.ublesscnt=0 / Luck)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
