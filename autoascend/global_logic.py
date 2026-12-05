@@ -2821,6 +2821,8 @@ class GlobalLogic:
                 and level.key() in (self.oracle_level, (Level.DUNGEONS_OF_DOOM, self.oracle_level[1] + 1))
                 and self._needs_oracle_excalibur()):
             yield False   # Pause Sokoban rush until Oracle 4-fountain Excalibur dipping completes.
+        if jf_config.SOKO_DOORSTEP_EXCAL_V1 and self._doorstep_excal_active_now():
+            yield False   # Pause Sokoban entry while bounded doorstep Excalibur detour is active.
         dis = agent.bfs()
         def reachable(glyphs):
             return [p for p in zip(*utils.isin(level.objects, glyphs).nonzero()) if dis[p] != -1]
@@ -2971,6 +2973,11 @@ class GlobalLogic:
                 agent.last_bfs_step = -1
         if not target:
             yield False           # nothing known to walk to: normal exploration finds it
+        if (jf_config.SOKO_DOORSTEP_EXCAL_V1
+                and why.startswith('taking the Sokoban stairs')
+                and not self.__dict__.get('_doorstep_excal_done', False)
+                and self._try_start_doorstep_excal(level)):
+            yield False           # Detour for Excalibur before climbing into 4:4 (0% churn on Has-Excal games)
         yield True
         y, x = min(target, key=lambda p: dis[p])
         if (agent.blstats.y, agent.blstats.x) != (y, x):
@@ -3766,6 +3773,194 @@ class GlobalLogic:
                     any(i.dmg_bonus is not None for i in flatten_items(agent.inventory.items)
                         if i.is_unambiguous() and i.object == O.from_name('long sword')):
                 break
+
+    def _doorstep_excal_next_target(self, require_path=True):
+        """Return (level_key, is_oracle_explore) for SOKO_DOORSTEP_EXCAL_V1, or None if exhausted."""
+        agent = self.agent
+        cur = agent.current_level()
+        entry_key = self.__dict__.get('_doorstep_excal_entry_key', cur.key())
+        entry_d = int(entry_key[1]) if entry_key[0] == Level.DUNGEONS_OF_DOOM else int(agent.blstats.depth)
+        exhausted = self.__dict__.setdefault('_doorstep_excal_exhausted', set())
+        explore_t = self.__dict__.setdefault('_doorstep_excal_explore_t', {})
+        dips_on = self.__dict__.setdefault('_doorstep_excal_dips', {})
+        max_dist = int(jf_config.SOKO_DOORSTEP_EXCAL_MAX_DIST)
+
+        def path_ok(k):
+            return (not require_path) or k == cur.key() or agent.exploration.get_path_to_level(*k) is not None
+
+        # 1. Reachable fountain right on the current main-dungeon level
+        if (cur.dungeon_number == Level.DUNGEONS_OF_DOOM
+                and cur.key() not in exhausted
+                and dips_on.get(cur.key(), 0) < 18
+                and (utils.isin(cur.objects, G.FOUNTAIN) & (agent.bfs() != -1)).any()):
+            return cur.key(), False
+
+        # 2. Nearest visited main-dungeon level within max_dist floors with a known fountain
+        known = []
+        for k, lv in agent.levels.items():
+            if (k[0] == Level.DUNGEONS_OF_DOOM
+                    and k not in exhausted
+                    and dips_on.get(k, 0) < 18
+                    and abs(int(k[1]) - entry_d) <= max_dist
+                    and utils.isin(lv.objects, G.FOUNTAIN).any()
+                    and path_ok(k)):
+                known.append(k)
+        if known:
+            best_k = min(known, key=lambda k: (abs(int(k[1]) - int(agent.blstats.depth)), abs(int(k[1]) - entry_d)))
+            return best_k, False
+
+        # 3. Oracle level 4-fountain fallback (Sokoban entry is always Oracle + 1 in NetHack 3.6.7)
+        if jf_config.SOKO_DOORSTEP_EXCAL_ORACLE:
+            orc = self.oracle_level
+            if orc is None and entry_d >= 6:
+                cand_orc = (Level.DUNGEONS_OF_DOOM, entry_d - 1)
+                if cand_orc in agent.levels:
+                    orc = cand_orc
+            if (orc is not None and orc in agent.levels
+                    and orc not in exhausted
+                    and dips_on.get(orc, 0) < 18
+                    and explore_t.get(orc, 0) < 350
+                    and path_ok(orc)):
+                return orc, True
+        return None
+
+    def _try_start_doorstep_excal(self, level):
+        agent = self.agent
+        bl = agent.blstats
+        if (agent.character.alignment != Character.LAWFUL
+                or bl.experience_level < 7
+                or agent.character.prop.polymorph
+                or getattr(agent, 'prayer_failed', False)
+                or bl.hunger_state >= Hunger.WEAK
+                or not self._excalibur_swords()):
+            return False
+        self._doorstep_excal_entry_key = level.key()
+        if self._doorstep_excal_next_target(require_path=True) is None:
+            if self._doorstep_excal_next_target(require_path=False) is None:
+                self._doorstep_excal_done = True
+            return False
+        self._doorstep_excal_active = True
+        self._doorstep_excal_start_t = int(bl.time)
+        self._doorstep_excal_unsafe_since = None
+        self._doorstep_excal_nopath_since = None
+        agent.log(f'EXCAL_DOORSTEP start on {level.key()} T={bl.time} XL={bl.experience_level}')
+        return True
+
+    def _doorstep_excal_active_now(self):
+        if not self.__dict__.get('_doorstep_excal_active', False):
+            return False
+        agent = self.agent
+        bl = agent.blstats
+        now_t = int(bl.time)
+        start_t = int(self.__dict__.get('_doorstep_excal_start_t', now_t))
+        done_reason = None
+        if not self._excalibur_swords():
+            done_reason = 'got_or_no_sword'
+        elif (agent.character.alignment != Character.LAWFUL
+              or bl.experience_level < 7
+              or getattr(agent, 'prayer_failed', False)
+              or bl.hunger_state >= Hunger.WEAK):
+            done_reason = 'status_abort'
+        elif now_t - start_t >= int(jf_config.SOKO_DOORSTEP_EXCAL_BUDGET):
+            done_reason = 'budget_expired'
+        elif self._doorstep_excal_next_target(require_path=False) is None:
+            done_reason = 'targets_exhausted'
+        else:
+            if self._doorstep_excal_next_target(require_path=True) is None:
+                if self.__dict__.get('_doorstep_excal_nopath_since') is None:
+                    self._doorstep_excal_nopath_since = now_t
+                elif now_t - int(self._doorstep_excal_nopath_since) >= 80:
+                    done_reason = 'nopath_cap'
+            else:
+                self._doorstep_excal_nopath_since = None
+            if done_reason is None:
+                if not self._safe_to_dip():
+                    if self.__dict__.get('_doorstep_excal_unsafe_since') is None:
+                        self._doorstep_excal_unsafe_since = now_t
+                    elif now_t - int(self._doorstep_excal_unsafe_since) >= 240:
+                        done_reason = 'unsafe_wait_cap'
+                else:
+                    self._doorstep_excal_unsafe_since = None
+        if done_reason is not None:
+            self._doorstep_excal_active = False
+            self._doorstep_excal_done = True
+            agent.log(f'EXCAL_DOORSTEP finish ({done_reason}) at T={now_t} plain_ls={bool(self._excalibur_swords())}')
+            return False
+        return True
+
+    @utils.debug_log('doorstep_excal_seek')
+    @Strategy.wrap
+    def doorstep_excal_seek(self):
+        """E3: Bounded Excalibur dip detour triggered ONLY at the Sokoban '<' doorstep."""
+        agent = self.agent
+        if (not jf_config.SOKO_DOORSTEP_EXCAL_V1
+                or not self._doorstep_excal_active_now()
+                or agent.character.prop.polymorph
+                or agent.hostile_near(6)
+                or not self._safe_to_dip()):
+            yield False
+        nxt = self._doorstep_excal_next_target(require_path=True)
+        if nxt is None:
+            yield False
+        target, is_oracle = nxt
+        cur = agent.current_level()
+        path = [] if target == cur.key() else agent.exploration.get_path_to_level(*target)
+        if path is None:
+            yield False
+        yield True
+        exhausted = self.__dict__.setdefault('_doorstep_excal_exhausted', set())
+        explore_t = self.__dict__.setdefault('_doorstep_excal_explore_t', {})
+        dips_on = self.__dict__.setdefault('_doorstep_excal_dips', {})
+        agent.log(f'EXCAL_DOORSTEP going to {target} (oracle={is_oracle}, exp_t={explore_t.get(target, 0)}, dips={dips_on.get(target, 0)})')
+        if path:
+            agent.exploration.follow_level_path_strategy(path, agent.exploration.go_to_strategy).run()
+        if agent.current_level().key() != target:
+            return
+        have_fountain = lambda: (utils.isin(agent.current_level().objects, G.FOUNTAIN) & (agent.bfs() != -1)).any()
+        if not have_fountain():
+            t0 = int(agent.blstats.time)
+            step_lim = 200 if is_oracle else 100
+            agent.log(f'EXCAL_DOORSTEP exploring {target} (oracle={is_oracle}) for reachable fountain (<={step_lim}t)')
+            did = agent.exploration.explore1(None, trap_search_offset=1, kick_doors=True).repeat().until(
+                agent,
+                lambda: have_fountain()
+                or int(agent.blstats.time) - t0 > step_lim
+                or agent.hostile_near(4)
+                or agent.current_level().key() != target
+                or agent.blstats.hunger_state >= Hunger.WEAK,
+            ).run()
+            dt = max(1, int(agent.blstats.time) - t0)
+            explore_t[target] = explore_t.get(target, 0) + dt
+            if (not have_fountain()
+                    and agent.current_level().key() == target
+                    and not agent.hostile_near(4)
+                    and (not did or explore_t[target] >= (350 if is_oracle else 120))):
+                exhausted.add(target)
+                agent.log(f'EXCAL_DOORSTEP exhausted {target} (no reachable fountain after {explore_t[target]}t, did={did})')
+                return
+        if not have_fountain():
+            return
+        for n in range(16):
+            if (agent.current_level().key() != target
+                    or agent.hostile_near(6)
+                    or not self._excalibur_swords()
+                    or not self._safe_to_dip()
+                    or not have_fountain()):
+                break
+            r = self.dip_for_excalibur().condition(self._safe_to_dip).run(return_condition=True)
+            dips_on[target] = dips_on.get(target, 0) + (1 if r else 0)
+            agent.log(f'EXCAL_DOORSTEP dip {n + 1} at {target}: {"ok" if r else "no"} -> {(agent.message or "")[:80]!r}')
+            if not r or 'Excalibur' in (agent.message or '') or not self._excalibur_swords():
+                break
+        if not self._excalibur_swords():
+            self._doorstep_excal_active = False
+            self._doorstep_excal_done = True
+            agent.log(f'EXCAL_DOORSTEP acquired Excalibur at T={agent.blstats.time}!')
+        elif (dips_on.get(target, 0) >= 18
+              or (agent.current_level().key() == target
+                  and not utils.isin(agent.current_level().objects, G.FOUNTAIN).any()
+                  and not is_oracle)):
+            exhausted.add(target)
 
     def can_sacrify(self, item):
         if not item.is_corpse() or item.comment == 'old':
@@ -10001,7 +10196,11 @@ class GlobalLogic:
                         if (jf_config.EXCAL_GUARANTEED_V3 and cur.key() == self.oracle_level
                                 and self._needs_oracle_excalibur()):
                             return False
+                        if jf_config.SOKO_DOORSTEP_EXCAL_V1 and self._doorstep_excal_active_now():
+                            return False
                         return cur.key() != (Level.DUNGEONS_OF_DOOM, self.oracle_level[1] + 1)
+                    if jf_config.SOKO_DOORSTEP_EXCAL_V1 and self._doorstep_excal_active_now():
+                        return False
                     return not (5 <= cur.level_number <= 10)
                 if self.milestone != Milestone.BE_ON_FIRST_LEVEL or self.agent.current_level().key() == lv:
                     return False
@@ -10019,7 +10218,9 @@ class GlobalLogic:
                         self.agent, lambda: self.agent.blstats.hitpoints >= 0.8 * self.agent.blstats.max_hitpoints)
                 ])
                 .preempt(self.agent, [
-                    self.agent.exploration.explore_stairs(go_to_strategy, all=True).condition(explore_stairs_condition),
+                    self.agent.exploration.explore_stairs(go_to_strategy, all=True).condition(
+                        lambda: explore_stairs_condition()
+                        and not (jf_config.SOKO_DOORSTEP_EXCAL_V1 and self._doorstep_excal_active_now())),
                 ])
                 .until(self.agent, lambda: condition() or restart() or
                        getattr(self.agent, '_rust_exit_epoch', 0) != rust_exit_epoch)
@@ -10566,6 +10767,7 @@ class GlobalLogic:
                 self.restore_known_preparation_equipment(),
                 self.assessed_inventory_work(),
                 self.excal_seek().every(50),
+                self.doorstep_excal_seek().every(2),
                 self.excal_seek().condition(
                     lambda: jf_config.EXCAL_GUARANTEED_V3 and self.oracle_level is not None
                     and self.agent.current_level().key() in (

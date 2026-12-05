@@ -3457,6 +3457,7 @@ class Inventory:
             return item_values.value(i) < 7 and prot(i) <= worn.get(i.object.sub, -99)
         out = [i for i in self.items if not i.equipped and i is not best and i.shop_status == Item.NOT_SHOP and
                i.is_unambiguous() and i.status != Item.CURSED and
+               not (jf_config.SOKO_DOORSTEP_EXCAL_V1 and ('Excalibur' in (i.text or '') or 'Mjollnir' in (i.text or ''))) and
                ((i.category == nh.WEAPON_CLASS and not any(k in i.object.name for k in keep)) or
                 (i.category == nh.ARMOR_CLASS and spare_armor(i)))]
         return sorted(out, key=lambda i: -i.unit_weight())

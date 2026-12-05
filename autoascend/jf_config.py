@@ -1305,6 +1305,10 @@ SOKO_ZOO_PERM_ELB_BEHIND_V1 = True # Burn permanent Elbereth 1 tile around corne
 SOKO_41_KILLER_WAND_V1 = True      # Sokoban ONLY: +12 wand zap priority vs proven lethal Sokoban killers (pyrolisk, cockatrice/chickatrice, trolls, leocrotta, mumak, minotaur, lich, mind flayer, dragons) when safe so wands beat melee
 D13_PROACTIVE_ALTAR_RESET_V1 = True # Pre-Sokoban D1-D3 ONLY: keep offering fresh corpses on a reachable co-aligned altar even after _got_artifact whenever prayer timeout needs reset or god angered (resets u.ublesscnt=0 / Luck)
 PRESOKO_KILLER_WAND_AND_EARLY_V1 = True  # Pre-Sokoban ONLY: early attack-wand danger zaps (4<=ttd<8) + +12 killer-wand priority vs lethal Pre-Soko threats when hurt or losing
+SOKO_DOORSTEP_EXCAL_V1 = True      # E3 Handoff Fix: ONLY at Sokoban '<' doorstep when still carrying plain long sword, detour to nearest fountain / Oracle 4-fountains (<=900t) before climbing into 4:4 (0% churn on Has-Excal games)
+SOKO_DOORSTEP_EXCAL_MAX_DIST = 6   # Max floor distance from Sokoban entry for known-fountain doorstep detour
+SOKO_DOORSTEP_EXCAL_BUDGET = 900   # Hard turn cap for doorstep Excalibur detour
+SOKO_DOORSTEP_EXCAL_ORACLE = True  # Allow 1-floor-up Oracle center 4-fountain fallback when no fountain is known
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
