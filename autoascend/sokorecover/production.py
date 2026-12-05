@@ -163,7 +163,7 @@ class RecoveryEngine(Engine):
             reference_error=self.reference_error)
 
 
-def solve(observation,limits=None,accelerator=True,cancel=None,references=True,reference_fraction=0.5,skip_missing=False,include_bothack=False):
+def solve(observation,limits=None,accelerator=True,cancel=None,references=True,reference_fraction=0.5,skip_missing=False,include_bothack=False,max_missing=1):
     """Recover from current JSON. No network, initial-position input or history."""
     limits=limits or Limits()
     try:
@@ -192,7 +192,8 @@ def solve(observation,limits=None,accelerator=True,cancel=None,references=True,r
                 if engine.references:
                     answer=engine.tail(origin,[])
                     if answer is None and skip_missing:
-                        answer=engine.tail_skip_missing(origin,[],max_missing=1)
+                        eff_missing=min(int(max_missing),max(1,b.boxes.bit_count()-b.goals.bit_count()+1)) if int(max_missing)>1 else 1
+                        answer=engine.tail_skip_missing(origin,[],max_missing=eff_missing)
                     if answer is None and reference_fraction:
                         remaining=max(0,limits.seconds-(time.monotonic()-engine.start))
                         reference_deadline=time.monotonic()+remaining*reference_fraction

@@ -582,7 +582,7 @@ def _hold_loop(func):
                 pass
             # no step taken (e.g. an engrave that was refused): never spin
             # HOLD_LOOP_RESCUE: the loop only once a prayer has failed (the rescue dive), the tour unchanged
-            looping = jf_config.HOLD_LOOP or (jf_config.HOLD_LOOP_RESCUE and agent.prayer_failed)
+            looping = jf_config.HOLD_LOOP or ((jf_config.HOLD_LOOP_RESCUE or jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1) and agent.prayer_failed)
             if not looping or agent.step_count == steps:
                 return
             gen = func(self, *args, **kwargs)
@@ -2146,7 +2146,8 @@ class DiveLogic:
             agent.engrave('Elbereth')
             if ((jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1 or jf_config.EXCAL_XL5_V1
                  or jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1
-                 or jf_config.PROTECT_EXCALIBUR_JUNK_V1)
+                 or jf_config.PROTECT_EXCALIBUR_JUNK_V1
+                 or (jf_config.SOKO_DOORSTEP_EXCAL_V2 and getattr(agent.global_logic, '_doorstep_excal_active', False)))
                     and not agent.character.prop.blind and not agent.character.prop.hallu
                     and (agent.inventory.engraving_below_me or '').lower() != 'elbereth'):
                 agent.log(f'DEMON vigil: dust typo {agent.inventory.engraving_below_me!r}, rewriting Elbereth')
@@ -2297,7 +2298,7 @@ class DiveLogic:
         # monster still kills before starvation does (base2-jf25 s0/s3: fainted on Dlvl 2-3 of the rescue among
         # a wererat pack / a dwarf zombie and kobold mummy); hold only while the threat is close (no idle hold)
         rescue_guard = (jf_config.FAINT_GUARD_RESCUE and agent.prayer_failed and self.rescue) or (
-            jf_config.NO_RESCUE_DIVE_SOKO_V1
+            (jf_config.NO_RESCUE_DIVE_SOKO_V1 or jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1)
             and agent.prayer_failed
             and os.environ.get("JF_SOKO_ROUTE") == "1"
             and not self.diving

@@ -304,7 +304,22 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
     env._reward_fn = lambda *a, **kw: 0.0
     try:
         obs = arena_env.reset(spec)
-        oracle = PrizeOracle(arena_env)
+        try:
+            oracle = PrizeOracle(arena_env)
+        except Exception:
+            import ctypes, _ctypes
+            _nh_obj = getattr(arena_env, 'nethack', None) or arena_env._env.nethack
+            _path = getattr(_nh_obj, 'dlpath', None) or getattr(_nh_obj, '_dlpath', None)
+            _dll = ctypes.CDLL(_path)
+            _handle = _dll._handle
+            _ctypes.dlclose(_handle)
+            _layout = Path(NETHACK_ROOT) / 'probe_prize/build/layout_linux.so'
+            oracle = PrizeOracle(
+                arena_env,
+                layout=str(_layout) if _layout.exists() else None,
+                allow_unvalidated=True,
+                engine_handle=_handle,
+            )
 
         pre_actions = None
         resumed = False
@@ -334,12 +349,24 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
         agent = Agent(adapter, panic_on_errors=True)
         agent.resumed_game = resumed
         adapter.agent_ref = agent
+        import signal as _signal
+
+        def _on_wall_alarm(_signum, _frame):
+            adapter.wall_stopped = True
+            adapter.truncated = True
+            raise AgentFinished()
+
+        _prev_alarm = _signal.signal(_signal.SIGALRM, _on_wall_alarm)
+        _signal.alarm(max(30, int(wall_budget) + 20))
         try:
             agent.main()
         except AgentFinished:
             pass
         except Exception:
             error_str = traceback.format_exc(limit=8)
+        finally:
+            _signal.alarm(0)
+            _signal.signal(_signal.SIGALRM, _prev_alarm)
 
         # Ensure tactical logger flushes with this process's PID and exact episode_seq
         tlog = getattr(agent, '_tactical_logger', None)
@@ -622,4 +649,6 @@ def main() -> None:
 
 
 if __name__ == '__main__':
+    if os.environ.get('PYTHONHASHSEED') != '0':
+        os.execve(sys.executable, [sys.executable, *sys.argv], {**os.environ, 'PYTHONHASHSEED': '0'})
     main()

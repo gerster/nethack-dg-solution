@@ -916,7 +916,7 @@ class Agent:
             self._eat_blocked_until = int(self.blstats.time) + 30   # overloaded (a small were form): unload first
         # RECOVER_SACRIFICE: pray.c dosacrifice -- 'You have a feeling of reconciliation' / 'seems mollified' = anger 0;
         # Luck -3 from the failure times out at +1 per 600 turns (no luckstone) -> hold prayers ~1800 turns more
-        if (jf_config.RECOVER_SACRIFICE or jf_config.NO_RESCUE_DIVE_SOKO_V1) and getattr(self, 'blstats', None) is not None and self.prayer_failed and \
+        if (jf_config.RECOVER_SACRIFICE or jf_config.NO_RESCUE_DIVE_SOKO_V1 or jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1) and getattr(self, 'blstats', None) is not None and self.prayer_failed and \
                 not getattr(self, '_public_divine_anger', False) and \
                 ('seems mollified' in (self.single_message or '') or
                  'feeling of reconciliation' in (self.single_message or '')):
@@ -6632,6 +6632,46 @@ class Agent:
             ids.update(fire_ids)
         return frozenset(ids)
 
+    def zero_risk_intrinsic_corpse_ids(self):
+        """Zero-risk (non-poisonous, non-acidic, non-undead, non-cannibal) MR_POISON/MR_FIRE corpses
+        eaten ONLY at max_dist <= 1 while not Satiated and calm (0 detour churn, 0 HP/Str/choke risk)."""
+        bl = self.blstats
+        if (not jf_config.ZERO_RISK_INTRINSICS_V1
+                or self.get_visible_monsters()
+                or bl.hunger_state < Hunger.NOT_HUNGRY
+                or bl.hitpoints < 0.6 * bl.max_hitpoints
+                or self.character.prop.hallu
+                or self.character.prop.polymorph):
+            return frozenset()
+        ids = set()
+        logged = getattr(self, '_intrinsics_logged', set())
+        if 'poison resistance' not in logged:
+            safe_pois = getattr(self, '_zero_risk_poison_corpse_ids', None)
+            if safe_pois is None:
+                safe_pois = frozenset(
+                    mid for mid in range(nh.NUMMONS)
+                    if (getattr(MON.permonst(mid + nh.GLYPH_MON_OFF), 'mconveys', 0) & 0x20)
+                    and not (MON.permonst(mid + nh.GLYPH_MON_OFF).mflags1 & (MON.M1_ACID | MON.M1_POIS))
+                    and not (MON.permonst(mid + nh.GLYPH_MON_OFF).mflags2 & (MON.M2_WERE | MON.M2_DWARF | MON.M2_HUMAN | MON.M2_UNDEAD))
+                    and ord(MON.permonst(mid + nh.GLYPH_MON_OFF).mlet) not in (MON.S_COCKATRICE, MON.S_MIMIC)
+                )
+                self._zero_risk_poison_corpse_ids = safe_pois
+            ids.update(safe_pois)
+        if ('fire resistance' not in logged
+                and not getattr(self.character.prop, 'observed_passive_intrinsics', {}).get('fire resistance')):
+            safe_fire = getattr(self, '_zero_risk_fire_corpse_ids', None)
+            if safe_fire is None:
+                safe_fire = frozenset(
+                    mid for mid in range(nh.NUMMONS)
+                    if (getattr(MON.permonst(mid + nh.GLYPH_MON_OFF), 'mconveys', 0) & 0x01)
+                    and not (MON.permonst(mid + nh.GLYPH_MON_OFF).mflags1 & (MON.M1_ACID | MON.M1_POIS))
+                    and not (MON.permonst(mid + nh.GLYPH_MON_OFF).mflags2 & (MON.M2_WERE | MON.M2_DWARF | MON.M2_HUMAN | MON.M2_UNDEAD))
+                    and ord(MON.permonst(mid + nh.GLYPH_MON_OFF).mlet) not in (MON.S_COCKATRICE, MON.S_MIMIC)
+                )
+                self._zero_risk_fire_corpse_ids = safe_fire
+            ids.update(safe_fire)
+        return frozenset(ids)
+
     @utils.debug_log('eat_corpses_from_ground')
     @Strategy.wrap
     def eat_corpses_from_ground(self, only_below_me=True, max_dist=None, max_age=None, only_ids=None, *, _target=None):
@@ -6905,10 +6945,15 @@ class Agent:
             return
 
         items = [item for item in flatten_items(self.inventory.items) if item.is_unambiguous() and
-                 item.category == nh.POTION_CLASS and item.object.name in ['fruit juice']]
+                 item.category == nh.POTION_CLASS and item.object.name in ['fruit juice'] and
+                 item.shop_status != Item.UNPAID]
         if items and self.blstats.hunger_state >= Hunger.FAINTING:
             yield True
-            self.inventory.quaff(items[0])
+            pot = items[0]
+            if jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1:
+                from .curse_unlock import ensure_in_main_inventory
+                pot = ensure_in_main_inventory(self, pot) or pot
+            self.inventory.quaff(pot)
             return
 
         # LOWHP_EXACT: only where pray.c sees TROUBLE_HIT -- the DT6A 'HP < 12' rule prayed at 10/49 HP (no HP
@@ -6971,6 +7016,80 @@ class Agent:
             yield True
             self.pray()
             return
+
+        if (jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1
+                and not low_hp
+                and not self.character.prop.polymorph
+                and self.blstats.hunger_state >= Hunger.WEAK
+                and not self.edible_carried_food()
+                and (
+                    self.prayer_failed
+                    or (self.blstats.hunger_state >= Hunger.FAINTING and not self.is_safe_to_pray(900))
+                )):
+            from .curse_unlock import ensure_in_main_inventory
+            all_pack = list(flatten_items(self.inventory.items))
+            juice = next((
+                i for i in all_pack
+                if i.category == nh.POTION_CLASS and i.is_unambiguous()
+                and i.object.name == 'fruit juice' and i.status != Item.CURSED
+                and i.shop_status not in (Item.UNPAID, Item.FOR_SALE)
+            ), None)
+            if juice is not None:
+                yield True
+                juice = ensure_in_main_inventory(self, juice)
+                if juice is not None:
+                    self.log(f'PF_RESCUE quaffing {juice.text!r} after failed/unavailable hunger prayer')
+                    self.inventory.quaff(juice)
+                return
+            lv_now = self.current_level()
+            here_obj = lv_now.objects[int(self.blstats.y), int(self.blstats.x)]
+            booze_safe = (
+                not self.hostile_near(4)
+                and here_obj not in (G.STAIR_UP | G.STAIR_DOWN)
+                and here_obj not in (SS.S_pool, SS.S_water, SS.S_lava)
+            )
+            booze = next((
+                i for i in all_pack
+                if booze_safe and i.category == nh.POTION_CLASS and i.is_unambiguous()
+                and i.object.name == 'booze' and i.status != Item.CURSED
+                and i.shop_status not in (Item.UNPAID, Item.FOR_SALE)
+            ), None)
+            if booze is not None:
+                yield True
+                booze = ensure_in_main_inventory(self, booze)
+                if booze is not None:
+                    self.log(f'PF_RESCUE quaffing {booze.text!r} in calm room after failed/unavailable hunger prayer')
+                    self.inventory.quaff(booze)
+                return
+            exhausted_horns = getattr(self, '_food_horn_exhausted', set())
+            horn = next((
+                i for i in all_pack
+                if not self.hostile_near(3) and not self.hands_welded()
+                and self.blstats.time > getattr(self, '_pf_horn_cooldown_until', -1)
+                and i.category == nh.TOOL_CLASS and i.is_unambiguous()
+                and i.object.name == 'horn of plenty' and i.status != Item.CURSED
+                and i.shop_status not in (Item.UNPAID, Item.FOR_SALE)
+                and not self.inventory.is_known_empty(i)
+                and tuple(sorted(map(int, i.glyphs))) not in exhausted_horns
+            ), None)
+            if horn is not None:
+                yield True
+                horn = ensure_in_main_inventory(self, horn)
+                if horn is not None and any(x is horn for x in self.inventory.items):
+                    h_let = self.inventory.items.get_letter(horn)
+                    h_key = tuple(sorted(map(int, horn.glyphs)))
+                    self._pf_horn_cooldown_until = int(self.blstats.time) + 5
+                    with self.atom_operation():
+                        self.step(A.Command.APPLY)
+                        if 'What do you want to use or apply?' in ((self.single_message or '') + ' ' + (self.message or '')):
+                            self.type_text(h_let)
+                        else:
+                            self.step(A.Command.ESC)
+                    if 'Nothing happens' in (self.message or ''):
+                        self._food_horn_exhausted = set(exhausted_horns) | {h_key}
+                    self.inventory.items.update(force=True)
+                    self.log(f'PF_RESCUE applied {horn.text!r} -> {(self.message or "")[:60]!r}')
+                return
 
         if jf_config.WELD_PRAY and self._weld_prayer_due():
             yield True
@@ -7098,6 +7217,43 @@ class Agent:
                     self.log(f'EARLY ESCAPE used {(dig or scroll or twand).text!r}: {(self.message or "")[:90]!r} '
                              f'now d{self.blstats.depth} ({self.blstats.y},{self.blstats.x})')
                     return
+                elif (jf_config.PRESOKO_CRISIS_UNLEASH_V1
+                      and self.blstats.hitpoints > dpt + 2
+                      and not self.hands_welded()
+                      and self.blstats.carrying_capacity < 2
+                      and self.blstats.time - getattr(self, '_bag_escape_turn', -99) > 10):
+                    from .curse_unlock import ensure_in_main_inventory, item_in_container
+                    all_esc = [
+                        i for i in flatten_items(self.inventory.items)
+                        if item_in_container(self, i) and i.shop_status not in (Item.UNPAID, Item.FOR_SALE)
+                    ]
+                    bag_esc = next((
+                        i for i in all_esc
+                        if jf_config.LAST_RESORT_DIG and self._dig_down_possible()
+                        and i.category == nh.WAND_CLASS and i.is_unambiguous() and i.object.name == 'digging'
+                        and not self.inventory.is_known_empty(i) and i.comment != 'EMPT'
+                    ), None)
+                    if bag_esc is None and tele_ok:
+                        bag_esc = next((
+                            i for i in all_esc
+                            if i.category == nh.SCROLL_CLASS and i.is_unambiguous()
+                            and i.object.name == 'teleportation' and i.status != Item.CURSED
+                        ), None)
+                    if bag_esc is None and tele_ok:
+                        bag_esc = next((
+                            i for i in all_esc
+                            if i.category == nh.WAND_CLASS and i.is_unambiguous() and i.object.name == 'teleportation'
+                            and not self.inventory.is_known_empty(i) and i.comment != 'EMPT'
+                        ), None)
+                    if bag_esc is not None:
+                        yield True
+                        self._bag_escape_turn = self.blstats.time
+                        self.log(f'EARLY ESCAPE unpacking bagged {bag_esc.text!r} at hp={self.blstats.hitpoints} dpt={dpt:.1f}')
+                        try:
+                            ensure_in_main_inventory(self, bag_esc)
+                        except (AgentPanic, AssertionError):
+                            pass
+                        return
         # (2026-10-09, David: 'are you using any item strategy?!') HEAL_POTIONS: disc111 -- 49 of 396 bots died holding a
         # KNOWN potion of healing / extra healing and never drank one (0 emergency quaffs in 396 games). potion.c:
         # healing d(6+2*bcsign,4) (max HP +1 at full), extra 6d4/8d4, full 400; any BUC heals. Drink the best one when HP
@@ -7326,6 +7482,50 @@ class Agent:
                         self.log(f'LAST RESORT: zapping unknown {item.text!r}')
                         self.zap(item, self.calc_direction(y, x, my, mx))
                         return
+                if jf_config.PRESOKO_CRISIS_UNLEASH_V1:
+                    if not self.character.prop.polymorph:
+                        gl_pot = next((
+                            i for i in items
+                            if i.category == nh.POTION_CLASS and i.is_unambiguous()
+                            and i.object.name == 'gain level' and i.status != Item.CURSED
+                            and i.shop_status not in (Item.UNPAID, Item.FOR_SALE)
+                        ), None)
+                        if gl_pot is not None:
+                            yield True
+                            self.log(f'LAST RESORT: quaffing known {gl_pot.text!r} for emergency HP+XL')
+                            self.inventory.quaff(gl_pot)
+                            return
+                    scare_dropped = getattr(self, '_lr_scare_dropped', None)
+                    if scare_dropped is None:
+                        scare_dropped = set()
+                        self._lr_scare_dropped = scare_dropped
+                    if (adjacent
+                            and any(not dive._ignores_elbereth(m[3]) for m in adjacent)
+                            and here not in (G.STAIR_UP | G.STAIR_DOWN | G.TRAPS)
+                            and here not in (SS.S_pool, SS.S_water, SS.S_lava)
+                            and not level.shop[y, x]
+                            and (level.key(), y, x) not in scare_dropped):
+                        scare_scr = next((
+                            i for i in items
+                            if i.category == nh.SCROLL_CLASS and i.is_unambiguous()
+                            and i.object.name == 'scare monster' and i.status != Item.CURSED
+                            and i.shop_status not in (Item.UNPAID, Item.FOR_SALE)
+                        ), None)
+                        if scare_scr is not None:
+                            ltr = self.inventory.items.get_letter(scare_scr)
+                            if ltr:
+                                yield True
+                                scare_dropped.add((level.key(), y, x))
+                                self.log(f'LAST RESORT: dropping {scare_scr.text!r} to scare adjacent hostiles')
+                                with self.atom_operation():
+                                    self.step(A.Command.DROP)
+                                    if 'What do you want to drop?' in ((self.single_message or '') + ' ' + (self.message or '')):
+                                        prefix = '1' if int(getattr(scare_scr, 'count', 1)) > 1 else ''
+                                        self.type_text(prefix + ltr)
+                                    else:
+                                        self.step(A.Command.ESC)
+                                self.inventory.items.update(force=True)
+                                return
                 for item in items:
                     if item.category == nh.POTION_CLASS and not item.is_unambiguous():
                         yield True
@@ -7340,6 +7540,36 @@ class Agent:
                             self.step(A.Command.READ)
                             self.type_text(self.inventory.items.get_letter(item))
                             self.finish_unplanned_scroll_read()
+                        return
+                if (jf_config.PRESOKO_CRISIS_UNLEASH_V1
+                        and not self.hands_welded()
+                        and self.blstats.carrying_capacity < 2
+                        and self.blstats.time - getattr(self, '_lr_bag_turn', -99) > 5):
+                    from .curse_unlock import ensure_in_main_inventory, item_in_container
+                    bag_cands = [
+                        i for i in flatten_items(self.inventory.items)
+                        if item_in_container(self, i) and i.shop_status not in (Item.UNPAID, Item.FOR_SALE)
+                    ]
+                    bag_pick = next((
+                        i for i in bag_cands
+                        if (
+                            (i.category == nh.WAND_CLASS and i.is_unambiguous()
+                             and i.object.name in ('digging', 'teleportation', 'death', 'cold', 'sleep', 'striking')
+                             and not self.inventory.is_known_empty(i) and i.comment != 'EMPT')
+                            or (i.category == nh.POTION_CLASS and i.is_unambiguous()
+                                and i.object.name == 'gain level' and i.status != Item.CURSED)
+                            or (i.category == nh.SCROLL_CLASS and i.is_unambiguous()
+                                and i.object.name in ('teleportation', 'scare monster') and i.status != Item.CURSED)
+                        )
+                    ), None)
+                    if bag_pick is not None:
+                        yield True
+                        self._lr_bag_turn = self.blstats.time
+                        self.log(f'LAST RESORT: extracting bagged lifesaver {bag_pick.text!r}')
+                        try:
+                            ensure_in_main_inventory(self, bag_pick)
+                        except (AgentPanic, AssertionError):
+                            pass
                         return
 
         # if self.inventory.engraving_below_me.lower() != 'elbereth' and self.can_engrave() and \

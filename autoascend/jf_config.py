@@ -1309,6 +1309,15 @@ SOKO_DOORSTEP_EXCAL_V1 = True      # E3 Handoff Fix: ONLY at Sokoban '<' doorste
 SOKO_DOORSTEP_EXCAL_MAX_DIST = 6   # Max floor distance from Sokoban entry for known-fountain doorstep detour
 SOKO_DOORSTEP_EXCAL_BUDGET = 900   # Hard turn cap for doorstep Excalibur detour
 SOKO_DOORSTEP_EXCAL_ORACLE = True  # Allow 1-floor-up Oracle center 4-fountain fallback when no fountain is known
+SOKO_DROP_ELIM_V7 = True           #Pkg29: Strictly failure-path-only (_soko_drop / _soko_41_hole_rescue / _soko_pit_walk_break_step, 0% pre-drop churn): bag-aware earth scroll + open-room earth rescue on no-solution deadlocks + wand of digging in V6/_bt_strike + sessile-safe V6 adjacent check + 4:1 b==h earth-backed break
+SOKO_BAG_AND_CURSE_UNLOCK_V1 = False  # Fix all broken .container checks + prompt-safe zoo scroll reading + zero-churn Strip-to-Cursed armor unlocker at Sokoban '<' doorstep & solved 4:1 pre-zoo gate
+SOKO_DOORSTEP_EXCAL_V2 = False     # Enable safe unwielded fountain dipping + session-end re-wield + demon-vigil typo rewrite strictly inside SOKO_DOORSTEP_EXCAL_V1 for pick-axe/mattock carriers
+SOKO_FULL_BOARD_SOLVER_V1 = True   #Pkg29: Unlock sokorecover 0.2 on table_exhaust 1..22 boulder boards (fixing soko-4a n+=100 bug) + fallback max_missing=3 reference suffix
+SOKO_ZOO_PLANNER_V2 = True         #Pkg29: Deterministic $0 NetHack 3.6.7 physics Zoo Tactical Planner on solved 4:1 (AC>=2 gated + Elbereth-safe multi-target rays + pyrolisk L-corner cover + speed/scare monster)
+PF_RESCUE_AND_TAINT_SHIELD_V1 = False  # Pre-Sokoban prayer-fail recovery (mollified reset + pf=1 XL<8 unblock + reactive faint_guard + M2_UNDEAD taint shield + last-tick juice/booze/horn nutrition rescue)
+ZERO_RISK_INTRINSICS_V1 = False    # Adjacent-only (max_dist=1) zero-risk non-poisonous MR_POISON & MR_FIRE corpse eating when not satiated and calm
+SOKO_CURSE_UNLOCK_SAFE_V2 = True   #Pkg29: Zero-churn cursed-armor unlock using ONLY holy water / known remove-curse / known enchant-armor (zero SCROLL_MEDIUM teleport/fire, zero premature bag unpack)
+PRESOKO_CRISIS_UNLEASH_V1 = False  # Strictly imminent-death (EARLY_ESCAPE fallback & LAST_RESORT) bagged escape extraction + known gain-level quaff + scare-monster drop (0% survivor churn)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

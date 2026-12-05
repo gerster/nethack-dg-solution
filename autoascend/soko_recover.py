@@ -191,17 +191,18 @@ class _DetDone(Exception):
 
 
 def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down, level_id, seconds, log,
-          allow_retry=False, *, static_floor=None, temporary_obstructions=()):
+          allow_retry=False, *, static_floor=None, temporary_obstructions=(), max_expansions_override=None,
+          max_missing=1):
     key_ = (level_id, frozenset(B0), frozenset(holes0))
-    was_pending = key_ in _LONG_PENDING
-    if key_ in _LONG_PENDING:
+    was_pending = (key_ in _LONG_PENDING) and (max_expansions_override is None)
+    if was_pending:
         _LONG_PENDING.discard(key_)
         _LONG_DONE.add(key_)
         seconds = min(3 * seconds, max(5, float(os.environ.get('JF_HANG_TIMEOUT', 70)) - 15))
         log(f'SOKO RECOVER long search now: {seconds:.0f}s')
     """Returns the plan map, or None (unsolved / refused input; the reason is logged)."""
     tk = (level_id, frozenset(B0), frozenset(holes0))
-    if _TIMED_OUT.get(tk, 0) >= 2:
+    if max_expansions_override is None and _TIMED_OUT.get(tk, 0) >= 2:
         # this board ran out of time twice already (any blocked set): don't spend another 55 s of the step on it
         if _TIMED_OUT[tk] == 2:
             _TIMED_OUT[tk] = 3
@@ -217,7 +218,8 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
     if obs.get('planning_only'):
         log('SOKO RECOVER static planning only; native clearance still required: ' + str(observed['runtime']['temporary_obstructions']))
     t = time.time()
-    if jf_config.DET_SOKO:
+    max_miss = int(max_missing)
+    if jf_config.DET_SOKO or max_expansions_override is not None:
         # (2026-10-09) deterministic budgets: the same config run twice gave 35/132 different games, diverging when
         # Sokoban began -- wall-clock budgets depend on machine load. Expansions bind (~4300/s idle, measured), the
         # seconds stay only as a hang-watchdog safety net. A first search that runs out is always deferred to the next
@@ -226,13 +228,15 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         long_exp = jf_config.DET_SOKO_EXP_LONG
         if long_ and jf_config.SOKO_COMBAT_AND_RESCUE_V2 and level_id == (4, 1):
             long_exp = max(long_exp, 250_000)
+        exp_cap = int(max_expansions_override) if max_expansions_override is not None else (long_exp if long_ else jf_config.DET_SOKO_EXP)
         lim = sokorecover.Limits(seconds=jf_config.DET_SOKO_SAFETY_S,
                                  states=6_000_000 if long_ else 2_000_000,
-                                 expansions=long_exp if long_ else jf_config.DET_SOKO_EXP,
+                                 expansions=exp_cap,
                                  memory_mb=1536 if long_ else 1024)
         try:
             r = sokorecover.solve(obs, lim, skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
-                                  include_bothack=bool(jf_config.SOKO_BOTHACK_REFS))
+                                  include_bothack=bool(jf_config.SOKO_BOTHACK_REFS),
+                                  max_missing=max_miss)
         except (AgentPanic, AgentChangeStrategy, AgentFinished):
             # arena_adapter.AgentHang is an AgentPanic: preserve scheduler recovery,
             # not a solver "no plan" verdict (agent.py handle_exception).
@@ -240,17 +244,18 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         except Exception as e:      # never let the solver take the game down
             log(f'SOKO RECOVER error {type(e).__name__}: {e}')
             return None
-        if r.get('status') == 'search_limit' and not long_ and allow_retry and key_ not in _LONG_DONE:
+        if r.get('status') == 'search_limit' and max_expansions_override is None and not long_ and allow_retry and key_ not in _LONG_DONE:
             _LONG_PENDING.add(key_)
             log(f'SOKO RECOVER search_limit at {lim.expansions} expansions: long search deferred to the next step')
             return 'RETRY'
     try:
-        if jf_config.DET_SOKO:
+        if jf_config.DET_SOKO or max_expansions_override is not None:
             raise _DetDone
         r = sokorecover.solve(obs, sokorecover.Limits(seconds=seconds, states=2_000_000, expansions=1_000_000,
                                                       memory_mb=1024),
                               skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
-                              include_bothack=bool(jf_config.SOKO_BOTHACK_REFS))
+                              include_bothack=bool(jf_config.SOKO_BOTHACK_REFS),
+                              max_missing=max_miss)
         if r.get('status') == 'search_limit':
             # (2026-09-30) a timeout is 'unknown', not 'unsolvable' -- one longer try before the caller gives the board
             # up (dev33 s10300: a 20 s timeout on the top level dropped it)
@@ -272,7 +277,8 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
                 r = sokorecover.solve(obs, sokorecover.Limits(seconds=retry, states=6_000_000, expansions=3_000_000,
                                                               memory_mb=1536),
                                       skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
-                                      include_bothack=bool(jf_config.SOKO_BOTHACK_REFS))
+                                      include_bothack=bool(jf_config.SOKO_BOTHACK_REFS),
+                                      max_missing=max_miss)
     except _DetDone:
         pass
     except (AgentPanic, AgentChangeStrategy, AgentFinished):
@@ -281,7 +287,7 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         log(f'SOKO RECOVER error {type(e).__name__}: {e}')
         return None
     dt = time.time() - t
-    if r.get('status') == 'search_limit':
+    if r.get('status') == 'search_limit' and max_expansions_override is None:
         # (2026-09-30) remember a timeout per board (boulders + holes, whatever the blocked squares): the caller skips
         # this board's search for a while -- dev154 s? re-ran a 55 s search EVERY turn while a pinned monster toggled
         # the blocked set (one game turn per minute)

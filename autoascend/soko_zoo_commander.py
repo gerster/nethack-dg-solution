@@ -188,6 +188,8 @@ class SokoZooCommander:
         self._hold_until = -1
         self._hold_hp = 0
         self._recent_steps = []
+        self._zap_cd = {}
+        self._scare_tiles = set()
         self._transport_disabled = False
 
     def _opaque_grid(self):
@@ -219,7 +221,7 @@ class SokoZooCommander:
         if self._hold_tile is None:
             return None
         a = self.agent
-        if not jf_config.GEMINI_NEON_ZOO_COMMANDER:
+        if not (jf_config.GEMINI_NEON_ZOO_COMMANDER or jf_config.SOKO_ZOO_PLANNER_V2):
             self._hold_tile = None
             return None
         lv = a.current_level()
@@ -257,11 +259,18 @@ class SokoZooCommander:
     def should_consult(self):
         """Return visible hostiles list if 4:1 zoo pressure warrants consultation, else None."""
         a = self.agent
-        if not jf_config.GEMINI_NEON_ZOO_COMMANDER or self._transport_disabled:
+        det_mode = bool(jf_config.SOKO_ZOO_PLANNER_V2 and not jf_config.GEMINI_NEON_ZOO_COMMANDER)
+        if not (jf_config.GEMINI_NEON_ZOO_COMMANDER or det_mode):
             return None
-        if self.MAX_CALLS_PER_GAME is not None and self.calls >= self.MAX_CALLS_PER_GAME:
+        if det_mode and getattr(a, 'inventory', None) is not None and int(getattr(a.blstats, 'armor_class', 10)) <= 1:
+            dive0 = getattr(getattr(a, 'global_logic', None), 'dive', None)
+            if not (dive0 is not None and hasattr(dive0, 'pyrolisk_gaze_exposed') and dive0.pyrolisk_gaze_exposed()):
+                return None
+        if not det_mode and self._transport_disabled:
             return None
-        if self.MAX_API_SECONDS_PER_GAME is not None and self.total_api_seconds >= self.MAX_API_SECONDS_PER_GAME:
+        if not det_mode and self.MAX_CALLS_PER_GAME is not None and self.calls >= self.MAX_CALLS_PER_GAME:
+            return None
+        if not det_mode and self.MAX_API_SECONDS_PER_GAME is not None and self.total_api_seconds >= self.MAX_API_SECONDS_PER_GAME:
             return None
         lv = a.current_level()
         if lv.key() != (Level.SOKOBAN, 1):
@@ -284,15 +293,11 @@ class SokoZooCommander:
         adj_now = sum(1 for m in mons if max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 1)
         hp_frac = bl.hitpoints / max(1, bl.max_hitpoints)
         losing = bool(a.losing_fight())
-        # Never waste API latency against a single non-danger trash monster at >=45% HP
+        # Never waste turns against a single non-danger trash monster at >=45% HP
         if len(mons) == 1 and not near5_danger and not losing and not pyro_exposed and hp_frac >= 0.45:
             return None
         truly_new_danger = bool(near5_danger - self.seen_danger_names)
-        # Active pressure: losing, <75% HP, or pyrolisk gaze LOS.
-        # When healthy (>=75% HP, not losing, not pyrolisk-exposed), only consult ONCE when a
-        # brand-new ZOO_HIGH_DANGER species first enters clear LOS/adjacency (e.g., proactive
-        # nymph/cockatrice/fire-elemental snipe) — never continuously poll during full-HP stalls!
-        active_pressure = losing or (hp_frac < 0.75) or pyro_exposed
+        active_pressure = losing or (hp_frac < (0.78 if det_mode else 0.75)) or pyro_exposed or (det_mode and (adj_now >= 2 or len(mons) >= 3))
         if not active_pressure and not truly_new_danger:
             return None
         dt = int(bl.time) - self.last_call_turn
@@ -306,16 +311,16 @@ class SokoZooCommander:
             intact_elb and not pyro_exposed and not adj_ignorer
             and not dive.shot_recently() and (hp_frac >= self.last_hp_frac - 0.01)
         )
-        # While safely healing on intact Elbereth at >=45% HP with no new threat, don't burn API time
         if safe_elb_rest and hp_frac >= 0.45 and not truly_new_danger:
             return None
-        effective_cd = self.ELBERETH_REST_COOLDOWN_TURNS if safe_elb_rest else self.COOLDOWN_TURNS
+        base_cd = 1 if det_mode else self.COOLDOWN_TURNS
+        effective_cd = self.ELBERETH_REST_COOLDOWN_TURNS if safe_elb_rest else base_cd
         hp_drop = self.last_hp_frac - hp_frac >= 0.15
-        new_danger = (truly_new_danger and (active_pressure or dt >= self.COOLDOWN_TURNS)) or (
+        new_danger = (truly_new_danger and (active_pressure or dt >= base_cd)) or (
             pyro_exposed and not self.last_pyro_exposed
         )
         critical = (hp_frac < 0.35) and not safe_elb_rest
-        if dt < effective_cd and not hp_drop and not new_danger and not (critical and dt >= 2):
+        if dt < effective_cd and not hp_drop and not new_danger and not (critical and dt >= 1):
             return None
         return mons
 
@@ -450,13 +455,16 @@ class SokoZooCommander:
                 if closer_stair:
                     tags.append('toward > stairs')
                 hold_after = bool((choke or breaks_pyro) and adj_after == 0 and not new_pyro_los)
-                step_cands.append((score, -adj_after, dlab, (ny, nx), hold_after, ', '.join(tags) or 'reposition'))
-        for _, _, dlab, (ny, nx), hold_after, tag_str in sorted(step_cands, reverse=True)[:3]:
+                step_cands.append((score, -adj_after, dlab, (ny, nx), hold_after, breaks_pyro, choke, ', '.join(tags) or 'reposition'))
+        for _, neg_adj, dlab, (ny, nx), hold_after, breaks_pyro, choke, tag_str in sorted(step_cands, reverse=True)[:3]:
             menu[f'step:{dlab}'] = {
                 'kind': 'step',
                 'pos': [ny, nx],
                 'from_pos': [y0, x0],
                 'hold_after': hold_after,
+                'breaks_pyro': bool(breaks_pyro),
+                'choke': bool(choke),
+                'adj_after': int(-neg_adj),
                 'desc': f'Step {dlab} to {(ny, nx)} ({tag_str}).',
             }
 
@@ -540,7 +548,9 @@ class SokoZooCommander:
                             'kind': 'zap_wand',
                             'letter': letter,
                             'wand_name': wname,
+                            'dlab': dlab,
                             'dir': list(dvec),
+                            'targets': [(int(d), pm.mname, bool(pm.mname in ZOO_HIGH_DANGER)) for d, pm in eff],
                             'desc': f'Zap {item.text} {dlab} hitting [{tlist}].',
                         }
                         offered_for_wand += 1
@@ -562,18 +572,21 @@ class SokoZooCommander:
                 menu[f'use_item:{letter}'] = {
                     'kind': 'quaff',
                     'letter': letter,
+                    'item_name': name,
                     'desc': f'Quaff {item.text}.',
                 }
             elif item.category == nh.SCROLL_CLASS and name == 'scare monster':
                 menu[f'use_item:{letter}'] = {
                     'kind': 'drop_scare',
                     'letter': letter,
+                    'item_name': name,
                     'desc': f'Drop {item.text} underfoot to ward zoo monsters.',
                 }
             elif impaired and item.category == nh.TOOL_CLASS and name == 'unicorn horn':
                 menu[f'use_item:{letter}'] = {
                     'kind': 'apply_horn',
                     'letter': letter,
+                    'item_name': name,
                     'desc': f'Apply {item.text} to cure impairment.',
                 }
 
@@ -657,6 +670,205 @@ class SokoZooCommander:
         }
         return menu, context
 
+    def _choose_deterministic_v2(self, mons, menu, context):
+        """Zero-LLM ($0, <0.1ms) exact NetHack 3.6.7 physics tactical selector over `menu`."""
+        a = self.agent
+        hp = int(context['hp'])
+        hpmax = max(1, int(context['hpmax']))
+        hp_frac = hp / hpmax
+        turn = int(context['turn'])
+        y0, x0 = context['pos']
+        pyro_exposed = bool(context['pyrolisk_gaze_exposed'])
+        intact_elb = bool(context['intact_elbereth'])
+        losing = bool(context['losing_fight'])
+        vis_rows = context['visible_hostiles']
+        adj_rows = [r for r in vis_rows if int(r['dist']) <= 1]
+        adj_dpt = sum(float(r.get('dpt') or 0.0) for r in adj_rows)
+        adj_ignorer = any(bool(r['ignores_elbereth']) for r in adj_rows)
+        safe_elb_now = intact_elb and not pyro_exposed and not adj_ignorer and not context['shot_recently']
+
+        # 1. Critical-HP emergency prayer / healing / impairment cure
+        if 'pray' in menu and not safe_elb_now:
+            return 'pray', 'det_critical_pray'
+
+        if (hp_frac < 0.38 or (adj_dpt > 0 and hp <= max(12, int(1.8 * adj_dpt)))) and not safe_elb_now:
+            heal_rank = {'full healing': 3, 'extra healing': 2, 'healing': 1}
+            heals = [
+                (heal_rank[sp.get('item_name', '')], mid)
+                for mid, sp in menu.items()
+                if sp.get('kind') == 'quaff' and sp.get('item_name') in heal_rank
+            ]
+            if heals:
+                best_heal = sorted(heals, reverse=True)[0][1]
+                return best_heal, 'det_emergency_heal'
+
+        for mid, sp in menu.items():
+            if sp.get('kind') == 'apply_horn' and hp > adj_dpt + 6:
+                return mid, 'det_cure_impairment'
+
+        # 2. Pyrolisk fiery gaze (2d6/turn ignores Elbereth): snipe/blind/cancel or step around L-corner
+        has_refl = 'reflection' in context['observed_intrinsics']
+        has_fire_res = 'fire resistance' in context['observed_intrinsics']
+        if pyro_exposed and not has_fire_res:
+            pyro_zaps = []
+            pyro_pref = {
+                'cold': 7,
+                'lightning': 6 if has_refl else 0,
+                'magic missile': 5 if has_refl else 0,
+                'striking': 4, 'sleep': 3, 'cancellation': 3, 'fire': 0, 'death': 1,
+            }
+            for mid, sp in menu.items():
+                if sp.get('kind') != 'zap_wand':
+                    continue
+                wname = sp['wand_name']
+                dlab = sp.get('dlab', '')
+                t_names = [nm for _, nm, _ in sp.get('targets', [])]
+                if 'pyrolisk' not in t_names or pyro_pref.get(wname, 0) <= 0:
+                    continue
+                last_z = self._zap_cd.get((wname, dlab), -999)
+                if wname in ('cancellation', 'sleep') and turn - last_z < 14:
+                    continue
+                pyro_zaps.append((pyro_pref[wname] + len(t_names), mid, wname, dlab))
+            if pyro_zaps:
+                _, best_mid, wname, dlab = sorted(pyro_zaps, reverse=True)[0]
+                self._zap_cd[(wname, dlab)] = turn
+                return best_mid, f'det_pyro_zap_{wname}'
+            for mid, sp in menu.items():
+                if sp.get('kind') == 'step' and sp.get('breaks_pyro'):
+                    return mid, 'det_break_pyro_los'
+
+        cur_ac = int(getattr(a.blstats, 'armor_class', 10))
+        # Strict Zero-Churn TE2 delegation: when AC <= 1 (where Package 28 TE2 already wins ~80%),
+        # never override TE2 except for pyrolisk gaze cover handled above (or mock tests without inventory).
+        if getattr(a, 'inventory', None) is not None and cur_ac <= 1:
+            return 'fight_choke', 'det_delegate_te2_hard_ac'
+
+        # 3. Permanent speed boost at zoo engagement (Soft-AC / No-Excal / losing)
+        is_fast = (
+            'speed' in context['observed_intrinsics']
+            or bool(getattr(a, '_fast_intrinsic', False))
+            or bool(int(getattr(a.blstats, 'prop_mask', 0)) & int(getattr(nh, 'BL_MASK_FAST', 0)))
+        )
+        if not is_fast and (len(mons) >= 3 or any(r['danger'] for r in vis_rows) or losing or hp_frac < 0.75):
+            for mid, sp in menu.items():
+                if sp.get('kind') == 'quaff' and sp.get('item_name') == 'speed':
+                    return mid, 'det_quaff_speed'
+
+        # 4. High-value multi-target & priority-killer wand beams (never self-bouncing lightning/mm without reflection)
+        canc_useful = {
+            'cockatrice', 'chickatrice', 'pyrolisk', 'fire elemental',
+            'floating eye', 'gelatinous cube', 'black pudding', 'brown pudding',
+            'mountain nymph', 'wood nymph', 'water nymph',
+            'vampire', 'vampire lord', 'wraith',
+            'shocking sphere', 'flaming sphere', 'freezing sphere',
+        }
+        must_snipe = {
+            'cockatrice', 'chickatrice',
+            'mountain nymph', 'wood nymph', 'water nymph',
+            'floating eye', 'gelatinous cube',
+        }
+        heavy_killer = {
+            'fire elemental', 'pyrolisk', 'mind flayer', 'master mind flayer',
+            'minotaur', 'mumak', 'leocrotta', 'troll', 'rock troll', 'ice troll',
+            'winged gargoyle', 'black unicorn', 'elf-lord', 'Elvenking',
+        }
+        has_excal = any('Excalibur' in (getattr(i, 'text', '') or '') for i in getattr(getattr(a, 'inventory', None), 'items', ()))
+        healthy_hard_ac = bool(cur_ac <= 1 and has_excal and hp_frac >= 0.55 and not losing)
+
+        best_wand = None
+        for mid, sp in menu.items():
+            if sp.get('kind') != 'zap_wand':
+                continue
+            if intact_elb and not pyro_exposed and not adj_ignorer:
+                continue
+            wname = sp['wand_name']
+            if wname in ('lightning', 'magic missile') and not has_refl:
+                continue
+            if wname == 'fire' and not has_fire_res and not has_refl:
+                continue
+            dlab = sp.get('dlab', '')
+            targets = sp.get('targets', [])
+            if not targets:
+                continue
+            if healthy_hard_ac and not any(
+                (nm in must_snipe and d <= 5) or (nm == 'fire elemental' and not has_fire_res)
+                for d, nm, _ in targets
+            ):
+                continue
+            if not losing and hp_frac >= 0.72 and not any(
+                (nm in must_snipe and d <= 5) or (nm == 'fire elemental' and not has_fire_res)
+                for d, nm, _ in targets
+            ):
+                continue
+            last_z = self._zap_cd.get((wname, dlab), -999)
+            if wname == 'cancellation':
+                if turn - last_z < 20 or not any(nm in canc_useful for _, nm, _ in targets):
+                    continue
+            elif wname in ('sleep', 'slow monster'):
+                if turn - last_z < 10:
+                    continue
+            elif turn - last_z < 2 and hp_frac >= 0.65:
+                continue
+
+            sc = 0.0
+            for d, nm, is_dng in targets:
+                if nm in must_snipe and d <= 5:
+                    sc += 30.0
+                elif nm == 'fire elemental' and not has_fire_res:
+                    sc += 40.0 if wname in ('cold', 'cancellation') else 30.0
+                elif nm in heavy_killer or nm.endswith(' dragon'):
+                    sc += 20.0 if (losing or hp_frac < 0.78 or len(adj_rows) >= 1) else 14.0
+                elif is_dng:
+                    sc += 10.0
+                else:
+                    sc += 3.5
+            if wname in ('cold', 'lightning', 'fire', 'magic missile', 'sleep') and len(targets) >= 2:
+                sc += 6.5 * len(targets) + (8.0 if len(targets) >= 3 else 0.0)
+            if wname == 'cold':
+                sc += 4.0
+            if wname == 'death' and not (
+                losing or hp_frac < 0.55
+                or any(nm in ('minotaur', 'master mind flayer', 'Elvenking', 'cockatrice', 'chickatrice') or nm.endswith(' dragon') for _, nm, _ in targets)
+            ):
+                sc -= 18.0
+            if sc >= 20.0 and (best_wand is None or sc > best_wand[0]):
+                best_wand = (sc, mid, wname, dlab)
+        if best_wand is not None:
+            sc, best_mid, wname, dlab = best_wand
+            self._zap_cd[(wname, dlab)] = turn
+            return best_mid, f'det_wand_{wname}_{int(sc)}'
+
+        # 5. Step out of open-room surround (x <= 48, >=2 adjacent) back into 1-wide choke
+        # Strictly for hurt Soft-AC / losing positions (never bounce against sleeping zoo monsters or healthy Hard-AC)
+        hurt_now = bool(getattr(a, '_hurt_recently', lambda *_: True)(2))
+        retreat_cnt = int(getattr(self, '_choke_retreats', 0))
+        if (False and x0 <= 48 and len(adj_rows) >= 2
+                and not healthy_hard_ac
+                and hurt_now
+                and (losing or hp_frac < 0.78 or cur_ac >= 0)
+                and retreat_cnt < 4):
+            retreat_steps = [
+                (1 if sp.get('choke') else 0, -int(sp.get('adj_after', 9)), int(sp['pos'][1]), mid)
+                for mid, sp in menu.items()
+                if sp.get('kind') == 'step' and int(sp['pos'][1]) >= x0 and int(sp.get('adj_after', 9)) < len(adj_rows)
+            ]
+            if retreat_steps:
+                best_step = sorted(retreat_steps, reverse=True)[0][3]
+                self._choke_retreats = retreat_cnt + 1
+                return best_step, 'det_step_back_to_choke'
+
+        # 6. Scare monster scroll / dust Elbereth when pressured at the choke
+        if (losing or hp_frac < 0.52) and len(adj_rows) >= 1 and not intact_elb and not pyro_exposed and not adj_ignorer:
+            if x0 in (49, 50) and (y0, x0) not in self._scare_tiles:
+                for mid, sp in menu.items():
+                    if sp.get('kind') == 'drop_scare':
+                        self._scare_tiles.add((y0, x0))
+                        return mid, 'det_drop_scare_choke'
+            if 'engrave_elbereth' in menu and hp_frac < 0.48:
+                return 'engrave_elbereth', 'det_dust_elbereth'
+
+        return 'fight_choke', 'det_delegate_fight2'
+
     def choose(self, mons):
         """Pure read-only consultation returning an executable action spec, or None to defer to fight2.
 
@@ -677,6 +889,19 @@ class SokoZooCommander:
         self.last_danger_names = self._near_danger_names(mons, y0, x0, opaque)
         self.seen_danger_names.update(self.last_danger_names)
         self.last_pyro_exposed = bool(context['pyrolisk_gaze_exposed'])
+
+        if jf_config.SOKO_ZOO_PLANNER_V2 and not jf_config.GEMINI_NEON_ZOO_COMMANDER:
+            choice, reason = self._choose_deterministic_v2(mons, menu, context)
+            if choice not in menu or menu[choice]['kind'] == 'fight_choke':
+                return None
+            spec = menu[choice]
+            self.recent_decisions.append({
+                'turn': int(bl.time), 'hp': context['hp'], 'choice': choice, 'reason': reason[:100],
+            })
+            if len(self.recent_decisions) > 8:
+                self.recent_decisions = self.recent_decisions[-8:]
+            a.log(f'SOKO_ZOO_PLANNER decision turn={int(bl.time)} hp={context["hp"]}/{context["hpmax"]} choice={choice} reason={reason}')
+            return spec
 
         try:
             text, meta, _ = self.call_fn(

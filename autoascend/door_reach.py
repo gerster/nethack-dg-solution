@@ -45,22 +45,32 @@ def zoo_entry_ready(agent,door):
 
 
 def _run_zoo_prep_v1(agent):
+    from .curse_unlock import item_in_container, read_scroll_safe, try_unlock_cursed_armor
     from .exceptions import AgentPanic
     from .item import Item, flatten_items
     agent._zoo_prep_done = True
+    use_bag_fix = bool(jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 and int(getattr(agent.blstats, 'armor_class', 0)) >= 2)
     try:
         agent.inventory.items.update(force=True)
     except (AgentPanic, AssertionError):
         return
-    # 1) Unpack known combat wands, heals, speed, buffs, scare scrolls from bags
-    want_wands = {'death', 'fire', 'cold', 'lightning', 'magic missile', 'striking', 'digging', 'sleep'}
-    want_pots = {'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'}
-    want_scrs = {'scare monster', 'enchant weapon', 'enchant armor', 'remove curse'}
+    # 1) Unpack weight-safe buffs/heals (and non-self-bouncing wands strictly when Soft-AC >= 2)
+    cur_ac = int(getattr(agent.blstats, 'armor_class', 0))
+    soft_ac = bool(cur_ac >= 2) if use_bag_fix else True
+    want_wands = ({'death', 'cold', 'sleep', 'cancellation', 'slow monster'} if soft_ac else set()) if use_bag_fix else {'death', 'fire', 'cold', 'lightning', 'magic missile', 'striking', 'digging', 'sleep'}
+    want_pots = ({'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'} if soft_ac else {'gain level', 'full healing', 'extra healing'}) if use_bag_fix else {'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'}
+    want_scrs = ({'scare monster', 'enchant weapon', 'enchant armor', 'remove curse', 'identify'} if soft_ac else {'enchant weapon', 'enchant armor'}) if use_bag_fix else {'scare monster', 'enchant weapon', 'enchant armor', 'remove curse'}
+    cur_wt = int(getattr(agent.inventory.items, 'total_weight', 0) or 0)
+    cap_wt = int(getattr(getattr(agent, 'character', None), 'carrying_capacity', 850) or 850)
     unpacked = 0
     for it in list(flatten_items(agent.inventory.items)):
-        if unpacked >= 6 or agent.blstats.carrying_capacity >= 2 or agent.hostile_near(2):
+        if unpacked >= 5 or getattr(agent.blstats, 'carrying_capacity', 0) >= 1 or agent.hostile_near(2):
             break
-        if getattr(it, 'container', None) is None or not it.is_unambiguous() or it.shop_status == Item.UNPAID:
+        in_bag = item_in_container(agent, it) if use_bag_fix else (getattr(it, 'container', None) is not None)
+        if not in_bag or not it.is_unambiguous() or it.shop_status == Item.UNPAID:
+            continue
+        it_wt = int(it.weight() or 0) if callable(getattr(it, 'weight', None)) else 0
+        if use_bag_fix and cur_wt + it_wt > cap_wt - 50:
             continue
         nm = it.object.name
         ok = (
@@ -68,11 +78,13 @@ def _run_zoo_prep_v1(agent):
              and not agent.inventory.is_known_empty(it) and it.comment != 'EMPT')
             or (it.category == nh.POTION_CLASS and nm in want_pots and it.status != Item.CURSED)
             or (it.category == nh.SCROLL_CLASS and nm in want_scrs and it.status != Item.CURSED)
+            or (use_bag_fix and soft_ac and it.category == nh.POTION_CLASS and nm == 'water' and it.status == Item.BLESSED)
         )
         if not ok:
             continue
         try:
             agent.inventory.move_to_inventory(it)
+            cur_wt += it_wt
             unpacked += 1
         except (AgentPanic, AssertionError):
             break
@@ -102,7 +114,9 @@ def _run_zoo_prep_v1(agent):
             agent.inventory.items.update(force=True)
         except (AgentPanic, AssertionError):
             break
-    # 3) Read non-cursed remove curse if any equipped item is cursed
+    # 3) Unlock cursed armor & equip carried mithril/plate upgrade (strictly when Soft-AC >= 2)
+    if (use_bag_fix or jf_config.SOKO_CURSE_UNLOCK_SAFE_V2) and int(getattr(agent.blstats, 'armor_class', 0)) >= 2:
+        try_unlock_cursed_armor(agent, at_solved_41=True, min_ac_gain=3)
     if any(i.equipped and i.status == Item.CURSED for i in agent.inventory.items):
         rc = next((
             i for i in agent.inventory.items
@@ -113,8 +127,13 @@ def _run_zoo_prep_v1(agent):
         if rc is not None and not agent.hostile_near(2):
             try:
                 agent.log(f'SOKO_ZOO_PREP_V1 reading {rc.text!r} before zoo')
-                agent.inventory.read(rc)
-                agent.inventory.items.update(force=True)
+                if use_bag_fix:
+                    read_scroll_safe(agent, rc)
+                    agent.inventory.wear_best_stuff().run()
+                    agent.inventory.items.update(force=True)
+                else:
+                    agent.inventory.read(rc)
+                    agent.inventory.items.update(force=True)
             except (AgentPanic, AssertionError):
                 pass
     # 4) Read non-cursed enchant weapon / enchant armor (up to 2 each)
@@ -139,12 +158,21 @@ def _run_zoo_prep_v1(agent):
                 if mh is None or (mh.modifier is not None and mh.modifier >= 5):
                     break
             else:
-                if not any(i.is_armor() and i.equipped for i in agent.inventory.items):
+                worn_arm = [i for i in agent.inventory.items if i.is_armor() and i.equipped]
+                if not worn_arm:
+                    break
+                if use_bag_fix and any(
+                        i.modifier is not None and i.modifier > (5 if 'elven' in (i.text or '') else 3)
+                        for i in worn_arm):
                     break
             try:
                 agent.log(f'SOKO_ZOO_PREP_V1 reading {scr.text!r} before zoo')
-                agent.inventory.read(scr)
-                agent.inventory.items.update(force=True)
+                if use_bag_fix:
+                    if not read_scroll_safe(agent, scr):
+                        break
+                else:
+                    agent.inventory.read(scr)
+                    agent.inventory.items.update(force=True)
             except (AgentPanic, AssertionError):
                 break
     # 5) Carve permanent Elbereth outside closed zoo gate using digging wand ONLY (preserve fire charges!)
@@ -191,25 +219,40 @@ def enforce_zoo_entry(agent,door,command):
             and not agent.character.prop.polymorph
             and not agent.hostile_near(2)):
         agent._zoo_wand_unpacked = True
+        from .curse_unlock import item_in_container
         from .exceptions import AgentPanic
         from .item import Item, flatten_items
-        want_w = {'death', 'fire', 'cold', 'lightning', 'magic missile', 'sleep'}
-        want_p = {'full healing', 'extra healing', 'healing'}
+        want_w = {'death', 'cold', 'sleep', 'cancellation', 'slow monster'} if jf_config.SOKO_ZOO_PLANNER_V2 else {'death', 'fire', 'cold', 'lightning', 'magic missile', 'sleep'}
+        want_p = {'full healing', 'extra healing', 'healing', 'speed'} if jf_config.SOKO_ZOO_PLANNER_V2 else {'full healing', 'extra healing', 'healing'}
+        max_unpack = 5 if jf_config.SOKO_ZOO_PLANNER_V2 else 4
+        cur_wt2 = int(getattr(agent.inventory.items, 'total_weight', 0) or 0)
+        cap_wt2 = int(getattr(getattr(agent, 'character', None), 'carrying_capacity', 850) or 850)
         unpacked = 0
         for it in list(flatten_items(agent.inventory.items)):
-            if unpacked >= 4 or agent.blstats.carrying_capacity >= 2 or agent.hostile_near(2):
+            if unpacked >= max_unpack or getattr(agent.blstats, 'carrying_capacity', 0) >= 1 or agent.hostile_near(2):
                 break
-            if getattr(it, 'container', None) is None or not it.is_unambiguous() or it.shop_status == Item.UNPAID:
+            in_bag = (
+                item_in_container(agent, it)
+                if (jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 or jf_config.SOKO_ZOO_PLANNER_V2)
+                else (getattr(it, 'container', None) is not None)
+            )
+            if not in_bag or not it.is_unambiguous() or it.shop_status == Item.UNPAID:
+                continue
+            it_wt2 = int(it.weight() or 0) if callable(getattr(it, 'weight', None)) else 0
+            if cur_wt2 + it_wt2 > cap_wt2 - 50:
                 continue
             nm = it.object.name
             ok = (
                 (it.category == nh.WAND_CLASS and nm in want_w
                  and not agent.inventory.is_known_empty(it) and it.comment != 'EMPT')
                 or (it.category == nh.POTION_CLASS and nm in want_p and it.status != Item.CURSED)
+                or (jf_config.SOKO_ZOO_PLANNER_V2 and it.category == nh.SCROLL_CLASS
+                    and nm == 'scare monster' and it.status != Item.CURSED)
             )
             if ok:
                 try:
                     agent.inventory.move_to_inventory(it)
+                    cur_wt2 += it_wt2
                     unpacked += 1
                 except (AgentPanic, AssertionError):
                     break
@@ -253,10 +296,16 @@ def enforce_zoo_entry(agent,door,command):
                     break
             if wand is not None:
                 agent._zoo_perm_elb_behind_done = True
+                from .curse_unlock import item_in_container
                 from .exceptions import AgentPanic
-                if getattr(wand, 'container', None) is not None:
+                wand_bagged = (
+                    item_in_container(agent, wand)
+                    if (jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 and int(getattr(agent.blstats, 'armor_class', 0)) >= 2 and wand.object.name == 'digging')
+                    else (getattr(wand, 'container', None) is not None)
+                )
+                if wand_bagged:
                     try:
-                        agent.inventory.move_to_inventory(wand)
+                        wand = agent.inventory.move_to_inventory(wand)
                         agent.inventory.items.update(force=True)
                     except (AgentPanic, AssertionError):
                         wand = None
@@ -300,10 +349,16 @@ def enforce_zoo_entry(agent,door,command):
                 break
         if wand is not None:
             agent._zoo_perm_elb_done = True
+            from .curse_unlock import item_in_container
             from .exceptions import AgentPanic
-            if getattr(wand, 'container', None) is not None:
+            wand_bagged = (
+                item_in_container(agent, wand)
+                if (jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 and int(getattr(agent.blstats, 'armor_class', 0)) >= 2 and wand.object.name == 'digging')
+                else (getattr(wand, 'container', None) is not None)
+            )
+            if wand_bagged:
                 try:
-                    agent.inventory.move_to_inventory(wand)
+                    wand = agent.inventory.move_to_inventory(wand)
                     agent.inventory.items.update(force=True)
                 except (AgentPanic, AssertionError):
                     wand = None

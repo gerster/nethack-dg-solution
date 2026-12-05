@@ -1014,7 +1014,10 @@ def get_priorities(agent, monsters=None):
                 m[3].mname != 'pyrolisk' and adjacent((int(m[1]), int(m[2])), (y0, x0))
                 for m in monsters
             )
-            pyro_v2 = bool(jf_config.PYROLISK_GAZE_COVER_V2)
+            pyro_v2 = bool(
+                jf_config.PYROLISK_GAZE_COVER_V2
+                or (jf_config.SOKO_ZOO_PLANNER_V2 and agent._soko_top_solved() and int(bl.armor_class) >= 2)
+            )
             pyro_hp_thr = 0.85 if pyro_v2 else 0.65
             if not pyro_adj and (bl.hitpoints < pyro_hp_thr * bl.max_hitpoints or losing_group or feye_adj or (pyro_v2 and non_pyro_adj)):
                 from .public_threat import couldsee_clear_path
