@@ -32,6 +32,7 @@ from .combat_physics import (
     walkable_degree,
 )
 from .monster_hp_tracker import MonsterHPTracker
+from .public_threat import couldsee_clear_path
 
 _DIRS8: Tuple[Tuple[int, int], ...] = (
     (-1, -1), (-1, 0), (-1, 1),
@@ -41,6 +42,20 @@ _DIRS8: Tuple[Tuple[int, int], ...] = (
 
 _M2_STALK = 0x01000000
 _PASSIVE_ONLY_RANGED = frozenset({'floating eye', 'gas spore', 'blue jelly', 'spotted jelly', 'ochre jelly'})
+_CANCELLABLE_THREATS = frozenset({
+    'pyrolisk', 'cockatrice', 'chickatrice', 'fire elemental',
+    'floating eye', 'gelatinous cube', 'black pudding', 'brown pudding',
+    'mountain nymph', 'wood nymph', 'water nymph',
+    'vampire', 'vampire lord', 'wraith',
+    'shocking sphere', 'flaming sphere', 'freezing sphere',
+})
+_SOKO_APEX_THREATS = frozenset({
+    'pyrolisk', 'cockatrice', 'chickatrice', 'fire elemental',
+    'leocrotta', 'mumak', 'ogre lord', 'troll', 'rock troll', 'ice troll',
+    'water troll', 'black pudding', 'minotaur', 'mind flayer',
+    'master mind flayer', 'Elvenking', 'elf-lord', 'floating eye',
+    'gelatinous cube', 'black unicorn', 'winged gargoyle',
+})
 
 
 def _build_glyph_lut(glyph_set) -> np.ndarray:
@@ -54,6 +69,8 @@ def _build_glyph_lut(glyph_set) -> np.ndarray:
 
 
 _DOOR_LUT = _build_glyph_lut(G.DOORS)
+_CLOSED_DOOR_LUT = _build_glyph_lut(G.DOOR_CLOSED)
+_TRANSPARENT_LUT = _build_glyph_lut(G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.TRAPS)
 _BOULDER_LUT = _build_glyph_lut(G.BOULDER)
 _STAIR_UP_LUT = _build_glyph_lut(G.STAIR_UP)
 _STAIR_DOWN_LUT = _build_glyph_lut(G.STAIR_DOWN)
@@ -91,6 +108,7 @@ class MonStatic:
     is_pyrolisk: bool
     resists: frozenset
     max_hp: float
+    is_cancellable: bool = False
 
 
 @dataclass(frozen=True)
@@ -122,6 +140,9 @@ class SimContext:
     best_wand_dmg: float = 0.0
     best_wand_cost: float = 12.0
     deg_map: Optional[np.ndarray] = None
+    opaque: Optional[np.ndarray] = None
+    avail_wands: Tuple[str, ...] = ()
+    soko_zoo_v1: bool = False
 
 
 @dataclass(slots=True)
@@ -135,13 +156,15 @@ class SimState:
     escaped: bool
     resource_cost: float
     # Tuple of (my, mx, m_idx, rem_hp, energy, disabled_turns)
+    # disabled_turns: >0 asleep turns, -1 canceled (specials/ranged off), -2 slowed (0.67x speed)
     monsters: Tuple[Tuple[int, int, int, float, float, int], ...]
     root_killed_dmg: float = 0.0
     root_kills: int = 0
+    h_speed_mult: float = 1.0
 
 
 def _wand_effect(wand_name: str, mon_resists: frozenset, mname: str) -> Tuple[float, int, float]:
-    """Return (expected_damage, disable_turns, resource_cost) of zapping wand_name at a monster."""
+    """Return (expected_damage, disable_code, resource_cost) of zapping wand_name at a monster."""
     nm = (wand_name or '').lower()
     if nm == 'death':
         if 'undead' in mon_resists or 'demon' in mon_resists or 'zombie' in mname or 'vampire' in mname or 'mummy' in mname:
@@ -152,7 +175,9 @@ def _wand_effect(wand_name: str, mon_resists: frozenset, mname: str) -> Tuple[fl
     if nm == 'fire':
         return (0.0 if 'fire' in mon_resists else 21.0, 0, 10.0)
     if nm == 'cold':
-        return (0.0 if 'cold' in mon_resists else 21.0, 0, 10.0)
+        if 'cold' in mon_resists:
+            return (0.0, 0, 10.0)
+        return (32.0 if mname == 'fire elemental' else 21.0, 0, 10.0)
     if nm == 'lightning':
         return (0.0 if 'elec' in mon_resists else 21.0, 0, 10.0)
     if nm == 'striking':
@@ -163,6 +188,12 @@ def _wand_effect(wand_name: str, mon_resists: frozenset, mname: str) -> Tuple[fl
         if 'sleep' in mon_resists:
             return (0.0, 0, 8.0)
         return (0.0, 6, 8.0)
+    if nm == 'cancellation':
+        if mname in _CANCELLABLE_THREATS:
+            return (0.0, -1, 9.0)
+        return (0.0, 0, 12.0)
+    if nm == 'slow monster':
+        return (0.0, -2, 8.0)
     if nm == 'digging':
         return (0.0, 0, 20.0)
     return (12.0, 0, 11.0)
@@ -225,6 +256,7 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
     res_cost = state.resource_cost
     dmg_done = state.root_killed_dmg
     kills = state.root_kills
+    h_speed_mult = state.h_speed_mult
 
     # Mutable list of monsters: [my, mx, m_idx, rem_hp, energy, disabled]
     mons = [list(m) for m in state.monsters]
@@ -237,6 +269,7 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
             hy=hy, hx=hx, hp=hp, p_dead=p_dead, elbereth=0.0,
             escaped=True, resource_cost=res_cost,
             monsters=state.monsters, root_killed_dmg=dmg_done, root_kills=kills,
+            h_speed_mult=h_speed_mult,
         )
 
     elif act_kind == 'move':
@@ -341,6 +374,8 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
                             kills += 1
                     if wdis > 0:
                         m[5] = max(m[5], wdis)
+                    elif wdis < 0 and m[5] <= 0:
+                        m[5] = wdis
                     if not is_ray:
                         cy = -999
                         break
@@ -350,6 +385,25 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
             cx += sx
         if not charged:
             res_cost += 12.0
+
+    elif act_kind == 'quaff':
+        pot = action[1] if len(action) >= 2 else None
+        pobj = getattr(pot, 'object', None)
+        pname = (getattr(pobj, 'name', '') if pobj is not None else str(pot or '')).lower()
+        if pname == 'full healing':
+            hp = ctx.hp_max
+            res_cost += 14.0
+        elif pname == 'extra healing':
+            hp = min(ctx.hp_max, hp + 40.0)
+            res_cost += 11.0
+        elif pname == 'healing':
+            hp = min(ctx.hp_max, hp + 18.0)
+            res_cost += 8.0
+        elif pname == 'speed':
+            h_speed_mult = max(h_speed_mult, 1.5)
+            res_cost += 7.0
+        else:
+            res_cost += 10.0
 
     elif act_kind == 'elbereth':
         elb = max(elb, ctx.engrave_prob)
@@ -385,12 +439,15 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
     total_burst_var = 0.0
     total_burst_lin = 0.0
 
+    eff_h_speed = ctx.h_speed * h_speed_mult
     for m in mons:
         ms = ctx.mon_statics[m[2]]
         if m[5] > 0:
             m[5] -= 1
             continue
-        m[4] += 12.0 * (ms.speed / ctx.h_speed)
+        canceled = (m[5] == -1)
+        m_spd = ms.speed * (0.67 if m[5] == -2 else 1.0)
+        m[4] += 12.0 * (m_spd / eff_h_speed)
         while m[4] >= 12.0:
             m[4] -= 12.0
             dist = max(abs(m[0] - hy), abs(m[1] - hx))
@@ -401,15 +458,24 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
                     md = ms.exp_dmg_act * elb_leak
                     mb = ms.burst95_act * elb_leak
                     total_mean_dmg += md
-                    total_special += ms.special_act * elb_leak
+                    if not canceled:
+                        total_special += ms.special_act * elb_leak
                     # Combine independent monster variance accurately while keeping tail conservative
                     sd = max(0.0, (mb - md) / 1.645)
                     total_burst_var += sd * sd
                     total_burst_lin = max(total_burst_lin, mb)
             elif dist > 1:
                 # Check ranged / gaze attack if applicable
-                if ms.ranged_dmg_act > 0.0 and dist <= 7:
-                    if ms.is_pyrolisk or clear_ray(ctx.walkable, ctx.objects, m[0], m[1], hy, hx, max_range=7):
+                if not canceled and ms.ranged_dmg_act > 0.0 and dist <= 7:
+                    if ms.is_pyrolisk:
+                        pyro_los = (
+                            couldsee_clear_path(ctx.opaque, (m[0], m[1]), (hy, hx))
+                            if (ctx.soko_zoo_v1 and ctx.opaque is not None)
+                            else True
+                        )
+                    else:
+                        pyro_los = False
+                    if pyro_los or (not ms.is_pyrolisk and clear_ray(ctx.walkable, ctx.objects, m[0], m[1], hy, hx, max_range=7)):
                         total_mean_dmg += ms.ranged_dmg_act
                         sd_r = max(0.0, (ms.ranged_burst_act - ms.ranged_dmg_act) / 1.645)
                         total_burst_var += sd_r * sd_r
@@ -439,6 +505,7 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
         monsters=tuple(tuple(m) for m in mons),
         root_killed_dmg=dmg_done,
         root_kills=kills,
+        h_speed_mult=h_speed_mult,
     )
 
 
@@ -477,20 +544,27 @@ def evaluate_leaf(state: SimState, ctx: SimContext) -> float:
     all_slower = True
     any_ignorer = False
     min_dist = 99
+    eff_h_speed = ctx.h_speed * state.h_speed_mult
     for my, mx, m_idx, rem_hp, _en, dis_t in alive:
         ms = ctx.mon_statics[m_idx]
         d = max(abs(my - state.hy), abs(mx - state.hx))
         if d < min_dist:
             min_dist = d
-        if ms.speed >= ctx.h_speed:
+        m_spd = ms.speed * (0.67 if dis_t == -2 else 1.0)
+        if m_spd >= eff_h_speed:
             all_slower = False
         if not ms.respects_elbereth:
             any_ignorer = True
         if ms.is_feye or ms.is_spore:
             continue
-        spd_r = ms.speed / ctx.h_speed
-        dpt = (ms.exp_dmg_act + 0.55 * ms.special_act) * spd_r
-        ranged_dpt = ms.ranged_dmg_act * spd_r
+        spd_r = m_spd / eff_h_speed
+        spec_eff = 0.0 if dis_t == -1 else ms.special_act
+        dpt = (ms.exp_dmg_act + 0.55 * spec_eff) * spd_r
+        ranged_eff = 0.0 if dis_t == -1 else ms.ranged_dmg_act
+        if ranged_eff > 0.0 and ms.is_pyrolisk and ctx.soko_zoo_v1 and ctx.opaque is not None:
+            if not couldsee_clear_path(ctx.opaque, (my, mx), (state.hy, state.hx)):
+                ranged_eff = 0.0
+        ranged_dpt = ranged_eff * spd_r
         ttk = rem_hp / max(2.0, ctx.melee_dmg)
         if dis_t > 0:
             dpt *= 0.25
@@ -612,22 +686,26 @@ def _expand_continuation_actions(state: SimState, ctx: SimContext) -> List[Tuple
         if best_r is not None:
             cands.append(best_r)
 
-    # 4. Best offensive wand zap (if available)
-    if ctx.best_wand_name:
+    # 4. Best offensive wand zap(s) (if available)
+    wand_names = ctx.avail_wands if (ctx.soko_zoo_v1 and ctx.avail_wands) else ((ctx.best_wand_name,) if ctx.best_wand_name else ())
+    if wand_names:
         best_z = None
         best_z_val = 0.0
-        for my, mx, m_idx, rem_hp, _en, _dis in state.monsters:
-            ms = ctx.mon_statics[m_idx]
-            d = max(abs(my - hy), abs(mx - hx))
-            if 1 <= d <= 6 and (my == hy or mx == hx or abs(my - hy) == abs(mx - hx)):
-                if clear_ray(ctx.walkable, ctx.objects, hy, hx, my, mx, max_range=6):
-                    wdmg, wdis, _ = _wand_effect(ctx.best_wand_name, ms.resists, ms.name)
-                    eff = min(rem_hp, wdmg) + (12.0 if wdis > 0 else 0.0)
-                    if eff > best_z_val:
-                        best_z_val = eff
-                        sy = 0 if my == hy else (1 if my > hy else -1)
-                        sx = 0 if mx == hx else (1 if mx > hx else -1)
-                        best_z = ('zap', sy, sx, ctx.best_wand_name)
+        for wnm in wand_names[:3]:
+            for my, mx, m_idx, rem_hp, _en, dis_t in state.monsters:
+                ms = ctx.mon_statics[m_idx]
+                d = max(abs(my - hy), abs(mx - hx))
+                if 1 <= d <= 6 and (my == hy or mx == hx or abs(my - hy) == abs(mx - hx)):
+                    if clear_ray(ctx.walkable, ctx.objects, hy, hx, my, mx, max_range=6):
+                        wdmg, wdis, _ = _wand_effect(wnm, ms.resists, ms.name)
+                        if wdis < 0 and dis_t == wdis:
+                            continue
+                        eff = min(rem_hp, wdmg) + (12.0 if wdis > 0 else (18.0 if wdis == -1 and ms.is_cancellable else (10.0 if wdis == -2 and ms.speed >= 12.0 else 0.0)))
+                        if eff > best_z_val:
+                            best_z_val = eff
+                            sy = 0 if my == hy else (1 if my > hy else -1)
+                            sx = 0 if mx == hx else (1 if mx > hx else -1)
+                            best_z = ('zap', sy, sx, wnm)
         if best_z is not None:
             cands.append(best_z)
 
@@ -926,6 +1004,48 @@ def augment_candidates_v2(agent, monsters: List[Tuple], actions: List[Tuple[floa
         if need_elb:
             out.append((-2.0, ('elbereth',)))
 
+    # 4. Sokoban Track 3b (P30_TE2_ZOO_SEARCH_V1, 100% dnum==4):
+    # Add healing/speed potions and escape steps on passive stall so TE2 can compare
+    # quaff/move/zap/melee/elbereth in one unified 4-ply physics search.
+    if jf_config.P30_TE2_ZOO_SEARCH_V1 and level.dungeon_number == Level.SOKOBAN:
+        if not agent.character.prop.polymorph and not agent.character.prop.hallu:
+            # 4a. Emergency healing potions ONLY at low HP (<40%) inside Sokoban
+            if 'quaff' not in existing_kinds and hp_frac_e < 0.40:
+                heal_rank = {'full healing': 3, 'extra healing': 2, 'healing': 1}
+                best_heal = None
+                best_heal_key = (-1, -1)
+                for it in getattr(agent.inventory, 'items', ()):
+                    if not getattr(it, 'is_unambiguous', lambda: False)():
+                        continue
+                    obj = getattr(it, 'object', None)
+                    nm = getattr(obj, 'name', '') if obj is not None else ''
+                    cursed = (getattr(it, 'buc', None) == -1) or ('cursed' in (getattr(it, 'text', '') or '').lower() and 'uncursed' not in (getattr(it, 'text', '') or '').lower())
+                    if nm in heal_rank:
+                        if cursed and hp_frac_e >= 0.25:
+                            continue
+                        k = (0 if cursed else 1, heal_rank[nm])
+                        if k > best_heal_key:
+                            best_heal_key = k
+                            best_heal = it
+                if best_heal is not None:
+                    out.append((-3.0, ('quaff', best_heal)))
+
+            # 4b. Legal 1-step escape moves when fight_heur fell back to passive wait/bait (e.g. black pudding stall)
+            if 'move' not in existing_kinds and ('wait' in existing_kinds or 'bait' in existing_kinds):
+                walkable = np.asarray(level.walkable, dtype=bool)
+                objs = np.asarray(level.objects, dtype=np.int16)
+                H, W = walkable.shape
+                doors = _DOOR_LUT[np.clip(objs, 0, len(_DOOR_LUT) - 1)]
+                glyphs = np.asarray(agent.glyphs, dtype=np.int16)
+                boulders = _BOULDER_LUT[np.clip(glyphs, 0, len(_BOULDER_LUT) - 1)]
+                mon_pos = {(int(m[1]), int(m[2])) for m in monsters}
+                for dy, dx in _DIRS8:
+                    ny, nx = hy + dy, hx + dx
+                    if (ny, nx) in mon_pos:
+                        continue
+                    if can_step_legal(hy, hx, ny, nx, walkable, doors, boulders, H, W):
+                        out.append((-6.0, ('move', dy, dx)))
+
     return out
 
 
@@ -1003,12 +1123,19 @@ def choose_action_v2(
 
     # Surgical activation gate: skip trivial D1-D3 XP grinding (zero early-game churn!)
     # Activate ONLY when genuinely hurt, facing meaningful burst/DPT relative to HP, or special/ranged threats.
+    soko_zoo_v1 = bool(in_soko and jf_config.P30_TE2_ZOO_SEARCH_V1)
+    heur_idx0 = max(range(len(actions)), key=lambda i: actions[i][0])
+    heur_kind0 = actions[heur_idx0][1][0]
+    soko_passive_stall = soko_zoo_v1 and heur_kind0 in ('wait', 'bait') and any(
+        max(abs(m[1] - hy), abs(m[2] - hx)) <= 1 for m in scored_m
+    )
     is_nontrivial = (
         hp < 0.65 * hp_max
         or max_b95 >= max(14.0, 0.25 * hp)
         or sum_dpt >= max(6.5, 0.14 * hp)
         or any_special
         or any_ranged_mon
+        or soko_passive_stall
     )
     if not is_nontrivial:
         return None
@@ -1047,6 +1174,7 @@ def choose_action_v2(
             is_pyrolisk=(mname == 'pyrolisk'),
             resists=(prof.resists if prof is not None else frozenset()),
             max_hp=max_hp,
+            is_cancellable=(mname in _CANCELLABLE_THREATS),
         ))
         # Initialize energy at 6.0 (half-tick average phase) so even slower monsters threaten realistically
         init_mons.append((my, mx, idx, float(est_hp), 6.0, 0))
@@ -1058,6 +1186,11 @@ def choose_action_v2(
     doors = _DOOR_LUT[objs_c]
     glyphs = np.asarray(agent.glyphs, dtype=np.int16)
     boulders = _BOULDER_LUT[np.clip(glyphs, 0, len(_BOULDER_LUT) - 1)] if in_soko else None
+    opaque = None
+    if soko_zoo_v1:
+        opaque = ((~walkable) & (~_TRANSPARENT_LUT[objs_c])) | _CLOSED_DOOR_LUT[objs_c]
+        if boulders is not None:
+            opaque = opaque | boulders
     deg_map = _precompute_deg_map(walkable, boulders)
 
     stair_coords, stair_mask = _usable_stairs(agent)
@@ -1081,12 +1214,17 @@ def choose_action_v2(
 
     best_w_name = ''
     best_w_dmg = 0.0
+    avail_wands_list: List[str] = []
+    avail_wands_seen = set()
     for _, act in actions:
         if act[0] == 'zap' and len(act) >= 4 and act[3] is not None:
             wobj = getattr(act[3], 'object', None)
             wnm = getattr(wobj, 'name', '') if wobj is not None else ''
+            if wnm and wnm not in avail_wands_seen:
+                avail_wands_seen.add(wnm)
+                avail_wands_list.append(wnm)
             wd, wdis, _ = _wand_effect(wnm, frozenset(), '')
-            eff = wd + (15.0 if wdis > 0 else 0.0)
+            eff = wd + (15.0 if wdis > 0 else (14.0 if wdis < 0 else 0.0))
             if eff > best_w_dmg:
                 best_w_dmg = eff
                 best_w_name = wnm
@@ -1147,6 +1285,9 @@ def choose_action_v2(
         best_wand_name=best_w_name,
         best_wand_dmg=best_w_dmg,
         deg_map=deg_map,
+        opaque=opaque,
+        avail_wands=tuple(avail_wands_list),
+        soko_zoo_v1=soko_zoo_v1,
     )
 
     root_state = SimState(
@@ -1174,9 +1315,30 @@ def choose_action_v2(
         h_kind = actions[heur_idx][1][0]
         b_kind = actions[best_idx][1][0]
         # Inside Sokoban with SOKO_RESCUE mode (TACTICAL_ENGINE_V2_SOKO=False):
-        # strictly override ONLY when baseline faces material burst/death risk!
         if in_soko and not jf_config.TACTICAL_ENGINE_V2_SOKO:
-            if not (h_st.p_dead >= 0.08 and b_st.p_dead <= h_st.p_dead - 0.05 and b_score >= h_score + 6.0):
+            if soko_zoo_v1:
+                # Strictly zero-churn Sokoban rescue: keep the exact Package 29 p_dead>=0.08 rescue gate
+                # AND rescue passive wait/bait stalls next to an adjacent damaging threat (e.g. black pudding).
+                surv_cut = (h_st.p_dead >= 0.08 and b_st.p_dead <= h_st.p_dead - 0.05 and b_score >= h_score + 6.0)
+                pyro_exp = bool(dive is not None and hasattr(dive, 'pyrolisk_gaze_exposed') and dive.pyrolisk_gaze_exposed())
+                intact_safe_elb = (
+                    cur_elb >= 0.99 and not pyro_exp
+                    and not any(
+                        not ms.respects_elbereth and max(abs(m[0] - hy), abs(m[1] - hx)) <= 1
+                        for m, ms in zip(init_mons, mon_statics)
+                    )
+                )
+                stall_cut = (
+                    h_kind in ('wait', 'bait')
+                    and not intact_safe_elb
+                    and any(max(abs(m[0] - hy), abs(m[1] - hx)) <= 1 for m in init_mons)
+                    and b_st.p_dead <= h_st.p_dead
+                    and b_score >= h_score + 12.0
+                )
+                if not (surv_cut or stall_cut):
+                    best_idx = heur_idx
+                    b_score = h_score
+            elif not (h_st.p_dead >= 0.08 and b_st.p_dead <= h_st.p_dead - 0.05 and b_score >= h_score + 6.0):
                 best_idx = heur_idx
                 b_score = h_score
         # Never override safe underfoot ammo pickup (preserves Sokoban quiver!)
@@ -1196,6 +1358,65 @@ def choose_action_v2(
             if not risk_cut and b_score < h_score + margin:
                 best_idx = heur_idx
                 b_score = h_score
+
+    # Optional 4-ply simulated leaf neural-net survival gate (P30_TE2_NN_LEAF_GATE_V1):
+    # Combines exact 4-ply physics burst survival (1 - p_dead) with calibrated 30-turn
+    # continuation survival from a branch-specialist state_only TacticalValueMLP.
+    if jf_config.P30_TE2_NN_LEAF_GATE_V1 and len(actions) >= 2 and not agent.character.prop.hallu:
+        in_soko41 = in_soko and (level.key() == (Level.SOKOBAN, 1))
+        if in_soko41 and (jf_config.P30_MLP_SOKO41_PATH or float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0):
+            nn_cut = float(jf_config.P30_MLP_SOKO41_GATE_CUT) if float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P30_MLP_SOKO_GATE_CUT)
+            nn_delta = float(jf_config.P30_MLP_SOKO41_GATE_DELTA) if float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P30_MLP_SOKO_GATE_DELTA)
+            nn_path = jf_config.P30_MLP_SOKO41_PATH or jf_config.P30_MLP_SOKO_PATH or jf_config.TACTICAL_VALUE_MLP_PATH
+        else:
+            nn_cut = float(jf_config.P30_MLP_SOKO_GATE_CUT if in_soko else jf_config.P30_MLP_PRE_GATE_CUT)
+            nn_delta = float(jf_config.P30_MLP_SOKO_GATE_DELTA if in_soko else jf_config.P30_MLP_PRE_GATE_DELTA)
+            nn_path = (jf_config.P30_MLP_SOKO_PATH if in_soko else jf_config.P30_MLP_PRE_PATH) or jf_config.TACTICAL_VALUE_MLP_PATH
+        if nn_cut > 0.0 and nn_path:
+            from .tactical_mlp import get_cached_model
+            nn_model = get_cached_model(nn_path)
+            if nn_model is not None:
+                from .tactical_features import capture_public_tactical_snapshot, extract_sim_leaf_features
+                snap_nn = capture_public_tactical_snapshot(agent, monsters=monsters)
+                leaf_states = [pair[1] for pair in sim_out]
+                X_leaves = extract_sim_leaf_features(snap_nn, leaf_states, ctx)
+                raw_ps, raw_hp = nn_model.predict_batch(X_leaves)
+                p_tot = np.empty(len(leaf_states), dtype=np.float32)
+                for idx_l, st_l in enumerate(leaf_states):
+                    if st_l.hp <= 0.0:
+                        p_tot[idx_l] = 0.0
+                    elif st_l.escaped:
+                        p_tot[idx_l] = max(0.0, 1.0 - float(st_l.p_dead)) * 0.999
+                    elif not st_l.monsters:
+                        p_tot[idx_l] = max(0.0, 1.0 - float(st_l.p_dead)) * 0.995
+                    else:
+                        p_tot[idx_l] = max(0.0, 1.0 - float(st_l.p_dead)) * float(raw_ps[idx_l])
+                cur_pt = float(p_tot[best_idx])
+                cur_st = leaf_states[best_idx]
+                cur_kind = actions[best_idx][1][0]
+                safe_pickup = (cur_kind == 'pickup' and cur_st.p_dead < 0.03 and hp >= 0.40 * hp_max)
+                if not safe_pickup and (1.0 - cur_pt) >= nn_cut:
+                    alpha_hp_nn = float(jf_config.P30_MLP_GATE_ALPHA_HP)
+                    eligible = [
+                        i for i in range(len(actions))
+                        if leaf_states[i].p_dead <= cur_st.p_dead + 0.03
+                    ]
+                    if eligible:
+                        nn_best = max(
+                            eligible,
+                            key=lambda i: (float(p_tot[i]) + alpha_hp_nn * float(np.clip(raw_hp[i], -1.0, 0.5)), sim_out[i][0]),
+                        )
+                        if nn_best != best_idx and float(p_tot[nn_best]) >= cur_pt + nn_delta:
+                            old_k = actions[best_idx][1][0]
+                            best_idx = nn_best
+                            b_score = sim_out[best_idx][0]
+                            if getattr(agent, '_te2_nn_log_t', -1) != bl.time:
+                                agent._te2_nn_log_t = bl.time
+                                agent.log(
+                                    f'TE2_NN_LEAF override {old_k}->{actions[best_idx][1][0]} '
+                                    f'(p_tot {cur_pt:.3f}->{float(p_tot[best_idx]):.3f}, '
+                                    f'hp={hp:.0f}/{hp_max:.0f})'
+                                )
 
     # Record expected damage & target pos for MonsterHPTracker on next turn
     chosen_act = actions[best_idx][1]

@@ -9,8 +9,9 @@ from .deadlocks import frozen_blocker_certificate
 
 
 class RecoveryEngine(Engine):
-    def __init__(self,b,limits,cancel):
+    def __init__(self,b,limits,cancel,det_mode=False):
         super().__init__(b,limits,cancel)
+        self.det_mode=bool(det_mode)
         self.references=[];self.reference_attempts=0;self.reference_rejected=0
         self.reference_used=False;self.reference_checkpoint=None;self.reference_source=None
         self.bridge_expansions=0;self.macro_expansions=0;self.macro_generated=0;self.delivery_attempts=0;self.reference_error=None;self._guide_cache={}
@@ -53,13 +54,16 @@ class RecoveryEngine(Engine):
                         self.reference_used=True;self.reference_checkpoint=cp.index;self.reference_source=ref.source
                         return accepted
                 elif rem_h<=max_missing+1 and rem_b>=rem_h:
-                    rem_s=max(0.2,min(2.0,self.limits.seconds-(time.monotonic()-self.start)))
                     b_list=[[i%b.width,i//b.width] for i in indices(rem_state[1])]
                     h_list=[{'position':[i%b.width,i//b.width],'kind':'hole'} for i in indices(rem_state[2])]
                     sub_obs=dict(b.observation,player=[rem_state[0]%b.width,rem_state[0]//b.width],
                                  boulders=b_list,traps=h_list)
-                    sub=solve(sub_obs,Limits(seconds=rem_s,states=200000,expansions=100000,memory_mb=max(512.0,self.limits.memory_mb)),
-                              references=False,skip_missing=False)
+                    if self.det_mode:
+                        sub_lim=Limits(seconds=self.limits.seconds,states=200000,expansions=15000,memory_mb=max(512.0,self.limits.memory_mb))
+                    else:
+                        rem_s=max(0.2,min(2.0,self.limits.seconds-(time.monotonic()-self.start)))
+                        sub_lim=Limits(seconds=rem_s,states=200000,expansions=100000,memory_mb=max(512.0,self.limits.memory_mb))
+                    sub=solve(sub_obs,sub_lim,references=False,skip_missing=False,det_mode=self.det_mode)
                     if sub.get('status')=='solved' and sub.get('commands'):
                         commands=self.commands((b.player,b.boxes,b.goals),prefix)+ref_keys+sub['commands']
                         accepted=self.accept(commands)
@@ -97,10 +101,10 @@ class RecoveryEngine(Engine):
         return best
     def deliveries(self,origin,seconds,max_expansions=500):
         """Bounded graph of validated one-boulder consuming route candidates."""
-        deadline=min(self.start+self.limits.seconds,time.monotonic()+seconds)
+        deadline=None if self.det_mode else min(self.start+self.limits.seconds,time.monotonic()+seconds)
         if self.states>=self.limits.states:raise Halt('search_limit','state budget')
         serial=itertools.count();todo=[(origin[2].bit_count(),0,next(serial),origin,[])];seen=set();self.states+=1
-        while todo and time.monotonic()<deadline and self.macro_expansions<max_expansions:
+        while todo and (deadline is None or time.monotonic()<deadline) and self.macro_expansions<max_expansions:
             self.check();_,_,_,s,moves=heapq.heappop(todo)
             answer=self.tail(s,moves)
             if answer is not None:
@@ -117,7 +121,7 @@ class RecoveryEngine(Engine):
             for ref in self.references:
                 for box in indices(s[1]):
                     for route in ref.routes.get(box,()):
-                        if time.monotonic()>=deadline:return None
+                        if deadline is not None and time.monotonic()>=deadline:return None
                         self.delivery_attempts+=1
                         delivery=ref.delivery(self,s,route)
                         if delivery is None:continue
@@ -132,12 +136,12 @@ class RecoveryEngine(Engine):
         return None
     def bridge(self,origin,seconds,max_expansions=20000):
         """Bounded search to any verified usable suffix; failure is not a proof."""
-        deadline=min(self.start+self.limits.seconds,time.monotonic()+seconds)
+        deadline=None if self.det_mode else min(self.start+self.limits.seconds,time.monotonic()+seconds)
         reached,_=self.reach(*origin);key=(origin[1],origin[2],(reached&-reached).bit_length()-1)
         if self.states>=self.limits.states:raise Halt('search_limit','state budget')
         nodes=[(origin,-1,None,0)];seen={key};self.states+=1;serial=itertools.count()
         todo=[(origin[2].bit_count(),self.guide(origin),next(serial),0)];expanded_at_start=self.expansions
-        while todo and time.monotonic()<deadline and self.expansions-expanded_at_start<max_expansions:
+        while todo and (deadline is None or time.monotonic()<deadline) and self.expansions-expanded_at_start<max_expansions:
             self.check();_,_,_,nid=heapq.heappop(todo);s,_,_,depth=nodes[nid]
             prefix=[];cursor=nid
             while nodes[cursor][1]!=-1:
@@ -163,7 +167,7 @@ class RecoveryEngine(Engine):
             reference_error=self.reference_error)
 
 
-def solve(observation,limits=None,accelerator=True,cancel=None,references=True,reference_fraction=0.5,skip_missing=False,include_bothack=False,max_missing=1):
+def solve(observation,limits=None,accelerator=True,cancel=None,references=True,reference_fraction=0.5,skip_missing=False,include_bothack=False,max_missing=1,det_mode=False):
     """Recover from current JSON. No network, initial-position input or history."""
     limits=limits or Limits()
     try:
@@ -175,7 +179,7 @@ def solve(observation,limits=None,accelerator=True,cancel=None,references=True,r
     except (ValueError,TypeError,KeyError) as error:return {'status':'invalid_state','reason':str(error),'commands':''}
     engine=None;origin=(b.player,b.boxes,b.goals)
     try:
-        engine=RecoveryEngine(b,limits,cancel);commands='';proof=None;verified=None;used=False
+        engine=RecoveryEngine(b,limits,cancel,det_mode=det_mode);commands='';proof=None;verified=None;used=False
         if b.boxes.bit_count()<b.goals.bit_count():
             status='proven_deadlock';reason='each remaining trap consumes a distinct boulder'
             proof={'kind':'boulder_shortage','boulders':b.boxes.bit_count(),'traps':b.goals.bit_count()}
@@ -195,10 +199,16 @@ def solve(observation,limits=None,accelerator=True,cancel=None,references=True,r
                         eff_missing=min(int(max_missing),max(1,b.boxes.bit_count()-b.goals.bit_count()+1)) if int(max_missing)>1 else 1
                         answer=engine.tail_skip_missing(origin,[],max_missing=eff_missing)
                     if answer is None and reference_fraction:
-                        remaining=max(0,limits.seconds-(time.monotonic()-engine.start))
-                        reference_deadline=time.monotonic()+remaining*reference_fraction
-                        answer=engine.deliveries(origin,min(1.0,remaining*reference_fraction))
-                        if answer is None:answer=engine.bridge(origin,max(0,reference_deadline-time.monotonic()))
+                        if det_mode:
+                            answer=engine.deliveries(origin,limits.seconds,max_expansions=500)
+                            if answer is None:
+                                bridge_cap=min(20000,max(1,int(limits.expansions*reference_fraction)))
+                                answer=engine.bridge(origin,limits.seconds,max_expansions=bridge_cap)
+                        else:
+                            remaining=max(0,limits.seconds-(time.monotonic()-engine.start))
+                            reference_deadline=time.monotonic()+remaining*reference_fraction
+                            answer=engine.deliveries(origin,min(1.0,remaining*reference_fraction))
+                            if answer is None:answer=engine.bridge(origin,max(0,reference_deadline-time.monotonic()))
                     engine._guide_cache.clear()
             if answer is not None:
                 commands,verified=answer;status='solved';reason='validated reference continuation' if engine.reference_used else 'reference-guided completion'

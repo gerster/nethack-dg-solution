@@ -841,6 +841,10 @@ class GlobalLogic:
                 yield True
                 self._soko_41_hole_rescue_step()
                 return
+            if jf_config.P30_TE2_ZOO_SEARCH_V1:
+                # Never fall through into _soko_drop() while an active hole-rescue job is yielding to combat/eating!
+                yield False
+                return
         if jf_config.SOKO_CROSS_FLOOR_AMMO_V1 and getattr(self, '_soko_xfloor_ammo', None) is not None:
             if self._soko_xfloor_ammo_should_act():
                 yield True
@@ -851,6 +855,24 @@ class GlobalLogic:
             jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1
             and (self.dive.shot_recently() or self.dive.pyrolisk_gaze_exposed())
         )
+        if jf_config.P30_TE2_ZOO_SEARCH_V1 and agent.current_level().key() == (Level.SOKOBAN, 1):
+            # Track exact tile where HP dropped so stepping behind an L-corner out of pyrolisk LOS
+            # allows SOKO_TOP_REST to heal safely instead of walking back into pyrolisk gaze (975410343).
+            cur_hp_r = int(bl.hitpoints)
+            cur_pos_r = (int(bl.y), int(bl.x))
+            prev_hp_r = getattr(self, '_soko_prev_hp_r', cur_hp_r)
+            if cur_hp_r < prev_hp_r:
+                self._soko_last_hurt_pos = cur_pos_r
+                self._soko_last_hurt_t = int(bl.time)
+            self._soko_prev_hp_r = cur_hp_r
+            if (rest_unsafe
+                    and not self.dive.pyrolisk_gaze_exposed()
+                    and not any(
+                        not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                        for m in agent.get_visible_monsters()
+                    )
+                    and getattr(self, '_soko_last_hurt_pos', None) != cur_pos_r):
+                rest_unsafe = False
         top_quiet = not rest_unsafe and not any(
             max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 6 and
             not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
@@ -1482,14 +1504,39 @@ class GlobalLogic:
         trial = getattr(self, '_ring_trial', None)
         if trial is None or agent.blstats.time - getattr(self, '_ring_trial_t', -999) > 300:
             yield False
+        ring = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and i.equipped and
+                     i.glyphs[0] == trial), None)
+        if ring is None:
+            yield False
+        if jf_config.P30_SHOP_RING_AND_DEPTH17_V1 and ring.status != Item.CURSED:
+            lv = agent.current_level()
+            by, bx = int(agent.blstats.y), int(agent.blstats.x)
+            near_shop = False
+            shop_mask = getattr(lv, 'shop', None)
+            if shop_mask is not None and shop_mask.any():
+                y0, y1 = max(0, by - 2), min(shop_mask.shape[0], by + 3)
+                x0, x1 = max(0, bx - 2), min(shop_mask.shape[1], bx + 3)
+                if shop_mask[y0:y1, x0:x1].any():
+                    near_shop = True
+            if not near_shop:
+                for _, my, mx, mon, _ in agent.get_visible_monsters():
+                    if max(abs(int(my) - by), abs(int(mx) - bx)) <= 4:
+                        g_id = int(agent.glyphs[my, mx])
+                        mname = (getattr(mon, 'mname', '') or '').lower()
+                        if (g_id in G.SHOPKEEPER or 'shopkeeper' in mname or 'priest' in mname
+                                or 'watchman' in mname or 'watch captain' in mname):
+                            if agent.monster_tracker.peaceful_monster_mask[my, mx]:
+                                near_shop = True
+                                break
+            if near_shop:
+                yield True
+                self._remove_ring(ring, 'P30 shop/peaceful-NPC guard: removing unidentified trial ring')
+                self._ring_trial = None
+                return
         m = agent.message or ''
         pets = {MON.permonst(agent.glyphs[y, x]).mname for y, x in zip(*utils.isin(agent.glyphs, G.PETS).nonzero())
                 if utils.adjacent((y, x), (agent.blstats.y, agent.blstats.x))}
         if not pets or not any(re.search(rf'The {re.escape(p)} (bites|hits|kicks|claws|scratches|butts)!', m) for p in pets):
-            yield False
-        ring = next((i for i in agent.inventory.items if i.category == nh.RING_CLASS and i.equipped and
-                     i.glyphs[0] == trial), None)
-        if ring is None:
             yield False
         yield True
         from . import item_id
@@ -2758,7 +2805,8 @@ class GlobalLogic:
             level.dungeon_number == Level.DUNGEONS_OF_DOOM and (
                 (self.oracle_level is not None and level.level_number > self.oracle_level[1] + 1)
                 or (jf_config.SOKO_NAV_UNKNOWN_OVERSHOT and level.level_number > 10))
-        return (agent.blstats.experience_level < int(os.environ.get("JF_SOKO_MIN_XL", 0))
+        _min_xl_soko = min(int(os.environ.get("JF_SOKO_MIN_XL", 0)), 7) if jf_config.P30_GRIND_XL7_EXIT_V1 else int(os.environ.get("JF_SOKO_MIN_XL", 0))
+        return (agent.blstats.experience_level < _min_xl_soko
                 and level.dungeon_number != Level.GNOMISH_MINES and not overshot)
 
     def _shared_search_budget_owned(self):
@@ -10378,8 +10426,9 @@ class GlobalLogic:
                 the Dlvl 1 grind). GRIND_LEVELS: moving up to the next grind level (eg-gl-a public seed 11
                 spent 4,000 turns at XL 7 on Dlvl 3 before climbing to Dlvl 2), or out of the Mines a
                 random unexplored '>' took us into (seed 3 died on Mines 1)."""
+                _min_xl_hb = min(int(os.environ.get("JF_SOKO_MIN_XL", 0)), 7) if jf_config.P30_GRIND_XL7_EXIT_V1 else int(os.environ.get("JF_SOKO_MIN_XL", 0))
                 if os.environ.get("JF_SOKO_FIND") == "1" and self.milestone == Milestone.FIND_SOKOBAN and (
-                        self.agent.blstats.experience_level >= int(os.environ.get("JF_SOKO_MIN_XL", 0))
+                        self.agent.blstats.experience_level >= _min_xl_hb
                         or (jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 and getattr(self.agent, 'prayer_failed', False))
                         or ((jf_config.PRE_SOKO_UNBLOCK_V1 or jf_config.PRAYER_FAIL_UNBLOCK_V1) and (
                             getattr(self.agent, 'prayer_failed', False)
@@ -11069,6 +11118,7 @@ class GlobalLogic:
                 # must precede another unseen-threat engraving (seed34128).
                 self.agent.unseen_threat(),
                 self.sustenance_sequence().condition(lambda: jf_config.SUSTENANCE_PLAN),
+                self.agent.naked_combat_recovery(),
                 self.agent.fight_or_flight(),
                 self.conflict_ring_off(),
                 self.combat_items(),

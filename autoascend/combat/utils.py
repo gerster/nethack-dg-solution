@@ -40,5 +40,7 @@ def action_str(agent, action):
         return f'{priority}goto:{a[1]},{a[2]}'
     elif a[0] == 'stairs':
         return f'{priority:.1f}st:{a[1]}'
+    elif a[0] == 'quaff':
+        return f'{priority:.1f}q:{getattr(a[1], "text", "")[:14]}'
     else:
         return f'{priority}{a[0][0]}:{a[1]},{a[2]}'

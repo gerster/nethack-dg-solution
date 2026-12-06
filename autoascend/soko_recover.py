@@ -229,14 +229,23 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         if long_ and jf_config.SOKO_COMBAT_AND_RESCUE_V2 and level_id == (4, 1):
             long_exp = max(long_exp, 250_000)
         exp_cap = int(max_expansions_override) if max_expansions_override is not None else (long_exp if long_ else jf_config.DET_SOKO_EXP)
-        lim = sokorecover.Limits(seconds=jf_config.DET_SOKO_SAFETY_S,
+        det_recover = bool(jf_config.P30_DET_SOKORECOVER_V1)
+        safety_s = float(jf_config.DET_SOKO_SAFETY_S)
+        if det_recover:
+            hang_env = os.environ.get('JF_HANG_TIMEOUT')
+            if hang_env:
+                safety_s = max(safety_s, max(20.0, float(hang_env) - 15.0))
+            else:
+                safety_s = max(180.0, safety_s)
+        lim = sokorecover.Limits(seconds=safety_s,
                                  states=6_000_000 if long_ else 2_000_000,
                                  expansions=exp_cap,
                                  memory_mb=1536 if long_ else 1024)
         try:
             r = sokorecover.solve(obs, lim, skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
                                   include_bothack=bool(jf_config.SOKO_BOTHACK_REFS),
-                                  max_missing=max_miss)
+                                  max_missing=max_miss,
+                                  det_mode=det_recover)
         except (AgentPanic, AgentChangeStrategy, AgentFinished):
             # arena_adapter.AgentHang is an AgentPanic: preserve scheduler recovery,
             # not a solver "no plan" verdict (agent.py handle_exception).

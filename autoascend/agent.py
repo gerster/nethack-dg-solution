@@ -355,6 +355,10 @@ class Agent:
 
                 if not continue_after_preemption:
                     break
+                if (jf_config.P30_CRITICAL_PREEMPT_V1
+                        and self.current_level().dungeon_number != Level.SOKOBAN
+                        and self._critically_low_hp()):
+                    call_update = True
 
             is_first = False
 
@@ -2304,6 +2308,42 @@ class Agent:
         if not jf_config.STARVE_CLOCK:
             if self.is_safe_to_pray(self._faint_prayer_gap()):
                 return True
+            if jf_config.P30_FAINT_DANGER_LIVE_V1 and not self.prayer_failed:
+                # Live faint-danger rescue (STARVE_CLOCK is False by default!):
+                # when already Fainting (hunger>=4) and an adjacent mobile hostile threatens
+                # lethal free hits during a rnd(10) faint, pray from gap 600 (or 500 if lethal).
+                if self.is_safe_to_pray(500):
+                    dive = self.global_logic.dive
+                    engr = (self.inventory.engraving_below_me or '').lower()
+                    adj_dpt = 0.0
+                    adj_danger = False
+                    adj_ignorer = False
+                    try:
+                        import escalation as _esc
+                    except Exception:  # noqa: BLE001
+                        _esc = None
+                    for _, my, mx, mon, _ in self.get_visible_monsters():
+                        if self.monster_tracker.peaceful_monster_mask[my, mx]:
+                            continue
+                        if mon.mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS or getattr(mon, 'mmove', 12) <= 3:
+                            continue
+                        d = max(abs(int(my) - bl.y), abs(int(mx) - bl.x))
+                        if d <= 1:
+                            dpt_m = _esc.their_dpt(mon.mname, bl.armor_class) if _esc is not None else float(getattr(mon, 'difficulty', 2)) * 2.5
+                            adj_dpt += dpt_m
+                            if dive._ignores_elbereth(mon):
+                                adj_ignorer = True
+                            if dpt_m >= 4.0 or getattr(mon, 'difficulty', 0) >= 3 or getattr(mon, 'mmove', 12) > 12:
+                                adj_danger = True
+                        elif d <= 2 and engr != 'elbereth' and (dive._ignores_elbereth(mon) or getattr(mon, 'difficulty', 0) >= 4):
+                            adj_danger = True
+                            if dive._ignores_elbereth(mon):
+                                adj_ignorer = True
+                    unprotected = (engr != 'elbereth') or adj_ignorer or (bl.hitpoints * 2 < bl.max_hitpoints)
+                    if unprotected and (adj_danger or adj_dpt >= 4.0):
+                        if self.is_safe_to_pray(700) or (adj_dpt * 4.0 >= bl.hitpoints and self.is_safe_to_pray(600)):
+                            self._pray_reason = f'p30-faint-danger dpt={adj_dpt:.1f} hp={bl.hitpoints}/{bl.max_hitpoints}'
+                            return True
             # STARVE_DEADLINE: with long Fainting gaps (1400-1600) a cycle that began with a prayer that fixed no
             # hunger (an HP prayer while Not Hungry) could starve first: eat.c kills below -(100 + 10 * Con)
             if jf_config.STARVE_DEADLINE and not self.prayer_failed and self._starvation_near():
@@ -4429,29 +4469,42 @@ class Agent:
                 self._outlook_logged = self.blstats.time
                 self.log(f'OUTLOOK losing: predicted end HP {o:.2f} of max (hp {self.blstats.hitpoints}/{self.blstats.max_hitpoints})')
             return True
-        if jf_config.TACTICAL_MLP_DISENGAGE_V1 and jf_config.TACTICAL_VALUE_MLP_PATH:
+        if ((jf_config.TACTICAL_MLP_DISENGAGE_V1 and jf_config.TACTICAL_VALUE_MLP_PATH)
+                or jf_config.P30_MLP_DISENGAGE_SPLIT_V1):
             bl = self.blstats
-            cache_k = (int(bl.time), int(bl.y), int(bl.x), int(bl.hitpoints))
-            cached = getattr(self, '_tactical_disengage_cache', None)
-            if cached is not None and cached[0] == cache_k:
-                return cached[1]
-            res = False
-            if bl.hitpoints * 10 < bl.max_hitpoints * 8:
-                from .combat.tactical_mlp import get_cached_model
-                tmodel = get_cached_model(jf_config.TACTICAL_VALUE_MLP_PATH)
-                if tmodel is not None:
-                    mons = self.fight_monsters()
-                    if mons and any(max(abs(int(m[1]) - int(bl.y)), abs(int(m[2]) - int(bl.x))) <= 2 for m in mons):
-                        from .combat.tactical_features import capture_public_tactical_snapshot, extract_base_features
-                        snap = capture_public_tactical_snapshot(self, monsters=mons)
-                        p_surv = float(tmodel.predict_batch(extract_base_features(snap)[None, :])[0][0])
-                        if p_surv < float(jf_config.TACTICAL_MLP_DISENGAGE_THR):
-                            res = True
-                            if getattr(self, '_mlp_disengage_logged', None) != bl.time:
-                                self._mlp_disengage_logged = bl.time
-                                self.log(f'TACTICAL_MLP_DISENGAGE losing: p_surv={p_surv:.3f} < {jf_config.TACTICAL_MLP_DISENGAGE_THR} (hp {bl.hitpoints}/{bl.max_hitpoints})')
-            self._tactical_disengage_cache = (cache_k, res)
-            return res
+            in_soko_d = (self.current_level().dungeon_number == Level.SOKOBAN)
+            if jf_config.P30_MLP_DISENGAGE_SPLIT_V1:
+                m_path = (
+                    (jf_config.P30_MLP_DISENGAGE_SOKO_PATH or jf_config.P30_MLP_SOKO_PATH)
+                    if in_soko_d else
+                    (jf_config.P30_MLP_DISENGAGE_PRE_PATH or jf_config.P30_MLP_PRE_PATH)
+                ) or jf_config.TACTICAL_VALUE_MLP_PATH
+                d_thr = float(jf_config.P30_MLP_DISENGAGE_SOKO_THR if in_soko_d else jf_config.P30_MLP_DISENGAGE_PRE_THR)
+            else:
+                m_path = jf_config.TACTICAL_VALUE_MLP_PATH
+                d_thr = float(jf_config.TACTICAL_MLP_DISENGAGE_THR)
+            if m_path and d_thr > 0.0 and not self.character.prop.hallu:
+                cache_k = (int(bl.time), int(bl.y), int(bl.x), int(bl.hitpoints), in_soko_d)
+                cached = getattr(self, '_tactical_disengage_cache', None)
+                if cached is not None and cached[0] == cache_k:
+                    return cached[1]
+                res = False
+                if bl.hitpoints * 10 < bl.max_hitpoints * 8:
+                    from .combat.tactical_mlp import get_cached_model
+                    tmodel = get_cached_model(m_path)
+                    if tmodel is not None:
+                        mons = self.fight_monsters()
+                        if mons and any(max(abs(int(m[1]) - int(bl.y)), abs(int(m[2]) - int(bl.x))) <= 2 for m in mons):
+                            from .combat.tactical_features import capture_public_tactical_snapshot, extract_base_features
+                            snap = capture_public_tactical_snapshot(self, monsters=mons)
+                            p_surv = float(tmodel.predict_batch(extract_base_features(snap)[None, :])[0][0])
+                            if p_surv < d_thr:
+                                res = True
+                                if getattr(self, '_mlp_disengage_logged', None) != bl.time:
+                                    self._mlp_disengage_logged = bl.time
+                                    self.log(f'TACTICAL_MLP_DISENGAGE losing: p_surv={p_surv:.3f} < {d_thr:.2f} (hp {bl.hitpoints}/{bl.max_hitpoints})')
+                self._tactical_disengage_cache = (cache_k, res)
+                return res
         return False
 
     def _mobile_hostile_adjacent(self, radius=1):
@@ -5258,6 +5311,62 @@ class Agent:
                                 f'TACTICAL_SEARCH override {old_act}->{best_action[0]} '
                                 f'(p_surv {h_ps:.2f}->{s_ps:.2f}, end_hp {h_ehp:.2f}->{s_ehp:.2f})'
                             )
+            if jf_config.P30_MLP_GATED_OVERRIDE_V1 and actions and len(actions) >= 2 and not self.character.prop.hallu:
+                lvl_g = self.current_level()
+                in_soko_g = (lvl_g.dungeon_number == Level.SOKOBAN)
+                in_soko41_g = in_soko_g and (int(getattr(lvl_g, 'dungeon_level', 0)) == 1)
+                if in_soko41_g and (jf_config.P30_MLP_SOKO41_PATH or float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0):
+                    g_cut = float(jf_config.P30_MLP_SOKO41_GATE_CUT) if float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P30_MLP_SOKO_GATE_CUT)
+                    g_delta = float(jf_config.P30_MLP_SOKO41_GATE_DELTA) if float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P30_MLP_SOKO_GATE_DELTA)
+                    g_path = jf_config.P30_MLP_SOKO41_PATH or jf_config.P30_MLP_SOKO_PATH or jf_config.TACTICAL_VALUE_MLP_PATH
+                else:
+                    g_cut = float(jf_config.P30_MLP_SOKO_GATE_CUT if in_soko_g else jf_config.P30_MLP_PRE_GATE_CUT)
+                    g_delta = float(jf_config.P30_MLP_SOKO_GATE_DELTA if in_soko_g else jf_config.P30_MLP_PRE_GATE_DELTA)
+                    g_path = (jf_config.P30_MLP_SOKO_PATH if in_soko_g else jf_config.P30_MLP_PRE_PATH) or jf_config.TACTICAL_VALUE_MLP_PATH
+                if g_cut > 0.0 and g_path:
+                    from .combat.tactical_mlp import get_cached_model
+                    g_model = get_cached_model(g_path)
+                    if g_model is not None:
+                        if tactical_snap is None:
+                            from .combat.tactical_features import capture_public_tactical_snapshot
+                            enc_turns_g = (
+                                tlog.turns_in_current_encounter(int(self.blstats.time), self.current_level().key())
+                                if tlog is not None else 0
+                            )
+                            tactical_snap = capture_public_tactical_snapshot(
+                                self, monsters=monsters, dis=dis, turns_in_encounter=enc_turns_g,
+                            )
+                        from .combat.tactical_features import extract_action_features
+                        cand_X_g = (
+                            tactical_cand_X
+                            if (tactical_cand_X is not None and len(tactical_cand_X) == len(actions))
+                            else extract_action_features(tactical_snap, [a[1] for a in actions])
+                        )
+                        p_surv_g, hp_pred_g = g_model.predict_batch(cand_X_g)
+                        cur_idx_g = 0
+                        for idx_g, (_, act_g) in enumerate(actions):
+                            if act_g is best_action or act_g == best_action:
+                                cur_idx_g = idx_g
+                                break
+                        cur_ps = float(p_surv_g[cur_idx_g])
+                        cur_kind_g = actions[cur_idx_g][1][0]
+                        safe_pick = (cur_kind_g == 'pickup' and self.blstats.hitpoints * 5 >= self.blstats.max_hitpoints * 2 and cur_ps >= 0.85)
+                        if not safe_pick and (1.0 - cur_ps) >= g_cut:
+                            alpha_hp_g = float(jf_config.P30_MLP_GATE_ALPHA_HP)
+                            best_idx_g = max(
+                                range(len(actions)),
+                                key=lambda i: (float(p_surv_g[i]) + alpha_hp_g * float(np.clip(hp_pred_g[i], -1.0, 0.5)), actions[i][0]),
+                            )
+                            if best_idx_g != cur_idx_g and float(p_surv_g[best_idx_g]) >= cur_ps + g_delta:
+                                old_act_g = best_action[0] if best_action is not None else None
+                                priority, best_action = actions[best_idx_g]
+                                if getattr(self, '_mlp_gate_log_t', -1) != self.blstats.time:
+                                    self._mlp_gate_log_t = self.blstats.time
+                                    self.log(
+                                        f'P30_MLP_GATE override {old_act_g}->{best_action[0]} '
+                                        f'(p_surv {cur_ps:.3f}->{float(p_surv_g[best_idx_g]):.3f}, '
+                                        f'hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)})'
+                                    )
             # Controlled safe tactical exploration during self-play data generation ONLY
             # (strictly post-veto safe actions, within heuristic margin <= 8.0, HP > 35%).
             exp_p_raw = os.environ.get('JF_TACTICAL_EXPLORE_P', '')
@@ -5298,13 +5407,13 @@ class Agent:
                              f'at {(int(self.blstats.y), int(self.blstats.x))} '
                              f'hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
             if tlog is not None and tactical_snap is not None and best_action is not None:
-                chosen_vec = None
-                if tactical_cand_X is not None:
-                    for idx, (_, act) in enumerate(actions):
-                        if act is best_action or act == best_action:
-                            chosen_vec = tactical_cand_X[idx]
-                            break
                 try:
+                    chosen_vec = None
+                    if tactical_cand_X is not None and len(tactical_cand_X) == len(actions):
+                        for idx, (_, act) in enumerate(actions):
+                            if act is best_action or act == best_action:
+                                chosen_vec = tactical_cand_X[idx]
+                                break
                     tlog.record_combat_step(tactical_snap, chosen_action=best_action, chosen_vec=chosen_vec)
                 except Exception:  # noqa: BLE001
                     pass
@@ -6268,6 +6377,13 @@ class Agent:
             _, target_y, target_x = best_action
             self.go_to(target_y, target_x, stop_one_before=True, max_steps=1,
                        debug_tiles_args=dict(color=(255, 0, 0), is_path=True))
+            return wait_counter
+        elif best_action[0] == 'quaff':
+            pot = best_action[1]
+            if pot in self.inventory.items:
+                self.log(f'TACTICAL_ENGINE_V2 quaff {getattr(pot, "text", "")!r} '
+                         f'at hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
+                self.inventory.quaff(pot)
             return wait_counter
         elif best_action[0] == 'stairs':
             direction = best_action[1]
@@ -7303,7 +7419,13 @@ class Agent:
                 dive = self.global_logic.dive
                 close = dive._near_hostiles(radius=3)
                 engraving = (self.inventory.engraving_below_me or '').lower()
-                if not any(dive._ignores_elbereth(m[3]) for m in close) and not self.character.prop.blind and \
+                corrupted_dust_futile = (
+                    jf_config.P30_TYPO_LR_UNBLOCK_V1
+                    and self.current_level().dungeon_number != Level.SOKOBAN
+                    and self.blstats.hitpoints <= max(4, self.blstats.max_hitpoints // 10)
+                    and engraving not in ('', 'elbereth')
+                )
+                if not corrupted_dust_futile and not any(dive._ignores_elbereth(m[3]) for m in close) and not self.character.prop.blind and \
                         (engraving == 'elbereth' or self.can_engrave()) and not self.elbereth_blocked():
                     adjacent = []
             from .global_logic import Milestone
@@ -7783,15 +7905,96 @@ class Agent:
             self.inventory.pickup(items)
         if jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and pile in piles:
             piles.remove(pile)
-        if (jf_config.LYCAN_AND_ORACLE_V1 or jf_config.LYCAN_RECOVER_ONLY_V1 or jf_config.WERE_INSTANT_REWEAR_V1) and not self.character.prop.polymorph and not self._mobile_hostile_adjacent(1):
+        if (jf_config.LYCAN_AND_ORACLE_V1 or jf_config.LYCAN_RECOVER_ONLY_V1 or jf_config.WERE_INSTANT_REWEAR_V1) and not self.character.prop.polymorph and (not self._mobile_hostile_adjacent(1) or jf_config.P30_NAKED_RECOVERY_V1):
             try:
                 if self.inventory.items.main_hand is None:
                     best_wep = self.inventory.get_best_melee_weapon()
-                    if best_wep is not None and not best_wep.equipped:
+                    if best_wep is not None and not best_wep.equipped and best_wep.status != Item.CURSED:
                         self.inventory.wield(best_wep)
-                self.inventory.wear_best_stuff().run()
+                if not self._mobile_hostile_adjacent(1):
+                    self.inventory.wear_best_stuff().run()
             except (AgentPanic, AssertionError):
                 pass
+
+    @utils.debug_log('naked_combat_recovery')
+    @Strategy.wrap
+    def naked_combat_recovery(self):
+        """P30_NAKED_RECOVERY_V1: strictly when human, unarmed, and (AC>=9 or _were_piles) with a hostile within 2:
+        (1) 1-turn wield(best_wep) from pack instead of punching with 1d2 fists;
+        (2) when AC>=9 and a same-floor _were_piles tile is <=6 BFS steps away with safe HP, step/pick up/wield."""
+        if not jf_config.P30_NAKED_RECOVERY_V1 or self.character.prop.polymorph:
+            yield False
+        if self.inventory.items.main_hand is not None:
+            yield False
+        bl = self.blstats
+        if self._critically_low_hp() or self.character.prop.blind or self.character.prop.stun or self.character.prop.confusion:
+            yield False
+        piles = getattr(self, '_were_piles', [])
+        ac_naked = int(bl.armor_class) >= 9
+        if not ac_naked:
+            yield False
+        if not self._mobile_hostile_adjacent(2):
+            yield False
+        # Avoid wielding into a floating eye stun-lock
+        for _, my, mx, mon, _ in self.get_visible_monsters():
+            if getattr(mon, 'mname', '') == 'floating eye' and max(abs(int(my) - bl.y), abs(int(mx) - bl.x)) <= 1:
+                yield False
+        # 1) Immediate 1-turn wield from pack if a non-cursed melee weapon is already carried
+        best_wep = self.inventory.get_best_melee_weapon()
+        if best_wep is not None and not best_wep.equipped and best_wep.status != Item.CURSED:
+            if bl.time != getattr(self, '_p30_naked_wield_t', -1):
+                yield True
+                self._p30_naked_wield_t = int(bl.time)
+                self.log(f'P30_NAKED_RECOVERY wield {best_wep.text} while unarmed (AC={bl.armor_class})')
+                try:
+                    self.inventory.wield(best_wep)
+                except (AgentPanic, AssertionError):
+                    pass
+                return
+        # 2) If naked (AC>=9) and a same-floor _were_piles tile is within <=6 BFS steps, fetch & wield safely
+        if not ac_naked or not piles:
+            yield False
+        key = self.current_level().key()
+        dis = self.bfs()
+        here = [p for p in piles if (p[0], p[1]) == key and 0 <= dis[p[2], p[3]] <= 6]
+        if not here:
+            yield False
+        # Safety gate: require HP > 2 * adjacent hostile dpt before walking to pile
+        adj_dpt = 0.0
+        try:
+            import escalation as _esc
+        except Exception:  # noqa: BLE001
+            _esc = None
+        for _, my, mx, mon, _ in self.get_visible_monsters():
+            if self.monster_tracker.peaceful_monster_mask[my, mx]:
+                continue
+            if max(abs(int(my) - bl.y), abs(int(mx) - bl.x)) <= 1:
+                adj_dpt += _esc.their_dpt(mon.mname, bl.armor_class) if _esc is not None else float(getattr(mon, 'difficulty', 2)) * 2.5
+        if adj_dpt > 0 and bl.hitpoints <= 2.0 * adj_dpt:
+            yield False
+        pile = min(here, key=lambda p: dis[p[2], p[3]])
+        dn, ln, py, px, t0 = pile
+        if bl.time - getattr(self, '_p30_pile_try_t', -999) < 2:
+            yield False
+        yield True
+        self._p30_pile_try_t = int(bl.time)
+        self.log(f'P30_NAKED_RECOVERY fetching pile ({py},{px}) dist={dis[py, px]} (AC={bl.armor_class}, HP={bl.hitpoints}/{bl.max_hitpoints})')
+        try:
+            if (bl.y, bl.x) != (py, px):
+                self.go_to(py, px, max_steps=1)
+                return
+            self.inventory.unreachable_items_until.pop((dn, ln, py, px), None)
+            self.inventory.get_items_below_me()
+            items = [i for i in self.inventory.items_below_me if not i.is_corpse()]
+            if items:
+                self.inventory.pickup(items)
+            if pile in piles:
+                piles.remove(pile)
+            bw = self.inventory.get_best_melee_weapon()
+            if bw is not None and not bw.equipped and bw.status != Item.CURSED:
+                self.inventory.wield(bw)
+        except (AgentPanic, AssertionError):
+            pass
 
     _TIN_SMELL = re.compile(r'It smells like (?:the )?([A-Za-z -]+?)\.')
     _BAD_TIN_WORDS = ('cockatrice', 'chickatrice', 'Medusa', 'green slime', 'were', 'little dog', 'large dog',

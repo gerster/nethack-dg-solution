@@ -1,13 +1,16 @@
 """Conservative mapped paths for immediate striking bolts in Sokoban."""
+from .. import jf_config
 from ..glyph import G
+from ..level import Level
 
 
 def safe_striking_path(agent, dy, dx):
     """Check the full maximum bolt range, not just the adjacent target.
 
     NetHack 3.6.7 zap.c:3047 uses rn1(8,6), at most thirteen squares.
-    bhit can continue beyond a monster and bhito at zap.c:1950-1960 breaks
-    boulders/statues. Closed doors can also break; never assume they stop it.
+    bhit stops at the first monster hit (zap.c:1886-1905) and stops at solid
+    wall/rock (IS_ROCK); bhito at zap.c:1950-1960 breaks boulders/statues.
+    Closed doors can also break; never assume they stop it.
     Unknown cells fail closed. This is public map knowledge, not engine truth.
     """
     if (dy, dx) == (0, 0) or dy not in (-1, 0, 1) or dx not in (-1, 0, 1):
@@ -15,6 +18,20 @@ def safe_striking_path(agent, dy, dx):
     if agent.character.prop.blind or agent.character.prop.hallu:
         return False
     level = agent.current_level()
+    soko_v1 = bool(jf_config.P30_TE2_ZOO_SEARCH_V1 and level.dungeon_number == Level.SOKOBAN)
+    solved_41 = False
+    vis_mons = None
+    if soko_v1:
+        try:
+            solved_41 = (
+                level.key() == (Level.SOKOBAN, 1)
+                and bool(getattr(agent, '_soko_top_solved', lambda: False)())
+            )
+            if solved_41:
+                vis_mons = {(int(m[1]), int(m[2])) for m in agent.get_visible_monsters()}
+        except Exception:  # noqa: BLE001
+            solved_41 = False
+            vis_mons = None
     y, x = agent.blstats.y, agent.blstats.x
     for _ in range(13):
         y, x = y + dy, x + dx
@@ -37,6 +54,9 @@ def safe_striking_path(agent, dy, dx):
         if any(any(g in G.BOULDER or g in G.STATUES for g in item.display_glyphs())
                for item in level.items[y, x]):
             return False
+        # Only stop at first visible hostile on SOLVED 4:1 (0 holes left -> zero boulder-shortage risk).
+        if solved_41 and vis_mons and (y, x) in vis_mons:
+            return True
         # Do not shoot through an unclassified displayed monster.
         if displayed in G.MONS and not any(m[1] == y and m[2] == x for m in agent.get_visible_monsters()):
             return False

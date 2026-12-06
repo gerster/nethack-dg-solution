@@ -1318,6 +1318,32 @@ PF_RESCUE_AND_TAINT_SHIELD_V1 = False  # Pre-Sokoban prayer-fail recovery (molli
 ZERO_RISK_INTRINSICS_V1 = False    # Adjacent-only (max_dist=1) zero-risk non-poisonous MR_POISON & MR_FIRE corpse eating when not satiated and calm
 SOKO_CURSE_UNLOCK_SAFE_V2 = True   #Pkg29: Zero-churn cursed-armor unlock using ONLY holy water / known remove-curse / known enchant-armor (zero SCROLL_MEDIUM teleport/fire, zero premature bag unpack)
 PRESOKO_CRISIS_UNLEASH_V1 = False  # Strictly imminent-death (EARLY_ESCAPE fallback & LAST_RESORT) bagged escape extraction + known gain-level quaff + scare-monster drop (0% survivor churn)
+P30_FAINT_DANGER_LIVE_V1 = False       # Pkg30 Pre-Soko: live faint-danger prayer (inside not STARVE_CLOCK path) when Fainting + adj hostile + gap>=600 (or gap>=500 & imminent 1-faint kill)
+P30_CRITICAL_PREEMPT_V1 = False        # Pkg30 Pre-Soko (Bug 1a): reset call_update on crit-HP in Agent.preempt & yield wand_danger/elbereth_rest to safe500/crit-heal outside Sokoban
+P30_NAKED_RECOVERY_V1 = False          # Pkg30 Pre-Soko (C3): instant combat wield & safe <=6-step pile fetch strictly when human, unarmed, AC>=9 or _were_piles, & hostile within 2
+P30_SHOP_RING_AND_DEPTH17_V1 = False   # Pkg30 Pre-Soko (D): remove unidentified trial ring near shops/peaceful shopkeepers + raise fast_soko_runner D14 early-stop to D17
+P30_TYPO_LR_UNBLOCK_V1 = False         # Pkg30 Pre-Soko (C8b): outside Sokoban, stop LR_ELBERETH from suppressing LAST_RESORT at <=max(4,HPmax//10) when already on corrupted dust engraving
+P30_GRIND_XL7_EXIT_V1 = False          # Pkg30 Upstream Macro: exit D1-D3 grind at XL 7 (instead of XL 8) & lower Soko route min_xl 8->7 to slash D1-D3 pf=1 starvation prayers
+P30_CURSE_UNLOCK_WT_GUARD_V1 = False   # Pkg30 Handoff Polish: never extract heavy bagged armor in curse_unlock unless blocker is unlocked and weight stays Unburdened
+P30_DET_SOKORECOVER_V1 = False         # Pkg30 Track 3a (REJECTED +0/-3): deterministic sokorecover
+P30_TE2_ZOO_SEARCH_V1 = False          # Pkg30 Track 3b (100% dnum==4, zero-churn surgical): hole-rescue fallthrough fix + pyrolisk L-corner cover rest + G.STONE/solved-4:1 striking + strict p_dead>=0.08 TE2 rescue & passive-stall anti-freeze
+P30_MLP_GATED_OVERRIDE_V1 = False      # Pkg30 ML (REJECTED -2..-5 1-ply horizon illusion): 1-ply risk-gated MLP override in fight2
+P30_TE2_NN_LEAF_GATE_V1 = True         #Pkg30: 4-ply TE2 beam-expectimax simulated leaf evaluated by calibrated 0.9485-AUC Pre-Sokoban Combat Leaf MLP (302/948 = +5 overall, 203/648 = +4 blind, 5/5 splits strictly UP, 0 errors)
+P30_MLP_DISENGAGE_SPLIT_V1 = False     # Pkg30 ML: branch-specialist calibrated MLP disengage in Agent.losing_fight() (separate Pre-Soko & Sokoban models/thresholds)
+P30_MLP_PRE_PATH = 'weights/p30_pre_state_h30.npz'  #Pkg30: Calibrated H=30 Pre-Sokoban specialist TacticalValueMLP .npz (VAL AUC 0.9485, ECE 0.0005, state_only=True)
+P30_MLP_SOKO_PATH = ''                 # Relative (under combat/) or absolute path to Sokoban specialist TacticalValueMLP .npz
+P30_MLP_SOKO41_PATH = ''               # Optional Sokoban 4:1-only specialist TacticalValueMLP .npz (falls back to P30_MLP_SOKO_PATH)
+P30_MLP_DISENGAGE_PRE_PATH = ''        # Optional separate Pre-Soko disengage V(s) model .npz (falls back to P30_MLP_PRE_PATH)
+P30_MLP_DISENGAGE_SOKO_PATH = ''       # Optional separate Sokoban disengage V(s) model .npz (falls back to P30_MLP_SOKO_PATH)
+P30_MLP_PRE_GATE_CUT = 0.25            #Pkg30: Pre-Soko 4-ply NN leaf gate p_die threshold (fires only when combined 34-turn death risk >= 0.25)
+P30_MLP_PRE_GATE_DELTA = 0.09          #Pkg30: Pre-Soko required combined p_surv improvement to override TE2 baseline choice
+P30_MLP_SOKO_GATE_CUT = 0.0            # Sokoban gated override p_die threshold (0.0 = disabled)
+P30_MLP_SOKO_GATE_DELTA = 0.06         # Sokoban required p_surv improvement to override
+P30_MLP_SOKO41_GATE_CUT = 0.0          # Optional Sokoban 4:1-specific gated override p_die threshold (0.0 = use SOKO_GATE_CUT)
+P30_MLP_SOKO41_GATE_DELTA = 0.06       # Optional Sokoban 4:1-specific required p_surv improvement
+P30_MLP_GATE_ALPHA_HP = 0.15           # Tie-break / HP-preservation weight inside gated override
+P30_MLP_DISENGAGE_PRE_THR = 0.0        # Pre-Soko losing_fight() p_surv threshold (0.0 = disabled)
+P30_MLP_DISENGAGE_SOKO_THR = 0.0       # Sokoban losing_fight() p_surv threshold (0.0 = disabled)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

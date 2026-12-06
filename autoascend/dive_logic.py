@@ -1954,6 +1954,11 @@ class DiveLogic:
                     bl.hitpoints < 0.6 * bl.max_hitpoints and \
                     (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and \
                     not agent.elbereth_blocked() and agent.can_engrave() and not agent.character.prop.blind:
+                if (jf_config.P30_CRITICAL_PREEMPT_V1
+                        and agent.current_level().dungeon_number != Level.SOKOBAN
+                        and agent._critically_low_hp()
+                        and (agent.is_safe_to_pray(500) or agent._critical_healing_potion() is not None)):
+                    yield False
                 if self._elbereth_rest_damage_blocked(self._near_hostiles(), 'reengrave'):
                     yield False
                 yield True
@@ -1980,6 +1985,12 @@ class DiveLogic:
             bl.time >= getattr(self, '_rest_off_until', -1)
         if (bl.hitpoints >= threshold * bl.max_hitpoints and not falling) or \
                 agent.current_level().dungeon_number == GEHENNOM:
+            self._elbereth_resting = False
+            yield False
+        if (jf_config.P30_CRITICAL_PREEMPT_V1
+                and agent.current_level().dungeon_number != Level.SOKOBAN
+                and agent._critically_low_hp()
+                and (agent.is_safe_to_pray(500) or agent._critical_healing_potion() is not None)):
             self._elbereth_resting = False
             yield False
         if DIG_ESCAPE and self._dig_escape_action() is not None:
@@ -2525,8 +2536,8 @@ class DiveLogic:
                 i.object.name in ('healing', 'extra healing', 'full healing')
                 for i in flatten_items(agent.inventory.items)):
             yield False
-        if (jf_config.SOKO_41_COMBAT_SURVIVAL_V1
-                and agent.current_level().dungeon_number == Level.SOKOBAN
+        if (((jf_config.SOKO_41_COMBAT_SURVIVAL_V1 and agent.current_level().dungeon_number == Level.SOKOBAN)
+             or (jf_config.P30_CRITICAL_PREEMPT_V1 and agent.current_level().dungeon_number != Level.SOKOBAN))
                 and hasattr(agent, 'prayer_hold_until')
                 and agent._critically_low_hp() and agent.is_safe_to_pray(500)):
             yield False
@@ -4401,7 +4412,7 @@ class DiveLogic:
     def first_level_done(self):
         """The tour's Dlvl 1 grind ends at XL 8 (DT6A), or earlier for a tool run."""
         xl = self.agent.blstats.experience_level
-        target_xl = int(jf_config.GRIND_END_XL)
+        target_xl = min(int(jf_config.GRIND_END_XL), 7) if jf_config.P30_GRIND_XL7_EXIT_V1 else int(jf_config.GRIND_END_XL)
         # Controlled macro exploration during self-play data generation (0% when unset).
         mexp_raw = os.environ.get('JF_MACRO_EXPLORE_P', '')
         if mexp_raw:

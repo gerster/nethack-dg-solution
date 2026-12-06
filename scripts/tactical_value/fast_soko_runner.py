@@ -232,7 +232,9 @@ class DirectNLEAdapter:
                 ag = self.agent_ref
                 gl = getattr(ag, 'global_logic', None) if ag is not None else None
                 ms = getattr(gl, 'milestone', None)
-                if (ms is not None and int(ms) > int(Milestone.SOLVE_SOKOBAN)) or depth >= 14:
+                from autoascend import jf_config as _jfc
+                _depth_stop = 17 if _jfc.P30_SHOP_RING_AND_DEPTH17_V1 else 14
+                if (ms is not None and int(ms) > int(Milestone.SOLVE_SOKOBAN)) or depth >= _depth_stop:
                     self.early_stopped_drop = True
                     raise AgentFinished()
 
@@ -485,6 +487,7 @@ def main() -> None:
     ap.add_argument('--replay-checkpoints-dir', default='', help='Replay saved action-tape checkpoints from here')
     ap.add_argument('--checkpoint-stage', choices=('4_4', '4_1'), default='4_4')
     ap.add_argument('--order-from-arena', default='', help='Optional arena.json to schedule slowest seeds first (LPT)')
+    ap.add_argument('--seeds-file', default='', help='Optional JSON or newline file of explicit integer seeds')
     args = ap.parse_args()
 
     out_dir = NETHACK_ROOT / 'bench' / args.tag
@@ -519,8 +522,14 @@ def main() -> None:
                 record_checkpoints_dir=args.record_checkpoints_dir or None,
             ))
     else:
-        for i_s in range(args.count):
-            seed = args.first_seed + i_s * max(1, args.stride)
+        if args.seeds_file:
+            raw_s = Path(args.seeds_file).read_text().strip()
+            seed_list = [int(x) for x in json.loads(raw_s)] if raw_s.startswith('[') else [
+                int(line.strip()) for line in raw_s.splitlines() if line.strip()
+            ]
+        else:
+            seed_list = [args.first_seed + i_s * max(1, args.stride) for i_s in range(args.count)]
+        for seed in seed_list:
             tasks.append(dict(
                 seed=seed,
                 checkpoint_path=None,

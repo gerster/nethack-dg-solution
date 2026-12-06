@@ -687,6 +687,145 @@ def extract_base_features(snap: PublicTacticalSnapshot) -> np.ndarray:
     return clamp_features(vec)
 
 
+def extract_sim_leaf_features(
+    snap: PublicTacticalSnapshot,
+    leaf_states: Sequence,
+    ctx,
+) -> np.ndarray:
+    """Project K 4-ply simulated TE2 SimStates into (K, 68) state-only feature vectors.
+
+    Zero-peeking: uses ONLY the root PublicTacticalSnapshot plus simulated leaf
+    coordinates, HP, Elbereth state, and surviving simulated monsters from TE2.
+    Block E (action dims 60..67) is zeroed to match state_only=True leaf value MLPs.
+    """
+    k = len(leaf_states)
+    if k == 0:
+        return np.zeros((0, FEATURE_DIM), dtype=np.float32)
+
+    prefix = _base_prefix(snap)
+    out = np.zeros((k, FEATURE_DIM), dtype=np.float32)
+    sw = snap.seen_walkable
+    h, w = sw.shape if sw is not None else (0, 0)
+    max_hp = float(max(1, snap.max_hp))
+    mon_statics = ctx.mon_statics
+    h_spd = float(max(1.0, ctx.h_speed))
+
+    # Map original public monster attributes (is_zapper, etc.) by name for leaf projection
+    zapper_names = {m.mname for m in snap.monsters if m.is_zapper}
+
+    for i, st in enumerate(leaf_states):
+        row = out[i]
+        row[:42] = prefix
+        hp_leaf = max(0.0, float(st.hp))
+        py, px = int(st.hy), int(st.hx)
+        row[0] = hp_leaf / 200.0
+        row[2] = hp_leaf / max_hp
+
+        # Update spatial features (Block B) at leaf position
+        row[26] = 1.0 if (py, px) in snap.seen_escape_stairs else 0.0
+        if snap.seen_escape_stairs:
+            d_st = min(20, min(max(abs(sy - py), abs(sx - px)) for sy, sx in snap.seen_escape_stairs))
+            row[27] = d_st / 20.0
+        if sw is not None:
+            fn = 0
+            wn = 0
+            for ddy in (-1, 0, 1):
+                for ddx in (-1, 0, 1):
+                    if ddy == 0 and ddx == 0:
+                        continue
+                    ny, nx = py + ddy, px + ddx
+                    if 0 <= ny < h and 0 <= nx < w and sw[ny, nx]:
+                        fn += 1
+                    else:
+                        wn += 1
+            row[28] = fn / 8.0
+            row[29] = 1.0 if wn >= 5 else 0.0
+        row[30] = 1.0 if float(st.elbereth) >= 0.70 else 0.0
+
+        # Recompute Block D threat features from surviving simulated monsters
+        r1 = r2 = r6 = 0
+        adj_dpt = 0.0
+        max_ml = 0
+        fast_r3 = 0.0
+        adj_ign = 0
+        adj_stalk = 0
+        zapper_line = 0.0
+        poison_r3 = 0.0
+        adj_para = 0.0
+        drainer = 0.0
+        boss = 0.0
+        sum_hp_r3 = 0.0
+        pyro_exp = 0.0
+
+        for my, mx, m_idx, rem_hp, _en, _dis in st.monsters:
+            ms = mon_statics[m_idx]
+            dy = my - py
+            dx = mx - px
+            d = max(abs(dy), abs(dx))
+            mname = ms.name
+            if d <= 6:
+                r6 += 1
+            if d <= 2:
+                r2 += 1
+            if d <= 3:
+                sum_hp_r3 += max(0.0, float(rem_hp))
+                if ms.speed > 12.0:
+                    fast_r3 = 1.0
+                if not snap.has_poison_res and mname in _POISON_INSTAKILL:
+                    poison_r3 = 1.0
+            if d <= 1:
+                r1 += 1
+                adj_dpt += ms.exp_dmg_act * (ms.speed / h_spd)
+                if not ms.respects_elbereth:
+                    adj_ign += 1
+                if ms.is_stalker:
+                    adj_stalk += 1
+                if mname in PASSIVE_PARALYSIS_SPECIES:
+                    adj_para = 1.0
+            if ms.level > max_ml:
+                max_ml = ms.level
+            if mname in zapper_names and not snap.has_reflection and d <= 8:
+                if dy == 0 or dx == 0 or abs(dy) == abs(dx):
+                    zapper_line = 1.0
+            if ms.is_pyrolisk and d <= 8:
+                if ctx.opaque is None:
+                    pyro_exp = 1.0
+                else:
+                    from .public_threat import couldsee_clear_path
+                    if couldsee_clear_path(ctx.opaque, (my, mx), (py, px)):
+                        pyro_exp = 1.0
+            if mname in _DRAINER_OR_DISENCHANTER:
+                drainer = 1.0
+            if mname in _BOSS_OR_NEMESIS:
+                boss = 1.0
+
+        hp_safe = max(1.0, hp_leaf)
+        est_rem = adj_dpt * max(1.0, sum_hp_r3 / max(2.0, float(ctx.melee_dmg)))
+        leaf_outlook = max(-1.0, min(1.0, (hp_leaf - est_rem) / max_hp))
+        row[42:60] = (
+            float(r1),
+            float(r2),
+            float(r6),
+            adj_dpt / 50.0,
+            adj_dpt / hp_safe,
+            float(max_ml) / 30.0,
+            fast_r3,
+            float(adj_ign),
+            float(adj_stalk),
+            zapper_line,
+            pyro_exp,
+            poison_r3,
+            adj_para,
+            drainer,
+            boss,
+            math.log1p(sum_hp_r3),
+            leaf_outlook,
+            math.log1p(float(snap.turns_in_encounter + 4)),
+        )
+
+    return clamp_features(out)
+
+
 def action_family_id(action: tuple) -> int:
     """Map a fight2 action tuple to a compact int family ID (0..4)."""
     kind = action[0]

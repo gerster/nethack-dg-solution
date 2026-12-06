@@ -267,15 +267,81 @@ class MacroValueEnsemble:
         return obj
 
 
-_MACRO_CACHE: Dict[str, Optional[MacroValueEnsemble]] = {}
+@dataclass
+class MacroValueMLP:
+    """Portable pure-NumPy Macro Value MLP (.npz, zero sklearn pickle dependency)."""
+    w1: np.ndarray
+    b1: np.ndarray
+    w2: np.ndarray
+    b2: np.ndarray
+    w3: np.ndarray
+    b3: np.ndarray
+    mean: np.ndarray
+    std: np.ndarray
+    w_win: float = 0.65
+    schema_sha256: str = MACRO_SCHEMA_SHA256
+
+    def _std_x(self, X: np.ndarray) -> np.ndarray:
+        z = (np.asarray(X, dtype=np.float32) - self.mean) / self.std
+        return np.clip(z, -8.0, 8.0)
+
+    def predict_value(self, X: np.ndarray) -> np.ndarray:
+        X2 = np.atleast_2d(np.asarray(X, dtype=np.float32))
+        z = self._std_x(X2)
+        h1 = np.maximum(0.0, z @ self.w1 + self.b1)
+        h2 = np.maximum(0.0, h1 @ self.w2 + self.b2)
+        out = h2 @ self.w3 + self.b3
+        p_win = 1.0 / (1.0 + np.exp(-np.clip(out[:, 0], -20.0, 20.0)))
+        r_prog = np.clip(out[:, 1], 0.0, 1.0)
+        return (self.w_win * p_win + (1.0 - self.w_win) * r_prog).astype(np.float32)
+
+    def counterfactual_delta(self, state_opt: np.ndarray, state_base: np.ndarray) -> float:
+        vals = self.predict_value(np.stack([state_opt, state_base], axis=0))
+        return float(vals[0] - vals[1])
+
+    def save(self, path: str | Path) -> None:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(
+            p,
+            w1=self.w1.astype(np.float32), b1=self.b1.astype(np.float32),
+            w2=self.w2.astype(np.float32), b2=self.b2.astype(np.float32),
+            w3=self.w3.astype(np.float32), b3=self.b3.astype(np.float32),
+            mean=self.mean.astype(np.float32), std=self.std.astype(np.float32),
+            w_win=np.array([float(self.w_win)], dtype=np.float32),
+            schema_sha256=np.array([self.schema_sha256]),
+        )
+
+    @classmethod
+    def load(cls, path: str | Path) -> 'MacroValueMLP':
+        d = np.load(Path(path), allow_pickle=False)
+        sha = str(d['schema_sha256'][0])
+        if sha != MACRO_SCHEMA_SHA256:
+            raise ValueError(f'MacroValueMLP schema mismatch: {sha} != {MACRO_SCHEMA_SHA256}')
+        return cls(
+            w1=d['w1'].astype(np.float32), b1=d['b1'].astype(np.float32),
+            w2=d['w2'].astype(np.float32), b2=d['b2'].astype(np.float32),
+            w3=d['w3'].astype(np.float32), b3=d['b3'].astype(np.float32),
+            mean=d['mean'].astype(np.float32), std=d['std'].astype(np.float32),
+            w_win=float(d['w_win'][0]),
+            schema_sha256=sha,
+        )
 
 
-def get_cached_macro_model(path: str) -> Optional[MacroValueEnsemble]:
+_MACRO_CACHE: Dict[str, Any] = {}
+
+
+def get_cached_macro_model(path: str) -> Any:
     if not path:
         return None
     if path not in _MACRO_CACHE:
         p = Path(path)
         if not p.is_absolute() and not p.exists():
             p = Path(__file__).resolve().parent / path
-        _MACRO_CACHE[path] = MacroValueEnsemble.load(p) if p.exists() else None
+        if not p.exists():
+            _MACRO_CACHE[path] = None
+        elif p.suffix == '.npz':
+            _MACRO_CACHE[path] = MacroValueMLP.load(p)
+        else:
+            _MACRO_CACHE[path] = MacroValueEnsemble.load(p)
     return _MACRO_CACHE[path]

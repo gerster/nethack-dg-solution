@@ -26,7 +26,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from autoascend.level import Level
-from autoascend.macro_value import MACRO_FEATURE_DIM, MACRO_SCHEMA_SHA256, MacroValueEnsemble
+from autoascend.macro_value import MACRO_FEATURE_DIM, MACRO_SCHEMA_SHA256, MacroValueEnsemble, MacroValueMLP
 from scripts.tactical_value.build_dataset import _is_truncated_episode
 from scripts.tactical_value.train_tactical_mlp import split_by_run_id
 
@@ -223,12 +223,128 @@ def train_macro_ensemble(
     return model, metrics
 
 
+def train_macro_mlp(
+    X_tr: np.ndarray,
+    yw_tr: np.ndarray,
+    yp_tr: np.ndarray,
+    w_tr: np.ndarray,
+    X_va: np.ndarray,
+    yw_va: np.ndarray,
+    yp_va: np.ndarray,
+    kind_va: np.ndarray | None = None,
+    *,
+    w_win: float = 0.65,
+    hidden1: int = 48,
+    hidden2: int = 24,
+    epochs: int = 40,
+    lr: float = 2.5e-3,
+    weight_decay: float = 3e-3,
+    seed: int = 42,
+) -> tuple[MacroValueMLP, Dict[str, Any]]:
+    """Train a portable pure-NumPy MacroValueMLP (.npz) directly on macro trajectories."""
+    rng = np.random.default_rng(seed)
+    mean = X_tr.mean(axis=0).astype(np.float32)
+    std = np.maximum(X_tr.std(axis=0), 1e-4).astype(np.float32)
+    Z_tr = np.clip((X_tr - mean) / std, -8.0, 8.0).astype(np.float32)
+    Z_va = np.clip((X_va - mean) / std, -8.0, 8.0).astype(np.float32)
+    d = Z_tr.shape[1]
+
+    w1 = (rng.normal(0.0, np.sqrt(2.0 / d), (d, hidden1))).astype(np.float32)
+    b1 = np.zeros(hidden1, dtype=np.float32)
+    w2 = (rng.normal(0.0, np.sqrt(2.0 / hidden1), (hidden1, hidden2))).astype(np.float32)
+    b2 = np.zeros(hidden2, dtype=np.float32)
+    w3 = (rng.normal(0.0, np.sqrt(2.0 / hidden2), (hidden2, 2))).astype(np.float32)
+    b3 = np.zeros(2, dtype=np.float32)
+
+    params = [w1, b1, w2, b2, w3, b3]
+    ms = [np.zeros_like(p) for p in params]
+    vs = [np.zeros_like(p) for p in params]
+    step = 0
+    best_loss = float('inf')
+    best_snap = None
+    n = len(Z_tr)
+    bs = min(256, max(32, n // 8))
+
+    for _ep in range(epochs):
+        perm = rng.permutation(n)
+        for s in range(0, n, bs):
+            idx = perm[s:s + bs]
+            xb = Z_tr[idx]
+            yw_b = yw_tr[idx]
+            yp_b = yp_tr[idx]
+            wb = w_tr[idx]
+            wsum = max(1e-6, float(wb.sum()))
+
+            z1 = xb @ w1 + b1
+            h1 = np.maximum(0.0, z1)
+            z2 = h1 @ w2 + b2
+            h2 = np.maximum(0.0, z2)
+            out = h2 @ w3 + b3
+
+            p_win = 1.0 / (1.0 + np.exp(-np.clip(out[:, 0], -20.0, 20.0)))
+            d_out0 = ((p_win - yw_b) * wb) / wsum
+            d_out1 = (2.0 * (out[:, 1] - yp_b) * wb) / wsum
+            d_out = np.stack([d_out0, 0.7 * d_out1], axis=1).astype(np.float32)
+
+            gw3 = h2.T @ d_out + weight_decay * w3
+            gb3 = d_out.sum(axis=0)
+            dh2 = d_out @ w3.T
+            dz2 = dh2 * (z2 > 0)
+            gw2 = h1.T @ dz2 + weight_decay * w2
+            gb2 = dz2.sum(axis=0)
+            dh1 = dz2 @ w2.T
+            dz1 = dh1 * (z1 > 0)
+            gw1 = xb.T @ dz1 + weight_decay * w1
+            gb1 = dz1.sum(axis=0)
+
+            step += 1
+            for i, g in enumerate((gw1, gb1, gw2, gb2, gw3, gb3)):
+                ms[i] = 0.9 * ms[i] + 0.1 * g
+                vs[i] = 0.999 * vs[i] + 0.001 * (g * g)
+                mhat = ms[i] / (1.0 - 0.9 ** step)
+                vhat = vs[i] / (1.0 - 0.999 ** step)
+                params[i] -= lr * mhat / (np.sqrt(vhat) + 1e-8)
+
+        # Validation loss check
+        vh1 = np.maximum(0.0, Z_va @ w1 + b1)
+        vh2 = np.maximum(0.0, vh1 @ w2 + b2)
+        vout = vh2 @ w3 + b3
+        lg = vout[:, 0].astype(np.float64)
+        vbce = float(np.mean(np.maximum(lg, 0.0) - lg * yw_va + np.log1p(np.exp(-np.abs(lg)))))
+        vmse = float(np.mean((vout[:, 1] - yp_va) ** 2))
+        vtot = vbce + 0.7 * vmse
+        if vtot < best_loss:
+            best_loss = vtot
+            best_snap = [p.copy() for p in params]
+
+    assert best_snap is not None
+    mlp = MacroValueMLP(
+        w1=best_snap[0], b1=best_snap[1],
+        w2=best_snap[2], b2=best_snap[3],
+        w3=best_snap[4], b3=best_snap[5],
+        mean=mean, std=std, w_win=w_win,
+        schema_sha256=MACRO_SCHEMA_SHA256,
+    )
+    v_mlp = mlp.predict_value(X_va)
+    m_out: Dict[str, Any] = dict(
+        val_auc_mlp=float(roc_auc_score(yw_va, v_mlp)) if len(np.unique(yw_va)) >= 2 else float('nan'),
+        val_loss_mlp=round(best_loss, 5),
+    )
+    if kind_va is not None and np.any(kind_va >= 1):
+        dm = kind_va >= 1
+        m_out['val_decision_auc_mlp'] = (
+            float(roc_auc_score(yw_va[dm], v_mlp[dm])) if len(np.unique(yw_va[dm])) >= 2 else float('nan')
+        )
+    return mlp, m_out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description='Train Macro Value Ensemble from self-play bench dirs.')
     ap.add_argument('--bench-dirs', nargs='+', required=True)
     ap.add_argument('--dir-weights', nargs='*', type=float, default=None,
                     help='Optional recency weights matching --bench-dirs')
     ap.add_argument('--out', required=True, help='Output .pkl path for MacroValueEnsemble')
+    ap.add_argument('--out-mlp', default='', help='Optional portable pure-NumPy .npz MacroValueMLP output path')
     ap.add_argument('--val-frac', type=float, default=0.2)
     ap.add_argument('--decision-weight', type=float, default=3.0)
     ap.add_argument('--seed', type=int, default=42)
@@ -246,11 +362,20 @@ def main() -> None:
         X[va_mask], yw[va_mask], yp[va_mask], kind[va_mask],
         seed=args.seed,
     )
-    elapsed = time.monotonic() - t0
     out_path = Path(args.out)
     model.save(out_path)
+    if args.out_mlp:
+        mlp, mlp_metrics = train_macro_mlp(
+            X[tr_mask], yw[tr_mask], yp[tr_mask], w[tr_mask],
+            X[va_mask], yw[va_mask], yp[va_mask], kind[va_mask],
+            seed=args.seed,
+        )
+        mlp.save(args.out_mlp)
+        metrics.update(mlp_metrics)
+    elapsed = time.monotonic() - t0
     summary = dict(
         model_path=str(out_path),
+        mlp_path=str(args.out_mlp) if args.out_mlp else None,
         train_seconds=round(elapsed, 2),
         train_runs=n_tr,
         val_runs=n_va,
