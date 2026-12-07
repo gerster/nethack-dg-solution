@@ -1310,11 +1310,13 @@ SOKO_DOORSTEP_EXCAL_MAX_DIST = 6   # Max floor distance from Sokoban entry for k
 SOKO_DOORSTEP_EXCAL_BUDGET = 900   # Hard turn cap for doorstep Excalibur detour
 SOKO_DOORSTEP_EXCAL_ORACLE = True  # Allow 1-floor-up Oracle center 4-fountain fallback when no fountain is known
 SOKO_DROP_ELIM_V7 = True           #Pkg29: Strictly failure-path-only (_soko_drop / _soko_41_hole_rescue / _soko_pit_walk_break_step, 0% pre-drop churn): bag-aware earth scroll + open-room earth rescue on no-solution deadlocks + wand of digging in V6/_bt_strike + sessile-safe V6 adjacent check + 4:1 b==h earth-backed break
+SOKO_DROP_ELIM_V8 = True           #Pkg34 (305/948, 0 errs, +4/-1 dev300): Strictly Sokoban failure-path-only (0% Pre-Soko/pre-drop churn): (1) launch SOKO_41_HOLE_RESCUE_V1 on solved 4:1 cut-hole hang + corridor_plug exit, (2) break boulder or clear corridor monster to stairs in fetch_44/return_41, (3) 4:1 open-room earth up to 16 holes, (4) post-V6 _soko_drop pinned/invisible-monster gold barrage, (5) bag/mattock-aware UNBOX & SOKO_GO_UP corridor unstick
 SOKO_BAG_AND_CURSE_UNLOCK_V1 = False  # Fix all broken .container checks + prompt-safe zoo scroll reading + zero-churn Strip-to-Cursed armor unlocker at Sokoban '<' doorstep & solved 4:1 pre-zoo gate
 SOKO_DOORSTEP_EXCAL_V2 = False     # Enable safe unwielded fountain dipping + session-end re-wield + demon-vigil typo rewrite strictly inside SOKO_DOORSTEP_EXCAL_V1 for pick-axe/mattock carriers
 SOKO_FULL_BOARD_SOLVER_V1 = True   #Pkg29: Unlock sokorecover 0.2 on table_exhaust 1..22 boulder boards (fixing soko-4a n+=100 bug) + fallback max_missing=3 reference suffix
 SOKO_ZOO_PLANNER_V2 = True         #Pkg29: Deterministic $0 NetHack 3.6.7 physics Zoo Tactical Planner on solved 4:1 (AC>=2 gated + Elbereth-safe multi-target rays + pyrolisk L-corner cover + speed/scare monster)
 PF_RESCUE_AND_TAINT_SHIELD_V1 = False  # Pre-Sokoban prayer-fail recovery (mollified reset + pf=1 XL<8 unblock + reactive faint_guard + M2_UNDEAD taint shield + last-tick juice/booze/horn nutrition rescue)
+PF_PURE_RESCUE_V1 = True               #Pkg34 (305/948, 0 errs, +1/-0 dev300): Strictly prayer_failed==True ONLY rescue (0% healthy-game divergence): no suicide Gehennom rescue dive on Soko route + mollified reset + pf=1 XL<8 unblock + reactive faint_guard + hold_loop + pf=1 bagged juice/booze/horn nutrition rescue
 ZERO_RISK_INTRINSICS_V1 = False    # Adjacent-only (max_dist=1) zero-risk non-poisonous MR_POISON & MR_FIRE corpse eating when not satiated and calm
 SOKO_CURSE_UNLOCK_SAFE_V2 = True   #Pkg29: Zero-churn cursed-armor unlock using ONLY holy water / known remove-curse / known enchant-armor (zero SCROLL_MEDIUM teleport/fire, zero premature bag unpack)
 PRESOKO_CRISIS_UNLEASH_V1 = False  # Strictly imminent-death (EARLY_ESCAPE fallback & LAST_RESORT) bagged escape extraction + known gain-level quaff + scare-monster drop (0% survivor churn)
@@ -1344,6 +1346,61 @@ P30_MLP_SOKO41_GATE_DELTA = 0.06       # Optional Sokoban 4:1-specific required 
 P30_MLP_GATE_ALPHA_HP = 0.15           # Tie-break / HP-preservation weight inside gated override
 P30_MLP_DISENGAGE_PRE_THR = 0.0        # Pre-Soko losing_fight() p_surv threshold (0.0 = disabled)
 P30_MLP_DISENGAGE_SOKO_THR = 0.0       # Sokoban losing_fight() p_surv threshold (0.0 = disabled)
+P31_TE2_NN_LEAF_V2 = False             # Pkg31 ML: v2 120-dim Top-4 entity + escape-geometry 256x128 calibrated Combat Leaf NN inside 4-ply TE2
+P31_MLP_PRE_PATH = ''                  # Relative (under combat/) or absolute path to v2 Pre-Sokoban 120-dim specialist .npz
+P31_MLP_SOKO_PATH = ''                 # Relative (under combat/) or absolute path to v2 Sokoban 120-dim specialist .npz
+P31_MLP_SOKO41_PATH = ''               # Optional v2 Sokoban 4:1-only 120-dim specialist .npz
+P31_MLP_PRE_GATE_CUT = 0.0             # v2 Pre-Soko p_die gate threshold (0.0 = disabled)
+P31_MLP_PRE_GATE_DELTA = 0.09          # v2 Pre-Soko required p_surv improvement
+P31_MLP_SOKO_GATE_CUT = 0.0            # v2 Sokoban p_die gate threshold (0.0 = disabled)
+P31_MLP_SOKO_GATE_DELTA = 0.07         # v2 Sokoban required p_surv improvement
+P31_MLP_SOKO41_GATE_CUT = 0.0          # v2 Sokoban 4:1 p_die gate threshold (0.0 = use SOKO_GATE_CUT)
+P31_MLP_SOKO41_GATE_DELTA = 0.07       # v2 Sokoban 4:1 required p_surv improvement
+P31_TE2_INSEARCH_BLEND_WEIGHT = 0.0    # Optional risk-bounded smooth NN leaf score bonus (in HP-equivalent units) when p_die >= 0.12
+P31_TE2_INTREE_3HEAD_V1 = False        # Pkg31 Track 1: true in-tree 4-ply beam search guided by 3-head (p_surv, dhp, p_win) Combat Leaf NN + win-preserving root gate
+P31_TE2_INTREE_W_SURV = 35.0           # In-tree leaf bonus weight on calibrated 34-turn survival (HP-equivalent units)
+P31_TE2_INTREE_W_WIN = 25.0            # In-tree leaf bonus weight on calibrated episode win probability (HP-equivalent units)
+P31_TE2_INTREE_BEAM_WIDTH = 4          # Beam width when in-tree NN leaf evaluation is active
+P31_TE2_ROOT_MAX_WIN_DROP = 0.025      # Win-preserving root override guard: reject survival override if p_win drops > this
+P31_PRAYER_SPECIALIST_V1 = False       # Pkg31 Track 2: dedicated non-combat calm-wait prayer specialist (exact rnz(350) math + learned 250t wait-risk MLP)
+P31_PRAYER_MODEL_PATH = ''             # Relative (under autoascend/) or absolute path to PrayerWaitRiskMLP .npz
+P31_PRAYER_CALM_WEAK_GAP = 1400        # Calm Weak hunger prayer target gap when hostiles_r6==0 & wait risk safe
+P31_PRAYER_CALM_FAINT_GAP = 1300       # Calm Fainting hunger prayer target gap when hostiles_r6==0 & wait risk safe
+P31_PRAYER_MIN_WAIT_SURV = 0.96        # Minimum learned 250-turn survival probability required to delay a calm hunger prayer
+P31_PRAYER_MAX_DEPTH = 6               # Maximum dungeon depth where calm hunger-prayer delay is allowed
+P32_LIGHTSPEED_SIM_V1 = False          # Pkg32: C++17 nethack_lightspeed exact NH 3.6.7 belief-state tactical simulator (Tier-2 deep search)
+P32_LIGHTSPEED_SOKO_ONLY = True        # Phase 1B: restrict lightspeed Tier-2 search to Sokoban 4:1 zoo combat (0% Pre-Soko churn)
+P32_LIGHTSPEED_NUM_WORLDS = 32         # Determinized belief worlds per lightspeed search
+P32_LIGHTSPEED_MAX_PLIES = 12          # Multi-ply continuation depth in C++17 simulator
+P32_LIGHTSPEED_ROLLOUT_BEAM = 1        # Continuation lookahead beam width (1 = fast greedy tactical, 2 = 2-ply top)
+P32_LIGHTSPEED_MIN_PDEAD = 0.04        # Minimum C++ p_dead on baseline action to override purely on survival
+P32_LIGHTSPEED_MIN_PDEAD_DROP = 0.06   # Minimum C++ p_dead reduction required for a survival override
+P32_LIGHTSPEED_MIN_SCORE_GAIN = 25.0   # Minimum CVaR score gain required for a non-lethal tactical override (e.g. wand/kiting)
+P32_SOKO_ZERO_CHURN_FIXES_V1 = False   # Pkg32: 100% dnum==4 surgical fixes (hole-rescue yield guard, pyrolisk L-corner rest, solved 4:1 striking path)
+P32_SOKO41_WAND_UNLOCK_V1 = False      # Pkg32: Sokoban 4:1 wand fixes (fire/elec/reflect self-immunity + cancellation/slow wands vs apex killers)
+P32_SOKO41_LIGHTSPEED_AGENCY_V1 = False  # Pkg32: Un-handcuffed 4:1 wand/potion/escape candidates + survival/stall-gated C++17 lightspeed rescue
+P32_LIGHTSPEED_SOLO_COMBAT_V1 = False  # Pkg32: Full standalone C++17 nethack_lightspeed combat commander (replaces fight_heur + TE2 directly in fight2)
+P33_NHSIM_COMBAT_V1 = False            # Pkg33: Real NetHack 3.6.7 C belief-state forward simulator in fight2 (libnethack_sim, zero-peeking)
+P33_NHSIM_SUPERVISOR_V1 = False        # Pkg33: Top-level First-Look Turn Supervisor (evaluates risk first each turn, hands off when safe)
+P33_NHSIM_SOKO_ONLY = False            # Full-game First-Look Turn Supervisor when enabled (True = restrict to Sokoban branch only)
+P33_NHSIM_NUM_WORLDS = 16              # Determinized belief worlds per libnethack_sim evaluation (tuned 30.0% 100-seed sweet spot)
+P33_NHSIM_MAX_PLIES = 10               # Rollout horizon in hero plies per world
+P33_NHSIM_BEAM_WIDTH = 3               # Multi-ply tactical expectimax beam width on top root candidates (0/1 = 1-ply)
+P33_NHSIM_SEARCH_DEPTH = 2             # Tactical expectimax branching depth when beam_width >= 2 (2 = 2-ply, 3 = full 3-ply)
+P33_NHSIM_MACRO_SUPERVISOR_V1 = False  # Pkg33: Pre-Sokoban Non-Combat Macro Supervisor (WEAR/EAT/blind-ID/fountain/lycan/early-disengage, zero fight2/4:1 touch)
+P33_NHSIM_MACRO_WORLDS = 24            # Determinized worlds per Pre-Soko macro evaluation
+P33_NHSIM_MACRO_PLIES = 16             # Rollout horizon in hero plies for Pre-Soko macro supervision (sweep 10/16/24)
+P33_NHSIM_MACRO_DISENGAGE_V1 = True    # Enable high-confidence Pre-Soko losing_fight disengage gate when MACRO_SUPERVISOR_V1 is on
+P33_NHSIM_MACRO_DISENGAGE_PD = 0.45    # Required stand-and-fight death prob to trigger Pre-Soko disengage
+P33_NHSIM_MACRO_DISENGAGE_DELTA = 0.25 # Required death-prob reduction from disengaging
+P33_NHSIM_MACRO_BURST_HP78_V1 = False  # Allow Pre-Soko disengage check up to <80% HP strictly when a high-burst killer is at d<=2
+P33_NHSIM_MACRO_LYCAN_V1 = False       # Optional pre-morph lycanthropy #pray cure (off by default to protect prayer cooldown)
+P33_NHSIM_GRIND_READY_V1 = False       # Non-combat libnethack_sim XL7 grind-exit readiness stress test (soldier ant + rothe gauntlet)
+P33_NHSIM_GRIND_READY_MIN_T = 7000     # Minimum turn before XL7 readiness stress test can trigger early exit
+P33_NHSIM_GRIND_READY_STAG = 1500      # Or minimum turns spent at XL7 before readiness stress test can trigger
+P33_NHSIM_GRIND_READY_MAX_PD = 0.08    # Max allowed real-engine melee death probability against D6-7 ambush
+P33_NHSIM_GRIND_READY_MIN_HPF = 0.48   # Min required ending HP fraction after D6-7 ambush to certify ready
+PRE_SOKO_RAY_RETREAT_V1 = False        # Zero-churn Pre-Sokoban bolt/ray wall-cover retreat (extends SOKO_RAY_RETREAT_V3 outside Sokoban)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

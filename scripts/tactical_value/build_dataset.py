@@ -195,7 +195,7 @@ def build_dataset(
     max_per_encounter: int = 25,
     dir_weights: List[float] | None = None,
 ) -> Dict[str, Any]:
-    all_X, all_ys, all_yd, all_ye, all_w, all_run, all_enc, all_t = [], [], [], [], [], [], [], []
+    all_X, all_ys, all_yd, all_ye, all_yw, all_w, all_run, all_enc, all_t = [], [], [], [], [], [], [], [], []
     stats = dict(
         bench_dirs=len(bench_dirs),
         npz_found=0,
@@ -272,6 +272,7 @@ def build_dataset(
             all_ys.append(ys)
             all_yd.append(yd)
             all_ye.append(ye)
+            all_yw.append(np.full(len(X), 1.0 if prize else 0.0, dtype=np.float32))
             all_w.append(w * float(dmult))
             all_run.append(rid)
             all_enc.append(eid)
@@ -284,6 +285,7 @@ def build_dataset(
     ys_cat = np.concatenate(all_ys, axis=0)
     yd_cat = np.concatenate(all_yd, axis=0)
     ye_cat = np.concatenate(all_ye, axis=0)
+    yw_cat = np.concatenate(all_yw, axis=0)
     w_cat = np.concatenate(all_w, axis=0)
     run_cat = np.concatenate(all_run, axis=0)
     enc_cat = np.concatenate(all_enc, axis=0)
@@ -297,6 +299,7 @@ def build_dataset(
         y_surv=ys_cat,
         y_dhp=yd_cat,
         y_endhp=ye_cat,
+        y_win=yw_cat,
         weight=w_cat,
         run_id=run_cat,
         enc_id=enc_cat,

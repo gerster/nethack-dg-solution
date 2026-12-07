@@ -15,6 +15,30 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 
 from .tactical_features import FEATURE_DIM, FEATURE_SCHEMA_SHA256, FEATURE_SCHEMA_VERSION, clamp_features
+from .tactical_features_v2 import (
+    FEATURE_DIM_V2,
+    FEATURE_SCHEMA_SHA256_V2,
+    FEATURE_SCHEMA_VERSION_V2,
+    STATE_DIM_V2,
+    clamp_features_v2,
+)
+
+
+def _clamp_for_dim(X: np.ndarray) -> np.ndarray:
+    d = X.shape[-1]
+    if d == FEATURE_DIM_V2:
+        return clamp_features_v2(X)
+    return clamp_features(X)
+
+
+def _state_dim_for_dim(d: int) -> int:
+    return STATE_DIM_V2 if d == FEATURE_DIM_V2 else 60
+
+
+def _schema_for_dim(d: int) -> Tuple[str, str]:
+    if d == FEATURE_DIM_V2:
+        return FEATURE_SCHEMA_VERSION_V2, FEATURE_SCHEMA_SHA256_V2
+    return FEATURE_SCHEMA_VERSION, FEATURE_SCHEMA_SHA256
 
 
 def _sigmoid(x: np.ndarray) -> np.ndarray:
@@ -66,12 +90,13 @@ class TacticalValueMLP:
     schema_sha256: str = FEATURE_SCHEMA_SHA256
 
     def standardize(self, X: np.ndarray) -> np.ndarray:
-        Xc = clamp_features(np.asarray(X, dtype=np.float32))
+        Xc = _clamp_for_dim(np.asarray(X, dtype=np.float32))
         z = (Xc - self.mean) / self.std
         z = np.clip(z, -self.clip_z, self.clip_z).astype(np.float32, copy=False)
-        if self.state_only and z.shape[-1] > 60:
+        sdim = _state_dim_for_dim(z.shape[-1])
+        if self.state_only and z.shape[-1] > sdim:
             z = z.copy()
-            z[..., 60:] = 0.0
+            z[..., sdim:] = 0.0
         return z
 
     def forward_logits(self, X: np.ndarray) -> np.ndarray:
@@ -81,12 +106,24 @@ class TacticalValueMLP:
         h2 = np.maximum(0.0, h1 @ self.w2 + self.b2)
         return (h2 @ self.w3 + self.b3).astype(np.float32, copy=False)
 
+    @property
+    def has_win_head(self) -> bool:
+        return self.w3.shape[1] >= 3
+
     def predict_batch(self, X: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """Return (p_surv: float32[K], hp_pred: float32[K])."""
         out = self.forward_logits(X)
         p_surv = _sigmoid(out[:, 0]).astype(np.float32, copy=False)
         hp_pred = out[:, 1].astype(np.float32, copy=False)
         return p_surv, hp_pred
+
+    def predict_batch_3head(self, X: np.ndarray) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
+        """Return (p_surv: float32[K], hp_pred: float32[K], p_win: Optional[float32[K]])."""
+        out = self.forward_logits(X)
+        p_surv = _sigmoid(out[:, 0]).astype(np.float32, copy=False)
+        hp_pred = out[:, 1].astype(np.float32, copy=False)
+        p_win = _sigmoid(out[:, 2]).astype(np.float32, copy=False) if out.shape[1] >= 3 else None
+        return p_surv, hp_pred, p_win
 
     def score_actions(
         self,
@@ -127,12 +164,14 @@ class TacticalValueMLP:
     def load(cls, path: str | Path) -> 'TacticalValueMLP':
         data = np.load(path, allow_pickle=False)
         sha = str(data['schema_sha256'].item())
-        if sha != FEATURE_SCHEMA_SHA256:
+        w1 = data['w1'].astype(np.float32)
+        _, expected_sha = _schema_for_dim(w1.shape[0])
+        if sha != expected_sha:
             raise ValueError(
-                f'TacticalValueMLP schema mismatch: weights={sha} != code={FEATURE_SCHEMA_SHA256}'
+                f'TacticalValueMLP schema mismatch: weights={sha} != code={expected_sha} (dim={w1.shape[0]})'
             )
         return cls(
-            w1=data['w1'].astype(np.float32),
+            w1=w1,
             b1=data['b1'].astype(np.float32),
             w2=data['w2'].astype(np.float32),
             b2=data['b2'].astype(np.float32),
@@ -228,21 +267,24 @@ def train_tactical_mlp(
     weight_decay: float = 1e-3,
     hp_loss_weight: float = 2.0,
     huber_beta: float = 0.1,
+    dropout: float = 0.0,
     state_only: bool = False,
     seed: int = 42,
 ) -> Tuple[TacticalValueMLP, Dict[str, float]]:
-    """Train the 68->112->56->2 Leaf Value MLP in pure NumPy (Adam + cosine LR)."""
+    """Train a D->hidden1->hidden2->2 Leaf Value MLP in pure NumPy (Adam + cosine LR)."""
     rng = np.random.default_rng(seed)
-    Xtr_c = clamp_features(X_train)
+    Xtr_c = _clamp_for_dim(X_train)
     mean = Xtr_c.mean(axis=0).astype(np.float32)
     std = Xtr_c.std(axis=0).astype(np.float32)
     std = np.where(std < 1e-6, 1.0, std).astype(np.float32)
 
     Xtr_z = np.clip((Xtr_c - mean) / std, -8.0, 8.0).astype(np.float32)
-    if state_only and Xtr_z.shape[1] > 60:
-        Xtr_z[:, 60:] = 0.0
     d = Xtr_z.shape[1]
-    assert d == FEATURE_DIM, f'Expected dim {FEATURE_DIM}, got {d}'
+    assert d in (FEATURE_DIM, FEATURE_DIM_V2), f'Expected dim {FEATURE_DIM} or {FEATURE_DIM_V2}, got {d}'
+    sdim = _state_dim_for_dim(d)
+    schema_ver, schema_sha = _schema_for_dim(d)
+    if state_only and d > sdim:
+        Xtr_z[:, sdim:] = 0.0
 
     # He initialization for ReLU layers, small Xavier for output head
     params = [
@@ -288,9 +330,20 @@ def train_tactical_mlp(
             w1, b1, w2, b2, w3, b3 = params
             z1 = xb @ w1 + b1
             h1 = np.maximum(0.0, z1)
-            z2 = h1 @ w2 + b2
+            if dropout > 0.0:
+                keep = np.float32(1.0 - dropout)
+                m1 = (rng.random(h1.shape) < keep).astype(np.float32) / keep
+                h1_d = h1 * m1
+            else:
+                h1_d = h1
+            z2 = h1_d @ w2 + b2
             h2 = np.maximum(0.0, z2)
-            out = h2 @ w3 + b3
+            if dropout > 0.0:
+                m2 = (rng.random(h2.shape) < keep).astype(np.float32) / keep
+                h2_d = h2 * m2
+            else:
+                h2_d = h2
+            out = h2_d @ w3 + b3
 
             # Gradients wrt out (B, 2)
             p_surv = _sigmoid(out[:, 0])
@@ -299,13 +352,17 @@ def train_tactical_mlp(
             g_hp = (hp_loss_weight * g_hp_raw) * w_norm
             dout = np.stack([g_surv, g_hp], axis=1).astype(np.float32)
 
-            gw3 = h2.T @ dout + weight_decay * w3
+            gw3 = h2_d.T @ dout + weight_decay * w3
             gb3 = dout.sum(axis=0)
             dh2 = dout @ w3.T
+            if dropout > 0.0:
+                dh2 = dh2 * m2
             dz2 = dh2 * (z2 > 0.0)
-            gw2 = h1.T @ dz2 + weight_decay * w2
+            gw2 = h1_d.T @ dz2 + weight_decay * w2
             gb2 = dz2.sum(axis=0)
             dh1 = dz2 @ w2.T
+            if dropout > 0.0:
+                dh1 = dh1 * m1
             dz1 = dh1 * (z1 > 0.0)
             gw1 = xb.T @ dz1 + weight_decay * w1
             gb1 = dz1.sum(axis=0)
@@ -328,6 +385,8 @@ def train_tactical_mlp(
             w3=params[4], b3=params[5], mean=mean, std=std,
             hp_target_mode=hp_target_mode,
             state_only=state_only,
+            schema_version=schema_ver,
+            schema_sha256=schema_sha,
         )
         vm = evaluate_mlp(cand, X_val, y_surv_val, y_hp_val, w_val, huber_beta=huber_beta)
         val_total = vm['bce'] + hp_loss_weight * vm['huber']
@@ -336,13 +395,15 @@ def train_tactical_mlp(
             best_params = [p.copy() for p in params]
             best_metrics = dict(vm, best_epoch=epoch + 1, val_total=val_total)
 
-    if state_only and best_params[0].shape[0] > 60:
-        best_params[0][60:, :] = 0.0
+    if state_only and best_params[0].shape[0] > sdim:
+        best_params[0][sdim:, :] = 0.0
 
     best_model = TacticalValueMLP(
         w1=best_params[0], b1=best_params[1], w2=best_params[2], b2=best_params[3],
         w3=best_params[4], b3=best_params[5], mean=mean, std=std,
         hp_target_mode=hp_target_mode,
         state_only=state_only,
+        schema_version=schema_ver,
+        schema_sha256=schema_sha,
     )
     return best_model, best_metrics

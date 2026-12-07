@@ -1770,10 +1770,18 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
         with mock.patch.dict(os.environ, {'JF_SOKO_ROUTE': '1', 'JF_NO_RESCUE_DIVE': '0'}):
             # OFF: rescue dive hijacks self.diving = True and abandons Sokoban
             with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', False), \
-                 mock.patch.object(jf_config, 'PRE_SOKO_RESCUE_V2', False):
+                 mock.patch.object(jf_config, 'PRE_SOKO_RESCUE_V2', False), \
+                 mock.patch.object(jf_config, 'PF_PURE_RESCUE_V1', False):
                 self.assertTrue(dive.should_dive())
                 self.assertTrue(dive.diving)
-            # Reset & ON: stays on Sokoban route (should_dive=False)
+            # Reset & ON (via promoted PF_PURE_RESCUE_V1 or NO_RESCUE_DIVE_SOKO_V1):
+            # stays on Sokoban route (should_dive=False)
+            dive.diving = False
+            dive.rescue = False
+            with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', False), \
+                 mock.patch.object(jf_config, 'PF_PURE_RESCUE_V1', True):
+                self.assertFalse(dive.should_dive())
+                self.assertFalse(dive.diving)
             dive.diving = False
             dive.rescue = False
             with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', True):

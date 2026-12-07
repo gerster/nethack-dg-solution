@@ -855,7 +855,7 @@ class Agent:
             stats = observation['blstats']
             if (stats[nh.NLE_BL_DNUM], stats[nh.NLE_BL_DLEVEL]) == (Level.SOKOBAN, 1):
                 self._soko_gaze_exposure = tuple(int(stats[i]) for i in (nh.NLE_BL_TIME, nh.NLE_BL_Y, nh.NLE_BL_X))
-        if jf_config.SOKO_LIGHTNING_RETREAT or jf_config.SOKO_LIGHTNING_RETREAT_V2:
+        if jf_config.SOKO_LIGHTNING_RETREAT or jf_config.SOKO_LIGHTNING_RETREAT_V2 or getattr(jf_config, 'PRE_SOKO_RAY_RETREAT_V1', False):
             if not hasattr(self, '_soko_lightning_retreat'):
                 from .combat.soko_lightning_retreat import LightningRetreat
                 self._soko_lightning_retreat = LightningRetreat()
@@ -920,7 +920,7 @@ class Agent:
             self._eat_blocked_until = int(self.blstats.time) + 30   # overloaded (a small were form): unload first
         # RECOVER_SACRIFICE: pray.c dosacrifice -- 'You have a feeling of reconciliation' / 'seems mollified' = anger 0;
         # Luck -3 from the failure times out at +1 per 600 turns (no luckstone) -> hold prayers ~1800 turns more
-        if (jf_config.RECOVER_SACRIFICE or jf_config.NO_RESCUE_DIVE_SOKO_V1 or jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1) and getattr(self, 'blstats', None) is not None and self.prayer_failed and \
+        if (jf_config.RECOVER_SACRIFICE or jf_config.NO_RESCUE_DIVE_SOKO_V1 or jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or jf_config.PF_PURE_RESCUE_V1) and getattr(self, 'blstats', None) is not None and self.prayer_failed and \
                 not getattr(self, '_public_divine_anger', False) and \
                 ('seems mollified' in (self.single_message or '') or
                  'feeling of reconciliation' in (self.single_message or '')):
@@ -2138,6 +2138,16 @@ class Agent:
             # NetHack 3.6.7 pray.c:1220,1819-1821: u.ublesscnt = rnz(350); major trouble needs <= 200.
             # Avoid repeated 900-1000 gap rnz(350) failures; STARVE_DEADLINE still guards true starvation.
             return max(gap, 1250)
+        if jf_config.P31_PRAYER_SPECIALIST_V1:
+            from .prayer_specialist import calm_hunger_prayer_gap
+            return calm_hunger_prayer_gap(
+                self, gap, is_fainting=False,
+                model_path=jf_config.P31_PRAYER_MODEL_PATH,
+                calm_weak_gap=int(jf_config.P31_PRAYER_CALM_WEAK_GAP),
+                calm_faint_gap=int(jf_config.P31_PRAYER_CALM_FAINT_GAP),
+                min_wait_surv=float(jf_config.P31_PRAYER_MIN_WAIT_SURV),
+                max_depth=int(jf_config.P31_PRAYER_MAX_DEPTH),
+            )
         return gap
 
     def _dive_tool_hunger_gap(self):
@@ -2182,6 +2192,16 @@ class Agent:
             # NetHack 3.6.7 pray.c:1220,1819-1821 & eat.c:2989,3004: dwarf Con 16-18 gives
             # 260-280 turns of fainting runway; wait past the 900-1050 rnz(350) failure cliff.
             return max(gap, 1150)
+        if jf_config.P31_PRAYER_SPECIALIST_V1:
+            from .prayer_specialist import calm_hunger_prayer_gap
+            return calm_hunger_prayer_gap(
+                self, gap, is_fainting=True,
+                model_path=jf_config.P31_PRAYER_MODEL_PATH,
+                calm_weak_gap=int(jf_config.P31_PRAYER_CALM_WEAK_GAP),
+                calm_faint_gap=int(jf_config.P31_PRAYER_CALM_FAINT_GAP),
+                min_wait_surv=float(jf_config.P31_PRAYER_MIN_WAIT_SURV),
+                max_depth=int(jf_config.P31_PRAYER_MAX_DEPTH),
+            )
         return gap
     PRAYER_FAILURE_WAIT = 2000
     PRAYER_SUCCESS_MESSAGES = ('is well-pleased', 'is pleased.', 'is satisfied', 'hopeful feeling',
@@ -4505,6 +4525,10 @@ class Agent:
                                     self.log(f'TACTICAL_MLP_DISENGAGE losing: p_surv={p_surv:.3f} < {d_thr:.2f} (hp {bl.hitpoints}/{bl.max_hitpoints})')
                 self._tactical_disengage_cache = (cache_k, res)
                 return res
+        if jf_config.P33_NHSIM_MACRO_SUPERVISOR_V1 and jf_config.P33_NHSIM_MACRO_DISENGAGE_V1:
+            from .combat.nhsim.macro_supervisor import nhsim_pre_soko_disengage
+            if nhsim_pre_soko_disengage(self):
+                return True
         return False
 
     def _mobile_hostile_adjacent(self, radius=1):
@@ -5269,7 +5293,14 @@ class Agent:
                         ]
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
-            if jf_config.TACTICAL_ENGINE_V2 and actions and (
+            _ls_solo_acted = False
+            if jf_config.P32_LIGHTSPEED_SOLO_COMBAT_V1 and actions and not allow_attack_all and not self.character.prop.hallu:
+                from .combat.lightspeed.solo_commander import choose_solo_lightspeed_action
+                ls_act = choose_solo_lightspeed_action(self, monsters, allow_attack_all=allow_attack_all, dis=dis)
+                if ls_act is not None:
+                    best_action = ls_act
+                    _ls_solo_acted = True
+            if not _ls_solo_acted and jf_config.TACTICAL_ENGINE_V2 and actions and (
                 jf_config.TACTICAL_ENGINE_V2_SOKO
                 or jf_config.TACTICAL_ENGINE_V2_SOKO_RESCUE
                 or self.current_level().dungeon_number != Level.SOKOBAN
@@ -5385,7 +5416,7 @@ class Agent:
                         ranked = sorted(actions, key=lambda x: x[0], reverse=True)
                         if ranked[0][0] - ranked[1][0] <= 8.0:
                             priority, best_action = ranked[1]
-            if (jf_config.SOKO_TOP_RESCUE_V1
+            if not _ls_solo_acted and (jf_config.SOKO_TOP_RESCUE_V1
                     and best_action is not None
                     and best_action[0] == 'move'
                     and self.current_level().key() == (Level.SOKOBAN, 1)
@@ -5406,15 +5437,27 @@ class Agent:
                     self.log(f'SOKO_TOP_RESCUE doorway melee {best_action} instead of retreating '
                              f'at {(int(self.blstats.y), int(self.blstats.x))} '
                              f'hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
+            if jf_config.P33_NHSIM_COMBAT_V1 and not jf_config.P33_NHSIM_SUPERVISOR_V1 and actions and best_action is not None and not allow_attack_all and not self.character.prop.hallu:
+                from .combat.nhsim.commander import choose_nhsim_combat_action
+                nhsim_act = choose_nhsim_combat_action(
+                    self,
+                    monsters,
+                    baseline_action=best_action,
+                    base_actions=actions,
+                    allow_attack_all=allow_attack_all,
+                    dis=dis,
+                )
+                if nhsim_act is not None:
+                    best_action = nhsim_act
             if tlog is not None and tactical_snap is not None and best_action is not None:
                 try:
                     chosen_vec = None
-                    if tactical_cand_X is not None and len(tactical_cand_X) == len(actions):
+                    if not getattr(tlog, 'use_v2', False) and tactical_cand_X is not None and len(tactical_cand_X) == len(actions):
                         for idx, (_, act) in enumerate(actions):
                             if act is best_action or act == best_action:
                                 chosen_vec = tactical_cand_X[idx]
                                 break
-                    tlog.record_combat_step(tactical_snap, chosen_action=best_action, chosen_vec=chosen_vec)
+                    tlog.record_combat_step(tactical_snap, chosen_action=best_action, chosen_vec=chosen_vec, agent=self)
                 except Exception:  # noqa: BLE001
                     pass
             if jf_config.SLOW_MONSTER_PREPARATION and best_action[0] in ('move', 'go_to', 'wait'):
@@ -5905,15 +5948,31 @@ class Agent:
             ok = [b for b in boulders if self.global_logic._soko_solvable_without(b)]
             boulders = ok + [b for b in boulders if b not in ok]
             self.log(f'UNBOX Sokoban: {len(ok)} of {len(boulders)} boulders can go without losing the level')
-        pick = next((i for i in self.inventory.items if i.is_unambiguous() and i.status != Item.CURSED and
-                     i.object.name in ('pick-axe', 'dwarvish mattock')), None)
-        if pick is None or self.hands_welded() or \
-                (pick.object.name == 'dwarvish mattock' and self.inventory.items.off_hand is not None):
+        _unbox_pool = list(flatten_items(self.inventory.items)) if (soko and jf_config.SOKO_DROP_ELIM_V8) else self.inventory.items
+        pick = next((i for i in _unbox_pool if i.is_unambiguous() and i.status != Item.CURSED and
+                     i.object.name == 'pick-axe'), None)
+        if pick is None:
+            pick = next((i for i in _unbox_pool if i.is_unambiguous() and i.status != Item.CURSED and
+                         i.object.name == 'dwarvish mattock'), None)
+        _shield_unbox = self.inventory.items.off_hand
+        _mattock_ok = (
+            pick is not None and pick.object.name == 'dwarvish mattock'
+            and (_shield_unbox is None or (soko and jf_config.SOKO_DROP_ELIM_V8 and _shield_unbox.status != Item.CURSED))
+        )
+        if pick is None or self.hands_welded() or (pick.object.name == 'dwarvish mattock' and not _mattock_ok):
             # (bug fix 2026-09-29) zap.c bhito(): a wand of striking at a boulder -- 'The boulder falls apart.'
             # (disc5 s76680: boxed in by 2 Sokoban boulders for ~28000 turns with no pick, then starved)
-            wand = next((i for i in self.inventory.items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
-                         i.object.name == 'striking' and not self.inventory.is_known_empty(i) and
+            _ok_wands = ('striking', 'digging') if (soko and jf_config.SOKO_DROP_ELIM_V8) else ('striking',)
+            wand = next((i for i in _unbox_pool if i.category == nh.WAND_CLASS and i.is_unambiguous() and
+                         i.object.name in _ok_wands and not self.inventory.is_known_empty(i) and
                          i.comment != 'EMPT'), None)
+            if wand is not None:
+                if soko and jf_config.SOKO_DROP_ELIM_V8 and not any(x is wand for x in self.inventory.items):
+                    try:
+                        wand = self.inventory.move_to_inventory(wand)
+                        self.inventory.items.update(force=True)
+                    except (AgentPanic, AssertionError):
+                        wand = None
             if wand is not None:
                 y, x = boulders[0]
                 self.log(f'UNBOX zapping {wand.text!r} at the boulder at {(y, x)}')
@@ -5937,6 +5996,27 @@ class Agent:
                 return
             self.log('UNBOX no boulder moved and no usable pick')
             return
+        if soko and jf_config.SOKO_DROP_ELIM_V8 and not any(x is pick for x in self.inventory.items):
+            try:
+                pick = self.inventory.move_to_inventory(pick)
+                self.inventory.items.update(force=True)
+            except (AgentPanic, AssertionError) as e:
+                self.log(f'UNBOX extract pick failed: {e}')
+                return
+        _took_off_sh = False
+        if (soko and jf_config.SOKO_DROP_ELIM_V8 and pick.object.name == 'dwarvish mattock'
+                and _shield_unbox is not None and _shield_unbox.is_armor() and _shield_unbox.equipped):
+            try:
+                self.inventory.takeoff(_shield_unbox)
+                self.inventory.items.update(force=True)
+                _took_off_sh = True
+                pick = next((i for i in self.inventory.items if i.is_unambiguous()
+                             and i.object.name == 'dwarvish mattock'), None)
+                if pick is None:
+                    return
+            except (AgentPanic, AssertionError) as e:
+                self.log(f'UNBOX shield takeoff failed: {e}')
+                return
         y, x = boulders[0]
         d = self.calc_direction(y0, x0, y, x)
         self.log(f'UNBOX breaking the boulder at {(y, x)} with the {pick.object.name}')
@@ -5958,6 +6038,11 @@ class Agent:
         self.inventory.items.update(force=True)
         try:
             self.wield_best_melee_weapon()
+            if _took_off_sh:
+                sh = next((i for i in self.inventory.items if i.is_armor() and not i.equipped
+                           and i.is_unambiguous() and getattr(i.object, 'sub', None) == O.ARM_SHIELD), None)
+                if sh is not None:
+                    self.inventory.wear(sh)
         except (AgentPanic, AssertionError):
             pass
 
@@ -6268,6 +6353,179 @@ class Agent:
             except (AgentPanic, AssertionError) as e:
                 self.log(f'{label}: zap failed: {e}')
 
+    def _soko_break_boulder_toward_stairs(self, level, targets):
+        """SOKO_DROP_ELIM_V8: During SOKO_41_HOLE_RESCUE_V1 fetch_44/return_41, break a single boulder
+        blocking the shortest path to Sokoban stairs instead of aborting rescue with a pick-axe in hand."""
+        if (not targets or level.dungeon_number != Level.SOKOBAN
+                or self.character.prop.polymorph or self.hands_welded()
+                or self.blstats.hunger_state >= Hunger.FAINTING):
+            return False
+        self.inventory.items.update(force=True)
+        pool = list(flatten_items(self.inventory.items))
+        pick = next((i for i in pool if i.is_unambiguous() and i.status != Item.CURSED
+                     and i.object.name == 'pick-axe'), None)
+        shield = self.inventory.items.off_hand
+        if pick is None and (shield is None or shield.status != Item.CURSED):
+            pick = next((i for i in pool if i.is_unambiguous() and i.status != Item.CURSED
+                         and i.object.name == 'dwarvish mattock'), None)
+        wand = None
+        if pick is None:
+            wand = next((i for i in pool if i.category == nh.WAND_CLASS and i.is_unambiguous()
+                         and i.object.name in ('striking', 'digging')
+                         and not self.inventory.is_known_empty(i) and i.comment != 'EMPT'), None)
+        if pick is None and wand is None:
+            return False
+        boulders = utils.isin(self.glyphs, G.BOULDER)
+        w = self._bfs_walkable | boulders
+        wd = self._bfs_walkable_diagonally & ~boulders
+        y0, x0 = int(self.blstats.y), int(self.blstats.x)
+        dis2 = utils.bfs(y0, x0, walkable=w, walkable_diagonally=wd, can_squeeze=False)
+        reach2 = [q for q in targets if dis2[q] != -1]
+        if not reach2:
+            return False
+        ty, tx = min(reach2, key=lambda q: int(dis2[q]))
+        path = [(ty, tx)]
+        cy, cx = ty, tx
+        while dis2[cy, cx] > 0:
+            nxt = next(((ny, nx) for ny, nx in self.neighbors(cy, cx, shuffle=False)
+                        if dis2[ny, nx] == dis2[cy, cx] - 1 and (ny == cy or nx == cx or not boulders[ny, nx])), None)
+            if nxt is None:
+                return False
+            path.append(nxt)
+            cy, cx = nxt
+        path = path[::-1]
+        first = next((k for k, (py, px) in enumerate(path) if boulders[py, px]), None)
+        if first is None or first == 0:
+            return False
+        stand, (by, bx) = path[first - 1], path[first]
+        if stand != (y0, x0):
+            if int(self.bfs()[stand]) < 0:
+                return False
+            self.log(f'SOKO_DROP_ELIM_V8 stair-path: walking to {stand} to break boulder at {(by, bx)} toward {(ty, tx)}')
+            try:
+                self.go_to(*stand)
+            except (AgentPanic, AssertionError):
+                return False
+            return True
+        d = self.calc_direction(y0, x0, by, bx)
+        if pick is not None:
+            if not any(x is pick for x in self.inventory.items):
+                try:
+                    pick = self.inventory.move_to_inventory(pick)
+                    self.inventory.items.update(force=True)
+                except (AgentPanic, AssertionError):
+                    return False
+            from .meal_equipment import identity
+            primary = self.inventory.items.main_hand
+            expected_primary = identity(primary) if primary is not None else None
+            took_off_shield = False
+            shield = self.inventory.items.off_hand
+            if pick.object.name == 'dwarvish mattock' and shield is not None and shield.is_armor() and shield.equipped:
+                try:
+                    self.inventory.takeoff(shield)
+                    self.inventory.items.update(force=True)
+                    took_off_shield = True
+                    pick = next((i for i in self.inventory.items if i.is_unambiguous()
+                                 and i.object.name == 'dwarvish mattock'), None)
+                    if pick is None:
+                        return False
+                except (AgentPanic, AssertionError):
+                    return False
+            self.log(f'SOKO_DROP_ELIM_V8 stair-path: breaking boulder at {(by, bx)} with {pick.text!r}')
+            try:
+                with self.atom_operation():
+                    self.step(A.Command.APPLY)
+                    self.type_text(self.inventory.items.get_letter(pick))
+                    for _ in range(4):
+                        m = self.single_message or ''
+                        if 'In what direction do you want to dig' in m:
+                            self.direction(d)
+                            break
+                        if 'You are now wielding' in m or '--More--' in m or self._observation['misc'][2]:
+                            self.type_text(' ')
+                        else:
+                            break
+            except (AgentPanic, AssertionError) as e:
+                self.log(f'SOKO_DROP_ELIM_V8 stair-path dig failed: {e}')
+            self.inventory.items.update(force=True)
+            try:
+                if expected_primary is not None:
+                    matches = [i for i in self.inventory.items if identity(i) == expected_primary]
+                    if len(matches) == 1:
+                        self.inventory.wield(matches[0])
+                        self.inventory.items.update(force=True)
+                else:
+                    self.wield_best_melee_weapon()
+                if took_off_shield:
+                    sh = next((i for i in self.inventory.items if i.is_armor() and not i.equipped
+                               and i.is_unambiguous() and getattr(i.object, 'sub', None) == O.ARM_SHIELD), None)
+                    if sh is not None:
+                        self.inventory.wear(sh)
+            except (AgentPanic, AssertionError):
+                pass
+            return True
+        if not any(x is wand for x in self.inventory.items):
+            try:
+                wand = self.inventory.move_to_inventory(wand)
+                self.inventory.items.update(force=True)
+            except (AgentPanic, AssertionError):
+                return False
+        self.log(f'SOKO_DROP_ELIM_V8 stair-path: zapping {wand.text!r} at boulder {(by, bx)}')
+        try:
+            self.zap(wand, d)
+        except (AgentPanic, AssertionError):
+            return False
+        return True
+
+    def _soko_clear_monster_toward_stairs(self, level, targets):
+        """SOKO_DROP_ELIM_V8: During SOKO_41_HOLE_RESCUE_V1 fetch_44/return_41, clear a monster
+        blocking the shortest corridor path to Sokoban stairs instead of aborting rescue."""
+        if (not targets or level.dungeon_number != Level.SOKOBAN
+                or self.character.prop.polymorph or self.blstats.hitpoints * 2 < self.blstats.max_hitpoints):
+            return False
+        mons = self.monster_tracker.monster_mask & ~self.monster_tracker.peaceful_monster_mask
+        if not mons.any():
+            return False
+        w = self._bfs_walkable | mons
+        wd = self._bfs_walkable_diagonally | mons
+        y0, x0 = int(self.blstats.y), int(self.blstats.x)
+        dis2 = utils.bfs(y0, x0, walkable=w, walkable_diagonally=wd, can_squeeze=False)
+        reach2 = [q for q in targets if dis2[q] != -1]
+        if not reach2:
+            return False
+        ty, tx = min(reach2, key=lambda q: int(dis2[q]))
+        path = [(ty, tx)]
+        cy, cx = ty, tx
+        while dis2[cy, cx] > 0:
+            nxt = next(((ny, nx) for ny, nx in self.neighbors(cy, cx, shuffle=False)
+                        if dis2[ny, nx] == dis2[cy, cx] - 1), None)
+            if nxt is None:
+                return False
+            path.append(nxt)
+            cy, cx = nxt
+        path = path[::-1]
+        first = next((k for k, (py, px) in enumerate(path) if mons[py, px]), None)
+        if first is None or first == 0:
+            return False
+        stand, (my, mx) = path[first - 1], path[first]
+        if stand != (y0, x0):
+            if int(self.bfs()[stand]) < 0:
+                return False
+            self.log(f'SOKO_DROP_ELIM_V8 stair-path: walking to {stand} to clear monster at {(my, mx)} toward {(ty, tx)}')
+            try:
+                self.go_to(*stand)
+            except (AgentPanic, AssertionError):
+                return False
+            return True
+        if self._is_floating_eye_at(my, mx):
+            return False
+        self.log(f'SOKO_DROP_ELIM_V8 stair-path: attacking corridor blocker at {(my, mx)}')
+        try:
+            self.melee_attack(my, mx)
+        except (AgentPanic, AssertionError):
+            return False
+        return True
+
     def _fight2_perform_action(self, best_action, wait_counter):
         if best_action[0] == 'move':
             _, dy, dx = best_action
@@ -6385,12 +6643,23 @@ class Agent:
                          f'at hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
                 self.inventory.quaff(pot)
             return wait_counter
+        elif best_action[0] == 'read':
+            scr = best_action[1]
+            if scr in self.inventory.items:
+                self.log(f'NHSIM read {getattr(scr, "text", "")!r} '
+                         f'at hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
+                self.inventory.read(scr)
+            return wait_counter
         elif best_action[0] == 'stairs':
             direction = best_action[1]
             self.log(f'TACTICAL_ENGINE_V2 stairs escape {"<" if direction == "up" else ">"} '
                      f'at hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
             self.step(A.MiscDirection.UP if direction == 'up' else A.MiscDirection.DOWN)
             self._te2_stair_cd_until = int(self.blstats.time) + 30
+            return 0
+        elif best_action[0] == 'pray':
+            self.log(f'LIGHTSPEED_SOLO emergency pray at hp={int(self.blstats.hitpoints)}/{int(self.blstats.max_hitpoints)}')
+            self.pray()
             return 0
         raise NotImplementedError(best_action)
 
@@ -6899,6 +7168,12 @@ class Agent:
 
         if self._defer_soko_corpse():
             return
+        if jf_config.P33_NHSIM_MACRO_SUPERVISOR_V1:
+            from .combat.nhsim.macro_supervisor import nhsim_safe_eat
+            if not nhsim_safe_eat(self, is_corpse=True):
+                if not yielded:
+                    yield False
+                return
         # TODO: checking level.corpses_to_eat again (moving to non-existing corpses often)
         if (target_y, target_x) in level.corpses_to_eat and monster_id in level.corpses_to_eat[target_y, target_x]:
             corpse_age = level.corpses_to_eat[target_y, target_x][monster_id]
@@ -7066,7 +7341,7 @@ class Agent:
         if items and self.blstats.hunger_state >= Hunger.FAINTING:
             yield True
             pot = items[0]
-            if jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1:
+            if jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or (jf_config.PF_PURE_RESCUE_V1 and self.prayer_failed):
                 from .curse_unlock import ensure_in_main_inventory
                 pot = ensure_in_main_inventory(self, pot) or pot
             self.inventory.quaff(pot)
@@ -7133,14 +7408,14 @@ class Agent:
             self.pray()
             return
 
-        if (jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1
+        if ((jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or (jf_config.PF_PURE_RESCUE_V1 and self.prayer_failed))
                 and not low_hp
                 and not self.character.prop.polymorph
                 and self.blstats.hunger_state >= Hunger.WEAK
                 and not self.edible_carried_food()
                 and (
                     self.prayer_failed
-                    or (self.blstats.hunger_state >= Hunger.FAINTING and not self.is_safe_to_pray(900))
+                    or (jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 and self.blstats.hunger_state >= Hunger.FAINTING and not self.is_safe_to_pray(900))
                 )):
             from .curse_unlock import ensure_in_main_inventory
             all_pack = list(flatten_items(self.inventory.items))
@@ -7747,6 +8022,10 @@ class Agent:
                 self.log(f'EATDBG hunger={self.blstats.hunger_state} food={[str(i) for i in self.edible_carried_food()]}')
         if item is None:
             yield False
+        if jf_config.P33_NHSIM_MACRO_SUPERVISOR_V1:
+            from .combat.nhsim.macro_supervisor import nhsim_safe_eat
+            if not nhsim_safe_eat(self, item=item, is_corpse=False):
+                yield False
         yield True
         # Inventory, hunger and prayer facts may change at the scheduler yield.
         item = self.carried_meal_proposal(_meal_ref=_meal_ref)

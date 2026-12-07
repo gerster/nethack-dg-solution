@@ -582,7 +582,7 @@ def _hold_loop(func):
                 pass
             # no step taken (e.g. an engrave that was refused): never spin
             # HOLD_LOOP_RESCUE: the loop only once a prayer has failed (the rescue dive), the tour unchanged
-            looping = jf_config.HOLD_LOOP or ((jf_config.HOLD_LOOP_RESCUE or jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1) and agent.prayer_failed)
+            looping = jf_config.HOLD_LOOP or ((jf_config.HOLD_LOOP_RESCUE or jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or jf_config.PF_PURE_RESCUE_V1) and agent.prayer_failed)
             if not looping or agent.step_count == steps:
                 return
             gen = func(self, *args, **kwargs)
@@ -1123,6 +1123,7 @@ class DiveLogic:
                             agent.blstats.time >= EARLY_DIVE_TURN)
         if (os.environ.get("JF_NO_RESCUE_DIVE") == "1"
                 or ((jf_config.NO_RESCUE_DIVE_SOKO_V1
+                     or jf_config.PF_PURE_RESCUE_V1
                      or (jf_config.PRE_SOKO_RESCUE_V2 and int(agent.blstats.time) < 30000))
                     and os.environ.get("JF_SOKO_ROUTE") == "1"
                     and gl.milestone < Milestone.FIND_MINES_END)) and agent.prayer_failed:
@@ -2309,7 +2310,7 @@ class DiveLogic:
         # monster still kills before starvation does (base2-jf25 s0/s3: fainted on Dlvl 2-3 of the rescue among
         # a wererat pack / a dwarf zombie and kobold mummy); hold only while the threat is close (no idle hold)
         rescue_guard = (jf_config.FAINT_GUARD_RESCUE and agent.prayer_failed and self.rescue) or (
-            (jf_config.NO_RESCUE_DIVE_SOKO_V1 or jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1)
+            (jf_config.NO_RESCUE_DIVE_SOKO_V1 or jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or jf_config.PF_PURE_RESCUE_V1)
             and agent.prayer_failed
             and os.environ.get("JF_SOKO_ROUTE") == "1"
             and not self.diving
@@ -4439,7 +4440,7 @@ class DiveLogic:
                 self._grind_xl7_since = t
             elif t - since >= thresh or (jf_config.PRE_SOKO_XL7_EXIT_V1 and t >= 8000) or (jf_config.GRIND_STAGNANT_ALL_XL_V1 and t >= 11000):
                 stagnant_xl7 = True
-        if (jf_config.PRE_SOKO_RESCUE_V2
+        if ((jf_config.PRE_SOKO_RESCUE_V2 or jf_config.PF_PURE_RESCUE_V1)
                 and os.environ.get("JF_SOKO_ROUTE") == "1"
                 and getattr(self.agent, 'prayer_failed', False)):
             if not getattr(self, '_grind_exit_logged', False):
@@ -4467,6 +4468,14 @@ class DiveLogic:
                     if not getattr(self, '_smart_exit_logged', False):
                         self._smart_exit_logged = True
                         self.agent.log(f'PRE_SOKO_UNBLOCK_V1 exiting grind early at XL {xl} with Excalibur & AC {int(self.agent.blstats.armor_class)}')
+        if jf_config.P33_NHSIM_GRIND_READY_V1 and gates_ok and xl == target_xl - 1 and target_xl >= 8:
+            from .combat.nhsim.macro_supervisor import nhsim_ready_to_exit_grind
+            if nhsim_ready_to_exit_grind(self.agent):
+                smart_gear_exit = True
+                self._nhsim_grind_ready = True
+                if not getattr(self, '_nhsim_ready_logged', False):
+                    self._nhsim_ready_logged = True
+                    self.agent.log(f'NHSIM_GRIND_READY exiting grind at XL {xl} t={int(self.agent.blstats.time)} AC={int(self.agent.blstats.armor_class)}')
         # Optional counterfactual Macro Value Ensemble for XL 6..9 grind-exit timing.
         macro_exit = False
         macro_hold = False

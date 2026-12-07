@@ -2124,6 +2124,18 @@ class Inventory:
                     additional_cond &= self.items.suit is None or self.items.suit.status != Item.CURSED
 
                 if additional_cond:
+                    if jf_config.P33_NHSIM_MACRO_SUPERVISOR_V1:
+                        from ..combat.nhsim.macro_supervisor import nhsim_safe_armor_swap
+                        if (slot == O.ARM_SHIRT or slot == O.ARM_SUIT) and self.items.cloak is not None:
+                            _swap_item, _swap_off = self.items.cloak, True
+                        elif slot == O.ARM_SHIRT and self.items.suit is not None:
+                            _swap_item, _swap_off = self.items.suit, True
+                        elif getattr(self.items, name) is not None:
+                            _swap_item, _swap_off = getattr(self.items, name), True
+                        else:
+                            _swap_item, _swap_off = best_armorset[slot], False
+                        if not nhsim_safe_armor_swap(self.agent, _swap_item, is_takeoff=_swap_off):
+                            break
                     if not yielded:
                         yielded = True
                         yield True

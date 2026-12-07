@@ -56,6 +56,7 @@ class TacticalEpisodeLogger:
         self.pid = os.getpid()
         self.seq = _EPISODE_SEQ
         self.flushed = False
+        self.use_v2 = (os.environ.get('JF_TACTICAL_LOG_V2', '').strip() == '1')
         self._last_timeline_turn = -1
 
         # Encounter tracking
@@ -142,6 +143,7 @@ class TacticalEpisodeLogger:
         snap: PublicTacticalSnapshot,
         chosen_action: Optional[tuple] = None,
         chosen_vec: Optional[np.ndarray] = None,
+        agent=None,
     ) -> None:
         """Log one combat decision state + chosen action projection."""
         lv_key = (snap.branch, snap.level_num)
@@ -151,7 +153,11 @@ class TacticalEpisodeLogger:
         self._last_combat_turn = snap.turn
         self._last_combat_level = lv_key
 
-        if chosen_vec is None:
+        if self.use_v2 and agent is not None:
+            from .tactical_features_v2 import extract_action_features_v2
+            act_list = [chosen_action] if chosen_action is not None else [('wait',)]
+            chosen_vec = extract_action_features_v2(agent, snap, act_list)[0]
+        elif chosen_vec is None:
             if chosen_action is not None:
                 chosen_vec = extract_action_features(snap, [chosen_action])[0]
             else:
@@ -179,7 +185,12 @@ class TacticalEpisodeLogger:
             return None
         self.out_dir.mkdir(parents=True, exist_ok=True)
         out_path = self.out_dir / f'tactical_pid{self.pid}_g{self.seq}.npz'
-        X_arr = np.stack(self._X, axis=0).astype(np.float32) if self._X else np.zeros((0, FEATURE_DIM), dtype=np.float32)
+        if self.use_v2:
+            from .tactical_features_v2 import FEATURE_DIM_V2, FEATURE_SCHEMA_SHA256_V2, FEATURE_SCHEMA_VERSION_V2
+            f_dim, s_ver, s_sha = FEATURE_DIM_V2, FEATURE_SCHEMA_VERSION_V2, FEATURE_SCHEMA_SHA256_V2
+        else:
+            f_dim, s_ver, s_sha = FEATURE_DIM, FEATURE_SCHEMA_VERSION, FEATURE_SCHEMA_SHA256
+        X_arr = np.stack(self._X, axis=0).astype(np.float32) if self._X else np.zeros((0, f_dim), dtype=np.float32)
         from ..macro_value import MACRO_FEATURE_DIM, MACRO_SCHEMA_SHA256
         M_arr = np.stack(self._macro_X, axis=0).astype(np.float32) if self._macro_X else np.zeros((0, MACRO_FEATURE_DIM), dtype=np.float32)
         np.savez_compressed(
@@ -209,7 +220,7 @@ class TacticalEpisodeLogger:
             episode_seq=np.int64(self.seq),
             flush_reason=np.array(reason),
             flush_ts=np.float64(time.time()),
-            schema_version=np.array(FEATURE_SCHEMA_VERSION),
-            schema_sha256=np.array(FEATURE_SCHEMA_SHA256),
+            schema_version=np.array(s_ver),
+            schema_sha256=np.array(s_sha),
         )
         return out_path

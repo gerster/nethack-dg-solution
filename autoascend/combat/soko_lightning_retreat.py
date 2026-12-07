@@ -24,8 +24,9 @@ class LightningRetreat:
         dnum, dlevel = int(stats[nh.NLE_BL_DNUM]), int(stats[nh.NLE_BL_DLEVEL])
         v3 = bool(jf_config.SOKO_RAY_RETREAT_V3)
         v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3)
-        in_scope = (dnum == Level.SOKOBAN) if v2 else ((dnum, dlevel) == (Level.SOKOBAN, 1))
-        if not in_scope or (v2 and self.last_dlevel is not None and self.last_dlevel != (dnum, dlevel)):
+        pre_ray = bool(getattr(jf_config, 'PRE_SOKO_RAY_RETREAT_V1', False))
+        in_scope = True if pre_ray else ((dnum == Level.SOKOBAN) if v2 else ((dnum, dlevel) == (Level.SOKOBAN, 1)))
+        if not in_scope or ((v2 or pre_ray) and self.last_dlevel is not None and self.last_dlevel != (dnum, dlevel)):
             self.trail.clear()
             self.was_blind = False
             self.hit = None
@@ -42,9 +43,19 @@ class LightningRetreat:
         blind = bool(stats[nh.NLE_BL_CONDITION] & nh.BL_MASK_BLIND)
         msg_bytes = bytes(observation['message'])
         hit_bolt = b'The bolt of lightning hits you!' in msg_bytes
-        hit_fire = v3 and (b'The bolt of fire hits you!' in msg_bytes)
-        if v3:
-            if hit_bolt or hit_fire:
+        hit_fire = (v3 or pre_ray) and (b'The bolt of fire hits you!' in msg_bytes)
+        hit_other_ray = (
+            pre_ray
+            and dnum != Level.SOKOBAN
+            and (
+                b'The bolt of cold hits you!' in msg_bytes
+                or b'The magic missile hits you!' in msg_bytes
+                or b'The sleep ray hits you!' in msg_bytes
+                or b'The death ray hits you!' in msg_bytes
+            )
+        )
+        if v3 or (pre_ray and dnum != Level.SOKOBAN):
+            if hit_bolt or hit_fire or hit_other_ray:
                 self.hit = now, here
             elif self.hit is not None and (now - self.hit[0] > 1 or here != self.hit[1]):
                 self.hit = None
@@ -63,7 +74,7 @@ class LightningRetreat:
         if now - hit_time > 1 or here != hit_square or not self.trail or self.trail[-1][1] != here:
             return ()
         level = agent.current_level()
-        v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or jf_config.SOKO_RAY_RETREAT_V3)
+        v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or jf_config.SOKO_RAY_RETREAT_V3 or getattr(jf_config, 'PRE_SOKO_RAY_RETREAT_V1', False))
         route = []
         for turn, target in reversed(list(self.trail)[:-1]):
             if now - turn > 8 or not _walkable(agent, target):
@@ -107,12 +118,13 @@ def _corner_cover(level, start, end):
 def _ready(agent):
     obs = agent.last_observation
     v3 = bool(jf_config.SOKO_RAY_RETREAT_V3)
-    v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3)
-    lv_ok = (agent.current_level().dungeon_number == Level.SOKOBAN) if v2 else (
+    pre_ray = bool(getattr(jf_config, 'PRE_SOKO_RAY_RETREAT_V1', False))
+    v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3 or pre_ray)
+    lv_ok = True if pre_ray else ((agent.current_level().dungeon_number == Level.SOKOBAN) if v2 else (
         agent.current_level().key() == (Level.SOKOBAN, 1)
-    )
+    ))
     cond = int(obs['blstats'][nh.NLE_BL_CONDITION])
-    blind_ok = True if v3 else (bool(cond & nh.BL_MASK_BLIND) if v2 else (cond == nh.BL_MASK_BLIND))
+    blind_ok = True if (v3 or pre_ray) else (bool(cond & nh.BL_MASK_BLIND) if v2 else (cond == nh.BL_MASK_BLIND))
     native_ok = True if v2 else getattr(agent.env, 'native_interface_enabled', False)
     return (lv_ok
             and blind_ok

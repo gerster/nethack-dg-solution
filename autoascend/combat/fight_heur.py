@@ -483,6 +483,23 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
     # TODO: also get items recursively from bags
     items_iter = agent.inventory.items if _cand_wands is None else _cand_wands
     in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
+    in_soko41 = in_soko and agent.current_level().key() == (Level.SOKOBAN, 1)
+    soko41_unlock = bool(jf_config.P32_SOKO41_WAND_UNLOCK_V1 and in_soko41)
+    h_resists_w = None
+    if soko41_unlock:
+        from .combat_physics import hero_resistances
+        h_resists_w = hero_resistances(agent)
+    _CANCEL_TARGETS_41 = (
+        'pyrolisk', 'cockatrice', 'chickatrice', 'floating eye', 'black pudding',
+        'brown pudding', 'gelatinous cube', 'fire elemental', 'vampire', 'vampire lord',
+        'wraith', 'shocking sphere', 'flaming sphere', 'freezing sphere',
+        'mountain nymph', 'wood nymph', 'water nymph',
+    )
+    _SLOW_TARGETS_41 = (
+        'leocrotta', 'mumak', 'minotaur', 'master mind flayer', 'mind flayer',
+        'troll', 'rock troll', 'ice troll', 'water troll', 'elf-lord', 'Elvenking',
+        'winged gargoyle',
+    )
     for item in items_iter:
         targeted_monsters = set()
         unsafe_spore_blast = False
@@ -498,13 +515,29 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                     and item.object.name == 'sleep'
                     and not item.has_known_empty_charges()
                     and (player_hp_ratio < 0.85 or agent.losing_fight()))
-        if not (item.is_offensive_usable_wand() or soko_striking or v3_sleep) or agent.inventory.is_known_empty(item):
+        soko41_tact_wand = (
+            soko41_unlock and item.is_unambiguous()
+            and item.object.name in ('cancellation', 'slow monster')
+            and not item.has_known_empty_charges()
+            and (player_hp_ratio < 0.80 or agent.losing_fight())
+        )
+        if not (item.is_offensive_usable_wand() or soko_striking or v3_sleep or soko41_tact_wand) or agent.inventory.is_known_empty(item):
             continue
         wand_name = item.object.name if item.is_unambiguous() else None
         cold_immune_self = (_v23 and wand_name == 'cold'
                             and agent.character.role == agent.character.VALKYRIE)
+        elem_immune_self = cold_immune_self or (
+            soko41_unlock and h_resists_w is not None and (
+                'reflect' in h_resists_w
+                or (wand_name == 'fire' and 'fire' in h_resists_w)
+                or (wand_name == 'cold' and 'cold' in h_resists_w)
+                or (wand_name == 'lightning' and 'elec' in h_resists_w)
+            )
+        )
+        sleep_immune_self = bool(soko41_unlock and h_resists_w is not None and ('sleep' in h_resists_w or 'reflect' in h_resists_w))
         unsafe_self_sleep = False
         has_apex_v3 = False
+        has_tact_target_41 = False
         priority = 0
         # print('--------------', dy, dx)
         for y, x, monster, p in simulate_wand_path(agent, item, monsters, dy, dx):
@@ -514,13 +547,23 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
             elif monster == 'peaceful':
                 priority -= p * 200
             elif monster == 'self':
-                if wand_name == 'sleep' and p > 0:
+                if wand_name == 'sleep' and p > 0 and not sleep_immune_self:
                     unsafe_self_sleep = True
-                if not cold_immune_self:
+                if not elem_immune_self:
                     priority -= p * 30
             elif monster is not None:
                 _, y, x, mon, _ = monster
                 if soko_striking and not striking_affects_species(mon):
+                    continue
+                if soko41_tact_wand:
+                    if wand_name == 'cancellation' and mon.mname in _CANCEL_TARGETS_41:
+                        has_tact_target_41 = True
+                        priority += p * 24
+                        targeted_monsters.add((y, x, monster))
+                    elif wand_name == 'slow monster' and mon.mname in _SLOW_TARGETS_41:
+                        has_tact_target_41 = True
+                        priority += p * 22
+                        targeted_monsters.add((y, x, monster))
                     continue
                 if v3_sleep:
                     from .wand_safety import wand_affects_species
@@ -572,6 +615,8 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                     priority += min(p, 1) * 10
                 targeted_monsters.add((y, x, monster))
         if unsafe_self_sleep:
+            continue
+        if soko41_tact_wand and not has_tact_target_41:
             continue
         if v3_sleep and not has_apex_v3:
             continue

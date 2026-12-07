@@ -12,6 +12,7 @@ Stockfish-inspired tactical search for NetHack 3.6.7 (100% public observations):
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -773,8 +774,13 @@ def beam_expectimax_search(
     ctx: SimContext,
     depth: int = 4,
     beam_width: int = 3,
+    leaf_scorer=None,
 ) -> List[Tuple[float, SimState]]:
     """Evaluate each root action with a `depth`-ply beam-expectimax search.
+
+    When `leaf_scorer` is provided (callable mapping Sequence[SimState] -> np.ndarray
+    of HP-equivalent NN leaf bonuses), every ply's generated states are batch-scored
+    in one vectorized pure-NumPy call before beam pruning.
 
     Returns a list of (best_leaf_score, best_leaf_state) aligned 1-to-1 with `root_actions`.
     """
@@ -782,11 +788,17 @@ def beam_expectimax_search(
         ctx = SimContext(
             **{**ctx.__dict__, 'deg_map': _precompute_deg_map(ctx.walkable, ctx.boulders)}
         )
+
+    def _score_states(states: List[SimState]) -> List[Tuple[float, SimState]]:
+        base_sc = [evaluate_leaf(st, ctx) for st in states]
+        if leaf_scorer is not None and states:
+            bonuses = leaf_scorer(states)
+            return [(base_sc[idx] + float(bonuses[idx]), states[idx]) for idx in range(len(states))]
+        return list(zip(base_sc, states))
+
     # Ply-1 pass over all root actions first so clearly dominated moves skip deep expansion
-    ply1: List[Tuple[float, SimState]] = []
-    for act in root_actions:
-        st1 = simulate_ply(root_state, act, ctx)
-        ply1.append((evaluate_leaf(st1, ctx), st1))
+    st1_list = [simulate_ply(root_state, act, ctx) for act in root_actions]
+    ply1: List[Tuple[float, SimState]] = _score_states(st1_list)
 
     if depth <= 1 or not ply1:
         return ply1
@@ -810,20 +822,20 @@ def beam_expectimax_search(
         best_st = st1
 
         for _ply in range(1, depth):
-            next_nodes: List[Tuple[float, SimState]] = []
+            child_states: List[SimState] = []
             for st in frontier:
                 if st.escaped or st.hp <= 0.0 or not st.monsters:
-                    next_nodes.append((evaluate_leaf(st, ctx), st))
+                    child_states.append(st)
                     continue
                 cands = _expand_continuation_actions(st, ctx)
                 if not cands:
-                    next_nodes.append((evaluate_leaf(st, ctx), st))
+                    child_states.append(st)
                     continue
                 for ca in cands:
-                    nst = simulate_ply(st, ca, ctx)
-                    next_nodes.append((evaluate_leaf(nst, ctx), nst))
-            if not next_nodes:
+                    child_states.append(simulate_ply(st, ca, ctx))
+            if not child_states:
                 break
+            next_nodes = _score_states(child_states)
             next_nodes.sort(key=lambda pair: pair[0], reverse=True)
             best_val, best_st = next_nodes[0]
             frontier = [st for _, st in next_nodes[:beam_width]]
@@ -1004,13 +1016,15 @@ def augment_candidates_v2(agent, monsters: List[Tuple], actions: List[Tuple[floa
         if need_elb:
             out.append((-2.0, ('elbereth',)))
 
-    # 4. Sokoban Track 3b (P30_TE2_ZOO_SEARCH_V1, 100% dnum==4):
-    # Add healing/speed potions and escape steps on passive stall so TE2 can compare
-    # quaff/move/zap/melee/elbereth in one unified 4-ply physics search.
-    if jf_config.P30_TE2_ZOO_SEARCH_V1 and level.dungeon_number == Level.SOKOBAN:
+    # 4. Sokoban Track 3b / P32 Full-Agency 4:1 Zoo Candidates (100% dnum==4):
+    # Add healing/speed potions, escape steps on passive stall, and (under P32_SOKO41_LIGHTSPEED_AGENCY_V1)
+    # all safe charged offensive/tactical wands so C++17 lightspeed has full tactical agency in 4:1.
+    ls_agency_41 = bool(jf_config.P32_SOKO41_LIGHTSPEED_AGENCY_V1 and level.key() == (Level.SOKOBAN, 1))
+    if (jf_config.P30_TE2_ZOO_SEARCH_V1 or jf_config.P32_LIGHTSPEED_SIM_V1 or ls_agency_41) and level.dungeon_number == Level.SOKOBAN:
         if not agent.character.prop.polymorph and not agent.character.prop.hallu:
-            # 4a. Emergency healing potions ONLY at low HP (<40%) inside Sokoban
-            if 'quaff' not in existing_kinds and hp_frac_e < 0.40:
+            # 4a. Emergency healing (and speed) potions inside Sokoban
+            heal_cut_41 = 0.48 if ls_agency_41 else 0.40
+            if 'quaff' not in existing_kinds and hp_frac_e < heal_cut_41:
                 heal_rank = {'full healing': 3, 'extra healing': 2, 'healing': 1}
                 best_heal = None
                 best_heal_key = (-1, -1)
@@ -1028,7 +1042,7 @@ def augment_candidates_v2(agent, monsters: List[Tuple], actions: List[Tuple[floa
                             best_heal_key = k
                             best_heal = it
                 if best_heal is not None:
-                    out.append((-3.0, ('quaff', best_heal)))
+                    out.append((-1e6 if ls_agency_41 else -3.0, ('quaff', best_heal)))
 
             # 4b. Legal 1-step escape moves when fight_heur fell back to passive wait/bait (e.g. black pudding stall)
             if 'move' not in existing_kinds and ('wait' in existing_kinds or 'bait' in existing_kinds):
@@ -1044,7 +1058,66 @@ def augment_candidates_v2(agent, monsters: List[Tuple], actions: List[Tuple[floa
                     if (ny, nx) in mon_pos:
                         continue
                     if can_step_legal(hy, hx, ny, nx, walkable, doors, boulders, H, W):
-                        out.append((-6.0, ('move', dy, dx)))
+                        out.append((-1e6 if ls_agency_41 else -6.0, ('move', dy, dx)))
+
+            # 4c. P32_SOKO41_LIGHTSPEED_AGENCY_V1: expose ALL safe charged offensive/tactical wands along
+            # clear rays in Sokoban 4:1 when hurt, losing, or stalled so C++17 lightspeed can evaluate them!
+            if ls_agency_41 and (hp_frac_e < 0.60 or agent.losing_fight() or 'wait' in existing_kinds or 'bait' in existing_kinds):
+                from .wand_safety import safe_striking_path, wand_affects_species
+                _LS_WANDS = frozenset({
+                    'fire', 'cold', 'lightning', 'magic missile', 'death',
+                    'sleep', 'striking', 'cancellation', 'slow monster',
+                })
+                existing_zaps = {
+                    (int(a[1][1]), int(a[1][2]), id(a[1][3]))
+                    for a in out if a[1][0] == 'zap' and len(a[1]) >= 4
+                }
+                # Collect distinct clear rays to visible hostiles within dist <= 8
+                ray_targets: Dict[Tuple[int, int], List[Tuple]] = {}
+                walk_w = np.asarray(level.walkable, dtype=bool)
+                H_w, W_w = walk_w.shape
+                for m in monsters:
+                    my, mx = int(m[1]), int(m[2])
+                    dy_m, dx_m = my - hy, mx - hx
+                    dist_m = max(abs(dy_m), abs(dx_m))
+                    if dist_m == 0 or dist_m > 8:
+                        continue
+                    if dy_m == 0 or dx_m == 0 or abs(dy_m) == abs(dx_m):
+                        sy = 0 if dy_m == 0 else (1 if dy_m > 0 else -1)
+                        sx = 0 if dx_m == 0 else (1 if dx_m > 0 else -1)
+                        if clear_ray(hy, hx, my, mx, walk_w, H_w, W_w):
+                            ray_targets.setdefault((sy, sx), []).append(m)
+                if ray_targets:
+                    inv_items_w = getattr(agent.inventory, 'items', ())
+                    for it in inv_items_w:
+                        if not getattr(it, 'is_unambiguous', lambda: False)():
+                            continue
+                        if not getattr(it, 'is_wand', lambda: False)():
+                            continue
+                        if agent.inventory.is_known_empty(it) or getattr(it, 'comment', '') == 'EMPT':
+                            continue
+                        if callable(getattr(it, 'has_known_empty_charges', None)) and it.has_known_empty_charges():
+                            continue
+                        wobj = getattr(it, 'object', None)
+                        wnm = getattr(wobj, 'name', '') if wobj is not None else ''
+                        if wnm not in _LS_WANDS:
+                            continue
+                        for (sy, sx), t_mons in ray_targets.items():
+                            if (sy, sx, id(it)) in existing_zaps:
+                                continue
+                            if wnm == 'striking' and not safe_striking_path(agent, sy, sx):
+                                continue
+                            # Skip if no monster on this ray is affected by this wand
+                            if wnm in ('fire', 'cold', 'sleep', 'death', 'striking'):
+                                if not any(wand_affects_species(wnm, m[3]) for m in t_mons):
+                                    continue
+                            elif wnm == 'cancellation':
+                                if not any(m[3].mname in _CANCELLABLE_THREATS for m in t_mons):
+                                    continue
+                            tset = {(int(m[1]), int(m[2]), m) for m in t_mons}
+                            # -1e6 priority so heur_idx ALWAYS stays baseline's exact choice unless lightspeed explicitly overrides!
+                            out.append((-1e6, ('zap', sy, sx, it, tset)))
+                            existing_zaps.add((sy, sx, id(it)))
 
     return out
 
@@ -1126,7 +1199,7 @@ def choose_action_v2(
     soko_zoo_v1 = bool(in_soko and jf_config.P30_TE2_ZOO_SEARCH_V1)
     heur_idx0 = max(range(len(actions)), key=lambda i: actions[i][0])
     heur_kind0 = actions[heur_idx0][1][0]
-    soko_passive_stall = soko_zoo_v1 and heur_kind0 in ('wait', 'bait') and any(
+    soko_passive_stall = (soko_zoo_v1 or (in_soko and jf_config.P32_SOKO41_LIGHTSPEED_AGENCY_V1)) and heur_kind0 in ('wait', 'bait') and any(
         max(abs(m[1] - hy), abs(m[2] - hx)) <= 1 for m in scored_m
     )
     is_nontrivial = (
@@ -1301,9 +1374,60 @@ def choose_action_v2(
         monsters=tuple(init_mons),
     )
 
-    # Evaluate all root actions with 4-ply beam-expectimax (beam_width=3 + ply-1 pruning)
+    # Evaluate all root actions with 4-ply beam-expectimax (optionally guided in-tree by 3-head Leaf NN)
     root_acts = [a[1] for a in actions]
-    sim_out = beam_expectimax_search(root_state, root_acts, ctx, depth=4, beam_width=3)
+    intree_scorer = None
+    search_bw = 3
+    snap_shared = None
+    if jf_config.P31_TE2_INTREE_3HEAD_V1 and len(actions) >= 2 and not agent.character.prop.hallu:
+        # Activate in-tree NN only on genuinely contested/dangerous fights (0% overhead on trivial fights)
+        min_m_dist = min((max(abs(m[0] - hy), abs(m[1] - hx)) for m in init_mons), default=99)
+        if hp < 0.78 * hp_max or len(init_mons) >= 2 or min_m_dist <= 2:
+            in_soko41_it = in_soko and (level.key() == (Level.SOKOBAN, 1))
+            if in_soko41_it and jf_config.P31_MLP_SOKO41_PATH:
+                it_path = jf_config.P31_MLP_SOKO41_PATH
+            else:
+                it_path = jf_config.P31_MLP_SOKO_PATH if in_soko else jf_config.P31_MLP_PRE_PATH
+            if it_path:
+                from .tactical_mlp import get_cached_model
+                it_model = get_cached_model(it_path)
+                if it_model is not None:
+                    from .tactical_features import capture_public_tactical_snapshot, extract_sim_leaf_features
+                    snap_shared = capture_public_tactical_snapshot(agent, monsters=monsters)
+                    w_s = float(jf_config.P31_TE2_INTREE_W_SURV)
+                    w_w = float(jf_config.P31_TE2_INTREE_W_WIN)
+                    use_v2_it = (it_model.w1.shape[0] == 120)
+                    if use_v2_it:
+                        from .tactical_features_v2 import extract_sim_leaf_features_v2
+                    search_bw = max(3, int(jf_config.P31_TE2_INTREE_BEAM_WIDTH))
+
+                    def _intree_leaf_scorer(states):
+                        X_l = (
+                            extract_sim_leaf_features_v2(agent, snap_shared, states, ctx)
+                            if use_v2_it else extract_sim_leaf_features(snap_shared, states, ctx)
+                        )
+                        rps, _rhp, rpw = it_model.predict_batch_3head(X_l)
+                        bon = np.zeros(len(states), dtype=np.float32)
+                        for idx_s, st_s in enumerate(states):
+                            if st_s.hp <= 0.0:
+                                pt = 0.0
+                            elif st_s.escaped:
+                                pt = max(0.0, 1.0 - float(st_s.p_dead)) * 0.999
+                            elif not st_s.monsters:
+                                pt = max(0.0, 1.0 - float(st_s.p_dead)) * 0.995
+                            else:
+                                pt = max(0.0, 1.0 - float(st_s.p_dead)) * float(rps[idx_s])
+                            b_val = w_s * (pt - 0.85)
+                            if rpw is not None and w_w != 0.0:
+                                b_val += w_w * (float(rpw[idx_s]) - 0.35)
+                            bon[idx_s] = b_val
+                        return bon
+
+                    intree_scorer = _intree_leaf_scorer
+
+    sim_out = beam_expectimax_search(
+        root_state, root_acts, ctx, depth=4, beam_width=search_bw, leaf_scorer=intree_scorer,
+    )
 
     heur_idx = max(range(len(actions)), key=lambda i: actions[i][0])
     best_idx = max(range(len(actions)), key=lambda i: (sim_out[i][0], actions[i][0]))
@@ -1359,28 +1483,44 @@ def choose_action_v2(
                 best_idx = heur_idx
                 b_score = h_score
 
-    # Optional 4-ply simulated leaf neural-net survival gate (P30_TE2_NN_LEAF_GATE_V1):
+    # Optional 4-ply simulated leaf neural-net survival gate (P31 v2 120-dim OR P30 v1 68-dim):
     # Combines exact 4-ply physics burst survival (1 - p_dead) with calibrated 30-turn
     # continuation survival from a branch-specialist state_only TacticalValueMLP.
-    if jf_config.P30_TE2_NN_LEAF_GATE_V1 and len(actions) >= 2 and not agent.character.prop.hallu:
+    use_p31_v2 = bool(jf_config.P31_TE2_NN_LEAF_V2)
+    if (use_p31_v2 or jf_config.P30_TE2_NN_LEAF_GATE_V1) and len(actions) >= 2 and not agent.character.prop.hallu:
         in_soko41 = in_soko and (level.key() == (Level.SOKOBAN, 1))
-        if in_soko41 and (jf_config.P30_MLP_SOKO41_PATH or float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0):
-            nn_cut = float(jf_config.P30_MLP_SOKO41_GATE_CUT) if float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P30_MLP_SOKO_GATE_CUT)
-            nn_delta = float(jf_config.P30_MLP_SOKO41_GATE_DELTA) if float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P30_MLP_SOKO_GATE_DELTA)
-            nn_path = jf_config.P30_MLP_SOKO41_PATH or jf_config.P30_MLP_SOKO_PATH or jf_config.TACTICAL_VALUE_MLP_PATH
+        if use_p31_v2:
+            if in_soko41 and (jf_config.P31_MLP_SOKO41_PATH or float(jf_config.P31_MLP_SOKO41_GATE_CUT) > 0.0):
+                nn_cut = float(jf_config.P31_MLP_SOKO41_GATE_CUT) if float(jf_config.P31_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P31_MLP_SOKO_GATE_CUT)
+                nn_delta = float(jf_config.P31_MLP_SOKO41_GATE_DELTA) if float(jf_config.P31_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P31_MLP_SOKO_GATE_DELTA)
+                nn_path = jf_config.P31_MLP_SOKO41_PATH or jf_config.P31_MLP_SOKO_PATH
+            else:
+                nn_cut = float(jf_config.P31_MLP_SOKO_GATE_CUT if in_soko else jf_config.P31_MLP_PRE_GATE_CUT)
+                nn_delta = float(jf_config.P31_MLP_SOKO_GATE_DELTA if in_soko else jf_config.P31_MLP_PRE_GATE_DELTA)
+                nn_path = jf_config.P31_MLP_SOKO_PATH if in_soko else jf_config.P31_MLP_PRE_PATH
         else:
-            nn_cut = float(jf_config.P30_MLP_SOKO_GATE_CUT if in_soko else jf_config.P30_MLP_PRE_GATE_CUT)
-            nn_delta = float(jf_config.P30_MLP_SOKO_GATE_DELTA if in_soko else jf_config.P30_MLP_PRE_GATE_DELTA)
-            nn_path = (jf_config.P30_MLP_SOKO_PATH if in_soko else jf_config.P30_MLP_PRE_PATH) or jf_config.TACTICAL_VALUE_MLP_PATH
-        if nn_cut > 0.0 and nn_path:
+            if in_soko41 and (jf_config.P30_MLP_SOKO41_PATH or float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0):
+                nn_cut = float(jf_config.P30_MLP_SOKO41_GATE_CUT) if float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P30_MLP_SOKO_GATE_CUT)
+                nn_delta = float(jf_config.P30_MLP_SOKO41_GATE_DELTA) if float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P30_MLP_SOKO_GATE_DELTA)
+                nn_path = jf_config.P30_MLP_SOKO41_PATH or jf_config.P30_MLP_SOKO_PATH or jf_config.TACTICAL_VALUE_MLP_PATH
+            else:
+                nn_cut = float(jf_config.P30_MLP_SOKO_GATE_CUT if in_soko else jf_config.P30_MLP_PRE_GATE_CUT)
+                nn_delta = float(jf_config.P30_MLP_SOKO_GATE_DELTA if in_soko else jf_config.P30_MLP_PRE_GATE_DELTA)
+                nn_path = (jf_config.P30_MLP_SOKO_PATH if in_soko else jf_config.P30_MLP_PRE_PATH) or jf_config.TACTICAL_VALUE_MLP_PATH
+        blend_w = float(jf_config.P31_TE2_INSEARCH_BLEND_WEIGHT) if use_p31_v2 else 0.0
+        if (nn_cut > 0.0 or blend_w > 0.0) and nn_path:
             from .tactical_mlp import get_cached_model
             nn_model = get_cached_model(nn_path)
             if nn_model is not None:
                 from .tactical_features import capture_public_tactical_snapshot, extract_sim_leaf_features
-                snap_nn = capture_public_tactical_snapshot(agent, monsters=monsters)
+                snap_nn = snap_shared if snap_shared is not None else capture_public_tactical_snapshot(agent, monsters=monsters)
                 leaf_states = [pair[1] for pair in sim_out]
-                X_leaves = extract_sim_leaf_features(snap_nn, leaf_states, ctx)
-                raw_ps, raw_hp = nn_model.predict_batch(X_leaves)
+                if nn_model.w1.shape[0] == 120:
+                    from .tactical_features_v2 import extract_sim_leaf_features_v2
+                    X_leaves = extract_sim_leaf_features_v2(agent, snap_nn, leaf_states, ctx)
+                else:
+                    X_leaves = extract_sim_leaf_features(snap_nn, leaf_states, ctx)
+                raw_ps, raw_hp, raw_pw = nn_model.predict_batch_3head(X_leaves)
                 p_tot = np.empty(len(leaf_states), dtype=np.float32)
                 for idx_l, st_l in enumerate(leaf_states):
                     if st_l.hp <= 0.0:
@@ -1395,16 +1535,24 @@ def choose_action_v2(
                 cur_st = leaf_states[best_idx]
                 cur_kind = actions[best_idx][1][0]
                 safe_pickup = (cur_kind == 'pickup' and cur_st.p_dead < 0.03 and hp >= 0.40 * hp_max)
-                if not safe_pickup and (1.0 - cur_pt) >= nn_cut:
+                if not safe_pickup and nn_cut > 0.0 and (1.0 - cur_pt) >= nn_cut:
                     alpha_hp_nn = float(jf_config.P30_MLP_GATE_ALPHA_HP)
+                    max_win_drop = float(jf_config.P31_TE2_ROOT_MAX_WIN_DROP) if (use_p31_v2 and raw_pw is not None) else 1.0
+                    cur_pw = float(raw_pw[best_idx]) if raw_pw is not None else 0.5
                     eligible = [
                         i for i in range(len(actions))
                         if leaf_states[i].p_dead <= cur_st.p_dead + 0.03
+                        and (raw_pw is None or float(raw_pw[i]) >= cur_pw - max_win_drop)
                     ]
                     if eligible:
                         nn_best = max(
                             eligible,
-                            key=lambda i: (float(p_tot[i]) + alpha_hp_nn * float(np.clip(raw_hp[i], -1.0, 0.5)), sim_out[i][0]),
+                            key=lambda i: (
+                                float(p_tot[i])
+                                + (0.25 * float(raw_pw[i]) if raw_pw is not None else 0.0)
+                                + alpha_hp_nn * float(np.clip(raw_hp[i], -1.0, 0.5)),
+                                sim_out[i][0],
+                            ),
                         )
                         if nn_best != best_idx and float(p_tot[nn_best]) >= cur_pt + nn_delta:
                             old_k = actions[best_idx][1][0]
@@ -1417,6 +1565,123 @@ def choose_action_v2(
                                     f'(p_tot {cur_pt:.3f}->{float(p_tot[best_idx]):.3f}, '
                                     f'hp={hp:.0f}/{hp_max:.0f})'
                                 )
+                elif not safe_pickup and blend_w > 0.0 and (1.0 - cur_pt) >= 0.12:
+                    # Risk-bounded smooth leaf-score blending on non-trivial Pre-Soko / Sokoban fights
+                    eligible = [
+                        i for i in range(len(actions))
+                        if leaf_states[i].p_dead <= cur_st.p_dead + 0.02
+                    ]
+                    if eligible:
+                        b_idx = max(
+                            eligible,
+                            key=lambda i: (sim_out[i][0] + blend_w * float(p_tot[i]), float(p_tot[i])),
+                        )
+                        if b_idx != best_idx and (sim_out[b_idx][0] + blend_w * float(p_tot[b_idx])) >= (sim_out[best_idx][0] + blend_w * cur_pt + 6.0):
+                            best_idx = b_idx
+                            b_score = sim_out[best_idx][0]
+
+    # Package 32 opt-in Tier-2 C++17 nethack_lightspeed deep belief-state search (default False)
+    ls_enabled = bool(jf_config.P32_LIGHTSPEED_SIM_V1 or jf_config.P32_SOKO41_LIGHTSPEED_AGENCY_V1)
+    if ls_enabled and len(actions) >= 2 and not agent.character.prop.hallu:
+        soko41 = (in_soko and level.key() == (Level.SOKOBAN, 1))
+        allow_ls = soko41 if (jf_config.P32_LIGHTSPEED_SOKO_ONLY or not jf_config.P32_LIGHTSPEED_SIM_V1) else True
+        if allow_ls:
+            # Tier-2 trigger: only fire on genuine multi-threat, low-HP, or Sokoban 4:1 zoo turns
+            cur_st_ls = sim_out[best_idx][1]
+            is_high_stakes = (
+                soko41
+                or cur_st_ls.p_dead >= 0.03
+                or hp < 0.65 * hp_max
+                or len(init_mons) >= 2
+            )
+            if is_high_stakes:
+                try:
+                    from .lightspeed import evaluate_te2_candidates
+
+                    # Unsolved Sokoban guard: protect boulders strictly until all pits/holes are solved
+                    soko_unsolved = False
+                    if in_soko:
+                        if soko41 and callable(getattr(agent, '_soko_top_solved', None)):
+                            soko_unsolved = not bool(agent._soko_top_solved())
+                        else:
+                            pits_mask = getattr(level, 'objects', None)
+                            if pits_mask is not None:
+                                soko_unsolved = bool(np.any(np.isin(pits_mask, list(G.TRAPS))))
+                    te2_act_tuples = [a[1] for a in actions]
+                    ls_seed = (int(bl.time) * 2654435761 + int(hy) * 97 + int(hx)) & 0xFFFFFFFFFFFFFFFF
+                    ls_res = evaluate_te2_candidates(
+                        ctx,
+                        root_state,
+                        te2_act_tuples,
+                        agent,
+                        level,
+                        soko_unsolved=soko_unsolved,
+                        num_worlds=int(jf_config.P32_LIGHTSPEED_NUM_WORLDS),
+                        max_plies=int(jf_config.P32_LIGHTSPEED_MAX_PLIES),
+                        rollout_beam=int(jf_config.P32_LIGHTSPEED_ROLLOUT_BEAM),
+                        seed=ls_seed,
+                    )
+                    if ls_res is not None:
+                        ls_best, ls_evals = ls_res
+                        cur_ev = ls_evals[best_idx]
+                        # Never pick an action that shatters a boulder in unsolved Sokoban
+                        safe_idxs = [i for i, e in enumerate(ls_evals) if e.p_boulder_break == 0.0]
+                        if safe_idxs:
+                            cand_best = max(safe_idxs, key=lambda i: ls_evals[i].score)
+                            cand_ev = ls_evals[cand_best]
+                            if jf_config.P32_SOKO41_LIGHTSPEED_AGENCY_V1 and not jf_config.P32_LIGHTSPEED_SIM_V1:
+                                # Strict zero-churn agency rescue: override ONLY on lethal risk (>=0.08 -> -0.08+)
+                                # OR on an unsafe passive wait/bait stall (e.g. black pudding on Elbereth or pyrolisk gaze).
+                                cur_kind_ls = actions[best_idx][1][0]
+                                pyro_exp_ls = bool(dive is not None and hasattr(dive, 'pyrolisk_gaze_exposed') and dive.pyrolisk_gaze_exposed())
+                                adj_ignorer_ls = any(
+                                    not ms.respects_elbereth and max(abs(m[0] - hy), abs(m[1] - hx)) <= 1
+                                    for m, ms in zip(init_mons, mon_statics)
+                                )
+                                surv_override = (
+                                    cur_ev.p_dead >= 0.08
+                                    and (cur_ev.p_dead - cand_ev.p_dead) >= 0.08
+                                )
+                                score_override = (
+                                    cur_kind_ls in ('wait', 'bait')
+                                    and (adj_ignorer_ls or pyro_exp_ls)
+                                    and cand_ev.p_dead <= cur_ev.p_dead
+                                    and (cand_ev.score - cur_ev.score) >= 20.0
+                                )
+                            else:
+                                surv_override = (
+                                    cur_ev.p_dead >= float(jf_config.P32_LIGHTSPEED_MIN_PDEAD)
+                                    and (cur_ev.p_dead - cand_ev.p_dead) >= float(jf_config.P32_LIGHTSPEED_MIN_PDEAD_DROP)
+                                )
+                                score_override = (
+                                    cand_ev.p_dead <= cur_ev.p_dead + 0.01
+                                    and (cand_ev.score - cur_ev.score) >= float(jf_config.P32_LIGHTSPEED_MIN_SCORE_GAIN)
+                                )
+                            if os.environ.get('NHLS_DEBUG'):
+                                import sys as _sys
+                                print(
+                                    f"[NHLS] T{bl.time} ({hy},{hx}) hp={hp:.0f}/{hp_max:.0f} "
+                                    f"cur={actions[best_idx][1][0]}(pd={cur_ev.p_dead:.2f},sc={cur_ev.score:.1f}) "
+                                    f"cand={actions[cand_best][1][0]}(pd={cand_ev.p_dead:.2f},sc={cand_ev.score:.1f}) "
+                                    f"ovr={cand_best != best_idx and (surv_override or score_override)}",
+                                    file=_sys.stderr, flush=True,
+                                )
+                            if cand_best != best_idx and (surv_override or score_override):
+                                old_k = actions[best_idx][1][0]
+                                best_idx = cand_best
+                                b_score = sim_out[best_idx][0]
+                                if getattr(agent, '_te2_ls_log_t', -1) != bl.time:
+                                    agent._te2_ls_log_t = bl.time
+                                    agent.log(
+                                        f'TE2_LIGHTSPEED override {old_k}->{actions[best_idx][1][0]} '
+                                        f'(p_dead {cur_ev.p_dead:.2f}->{cand_ev.p_dead:.2f}, '
+                                        f'sc {cur_ev.score:.1f}->{cand_ev.score:.1f}, hp={hp:.0f}/{hp_max:.0f})'
+                                    )
+                except Exception as _exc:  # noqa: BLE001
+                    if os.environ.get('NHLS_DEBUG'):
+                        import sys as _sys, traceback as _tb
+                        print(f"[NHLS_ERR] {_exc!r}", file=_sys.stderr, flush=True)
+                        _tb.print_exc(file=_sys.stderr)
 
     # Record expected damage & target pos for MonsterHPTracker on next turn
     chosen_act = actions[best_idx][1]

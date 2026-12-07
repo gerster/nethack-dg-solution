@@ -18,7 +18,10 @@ def safe_striking_path(agent, dy, dx):
     if agent.character.prop.blind or agent.character.prop.hallu:
         return False
     level = agent.current_level()
-    soko_v1 = bool(jf_config.P30_TE2_ZOO_SEARCH_V1 and level.dungeon_number == Level.SOKOBAN)
+    soko_v1 = bool(
+        (jf_config.P30_TE2_ZOO_SEARCH_V1 or jf_config.P32_SOKO_ZERO_CHURN_FIXES_V1 or jf_config.P32_SOKO41_LIGHTSPEED_AGENCY_V1)
+        and level.dungeon_number == Level.SOKOBAN
+    )
     solved_41 = False
     vis_mons = None
     if soko_v1:

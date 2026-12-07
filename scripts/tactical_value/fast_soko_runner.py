@@ -481,6 +481,7 @@ def main() -> None:
     ap.add_argument('--max-presoko', type=int, default=-1, help='Early-stop if pre-Soko deaths reach this')
     ap.add_argument('--cfg-extra', default='{}', help='JSON overrides for jf_config')
     ap.add_argument('--tactical-log-dir', default='', help='Optional directory for tactical_pid*.npz logs')
+    ap.add_argument('--tactical-log-v2', action='store_true', help='Log Package 31 v2 120-dim entity + geometry features')
     ap.add_argument('--tactical-explore-p', type=float, default=0.0)
     ap.add_argument('--macro-explore-p', type=float, default=0.0)
     ap.add_argument('--record-checkpoints-dir', default='', help='Save 4:4 and 4:1 action-tape checkpoints here')
@@ -497,8 +498,10 @@ def main() -> None:
     extra_env: Dict[str, Optional[str]] = {}
     if args.tactical_log_dir:
         extra_env['JF_TACTICAL_LOG_DIR'] = args.tactical_log_dir
+        extra_env['JF_TACTICAL_LOG_V2'] = '1' if args.tactical_log_v2 else None
     else:
         extra_env['JF_TACTICAL_LOG_DIR'] = None
+        extra_env['JF_TACTICAL_LOG_V2'] = None
     extra_env['JF_TACTICAL_EXPLORE_P'] = str(args.tactical_explore_p) if args.tactical_explore_p > 0 else None
     extra_env['JF_MACRO_EXPLORE_P'] = str(args.macro_explore_p) if args.macro_explore_p > 0 else None
 

@@ -130,6 +130,8 @@ def train_one(
     lr: float,
     weight_decay: float,
     seed: int,
+    batch_size: int = 512,
+    dropout: float = 0.0,
 ) -> Dict[str, Any]:
     t0 = time.monotonic()
     # Train across 2 seeds and keep the lower validation loss for robustness
@@ -143,9 +145,10 @@ def train_one(
             hidden1=hidden1,
             hidden2=hidden2,
             epochs=epochs,
-            batch_size=512,
+            batch_size=batch_size,
             lr=lr,
             weight_decay=weight_decay,
+            dropout=dropout,
             state_only=state_only,
             seed=seed + s_off,
         )
