@@ -146,7 +146,7 @@ def run_pool_resilient(
         while pending or running:
             while pending and len(running) < n_workers:
                 idx = pending.popleft()
-                proc = ctx.Process(target=_resilient_child, args=(worker_fn, idx, tasks[idx], q), daemon=True)
+                proc = ctx.Process(target=_resilient_child, args=(worker_fn, idx, tasks[idx], q), daemon=False)
                 proc.start()
                 running[idx] = (proc, time.monotonic())
             _drain(0.25)

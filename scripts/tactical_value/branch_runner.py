@@ -186,6 +186,9 @@ def branch_seed_worker(task: Dict[str, Any]) -> Dict[str, Any]:
     _STATE['early_step'] = int(task['early_step'])
     fsr.DirectNLEAdapter.step = _patched_step
     fsr.DirectNLEAdapter._maybe_record_ckpt = _patched_maybe
+    if os.environ.get('BRANCH_PROFILE_ALL'):
+        import cProfile
+        _STATE['prof'] = cProfile.Profile(); _STATE['prof'].enable()
     try:
         r = fsr._run_one_worker(task)
     except BaseException:
@@ -233,25 +236,40 @@ def main() -> None:
         K=args.K, early_step=args.early_step,
     ) for s in seeds]
 
-    sys.path.insert(0, str(fsr.REPO_ROOT))
-    from autoascend.soko_rl.harvest_router_and_bc import run_pool_resilient
+    # NOTE: ProcessPoolExecutor(max_tasks_per_child=1) exactly like fast_soko_runner. Launching via
+    # harvest_router_and_bc.run_pool_resilient (raw mp.Process) made games ~6x slower (cause not yet found).
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    from concurrent.futures.process import BrokenProcessPool
     t0 = time.monotonic()
     done = {'n': 0, 'err': 0}
-
-    def _ok(t, r):
-        done['n'] += 1
-        if r.get('error'):
-            done['err'] += 1
-        if done['n'] % 10 == 0 or done['n'] == len(tasks):
-            print(f"  [{done['n']}/{len(tasks)}] err={done['err']} elapsed={time.monotonic()-t0:.0f}s", flush=True)
-
-    def _bad(t, e):
-        done['n'] += 1
-        done['err'] += 1
-        print(f"  seed {t['seed']} failed: {str(e)[:200]}", flush=True)
-
-    stats = run_pool_resilient(branch_seed_worker, tasks, args.parallel, _ok, _bad,
-                               max_attempts=1, task_timeout=args.wall_budget * (2 + 3 * args.K))
+    todo = list(tasks)
+    restarts = 0
+    while todo:
+        retry = []
+        with ProcessPoolExecutor(max_workers=max(1, args.parallel), max_tasks_per_child=1) as pool:
+            futs = {pool.submit(branch_seed_worker, t): t for t in todo}
+            for fut in as_completed(futs):
+                t = futs[fut]
+                try:
+                    r = fut.result()
+                    if r.get('error'):
+                        done['err'] += 1
+                except BrokenProcessPool:
+                    retry.append(t)
+                    continue
+                except Exception as e:
+                    done['err'] += 1
+                    print(f"  seed {t['seed']} failed: {str(e)[:200]}", flush=True)
+                done['n'] += 1
+                if done['n'] % 10 == 0 or done['n'] == len(tasks):
+                    print(f"  [{done['n']}/{len(tasks)}] err={done['err']} elapsed={time.monotonic()-t0:.0f}s", flush=True)
+        if retry and restarts < 2:
+            restarts += 1
+            print(f'  [POOL] broken pool, resubmitting {len(retry)} seeds', flush=True)
+            todo = retry
+        else:
+            todo = []
+    stats = {'pool_restarts': restarts}
     print('[BRANCH DONE]', json.dumps({'n': len(tasks), 'wall_s': round(time.monotonic() - t0, 1), **stats}), flush=True)
 
 
