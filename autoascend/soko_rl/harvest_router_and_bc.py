@@ -75,14 +75,6 @@ def is_pool_broken_error(err: Any) -> bool:
     return any(m in s for m in _POOL_BROKEN_MARKERS) or type(err).__name__ == 'BrokenProcessPool'
 
 
-def _resilient_child(worker_fn, idx: int, task: Dict[str, Any], q) -> None:
-    try:
-        r = worker_fn(task)
-        q.put((idx, True, r))
-    except BaseException as exc:  # noqa: BLE001 - report every in-worker failure as a task error
-        q.put((idx, False, f'{type(exc).__name__}: {exc}'))
-
-
 def run_pool_resilient(
     worker_fn,
     tasks: List[Dict[str, Any]],
@@ -93,91 +85,70 @@ def run_pool_resilient(
     mp_context=None,
     task_timeout: Optional[float] = None,
 ) -> Dict[str, int]:
-    """Process-per-task scheduler whose failures are attributable to exactly one task.
+    """Crash-isolated parallel runner: one single-worker ProcessPoolExecutor per task.
 
-    With ProcessPoolExecutor, one NLE worker dying (segfault / OOM / os._exit) raises
-    BrokenProcessPool for EVERY pending future; the overnight Mac track_a_train run cached those
-    cascaded failures as 2,155/2,805 fake episode errors.  Here each task runs in its own fresh
-    spawn process (same isolation as max_tasks_per_child=1, no NLE handle leaks), so a crash only
-    affects the task that crashed; it is retried up to `max_attempts` times, then reported.
-    `task_timeout` (seconds) hard-kills a hung task (counted as a crash attempt).
-    Calls `on_result(task, result)` on success and `on_error(task, err_str)` on failure.
+    With a shared ProcessPoolExecutor, one NLE worker dying raises BrokenProcessPool for EVERY
+    pending future (the overnight Mac track_a_train run cached 2,155/2,805 such fake errors).
+    Here each task gets its own fresh spawn process (= max_tasks_per_child=1), driven from a
+    thread, so a crash is attributable to exactly that task; it is retried up to `max_attempts`.
+    (A raw multiprocessing.Process launcher was ~6x slower per game for reasons not yet found;
+    ProcessPoolExecutor matches fast_soko_runner speed.)
+    `task_timeout` (s): a hung task's process is killed and counted as a failed attempt.
+    Calls `on_result(task, result)` on success and `on_error(task, err_str)` on failure,
+    always from the calling thread.
     """
     import queue as _queue
-    from collections import deque
+    import threading
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as _FutTimeout
+    from concurrent.futures.process import BrokenProcessPool
 
     ctx = mp_context or mp.get_context('spawn')
-    q = ctx.Queue()
-    pending = deque(range(len(tasks)))
-    running: Dict[int, Tuple[Any, float]] = {}
-    attempts = {i: 0 for i in range(len(tasks))}
-    results: Dict[int, Tuple[bool, Any]] = {}
     stats = {'crashes': 0, 'timeouts': 0, 'gave_up': 0}
-    n_workers = max(1, int(n_workers))
+    lock = threading.Lock()
+    out_q: '_queue.Queue' = _queue.Queue()
 
-    def _drain(block_s: float) -> None:
-        deadline = time.monotonic() + block_s
-        while True:
-            left = deadline - time.monotonic()
+    def _run_one(task: Dict[str, Any]) -> None:
+        last_err = 'unknown'
+        for attempt in range(1, max(1, max_attempts) + 1):
+            pool = ProcessPoolExecutor(max_workers=1, mp_context=ctx)
             try:
-                idx, ok, payload = q.get(timeout=max(0.0, left)) if left > 0 else q.get_nowait()
-            except _queue.Empty:
+                fut = pool.submit(worker_fn, task)
+                r = fut.result(timeout=task_timeout)
+                out_q.put((task, True, r))
                 return
-            results[idx] = (ok, payload)
-
-    def _finish(idx: int, crash_msg: Optional[str]) -> None:
-        if idx in results:
-            ok, payload = results.pop(idx)
-            if ok:
-                on_result(tasks[idx], payload)
-            else:
-                on_error(tasks[idx], payload)
-            return
-        attempts[idx] += 1
-        stats['crashes'] += 1
-        if attempts[idx] < max_attempts:
-            print(f'  [POOL] task {idx} {crash_msg}; retry {attempts[idx]}/{max_attempts - 1}', flush=True)
-            pending.append(idx)
-        else:
-            stats['gave_up'] += 1
-            on_error(tasks[idx], f'worker_crash: {crash_msg} (after {attempts[idx]} attempts)')
-
-    try:
-        while pending or running:
-            while pending and len(running) < n_workers:
-                idx = pending.popleft()
-                proc = ctx.Process(target=_resilient_child, args=(worker_fn, idx, tasks[idx], q), daemon=False)
-                proc.start()
-                running[idx] = (proc, time.monotonic())
-            _drain(0.25)
-            now = time.monotonic()
-            for idx in list(running):
-                proc, t_start = running[idx]
-                if idx in results:
-                    proc.join(timeout=5.0)
-                    if proc.is_alive():
-                        proc.kill()
-                        proc.join()
-                    del running[idx]
-                    _finish(idx, None)
-                elif not proc.is_alive():
-                    proc.join()
-                    _drain(1.0)  # result may still be in flight in the pipe
-                    del running[idx]
-                    _finish(idx, f'exited with code {proc.exitcode} and no result')
-                elif task_timeout is not None and now - t_start > float(task_timeout):
-                    proc.kill()
-                    proc.join()
+            except BrokenProcessPool as exc:
+                last_err = f'worker_crash: {exc}'
+                with lock:
+                    stats['crashes'] += 1
+            except _FutTimeout:
+                last_err = f'timed out after {task_timeout:.0f}s'
+                with lock:
                     stats['timeouts'] += 1
-                    _drain(0.5)
-                    del running[idx]
-                    _finish(idx, f'timed out after {task_timeout:.0f}s')
-    finally:
-        for proc, _ in running.values():
-            if proc.is_alive():
-                proc.kill()
-                proc.join()
-        q.close()
+                for p in list(getattr(pool, '_processes', {}).values()):
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+            except Exception as exc:  # real exception raised inside the worker: no retry
+                out_q.put((task, False, f'{type(exc).__name__}: {exc}'))
+                return
+            finally:
+                pool.shutdown(wait=True, cancel_futures=True)
+            if attempt < max_attempts:
+                print(f'  [POOL] task failed ({last_err}); retry {attempt}/{max_attempts - 1}', flush=True)
+        with lock:
+            stats['gave_up'] += 1
+        out_q.put((task, False, f'{last_err} (after {max_attempts} attempts)'))
+
+    n = len(tasks)
+    if n == 0:
+        return stats
+    with ThreadPoolExecutor(max_workers=max(1, min(int(n_workers), n))) as tpool:
+        for t in tasks:
+            tpool.submit(_run_one, t)
+        for _ in range(n):
+            task, ok, payload = out_q.get()
+            (on_result if ok else on_error)(task, payload)
     return stats
 
 
