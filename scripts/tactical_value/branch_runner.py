@@ -275,6 +275,25 @@ def _bfs_step(adapter, tgt, through_monsters: bool = False):
     return node[0] - start[0], node[1] - start[1]
 
 
+def _nh_step(adapter, tgt):
+    """First step of NetHack's own travel algorithm (ported in nh_travel.py): around monsters if possible,
+    else straight through them (as C travel does), with the TRAVP_GUESS fallback."""
+    import nh_travel
+    walk = None
+    try:
+        walk = adapter.agent_ref.current_level().walkable
+    except Exception:
+        pass
+    bl = _bl(adapter)
+    hero = (int(bl[0]), int(bl[1]))
+    for avoid in (True, False):
+        ter, bould, mon = nh_travel.terrain_from_glyphs(adapter.last_obs['glyphs'], walk, avoid_monsters=avoid)
+        d = nh_travel.findtravelpath(ter, bould, mon, hero, tgt, guess=not avoid)
+        if d is not None:
+            return d
+    return None
+
+
 def _opt_upstairs(adapter, max_steps: int = 80) -> Dict[str, Any]:
     import nle.nethack as nh
     depth0 = int(_bl(adapter)[12])
@@ -286,7 +305,7 @@ def _opt_upstairs(adapter, max_steps: int = 80) -> Dict[str, Any]:
         pos = (int(bl[0]), int(bl[1]))
         if pos == tgt:
             break
-        d = _bfs_step(adapter, tgt) or _bfs_step(adapter, tgt, through_monsters=True)
+        d = _nh_step(adapter, tgt)
         if d is None:
             info['fail'] = 'no_path'
             break
