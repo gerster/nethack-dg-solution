@@ -1401,6 +1401,49 @@ P33_NHSIM_GRIND_READY_STAG = 1500      # Or minimum turns spent at XL7 before re
 P33_NHSIM_GRIND_READY_MAX_PD = 0.08    # Max allowed real-engine melee death probability against D6-7 ambush
 P33_NHSIM_GRIND_READY_MIN_HPF = 0.48   # Min required ending HP fraction after D6-7 ambush to certify ready
 PRE_SOKO_RAY_RETREAT_V1 = False        # Zero-churn Pre-Sokoban bolt/ray wall-cover retreat (extends SOKO_RAY_RETREAT_V3 outside Sokoban)
+PRESOKO_ARBITRATOR_V1 = False          # Experimental Zero-.preempt() 1-turn Pre-Sokoban Arbitrator (autoascend/presoko/)
+PRESOKO_ROUTER_V1 = False              # Shallow Strangler-Fig: keep Pkg34 survival/combat shield (100% parity), replace ONLY Pre-Soko macro router & block BALROG dive_logic
+PRESOKO_ROUTER_FAST_NURSERY = False    # Router knob 1: makemon.c diff<=4 leveling (XL1-2:D1, XL3-4:D2, XL5-6:D3, XL7:D2) to slash D1 turns & rnz(350) prayers
+PRESOKO_ROUTER_XL7_READY_EXIT = False  # Router knob 2: exit grind at XL 7 when strong (Excal+AC<=0 or AC<=-2 or t>=10500) before XL7->8 starvation
+PRESOKO_ROUTER_MINES_GEARUP = False    # Router knob 3: peaceful Mines 1-2 raid at XL 5-6 for mithril/helm/pick-axe inside Pkg34 survival shield
+PRESOKO_ROUTER_EXCAL_UNWIELD = False   # Router knob 4: allow safe unwielded Excalibur fountain dipping for pick-axe carriers before D6+
+PRESOKO_ROUTER_FULL_KIT_EXIT = False   # Empirical Sokoban Kit exit: exit grind at XL 7 ONLY when ALL kit pillars hold (Excal + Pick + AC<=-2 + MaxHP>=78 + Wand/HealPot + pf==False)
+P35_AUTOPSY_FIXES_V1 = False           # Pkg35 master flag: activates all 6 zero-churn surgical combat & gear autopsy fixes below
+P35_MUMMY_WRAP_GUARD_V1 = False        # Pkg35.1: refuse un-BUC-tested 0-AC mummy wrapping that risks permanent cursed ARM_SUIT lockout (s050, s040)
+P35_PARALYSIS_DROP_V1 = False          # Pkg35.2: never keep loose identified potion of paralysis in main pack where fire boils it (s039)
+P35_SOKO_SEARCH1_V1 = False            # Pkg35.3: never multi-turn search(5) in Sokoban rest when fast killer seen <=25t or dust Elbereth smudged (s035)
+P35_ELB_IMPAIRED_V1 = False            # Pkg35.4: veto blind/hallu/conf/stun/ignorer/grabbed dust Elbereth in fight_heur HP<30 fallback (s040, s018, s014)
+P35_EMERGENCY_WAND_STAIR_V1 = False    # Pkg35.5: crisis <=35% HP sleep/attack wand unlock over melee/worm-tooth, 1-step LAST_RESORT STAIR_UP, 4:1 hallu anti-advance (s059, s018, s031, s024, s037)
+P35_POLY_GEAR_RECOVER_V1 = False       # Pkg35.6: expand were_refetch cross-level reach <=4 when naked/unarmed, keep pile until gear cleared, enable naked_combat_recovery (s031, s013, s064)
+P35_TE2_ZAPPER_WAND_V1 = False         # Pkg35.7: inject public observed wand-zapper (ranged_knowledge.recent) into TE2 ray simulation + crisis <=40% HP charged sleep-wand candidate (s059)
+P35_WAVE_A_V1 = False                  # Pkg35 Wave A: 16 pure Tier-1 ZERO-churn active-path bugfixes from the 5-auditor Pkg34 codebase audit
+SOKO41_RL_COMBAT_V1 = False            # Unified Sokoban 4:1 RL combat policy (0% Pre-Sokoban/4:4..4:2 churn; pure-NumPy .npz inference)
+SOKO41_RL_WEIGHTS_PATH = 'weights/soko41_ppo_v1.npz'  # Relative (under soko_rl/) or absolute path to pure-NumPy Soko41RL .npz weights
+SOKO41_RL_HAZARD_YIELD = True          # Yield RL on 4:1 to Pkg34 domain-physics guards (pyrolisk gaze, active ray-shooter, hole-rescue)
+SOKO41_RL_CRISIS_GATE_V1 = False       # Zero-churn crisis-latched 4:1 RL rescue (dormant on healthy Pkg34 4:1; engages on losing_fight/low-HP/swarm crisis)
+SOKO41_RL_CRISIS_HP_PCT = 45           # HP% crisis trigger threshold when SOKO41_RL_CRISIS_GATE_V1 is enabled
+SOKO41_RL_ENTRY_ROUTER_V1 = False      # Episode-level 4:1 entry router (Pkg34 vs RL; evaluated once, zero step-dithering, 0% Pre-Soko churn)
+SOKO41_RL_ROUTER_PATH = ''             # Relative (under soko_rl/) or absolute path to pure-NumPy Soko41EntryRouter .npz
+SOKO41_RL_ROUTER_AUX_WEIGHTS_PATH = '' # Optional secondary RL policy .npz (e.g. r3) probed ONCE at 4:1 entry for critic/KL features
+SOKO41_RL_ROUTER_THRESHOLD = None      # Optional float override for router ΔP threshold (None = use threshold stored in router .npz)
+PRAYER_SAFE_GAP_V1 = False             # Pre-Sokoban hunger prayer timeout discipline: wait past rnz(350) k=2 cliff (gap>1200, 7.01%->2.34% fail/pray) while faint_guard holds Elbereth; keep Sokoban 900/1000 & threat/ignorer overrides
+PRAYER_SAFE_GAP_V2 = False             # Calm-only Pre-Sokoban rnz(350) k=2 cliff discipline: wait to gap>1200 ONLY when calm (no mobile hostile within R=6 & HP>=75%) or safely Weak (>15 nut); pray immediately at 900/1000 if any mobile hostile approaches while Fainting/imminent-faint
+PRAYER_SAFE_GAP_CALM_RADIUS = 6        # Radius for mobile-hostile check in PRAYER_SAFE_GAP_V2
+PRAYER_SAFE_GAP_MIN = 1200             # Minimum Pre-Soko Weak/Fainting hunger prayer gap when PRAYER_SAFE_GAP_V1/V2 is enabled
+PRAYER_SAFE_GAP_THREAT_HP = 0.50       # Tighter HP fraction for threat_prayer_due when PRAYER_SAFE_GAP_V1 is enabled (0.75 baseline)
+PRESOKO_MACRO_RL_V1 = False            # Part 1 Pre-Sokoban Macro RL: unified 4-head Actor-Critic MLP replacing contradictory grind/prayer/dwarf/excal flags (0% post-4:4 churn)
+PRESOKO_MACRO_RL_MODE = 'policy'       # 'policy' (pure-NumPy .npz) or 'teacher' (Pkg34+V2 BC trace collection)
+PRESOKO_MACRO_RL_WEIGHTS_PATH = ''     # Path to pure-NumPy PreSokoMacroNumpyPolicy .npz weights
+PRESOKO_MACRO_RL_DETERMINISTIC = True  # Greedy argmax in eval; False for stochastic online PPO rollouts
+PRESOKO_MACRO_RL_TEMPERATURE = 1.0     # Sampling temperature during stochastic PPO rollouts
+PRESOKO_COMBAT_RL_V1 = False           # Part 1B Pre-Sokoban Encounter-Scoped Flat 1-Turn Combat RL (0% post-4:4 churn)
+PRESOKO_COMBAT_RL_WEIGHTS_PATH = ''    # Path to pure-NumPy NumpyPreSokoCombatPolicy .npz weights
+PRESOKO_COMBAT_RL_DETERMINISTIC = True # Greedy argmax in eval; False for stochastic GRPO/PPO rollouts
+PRESOKO_COMBAT_RL_TEMPERATURE = 1.0    # Sampling temperature during stochastic GRPO/PPO rollouts
+PRESOKO_COMBAT_RL_TACTICAL_ONLY = True # Residual tactical override mode (Pkg34 handles routine MOVE/THROW/WAIT via DEFER)
+PRESOKO_COMBAT_RL_ALLOW_STAIRS = True  # Allow ACT_STAIRS override in tactical mode
+PRESOKO_COMBAT_RL_ALLOW_ELBERETH = True # Allow dust ACT_ELBERETH override in tactical mode
+PRESOKO_COMBAT_RL_ALLOW_BURN_ELBERETH = True # Allow permanent burned Elbereth (fire/lightning wand or athame)
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

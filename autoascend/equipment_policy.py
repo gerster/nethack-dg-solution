@@ -124,6 +124,9 @@ def assess(agent, item, incumbent=None):
                 and item_id.armor_risk(item.objs, False) <= .05):
             return refuse('unidentified armor lacks safe public type/BUC evidence')
     elif not noncursed:
+        if (jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_MUMMY_WRAP_GUARD_V1) \
+                and item.object.name == 'mummy wrapping' and items.suit is None:
+            return refuse('un-BUC-tested mummy wrapping with empty suit slot risks permanent body-armor curse lockout for 0 AC')
         if not (os.environ.get('JF_ARMOR_RISK') == '1' and not item.object.mgc):
             return refuse('unknown armor BUC has no supported risk allowance')
     benefit = mc_after_min > mc_before or new_property or physical_gain or wear_identification

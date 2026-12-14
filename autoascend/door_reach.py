@@ -66,11 +66,11 @@ def _run_zoo_prep_v1(agent):
     for it in list(flatten_items(agent.inventory.items)):
         if unpacked >= 5 or getattr(agent.blstats, 'carrying_capacity', 0) >= 1 or agent.hostile_near(2):
             break
-        in_bag = item_in_container(agent, it) if use_bag_fix else (getattr(it, 'container', None) is not None)
+        in_bag = item_in_container(agent, it) if (use_bag_fix or jf_config.P35_WAVE_A_V1) else (getattr(it, 'container', None) is not None)
         if not in_bag or not it.is_unambiguous() or it.shop_status == Item.UNPAID:
             continue
         it_wt = int(it.weight() or 0) if callable(getattr(it, 'weight', None)) else 0
-        if use_bag_fix and cur_wt + it_wt > cap_wt - 50:
+        if (use_bag_fix or jf_config.P35_WAVE_A_V1) and cur_wt + it_wt > cap_wt - 50:
             continue
         nm = it.object.name
         ok = (
@@ -300,7 +300,7 @@ def enforce_zoo_entry(agent,door,command):
                 from .exceptions import AgentPanic
                 wand_bagged = (
                     item_in_container(agent, wand)
-                    if (jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 and int(getattr(agent.blstats, 'armor_class', 0)) >= 2 and wand.object.name == 'digging')
+                    if (jf_config.P35_WAVE_A_V1 or (jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 and int(getattr(agent.blstats, 'armor_class', 0)) >= 2 and wand.object.name == 'digging'))
                     else (getattr(wand, 'container', None) is not None)
                 )
                 if wand_bagged:

@@ -542,6 +542,10 @@ class SokoZooCommander:
                             continue
                         if wname == 'striking' and not safe_striking_path(a, dvec[0], dvec[1]):
                             continue
+                        if (jf_config.P35_WAVE_A_V1
+                                and wname in ('sleep', 'death')
+                                and not a.wand_ray_self_safe(item, wname, dvec[0], dvec[1], mons)):
+                            continue
                         tlist = ', '.join(f'{pm.mname}(d{d})' for d, pm in eff[:4])
                         mid = f'zap_wand:{letter}:{dlab}'
                         menu[mid] = {
@@ -630,9 +634,12 @@ class SokoZooCommander:
         pray_gap = None if a.last_prayer_turn is None else int(bl.time - a.last_prayer_turn)
         hp_hist = [[int(t), int(hp)] for t, hp in getattr(dive, '_hp_history', [])[-6:]]
         recent_msgs = [str(m)[:140] for m in getattr(a, '_message_history', [])[-6:] if m]
-        intrinsics = sorted(
-            k for k, v in getattr(a.character.prop, 'observed_passive_intrinsics', {}).items() if v
+        _obs_intr = (
+            getattr(a.character, 'observed_passive_intrinsics', {})
+            if jf_config.P35_WAVE_A_V1
+            else getattr(a.character.prop, 'observed_passive_intrinsics', {})
         )
+        intrinsics = sorted(k for k, v in _obs_intr.items() if v)
         try:
             outlook_val = a.fight_outlook([m for m in mons if m[0] <= 4])
             outlook_val = round(float(outlook_val), 2) if outlook_val is not None else None

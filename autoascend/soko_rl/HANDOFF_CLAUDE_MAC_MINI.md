@@ -95,3 +95,19 @@ Outputs: `/Users/davidgerster/Claude/nethack/soko41_rl_data/mac_v4_pipeline/`
 - So per-seed outcome differences between policies are mostly noise. Pkg34 ∪ Pkg34-replay "oracle" = 233/307 (76%) ≈ the 78.6% Pkg34∪r2 oracle that motivated Track A → **router headroom is mostly noise** (explains AUC 0.62, +2 wins). Deprioritize Track A.
 - Replay val is roughly unbiased in aggregate (+2pp) but SE ≈ 2.8pp on n=308; picking `best_val` over ~12 evals inflates it. Compare policies only on aggregate live conversion with large n (≈±7 wins noise per 138 4:1 arrivals).
 - Unrun follow-up script: `brain/897f5cde-.../scratch/harvest_chain.sh` (r2 re-harvest + v4 train harvest) — low value given the above.
+
+## 7. Pre-Soko danger-state headroom (bench/danger_v1, 2026-12-11)
+Trigger: pre-Soko, HP < 50% max, non-pet monster adjacent; first firing per game. 1,200 seeds (978000031+), stop at Soko entry; 803 firings; 2 re-rolls per option; 0 errors; 80 min.
+
+| option | P(enter Soko) | diff vs Pkg34 (paired) |
+|---|---|---|
+| Pkg34 default | 0.520 | — |
+| Elbereth + rest | 0.494 | −2.6pp ±1.6 |
+| upstairs (flee) | 0.440 | −7.5pp ±1.7 |
+| pray @50% HP (pilot n=18) | 0.389 | −14pp |
+
+- Cross-fit oracle (pick on one re-roll, score on the other): +1.0pp ±0.9 per firing, i.e. +0.7pp entries per game (~+0.3pp final win).
+- Perfect-information ceiling: signal SD of the per-state δ is ~0.2 (var_obs 0.195 − var_noise 0.158). Gaussian E[max(0,δ)] is ~+5–6pp per firing, i.e. ~+4pp entries per game, i.e. ~+2pp win. This is an upper bound; label R² ceiling per sample ~0.19, so a learned arbiter realistically gets well under 1pp win.
+- No depth or monster bucket shows a robust fixed-option win.
+- The upstairs macro reaches the stairs only ~50% of the time: monster blocks corridor, stairs unseen. The NetHack travel port (`scripts/tactical_value/nh_travel.py`) gives the same 7/14; the pathfinder is not the bottleneck.
+- **Verdict:** tactical option-switching at danger states is low-yield. Next Pre-Soko target: macro decisions (prayer-timeout management: 31% of pre-Soko losses had a failed prayer; Dlvl-3 grind deaths 40%).

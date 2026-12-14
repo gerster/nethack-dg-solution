@@ -244,10 +244,15 @@ class ResourcePreparation:
 
     def _match_supply_item(self, item, supply_name):
         if supply_name == '__weapon__':
+            max_w = 60
+            if (jf_config.P35_WAVE_A_V1 and jf_config.SOKO_COMBAT_AND_RESCUE_V2
+                    and isinstance(self.job, dict) and self.job.get('last_resort')
+                    and tuple(self.job.get('level', ())) == (4, 1)):
+                max_w = 150
             return (item.category == nh.WEAPON_CLASS and not item.equipped and item.objs
                     and all(o.name not in ('pick-axe', 'dwarvish mattock') for o in item.objs)
                     and 'Mjollnir' not in (item.text or '')
-                    and item.unit_weight(with_content=False) <= 60)
+                    and item.unit_weight(with_content=False) <= max_w)
         if supply_name == '__gem__':
             if item.category != nh.GEM_CLASS or item.equipped or not item.objs:
                 return False
