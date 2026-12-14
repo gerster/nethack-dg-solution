@@ -1228,9 +1228,7 @@ class Agent:
             # (2026-10-09, doctrine audit PR7) mon.c: killing a peaceful costs -5 alignment and maybe Luck (prayer is our
             # food source). Only the pick-axe hunt of dwarves says yes on purpose
             if jf_config.PEACEFUL_NO and 'Really attack' in self.single_message and \
-                    not ('dwarf' in self.single_message and jf_config.DWARF_HUNT_PEACEFUL
-                         and not jf_config.PEACEFUL_MINES12_GEARUP_V1
-                         and not jf_config.PEACEFUL_MINETOWN_GEARUP_V1):
+                    not ('dwarf' in self.single_message and jf_config.DWARF_HUNT_PEACEFUL):
                 self.log(f'PEACEFUL: declined {self.single_message[:70]!r}')
                 self.type_text('n')
                 return

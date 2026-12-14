@@ -2945,12 +2945,14 @@ class GlobalLogic:
     def _soko_route_xp_blocked(self):
         """Existing native route eligibility; no extra BFS, commands or gate changes."""
         agent = self.agent
+        _plan = self._get_presoko_plan() if jf_config.PRESOKO_PLAN_MODE else None
         if ((jf_config.PRE_SOKO_UNBLOCK_V1 or jf_config.PRAYER_FAIL_UNBLOCK_V1 or jf_config.GRIND_STAGNANT_ALL_XL_V1)
                 and (getattr(agent, 'prayer_failed', False) or getattr(self.dive, '_grind_exited', False))) or (
                 (jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or jf_config.PF_PURE_RESCUE_V1) and getattr(agent, 'prayer_failed', False)) or (
                 jf_config.P35_WAVE_A_V1 and jf_config.PRE_SOKO_RESCUE_V2 and getattr(self.dive, '_grind_exited', False)) or (
                 getattr(jf_config, 'P33_NHSIM_GRIND_READY_V1', False) and getattr(self.dive, '_nhsim_grind_ready', False)) or (
-                jf_config.PRESOKO_MACRO_RL_V1 and getattr(getattr(agent, '_presoko_rl_ctrl', None), 'soko_advance_latched', False)):
+                jf_config.PRESOKO_MACRO_RL_V1 and getattr(getattr(agent, '_presoko_rl_ctrl', None), 'soko_advance_latched', False)) or (
+                _plan is not None and _plan.has_exited_grind()):
             return False
         level = agent.current_level()
         overshot = os.environ.get("JF_SOKO_OVERSHOOT") == "1" and \
@@ -2959,7 +2961,7 @@ class GlobalLogic:
                 or (jf_config.SOKO_NAV_UNKNOWN_OVERSHOT and level.level_number > 10))
         _xl7_ok = bool(
             jf_config.P30_GRIND_XL7_EXIT_V1
-            or (jf_config.PRESOKO_ROUTER_V1 and (jf_config.PRESOKO_ROUTER_XL7_READY_EXIT or jf_config.PRESOKO_ROUTER_FULL_KIT_EXIT))
+            or (_plan is not None and _plan.allows_xl7_exit())
         )
         _min_xl_soko = min(int(os.environ.get("JF_SOKO_MIN_XL", 0)), 7) if _xl7_ok else int(os.environ.get("JF_SOKO_MIN_XL", 0))
         return (agent.blstats.experience_level < _min_xl_soko
@@ -3271,11 +3273,11 @@ class GlobalLogic:
     @utils.debug_log('peaceful_mines_fast_nav')
     @Strategy.wrap
     def peaceful_mines_fast_nav(self):
-        """Fast navigation for M1 (PEACEFUL_MINES12_GEARUP_V1) and M2 (PEACEFUL_MINETOWN_GEARUP_V1):
-        - On Dlvl 1-4: find the Mines branch '>' via bounded explore1(0) without wasting thousands of turns wall-searching.
-        - Inside Mines: descend known '>' immediately toward target floor (with a 120t Minetown check on Mines 3 for M2).
-        - Once finished/aborted while in Mines: climb known '<' straight back to the main dungeon."""
-        if not (jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1 or jf_config.PRESOKO_MACRO_RL_V1):
+        """Fast navigation for peaceful Mines 1-2 gear-up (PreSokoMacroPlan / PRESOKO_MACRO_RL_V1):
+        - On Dlvl 1-4: find the Mines branch '>' via bounded explore1(0) without wasting turns wall-searching.
+        - Inside Mines: descend known '>' toward target floor; once finished/aborted, climb '<' back out."""
+        _plan = self._get_presoko_plan() if jf_config.PRESOKO_PLAN_MODE else None
+        if not (jf_config.PRESOKO_MACRO_RL_V1 or (_plan is not None and _plan.uses_peaceful_mines())):
             yield False
         agent = self.agent
         if self.milestone != Milestone.BE_ON_FIRST_LEVEL or agent.character.prop.polymorph:
@@ -3297,9 +3299,11 @@ class GlobalLogic:
             _rlc = get_presoko_rl_controller(agent)
             mines_tgt = _rlc.active_mines_target(self) if _rlc is not None else None
             _mines_climb_out = bool(_rlc is not None and mines_tgt is None and level.dungeon_number == Level.GNOMISH_MINES)
+        elif _plan is not None and _plan.uses_peaceful_mines():
+            mines_tgt = _plan.active_mines_target()
+            _mines_climb_out = _plan.should_climb_out_of_mines()
         else:
-            mines_tgt = self._peaceful_mines_target()
-            _mines_climb_out = bool(getattr(self, '_peaceful_mines_done', False) and level.dungeon_number == Level.GNOMISH_MINES)
+            yield False
         if mines_tgt is None:
             if _mines_climb_out:
                 ups = reachable(G.STAIR_UP)
@@ -3434,6 +3438,8 @@ class GlobalLogic:
             elif all((Level.DUNGEONS_OF_DOOM, dd) in d_done for dd in (2, 3, 4)):
                 agent.log(f'PEACEFUL_MINES fast-nav: D2-D4 fast-explored with no branch found; aborting cleanly')
                 self._peaceful_mines_done = True
+                if _plan is not None:
+                    _plan.mark_mines_done()
             yield False
 
         if level.dungeon_number == Level.GNOMISH_MINES:
@@ -3452,21 +3458,6 @@ class GlobalLogic:
                         agent.move('<')
                     return
                 yield False
-            # cur_d < tgt_d: on Mines 3 for M2, check up to 120 turns whether Mines 3 IS Minetown
-            if (jf_config.PEACEFUL_MINETOWN_GEARUP_V1 and cur_d == 3
-                    and self.minetown_level is None and getattr(self, '_peaceful_mt_key', None) is None):
-                m3_since = self.__dict__.setdefault('_pmines_m3_since', int(bl.time))
-                m3_checked = getattr(self, '_pmines_m3_checked', False)
-                if not m3_checked and int(bl.time) - m3_since < 120:
-                    yield True
-                    before = agent.step_count
-                    did = agent.exploration.explore1(0, kick_doors=False).run()
-                    if not did:
-                        self._pmines_m3_checked = True
-                        if agent.step_count == before:
-                            agent.search()
-                    return
-                self._pmines_m3_checked = True
             downs = reachable(G.STAIR_DOWN)
             if downs:
                 yield True
@@ -3843,10 +3834,11 @@ class GlobalLogic:
         if candidate is None:
             return
         unwielded_for_dip = False
+        _plan_excal = self._get_presoko_plan().allows_unwielded_excal() if jf_config.PRESOKO_PLAN_MODE else False
         excal_v23 = bool(
             jf_config.EXCAL_GUARANTEED_V2
             or jf_config.EXCAL_GUARANTEED_V3
-            or (jf_config.PRESOKO_ROUTER_V1 and jf_config.PRESOKO_ROUTER_EXCAL_UNWIELD)
+            or _plan_excal
         )
         doorstep_v2 = bool(jf_config.SOKO_DOORSTEP_EXCAL_V2 and self.__dict__.get('_doorstep_excal_active', False))
         rl_pick_unwield = False
@@ -3949,13 +3941,13 @@ class GlobalLogic:
         cur = agent.current_level()
         if cur.dungeon_number not in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES):
             yield False
-        if ((jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1)
-                and self.dive.pick_trip and cur.dungeon_number == Level.GNOMISH_MINES):
-            yield False
         if jf_config.PRESOKO_MACRO_RL_V1 and cur.dungeon_number == Level.GNOMISH_MINES:
             from .presoko_rl.controller import get_presoko_rl_controller
             _rlc = get_presoko_rl_controller(agent)
             if _rlc is not None and _rlc.active_mines_target(self) is not None:
+                yield False
+        if jf_config.PRESOKO_PLAN_MODE and cur.dungeon_number == Level.GNOMISH_MINES:
+            if self._get_presoko_plan().active_mines_target() is not None:
                 yield False
         swords = [i for i in flatten_items(agent.inventory.items)
                   if i.is_unambiguous() and i.object == O.from_name('long sword')]
@@ -3972,11 +3964,12 @@ class GlobalLogic:
                                           or (_shared and continuing_seek(self, k))) and
                    utils.isin(lv.objects, G.FOUNTAIN).any()]
         oracle_trip = False
+        _plan_excal_s = self._get_presoko_plan().allows_unwielded_excal() if jf_config.PRESOKO_PLAN_MODE else False
         excal_v23 = bool(
             jf_config.EXCAL_GUARANTEED_V2
             or jf_config.EXCAL_GUARANTEED_V3
             or jf_config.PRESOKO_MACRO_RL_V1
-            or (jf_config.PRESOKO_ROUTER_V1 and jf_config.PRESOKO_ROUTER_EXCAL_UNWIELD)
+            or _plan_excal_s
         )
         if not targets and (jf_config.EXCAL_ORACLE or jf_config.LYCAN_AND_ORACLE_V1 or excal_v23) and self.oracle_level is not None and \
                 (self.oracle_level != cur.key() or jf_config.LYCAN_AND_ORACLE_V1 or excal_v23) and tries.get(self.oracle_level, 0) < 2:
@@ -4450,183 +4443,6 @@ class GlobalLogic:
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
         )
-
-    def _peaceful_mines_target(self):
-        """M1 (PEACEFUL_MINES12_GEARUP_V1) and M2 (PEACEFUL_MINETOWN_GEARUP_V1):
-        Early XL 4+ peaceful Dwarven Valkyrie Mines gear-up. Never attacks peaceful dwarves/gnomes.
-        Returns target (Level.GNOMISH_MINES, depth) while active, or None once finished/aborted.
-        """
-        m1 = bool(jf_config.PEACEFUL_MINES12_GEARUP_V1)
-        m2 = bool(jf_config.PEACEFUL_MINETOWN_GEARUP_V1)
-        if (not m1 and not m2) or getattr(self, '_peaceful_mines_done', False):
-            return None
-        agent = self.agent
-        bl = agent.blstats
-        xl = int(bl.experience_level)
-        ac = int(bl.armor_class)
-        cur = agent.current_level()
-        start = getattr(self, '_peaceful_mines_start', None)
-
-        # Hard aborts (prayer failed, fainting, or critical HP without safe prayer)
-        if agent.prayer_failed or bl.hunger_state >= Hunger.FAINTING:
-            if start is not None:
-                agent.log(f'PEACEFUL_MINES aborted (pf={agent.prayer_failed}, h={bl.hunger_state}, AC={ac}, XL={xl})')
-                self._peaceful_mines_done = True
-            return None
-        if start is None:
-            # Start early at XL >= 4 when healthy and actually needing gear
-            if xl < 4 or bl.hunger_state >= Hunger.WEAK:
-                return None
-            if m1 and ac <= 0:
-                if xl >= 6 or ac <= -2:
-                    self._peaceful_mines_done = True
-                return None
-            if m2 and ac <= -1 and bl.gold < 400 * max(1, xl):
-                if xl >= 6 or ac <= -2:
-                    self._peaceful_mines_done = True
-                return None
-            if bl.hitpoints < 0.75 * bl.max_hitpoints:
-                return None
-            self._peaceful_mines_start = int(bl.time)
-            agent.log(f'PEACEFUL_MINES starting {"M2_MINETOWN" if m2 else "M1_MINES12"} at XL={xl} AC={ac} t={bl.time}')
-            start = self._peaceful_mines_start
-
-        # Mid-trip low HP safety abort when prayer isn't ready
-        if (cur.dungeon_number == Level.GNOMISH_MINES
-                and bl.hitpoints < 0.45 * bl.max_hitpoints
-                and not agent.is_safe_to_pray(500)):
-            agent.log(f'PEACEFUL_MINES aborted on low HP ({bl.hitpoints}/{bl.max_hitpoints}, AC={ac})')
-            self._peaceful_mines_done = True
-            return None
-
-        elapsed = int(bl.time) - start
-        entered = getattr(self, '_peaceful_mines_entered_t', None)
-        if cur.dungeon_number == Level.GNOMISH_MINES and entered is None:
-            entered = int(bl.time)
-            self._peaceful_mines_entered_t = entered
-            agent.log(f'PEACEFUL_MINES entered {cur.key()} after {elapsed}t (XL={xl}, AC={ac}, gold={bl.gold})')
-
-        # Outer search cap before entering Mines (prevents starving on hidden branch)
-        if entered is None:
-            if elapsed >= 750:
-                agent.log(f'PEACEFUL_MINES branch search cap reached ({elapsed}t, AC={ac}, XL={xl}): aborting')
-                self._peaceful_mines_done = True
-                return None
-            return (Level.GNOMISH_MINES, 4) if m2 else (Level.GNOMISH_MINES, 1)
-
-        mines_elapsed = int(bl.time) - entered
-        if m2:
-            # Track Minetown arrival (shopkeeper/watch/priest sighted, or Mines 3+ with shop/altar)
-            mt_key = self.minetown_level
-            if mt_key is None and cur.dungeon_number == Level.GNOMISH_MINES and cur.level_number >= 3:
-                vis_town = any(
-                    getattr(m[3], 'mname', '') in ('watchman', 'watch captain', 'aligned priest', 'high priest', 'shopkeeper')
-                    for m in agent.get_visible_monsters()
-                )
-                if cur.shop.any() or bool(cur.altars) or vis_town:
-                    mt_key = cur.key()
-                    self._peaceful_mt_key = mt_key
-            elif mt_key is None:
-                mt_key = getattr(self, '_peaceful_mt_key', None)
-            if mt_key is not None and cur.key() == mt_key and getattr(self, '_peaceful_mt_arrived', None) is None:
-                self._peaceful_mt_arrived = int(bl.time)
-                agent.log(f'PEACEFUL_MINES M2 arrived at Minetown {mt_key} (XL={xl}, AC={ac}, gold={bl.gold}, mines_t={mines_elapsed})')
-            mt_t = getattr(self, '_peaceful_mt_arrived', None)
-            if mt_t is not None:
-                mt_elapsed = int(bl.time) - mt_t
-                can_buy_prot = (jf_config.BUY_PROTECTION
-                                and getattr(agent, '_protection_bought', 0) < 2
-                                and bl.gold >= 400 * max(1, xl))
-                if mt_elapsed >= 750 or (ac <= -3 and mt_elapsed >= 300 and not can_buy_prot):
-                    agent.log(f'PEACEFUL_MINES M2 complete (AC={ac}, XL={xl}, mt_t={mt_elapsed}): climbing out')
-                    self._peaceful_mines_done = True
-                    return None
-                if xl >= 8 and mt_elapsed >= 350:
-                    agent.log(f'PEACEFUL_MINES M2 XL8 complete (AC={ac}, mt_t={mt_elapsed}): climbing out')
-                    self._peaceful_mines_done = True
-                    return None
-            if mines_elapsed >= 1600:
-                agent.log(f'PEACEFUL_MINES M2 in-Mines cap reached ({mines_elapsed}t, AC={ac}, XL={xl}): climbing out')
-                self._peaceful_mines_done = True
-                return None
-            return mt_key if mt_key is not None else (Level.GNOMISH_MINES, 4)
-
-        # M1: strictly Mines 1-2 only
-        if xl >= 7 or ac <= -1 or mines_elapsed >= 900:
-            agent.log(f'PEACEFUL_MINES M1 complete (AC={ac}, XL={xl}, mines_t={mines_elapsed}t): climbing out')
-            self._peaceful_mines_done = True
-            return None
-        if cur.key() == (Level.GNOMISH_MINES, 1) and getattr(self, '_peaceful_m1_arrived', None) is None:
-            self._peaceful_m1_arrived = int(bl.time)
-        m1_arr = getattr(self, '_peaceful_m1_arrived', None)
-        if m1_arr is not None and (int(bl.time) - m1_arr >= 350 or cur.key() == (Level.GNOMISH_MINES, 2)):
-            return (Level.GNOMISH_MINES, 2)
-        return (Level.GNOMISH_MINES, 1)
-
-    def _mines_gearup_active(self):
-        """MINES1_GEARUP_XL7_V1: state-gated post-XL7 Mines-1-only gear raid for mithril/AC/pick-axe."""
-        if not jf_config.MINES1_GEARUP_XL7_V1 or getattr(self, '_mines_gearup_done', False):
-            return False
-        agent = self.agent
-        bl = agent.blstats
-        if bl.experience_level < 7:
-            return False
-        ac = int(bl.armor_class)
-        need_armor = ac > 0
-        need_tool = self.dive.digging_tool() is None
-        start = getattr(self, '_mines_gearup_start', None)
-        if ac <= -2 or (not need_armor and not need_tool):
-            if start is not None:
-                agent.log(f'MINES1_GEARUP_XL7_V1 complete (AC={ac}, tool={not need_tool}): returning to grind/Sokoban')
-            self._mines_gearup_done = True
-            return False
-        if agent.prayer_failed or bl.hunger_state >= Hunger.WEAK:
-            if start is not None:
-                agent.log(f'MINES1_GEARUP_XL7_V1 aborted (prayer_failed={agent.prayer_failed}, hunger={bl.hunger_state})')
-                self._mines_gearup_done = True
-            return False
-        if start is None:
-            if bl.hitpoints < 0.75 * bl.max_hitpoints or not agent.is_safe_to_pray(700):
-                return False
-            self._mines_gearup_start = bl.time
-            agent.log(f'MINES1_GEARUP_XL7_V1 starting Mines-1 gear raid (XL={bl.experience_level}, AC={ac}, tool={not need_tool})')
-            return True
-        if bl.hitpoints < 0.55 * bl.max_hitpoints:
-            agent.log(f'MINES1_GEARUP_XL7_V1 aborted on low HP ({bl.hitpoints}/{bl.max_hitpoints})')
-            self._mines_gearup_done = True
-            return False
-        if bl.time - start > 1000:
-            agent.log(f'MINES1_GEARUP_XL7_V1 turn cap reached (1000t, AC={ac}): returning')
-            self._mines_gearup_done = True
-            return False
-        return True
-
-    def _pick_trip_active(self):
-        agent = self.agent
-        if not jf_config.PICK_TRIP_XL or self._pick_trip_done:
-            return False
-        if self.dive.digging_tool() is not None:
-            agent.log('TOUR pick trip: got a digging tool, back to the grind')
-            self._pick_trip_done = True
-            return False
-        if agent.prayer_failed or agent.blstats.experience_level < jf_config.PICK_TRIP_XL:
-            return False
-        start = self._pick_trip_start
-        if start is not None and jf_config.PICK_TRIP_END_XL and \
-                agent.blstats.experience_level >= jf_config.PICK_TRIP_END_XL:
-            # an XL-7 character on Dlvl 3-6 meets difficulty-5/6 monsters ((depth + XL) / 2): 4 of 60 pt5/pt6
-            # games died there to killer bees, soldier ants and orcish arrows, none during the XL 5-6 trips
-            agent.log(f'TOUR pick trip: XL {agent.blstats.experience_level} without a tool, back to the grind')
-            self._pick_trip_done = True
-            return False
-        if start is None:
-            self._pick_trip_start = agent.blstats.time
-            agent.log('TOUR pick trip: off to the Mines for a digging tool')
-        elif agent.blstats.time - start > jf_config.PICK_TRIP_TURNS:
-            agent.log('TOUR pick trip: out of time, back to the grind')
-            self._pick_trip_done = True
-            return False
-        return True
 
     def _grind_level(self):
         """jf_config.GRIND_LEVELS {min XL: Dlvl}: the grind's main-dungeon level at this XL (None: the flag is off).
@@ -10459,13 +10275,16 @@ class GlobalLogic:
                 and self.agent.current_level().dungeon_number != Level.SOKOBAN
                 and self._calm_policy_manages())
 
+    def _get_presoko_plan(self):
+        p = getattr(self, '_presoko_plan', None)
+        if p is None:
+            from .presoko_plan import PreSokoMacroPlan
+            p = PreSokoMacroPlan(self)
+            self._presoko_plan = p
+        return p
+
     def _get_presoko_router(self):
-        r = getattr(self, '_presoko_router', None)
-        if r is None:
-            from .presoko.router import PreSokoMacroRouter
-            r = PreSokoMacroRouter(self)
-            self._presoko_router = r
-        return r
+        return self._get_presoko_plan()
 
     def current_strategy(self):
         # hypothesis: AutoAscend's levelling tour keeps the character alive to XL 10-13 (the elite's
@@ -10474,10 +10293,11 @@ class GlobalLogic:
         if jf_config.PRESOKO_MACRO_RL_V1:
             dive_cond = lambda: (self.milestone > Milestone.SOLVE_SOKOBAN) and self.dive.should_dive()
             return self.tour_strategy().until(self.agent, dive_cond).before(self.dive.strategy())
-        if jf_config.PRESOKO_ROUTER_V1:
-            router = self._get_presoko_router()
-            dive_cond = lambda: (not router.should_block_balrog_dive()) and self.dive.should_dive()
-            return self.tour_strategy().until(self.agent, dive_cond).before(self.dive.strategy())
+        if jf_config.PRESOKO_PLAN_MODE:
+            plan = self._get_presoko_plan()
+            if plan.should_block_balrog_dive():
+                dive_cond = lambda p=plan: (not p.should_block_balrog_dive()) and self.dive.should_dive()
+                return self.tour_strategy().until(self.agent, dive_cond).before(self.dive.strategy())
         return self.tour_strategy().until(self.agent, self.dive.should_dive).before(self.dive.strategy())
 
     def _run_tour_cycle(self, strategy, finished):
@@ -10511,8 +10331,7 @@ class GlobalLogic:
                 from .presoko_rl.controller import get_presoko_rl_controller
                 from .presoko_rl.policy import GOAL_ADVANCE_SOKO, GOAL_MINES_GEAR
                 rl_ctrl = get_presoko_rl_controller(self.agent)
-            router_plan = self._get_presoko_router().choose_pre_soko_target() if (rl_ctrl is None and jf_config.PRESOKO_ROUTER_V1) else None
-            mines_tgt = self._peaceful_mines_target() if (rl_ctrl is None and router_plan is None and self.milestone == Milestone.BE_ON_FIRST_LEVEL) else None
+            router_plan = self._get_presoko_plan().choose_decision() if (rl_ctrl is None and jf_config.PRESOKO_PLAN_MODE) else None
             if rl_ctrl is not None:
                 rl_goal = rl_ctrl.choose_goal(self)
                 # Keep GOAL_MINES_GEAR strictly peaceful (never set pick_trip=True, which triggers dwarf hunting!)
@@ -10527,24 +10346,6 @@ class GlobalLogic:
                 restart = router_plan.restart
                 self.agent._presoko_last_option = router_plan.name
                 self.agent._presoko_last_layer = f'router:{router_plan.name}'
-            elif mines_tgt is not None:
-                self.dive.pick_trip = True
-                condition = lambda: False
-                level = mines_tgt
-                restart = lambda t=mines_tgt: self._peaceful_mines_target() != t
-            elif self.milestone == Milestone.BE_ON_FIRST_LEVEL and self._mines_gearup_active():
-                self.dive.pick_trip = True
-                condition = lambda: False
-                level = (Level.GNOMISH_MINES, 1)
-                restart = lambda: not self._mines_gearup_active()
-            elif self.milestone == Milestone.BE_ON_FIRST_LEVEL and self._pick_trip_active():
-                # PICK_TRIP_XL: a detour from the grind to the Mines for a dwarf's pick-axe, then back to
-                # Dlvl 1. With the pick in hand a failed hunger prayer (a quarter of all games) starts a
-                # dig-dive instead of a starving stairs rescue, and the XL 8 dive needs no Mines trip.
-                self.dive.pick_trip = True
-                condition = lambda: False
-                level = (Level.GNOMISH_MINES, jf_config.PICK_TRIP_LEVEL)
-                restart = lambda: not self._pick_trip_active()
             elif self.milestone == Milestone.BE_ON_FIRST_LEVEL:
                 self.dive.pick_trip = False
                 condition = self.dive.first_level_done
@@ -10781,13 +10582,15 @@ class GlobalLogic:
                 the Dlvl 1 grind). GRIND_LEVELS: moving up to the next grind level (eg-gl-a public seed 11
                 spent 4,000 turns at XL 7 on Dlvl 3 before climbing to Dlvl 2), or out of the Mines a
                 random unexplored '>' took us into (seed 3 died on Mines 1)."""
+                _plan_hb = self._get_presoko_plan() if jf_config.PRESOKO_PLAN_MODE else None
                 _xl7_hb = bool(
                     jf_config.P30_GRIND_XL7_EXIT_V1
-                    or (jf_config.PRESOKO_ROUTER_V1 and (jf_config.PRESOKO_ROUTER_XL7_READY_EXIT or jf_config.PRESOKO_ROUTER_FULL_KIT_EXIT))
+                    or (_plan_hb is not None and _plan_hb.allows_xl7_exit())
                 )
                 _min_xl_hb = min(int(os.environ.get("JF_SOKO_MIN_XL", 0)), 7) if _xl7_hb else int(os.environ.get("JF_SOKO_MIN_XL", 0))
                 if os.environ.get("JF_SOKO_FIND") == "1" and self.milestone == Milestone.FIND_SOKOBAN and (
                         self.agent.blstats.experience_level >= _min_xl_hb
+                        or (_plan_hb is not None and _plan_hb.has_exited_grind())
                         or ((jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or jf_config.PF_PURE_RESCUE_V1) and getattr(self.agent, 'prayer_failed', False))
                         or (jf_config.P35_WAVE_A_V1 and jf_config.PRE_SOKO_RESCUE_V2 and getattr(self.dive, '_grind_exited', False))
                         or (getattr(jf_config, 'P33_NHSIM_GRIND_READY_V1', False) and getattr(self.dive, '_nhsim_grind_ready', False))
@@ -11268,9 +11071,9 @@ class GlobalLogic:
                 *([self.climb_out_of_mines().condition(lambda: self.agent._env_soko_find
                                                        and not self._strategic_progression_owns())] if self.agent._env_soko_find else []),
                 *([self.peaceful_mines_fast_nav().condition(
-                    lambda: (jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1 or jf_config.PRESOKO_MACRO_RL_V1)
+                    lambda: (jf_config.PRESOKO_MACRO_RL_V1 or bool(jf_config.PRESOKO_PLAN_MODE))
                     and not self._strategic_progression_owns()
-                )] if (jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1 or jf_config.PRESOKO_MACRO_RL_V1) else []),
+                )] if (jf_config.PRESOKO_MACRO_RL_V1 or bool(jf_config.PRESOKO_PLAN_MODE)) else []),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
             ])
             .preempt(self.agent, (

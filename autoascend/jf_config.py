@@ -1260,7 +1260,6 @@ TACTICAL_ENGINE_V2 = True          # Gen-2 Exact-Physics 4-ply Beam-Expectimax t
 TACTICAL_ENGINE_V2_SOKO = False    # Full TacticalEngineV2 inside Sokoban (False = survival-only rescue in Sokoban when TACTICAL_ENGINE_V2_SOKO_RESCUE=True)
 TACTICAL_ENGINE_V2_SOKO_RESCUE = True  # Inside Sokoban, override baseline ONLY when baseline faces material death risk (p_dead >= 0.08)
 EXCAL_GUARANTEED_V2 = False        # Smart Gear-Up 2A: safe XL>=7 unwielded Excalibur dip for pick-axe carriers (with instant re-wield) + Oracle center 4-fountain seek
-MINES1_GEARUP_XL7_V1 = False       # Smart Gear-Up 2B: state-gated XL>=7 Mines-1-only gear raid for mithril/AC/pick-axe when AC>0 or toolless (abort at AC<=-2, HP<55%, or 1000t)
 SHOP_GEAR_BUY_V1 = False           # Smart Gear-Up 2D: pure-Python shop armor upgrade + survival scroll/potion/wand/tool purchasing with food gold reserve
 SHOP_GEAR_BUY_V2 = False           # Smart Gear-Up 2D-v2: also buy cheap plain empty-slot armor (gloves/boots/cloak/shirt, <=75zm) + inspect known valuable shop scrolls/potions/wands/tools
 EXCAL_GUARANTEED_V3 = False        # Smart Gear-Up 2E: always unwielded dip + pause go_to_sokoban on Oracle/Oracle+1 + every(3) excal_seek so homebound never sprints past Oracle fountains
@@ -1282,8 +1281,6 @@ FIND_SOKO_PRE_ELB_V1 = False       # Extend proven SOKO_PRE_ELBERETH_TURBO_V1 + 
 COMBAT_WAND_BOOST_V3 = False       # Expand winning COMBAT_WAND_BOOST_V2: full killer list at range 2 + beat-melee wand boost when hurt/losing/apex + self-safe wand of sleep vs non-immune killers
 SOKO_ZOO_PREP_V1 = True           # 4:1 closed-zoo-gate prep ONLY: wait out hallu/blind/conf/stun before opening zoo door, unpack combat wands/heals/speed/scare from bags, read enchant/remove-curse/quaff gain-level, carve perm Elbereth with digging wand only
 LYCAN_CURE_RUNWAY_V1 = False       # Extend LYCAN_CURE_WAIT to NOT_HUNGRY when estimated food runway < 950 turns (prevents burning prayer cooldown then starving 300t later)
-PEACEFUL_MINES12_GEARUP_V1 = False # M1: Peaceful early XL 4-5 Mines 1-2 gear-up (never attacks peaceful dwarves, strictly Mines 1-2, exits at AC<=-2 / XL>=8 / low HP / 1800t)
-PEACEFUL_MINETOWN_GEARUP_V1 = False # M2: Peaceful early XL 4-5 Mines -> Minetown gear-up (never attacks peaceful dwarves, priest protection + shops + fountain, never descends past Minetown)
 FAINT_ELB_RETRY_V1 = False         # Allow up to 5 unimpaired dust-Elbereth retries when Weak/Fainting against Elbereth-respecters (prevents 20t lockout -> fainted death)
 GRIND_STAGNANT_ALL_XL_V1 = False   # Extend GRIND_STAGNANT to XL 5-7 (bump floor up to D3/D4 after 3000t stagnant) + clean XL7 exit after 3500t stagnant or t>=11000 with route unblock
 UNIHORN_UNID_OK_V1 = True         # Fix unihorn() regression: allow applying owned unknown-BUC unicorn horns (95% non-cursed; cursed ones marked & skipped on first use)
@@ -1402,12 +1399,7 @@ P33_NHSIM_GRIND_READY_MAX_PD = 0.08    # Max allowed real-engine melee death pro
 P33_NHSIM_GRIND_READY_MIN_HPF = 0.48   # Min required ending HP fraction after D6-7 ambush to certify ready
 PRE_SOKO_RAY_RETREAT_V1 = False        # Zero-churn Pre-Sokoban bolt/ray wall-cover retreat (extends SOKO_RAY_RETREAT_V3 outside Sokoban)
 PRESOKO_ARBITRATOR_V1 = False          # Experimental Zero-.preempt() 1-turn Pre-Sokoban Arbitrator (autoascend/presoko/)
-PRESOKO_ROUTER_V1 = False              # Shallow Strangler-Fig: keep Pkg34 survival/combat shield (100% parity), replace ONLY Pre-Soko macro router & block BALROG dive_logic
-PRESOKO_ROUTER_FAST_NURSERY = False    # Router knob 1: makemon.c diff<=4 leveling (XL1-2:D1, XL3-4:D2, XL5-6:D3, XL7:D2) to slash D1 turns & rnz(350) prayers
-PRESOKO_ROUTER_XL7_READY_EXIT = False  # Router knob 2: exit grind at XL 7 when strong (Excal+AC<=0 or AC<=-2 or t>=10500) before XL7->8 starvation
-PRESOKO_ROUTER_MINES_GEARUP = False    # Router knob 3: peaceful Mines 1-2 raid at XL 5-6 for mithril/helm/pick-axe inside Pkg34 survival shield
-PRESOKO_ROUTER_EXCAL_UNWIELD = False   # Router knob 4: allow safe unwielded Excalibur fountain dipping for pick-axe carriers before D6+
-PRESOKO_ROUTER_FULL_KIT_EXIT = False   # Empirical Sokoban Kit exit: exit grind at XL 7 ONLY when ALL kit pillars hold (Excal + Pick + AC<=-2 + MaxHP>=78 + Wand/HealPot + pf==False)
+PRESOKO_PLAN_MODE = ''                 # Clean Strangler-Fig PreSokoMacroPlan mode: '' (off), 'parity', 'xl7_ready', 'xl7_kit', 'mines_only', 'mines_peaceful', 'xl7_ready_excal'
 P35_AUTOPSY_FIXES_V1 = False           # Pkg35 master flag: activates all 6 zero-churn surgical combat & gear autopsy fixes below
 P35_MUMMY_WRAP_GUARD_V1 = False        # Pkg35.1: refuse un-BUC-tested 0-AC mummy wrapping that risks permanent cursed ARM_SUIT lockout (s050, s040)
 P35_PARALYSIS_DROP_V1 = False          # Pkg35.2: never keep loose identified potion of paralysis in main pack where fire boils it (s039)

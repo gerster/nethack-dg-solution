@@ -2176,7 +2176,6 @@ class DiveLogic:
             agent.log('DEMON vigil: Elbereth against the water demon')
             agent.engrave('Elbereth')
             if ((jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1 or jf_config.EXCAL_XL5_V1
-                 or jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1
                  or jf_config.PROTECT_EXCALIBUR_JUNK_V1
                  or (jf_config.SOKO_DOORSTEP_EXCAL_V2 and getattr(agent.global_logic, '_doorstep_excal_active', False)))
                     and not agent.character.prop.blind and not agent.character.prop.hallu
@@ -4916,8 +4915,6 @@ class DiveLogic:
     def _hunt_allowed(self):
         """Everything but a target: the phase, the level, health, the kill budget."""
         agent = self.agent
-        if jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1:
-            return False
         if not DWARF_HUNT or not self._may_kill_dwarf():
             return False
         if (DWARF_PILES or ALIGN_BUDGET) and self._tool_blocked():
@@ -4926,13 +4923,7 @@ class DiveLogic:
         if not self.diving and not self.pick_trip and not grind and \
                 (not HUNT_IN_TOUR or agent.blstats.experience_level < self._min_xl(HUNT_MIN_XL)):
             return False
-        gearup_armor_hunt = (
-            jf_config.MINES1_GEARUP_XL7_V1
-            and self.pick_trip
-            and agent.current_level().key() == (Level.GNOMISH_MINES, 1)
-            and int(agent.blstats.armor_class) > -1
-        )
-        if (self.carried_digging_tool() is not None and not gearup_armor_hunt) or self._fetch is not None:
+        if self.carried_digging_tool() is not None or self._fetch is not None:
             return False
         level = agent.current_level()
         # dwarves wander the main dungeon too; never in Minetown (the Watch defends peacefuls)
@@ -4973,20 +4964,12 @@ class DiveLogic:
         return targets
 
     def should_search_dwarves(self):
-        if jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1:
-            return False
         if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
             return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
         if not DWARF_HUNT or not self.diving or not self._may_kill_dwarf():
             return False
-        gearup_armor_hunt = (
-            jf_config.MINES1_GEARUP_XL7_V1
-            and self.pick_trip
-            and agent.current_level().key() == (Level.GNOMISH_MINES, 1)
-            and int(agent.blstats.armor_class) > -1
-        )
-        if (self.carried_digging_tool() is not None and not gearup_armor_hunt) or self._fetch is not None:
+        if self.carried_digging_tool() is not None or self._fetch is not None:
             return False
         level = agent.current_level()
         if level.dungeon_number != Level.GNOMISH_MINES or level.key() == agent.global_logic.minetown_level or \
