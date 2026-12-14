@@ -178,6 +178,7 @@ def _isin_mask_kernel(elems):
     return mi, ma, ret
 
 
+_ISIN_SINGLE_CACHE = {}
 _ISIN_ID_CACHE = {}
 _ISIN_ID_REFS = []
 
@@ -186,30 +187,28 @@ def _resolve_isin_mask(elems):
     n = len(elems)
     if n == 1:
         e0 = elems[0]
-        if type(e0) in (frozenset, tuple):
-            k = (id(e0),)
-            cached = _ISIN_ID_CACHE.get(k)
-            if cached is not None:
-                return cached
-            if len(_ISIN_ID_CACHE) < 1024:
-                mi, ma, mask = _isin_mask((e0,))
-                res = (int(mi), int(ma), mask)
-                _ISIN_ID_CACHE[k] = res
-                _ISIN_ID_REFS.append(e0)
-                return res
+        eid = id(e0)
+        cached = _ISIN_SINGLE_CACHE.get(eid)
+        if cached is not None:
+            return cached
+        if type(e0) in (frozenset, tuple) and len(_ISIN_SINGLE_CACHE) < 1024:
+            mi, ma, mask = _isin_mask((e0,))
+            res = (int(mi), int(ma), mask)
+            _ISIN_SINGLE_CACHE[eid] = res
+            _ISIN_ID_REFS.append(e0)
+            return res
     elif n == 2:
         e0, e1 = elems
-        if type(e0) in (frozenset, tuple) and type(e1) in (frozenset, tuple):
-            k = (id(e0), id(e1))
-            cached = _ISIN_ID_CACHE.get(k)
-            if cached is not None:
-                return cached
-            if len(_ISIN_ID_CACHE) < 1024:
-                mi, ma, mask = _isin_mask((e0, e1))
-                res = (int(mi), int(ma), mask)
-                _ISIN_ID_CACHE[k] = res
-                _ISIN_ID_REFS.append((e0, e1))
-                return res
+        k = (id(e0), id(e1))
+        cached = _ISIN_ID_CACHE.get(k)
+        if cached is not None:
+            return cached
+        if type(e0) in (frozenset, tuple) and type(e1) in (frozenset, tuple) and len(_ISIN_ID_CACHE) < 1024:
+            mi, ma, mask = _isin_mask((e0, e1))
+            res = (int(mi), int(ma), mask)
+            _ISIN_ID_CACHE[k] = res
+            _ISIN_ID_REFS.append((e0, e1))
+            return res
     elif n > 2 and all(type(e) in (frozenset, tuple) for e in elems):
         k = tuple(id(e) for e in elems)
         cached = _ISIN_ID_CACHE.get(k)
@@ -258,6 +257,9 @@ def debug_log(txt, fun, color=(255, 255, 255)):
             env = self.agent.env
         else:
             env = self.env
+
+        if getattr(env, '_noop_debug', False):
+            return fun(self, *args, **kwargs)
 
         with env.debug_log(txt=txt, color=color):
             ret = fun(self, *args, **kwargs)

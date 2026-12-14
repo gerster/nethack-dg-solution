@@ -7,7 +7,7 @@ import nle.nethack as nh
 
 def record_food_loss(agent, pool, forced, free_count, split, capacity):
     """Observe already-computed quantities, without refresh, BFS or game commands."""
-    if os.environ.get('JF_PACK_FOOD_TRACE') != '1':
+    if not getattr(agent, '_env_pack_food_trace', False):
         return
     try:
         retained = [sum(int(counts[i]) for counts in split.values()) for i in range(len(pool))]

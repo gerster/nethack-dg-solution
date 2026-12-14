@@ -4,9 +4,10 @@ from .data import *
 from .. import utils
 
 
-@utils.copy_result
-@functools.lru_cache(len(objects))
-def possibilities_from_glyph(i):
+_POSS_GLYPH_CACHE = {}
+
+
+def _possibilities_from_glyph_uncached(i):
     assert nh.glyph_is_object(i)
     obj_id = nh.glyph_to_obj(i)
     desc = nh.objdescr.from_idx(obj_id).oc_descr or nh.objdescr.from_idx(obj_id).oc_name
@@ -109,8 +110,17 @@ def possibilities_from_glyph(i):
     assert 0, (obj_id, objects[obj_id], cat)
 
 
+def possibilities_from_glyph(i):
+    k = int(i)
+    res = _POSS_GLYPH_CACHE.get(k)
+    if res is None:
+        res = _possibilities_from_glyph_uncached(k)
+        _POSS_GLYPH_CACHE[k] = res
+    return res.copy()
+
+
 @utils.copy_result
-@functools.lru_cache(len(objects))
+@functools.lru_cache(None)
 def possible_glyphs_from_object(obj):
     return [i for i in range(nh.GLYPH_OBJ_OFF, nh.GLYPH_OBJ_OFF + nh.NUM_OBJECTS)
             if objects[i - nh.GLYPH_OBJ_OFF] is not None and obj in possibilities_from_glyph(i)]

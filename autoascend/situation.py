@@ -186,7 +186,80 @@ def assess_inventory_situation(agent):
                        'is not migrated; omitted opportunities remain unknown.')
 
 
+def _assess_inventory_objective_fast(agent):
+    """Fast-train path computing exact (selected_objective, selected_binding) without diagnostic JSON."""
+    a, inv = agent, agent.inventory
+    b = a.blstats
+    tool = inv.tool_equipment
+    owner = bool(getattr(a, '_haiku_item_transaction', False))
+    input_ready = bool(not a.in_atom_operation and not any(a.last_observation['misc'])
+                       and at_command_boundary(a))
+    command_ready = input_ready and not owner
+    valid = bool(inv.items._inventory_valid)
+    floor = inv.floor_recovery.proposal()
+    if floor is not None:
+        floor_binding = dict(
+            job_id=int(floor['id']),
+            public_job=next(j for j in inv.floor_recovery.public_pending() if j['id'] == floor['id']),
+        )
+        return {'selected_objective': 'recover_owned_floor_items', 'selected_binding': floor_binding}
+    food = inv._calm_underfoot_food()
+    if food is not None:
+        return {'selected_objective': 'collect_underfoot_food', 'selected_binding': _food_binding(food)}
+    meal = (a.carried_meal_proposal() if input_ready and valid and jf_config.EAT_OVER_FIGHT
+            and b.hunger_state >= Hunger.WEAK and not a._mobile_hostile_adjacent() else None)
+    if meal is not None:
+        return {
+            'selected_objective': 'eat_carried_food',
+            'selected_binding': dict(ref=inv.items.get_letter(meal), text=meal.text, count=int(meal.count)),
+        }
+    if not command_ready:
+        return {'selected_objective': 'finish_current_input', 'selected_binding': None}
+    if not valid:
+        return {'selected_objective': 'refresh_public_inventory', 'selected_binding': None}
+    if a._mobile_hostile_adjacent(radius=2):
+        return {'selected_objective': 'survival_response', 'selected_binding': None}
+    if a.character.prop.blind or a.character.prop.hallu or a.character.prop.polymorph:
+        return {'selected_objective': 'defer_inventory_change', 'selected_binding': None}
+    if tool.pending and tool.awaiting_pit_continuation():
+        return {'selected_objective': 'continue_digging', 'selected_binding': None}
+    if tool.eligible():
+        return {'selected_objective': 'restore_combat_equipment', 'selected_binding': tool.public_pending()}
+    if tool.pending:
+        return {'selected_objective': 'reconcile_equipment_plan', 'selected_binding': None}
+    from .soko_earth_preparation import pending_here
+    if pending_here(a):
+        eo = a.global_logic._earth_repair
+        return {
+            'selected_objective': 'resume_earth_repair',
+            'selected_binding': dict(phase=eo.job['phase'], binding=eo.job['admission']['binding']),
+        }
+    from .soko_resource_preparation import owns_discretionary_inventory
+    if owns_discretionary_inventory(a, include_earth=False):
+        prep = getattr(a.global_logic, '_resource_preparation', None)
+        return {
+            'selected_objective': 'resume_blocked_task_preparation',
+            'selected_binding': prep.public()['active'] if prep is not None else None,
+        }
+    ring_enabled = jf_config.SITUATION_KNOWN_RING_PREPARATION
+    if type(ring_enabled) is not bool:
+        raise ValueError('Invalid known-ring situation flag')
+    if ring_enabled and (jf_config.WEAR_GOOD_RINGS or os.environ.get('JF_RINGS') == '1'):
+        ring = a.global_logic.known_ring_proposal()
+        if ring is not None:
+            return {
+                'selected_objective': 'prepare_known_ring',
+                'selected_binding': dict(
+                    ref=inv.items.get_letter(ring), text=ring.text,
+                    count=int(ring.count), position=[int(b.y), int(b.x)],
+                ),
+            }
+    return {'selected_objective': 'continue_current_milestone', 'selected_binding': None}
+
+
 def assess_and_record(agent, trigger):
+    if getattr(agent, '_env_fast_train', False):
+        return _assess_inventory_objective_fast(agent)
     result = assess_inventory_situation(agent)
     agent._inventory_situation = result
     # Log decisions when their causal basis changes, not every callback/key.

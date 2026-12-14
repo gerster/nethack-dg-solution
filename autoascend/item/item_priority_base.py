@@ -28,9 +28,16 @@ class ItemPriorityBase:
     def split(self, items, forced_items, weight_capacity):
         ret = self._split(items, forced_items, weight_capacity)
         assert None in ret
-        counts = np.array(list(ret.values())).sum(0)
+        vals = list(ret.values())
+        if len(vals) == 1:
+            counts = vals[0]
+        elif len(vals) == 2:
+            v0, v1 = vals
+            counts = [a + b for a, b in zip(v0, v1)]
+        else:
+            counts = [sum(col) for col in zip(*vals)]
         assert all((0 <= count <= item.count for count, item in zip(counts, items)))
-        assert all((0 <= c <= item.count for cs in ret.values() for c, item in zip(cs, items)))
+        assert all((0 <= c <= item.count for cs in vals for c, item in zip(cs, items)))
         assert all((item not in ret or item.is_container() for item in items))
         assert all((item not in ret or ret[item][i] == 0 for i, item in enumerate(items)))
         return ret

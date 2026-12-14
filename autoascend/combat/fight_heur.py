@@ -203,16 +203,26 @@ def permitted_ranged_set(agent):
     selector refuses. In particular, reserving missiles does not make them
     spendable just because get_ranged_combinations lists them.
     """
+    in_cycle = getattr(agent, '_in_update_cycle', False)
+    cid = getattr(agent, '_update_cycle_id', 0) if in_cycle else 0
+    if cid and getattr(agent, '_perm_ranged_cid', -1) == cid:
+        return agent._perm_ranged_val
     if missiles_risk_the_watch(agent):
-        return None, None
-    if agent.character.prop.hallu:
-        return None, None
-    launcher, ammo = agent.inventory.get_best_ranged_set()
-    if ammo is None:
-        return None, None
-    if jf_config.SOKO_AMMO_RESERVE and launcher is None and _soko_reserve_holds(agent):
-        return None, None
-    return launcher, ammo
+        res = (None, None)
+    elif agent.character.prop.hallu:
+        res = (None, None)
+    else:
+        launcher, ammo = agent.inventory.get_best_ranged_set()
+        if ammo is None:
+            res = (None, None)
+        elif jf_config.SOKO_AMMO_RESERVE and launcher is None and _soko_reserve_holds(agent):
+            res = (None, None)
+        else:
+            res = (launcher, ammo)
+    if cid:
+        agent._perm_ranged_cid = cid
+        agent._perm_ranged_val = res
+    return res
 
 
 def ranged_planning_available(agent):
@@ -223,6 +233,8 @@ def ranged_planning_available(agent):
     permitted = permitted_ranged_set(agent)[1] is not None
     if value and permitted:
         return True
+    if value and not permitted and getattr(agent, '_env_fast_train', False):
+        return False
     nominal = agent.inventory.get_ranged_combinations()
     if nominal and not permitted:
         # Public diagnostic only: this is not a clear-shot test or turn-savings
@@ -511,10 +523,16 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
         soko_striking = ((in_soko or _v23) and
                          item.is_unambiguous() and item.object.name == 'striking' and
                          ((not in_soko) or safe_striking_path(agent, dy, dx)))
-        v3_sleep = (jf_config.COMBAT_WAND_BOOST_V3 and item.is_unambiguous()
-                    and item.object.name == 'sleep'
-                    and not item.has_known_empty_charges()
-                    and (player_hp_ratio < 0.85 or agent.losing_fight()))
+        p35_wand = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_EMERGENCY_WAND_STAIR_V1)
+        p35_sleep = (p35_wand and item.is_unambiguous()
+                     and item.object.name == 'sleep'
+                     and not item.has_known_empty_charges()
+                     and (player_hp_ratio <= 0.35 or agent.losing_fight()))
+        v3_sleep = ((jf_config.COMBAT_WAND_BOOST_V3 and item.is_unambiguous()
+                     and item.object.name == 'sleep'
+                     and not item.has_known_empty_charges()
+                     and (player_hp_ratio < 0.85 or agent.losing_fight()))
+                    or p35_sleep)
         soko41_tact_wand = (
             soko41_unlock and item.is_unambiguous()
             and item.object.name in ('cancellation', 'slow monster')
@@ -582,6 +600,10 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                         seen.add(key)
                         agent.log(f'WAND damage reward excluded: {item.object.name} vs {mon.mname} (known immunity)')
                     continue
+                if jf_config.P35_WAVE_A_V1 and wand_name == 'death':
+                    from .wand_safety import wand_affects_species as _wa_death
+                    if not _wa_death('death', mon):
+                        continue
                 if mon.mname == 'gas spore' and spore_self_blast_unsafe(agent, y, x) and p > 0:
                     unsafe_spore_blast = True
                 boosted_threat = (
@@ -616,9 +638,16 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                 targeted_monsters.add((y, x, monster))
         if unsafe_self_sleep:
             continue
+        if (jf_config.P35_WAVE_A_V1
+                and (wand_name in ('death', 'sleep')
+                     or (wand_name in ('fire', 'lightning', 'magic missile') and agent.blstats.hitpoints <= 30))
+                and not elem_immune_self
+                and callable(getattr(agent, 'wand_ray_self_safe', None))
+                and not agent.wand_ray_self_safe(item, wand_name, dy, dx, monsters)):
+            continue
         if soko41_tact_wand and not has_tact_target_41:
             continue
-        if v3_sleep and not has_apex_v3:
+        if v3_sleep and not has_apex_v3 and not (p35_sleep and player_hp_ratio <= 0.35):
             continue
         if conserve_rays and wand_name in _WAND_CONSERVE_RAYS and not has_worthy_target:
             continue
@@ -633,6 +662,8 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
         if targeted_monsters and not unsafe_spore_blast:
             # priority = priority * (1 - player_hp_ratio) - 10
             priority = priority - 15
+            if p35_wand and player_hp_ratio <= 0.35 and priority > -15:
+                priority += 20  # At death's door (<=35% HP), safe offensive/sleep wand decisively beats melee (+16) and junk throws (s059, s018)
             if jf_config.COMBAT_WAND_BOOST_V3 and has_apex_v3 and (
                     player_hp_ratio < 0.70 or agent.losing_fight()):
                 priority += 10  # Beat plain melee (16) vs apex killers when hurt or losing
@@ -739,7 +770,7 @@ def elbereth_action(agent, monsters):
         multiplier = np.clip(20 / agent.blstats.hitpoints, 1.0, 1.5)
         if is_monster_faster(agent, monster):
             multiplier *= 2
-        if mon in WEAK_MONSTERS:
+        if (mon.mname in WEAK_MONSTERS if jf_config.P35_WAVE_A_V1 else mon in WEAK_MONSTERS):
             adj_monsters_count += 0.1 * multiplier
             continue
         adj_monsters_count += 1 * multiplier
@@ -766,6 +797,22 @@ def elbereth_action(agent, monsters):
             return [(pri - 5, ('move', sq[0] - agent.blstats.y, sq[1] - agent.blstats.x))] if sq else []
         return [(pri, ('elbereth',))]
     if agent.blstats.hitpoints < 30 and adj_monsters_count > 0:
+        if jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_ELB_IMPAIRED_V1:
+            pmask = int(getattr(agent.blstats, 'prop_mask', 0))
+            recent_m = (agent.message or '').lower()
+            grabbed = (
+                'cannot escape from' in recent_m
+                or 'being crushed' in recent_m
+                or 'holds you' in recent_m
+            )
+            if (agent.character.prop.blind
+                    or agent.character.prop.hallu
+                    or (pmask & (nh.BL_MASK_BLIND | nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN))
+                    or at_ignorer_adjacent(agent, monsters)
+                    or dive.shot_recently()
+                    or dive.pyrolisk_gaze_exposed()
+                    or grabbed):
+                return []
         pri = -15 + 20 * adj_monsters_count * (1 - player_hp_ratio)
         if step:
             sq = _engravable_neighbour(agent, monsters)
@@ -872,18 +919,20 @@ def get_available_actions(agent, monsters):
     watch_risk = missiles_risk_the_watch(agent)
     cand_wands = []
     conserve_rays = False
+    p35_wand = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_EMERGENCY_WAND_STAIR_V1)
+    player_hp_ratio = agent.blstats.hitpoints / max(1, agent.blstats.max_hitpoints)
     if not watch_risk:
         in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
+        p35_sleep_cand = p35_wand and (player_hp_ratio <= 0.35 or agent.losing_fight())
         for it in agent.inventory.items:
             if (it.is_offensive_usable_wand()
                     or ((in_soko or jf_config.COMBAT_WAND_BOOST_V2 or jf_config.COMBAT_WAND_BOOST_V3)
                         and it.is_unambiguous() and it.object.name == 'striking')
-                    or (jf_config.COMBAT_WAND_BOOST_V3 and it.is_unambiguous()
+                    or ((jf_config.COMBAT_WAND_BOOST_V3 or p35_sleep_cand) and it.is_unambiguous()
                         and it.object.name == 'sleep' and not it.has_known_empty_charges())) and \
                     not agent.inventory.is_known_empty(it):
                 cand_wands.append(it)
         if cand_wands:
-            player_hp_ratio = agent.blstats.hitpoints / agent.blstats.max_hitpoints
             conserve_rays = (
                 jf_config.SOKO_WAND_CONSERVE_V1
                 and not getattr(agent, '_soko_prize_logged', False)
@@ -900,6 +949,10 @@ def get_available_actions(agent, monsters):
                         pri += elbereth_attack_penalty(agent, monsters, monster)
                         if all(monster[3].mname in ONLY_RANGED_SLOW_MONSTERS for monster in monsters):
                             pri += 10
+                        if (p35_wand and player_hp_ratio <= 0.35 and cand_wands
+                                and ranged_set[1] is not None and ranged_set[1].is_unambiguous()
+                                and ranged_set[1].object.name == 'worm tooth'):
+                            pri -= 25
                         actions.append((pri, ('ranged', dy, dx)))
 
                 if cand_wands:
@@ -1044,8 +1097,13 @@ def get_priorities(agent, monsters=None):
     # When a pyrolisk is visible and cannot be meleed right now (low HP, losing group,
     # or blocked by an adjacent floating eye), penalize 3x3 tiles in its couldsee() LOS
     # so fight2 steps 1 tile around a corner/boulder out of fiery gaze instead of roasting.
+    _has_fire_res_pg = (
+        ('fire resistance' in agent.character.known_passive_intrinsics())
+        if (jf_config.P35_WAVE_A_V1 and callable(getattr(agent.character, 'known_passive_intrinsics', None)))
+        else bool(getattr(agent.character.prop, 'observed_passive_intrinsics', {}).get('fire resistance'))
+    )
     if jf_config.PYROLISK_GAZE_COVER_V1 and not agent.character.prop.blind and not agent.character.prop.hallu \
-            and not getattr(agent.character.prop, 'observed_passive_intrinsics', {}).get('fire resistance'):
+            and not _has_fire_res_pg:
         pyros = [m for m in monsters if m[3].mname == 'pyrolisk']
         if pyros:
             bl = agent.blstats
@@ -1186,14 +1244,21 @@ def _unresisted_poison_scope(agent):
     return lv.dungeon_number == Level.SOKOBAN or int(agent.blstats.depth) >= 5
 
 
+_SOKO_RESERVE_MODS = None
+
+
 def _soko_reserve_holds(agent):
     """(2026-09-30) SOKO_AMMO_RESERVE: until Sokoban is done, keep the last few thrown missiles for it -- a monster pinned
     behind a boulder can only be reached by a throw (zap.c bhit: objects pass boulders), and dev48 lost 7 of 15
     Sokoban levels to pinned monsters with nothing left to throw. Spend this reserve on Sokoban's top;
     on lower floors and outside the branch, below half HP we throw anyway."""
+    global _SOKO_RESERVE_MODS
+    if _SOKO_RESERVE_MODS is None:
+        from ..global_logic import Milestone
+        from ..level import Level
+        _SOKO_RESERVE_MODS = (Milestone, Level)
+    Milestone, Level = _SOKO_RESERVE_MODS
     gl = agent.global_logic
-    from ..global_logic import Milestone
-    from ..level import Level
     # Keep the existing top-floor release unless the puzzle must be solved
     # first. Use the solver's cached official hole positions and public
     # terrain. A missing match or an unobserved square cannot prove a fill.

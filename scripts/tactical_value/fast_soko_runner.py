@@ -29,6 +29,12 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+for _blas_var in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'VECLIB_MAXIMUM_THREADS', 'NUMEXPR_NUM_THREADS'):
+    os.environ.setdefault(_blas_var, '1')
+os.environ.setdefault('OMP_WAIT_POLICY', 'PASSIVE')
+os.environ.setdefault('GOMP_SPINCOUNT', '0')
+os.environ.setdefault('KMP_BLOCKTIME', '0')
+
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -113,6 +119,8 @@ DEFAULT_CFG = {
 class DirectNLEAdapter:
     """Zero-IPC single-thread adapter connecting AutoAscend Agent directly to NLE."""
 
+    _noop_debug = True
+
     def __init__(
         self,
         nle_env,
@@ -123,6 +131,7 @@ class DirectNLEAdapter:
         max_steps: int = 50000,
         wall_budget: float = 600.0,
         early_stop_soko_drop: bool = False,
+        stop_at_44: bool = False,
         record_ckpt_dir: Optional[Path] = None,
         pre_actions: Optional[List[int]] = None,
     ) -> None:
@@ -133,6 +142,7 @@ class DirectNLEAdapter:
         self._max_steps = int(max_steps)
         self._wall_budget = float(wall_budget)
         self._early_stop_soko_drop = bool(early_stop_soko_drop)
+        self._stop_at_44 = bool(stop_at_44)
         self._record_ckpt_dir = record_ckpt_dir
         self._action_to_idx = {int(a): i for i, a in enumerate(nh.ACTIONS)}
 
@@ -144,6 +154,7 @@ class DirectNLEAdapter:
         self.truncated = False
         self.finish_sokoban = bool(oracle.flag()) if oracle is not None else False
         self.early_stopped_drop = False
+        self.stopped_at_44 = False
         self.wall_stopped = False
         self.entered_soko = False
         self.reached_41 = False
@@ -154,6 +165,35 @@ class DirectNLEAdapter:
         self._tape: Optional[bytearray] = bytearray(pre_actions or ()) if record_ckpt_dir is not None else None
         self._saved_44 = False
         self._saved_41 = False
+        self._arrived_41_turn: Optional[int] = None
+
+        from autoascend.agent import AgentFinished
+        from autoascend.global_logic import Milestone
+        from autoascend import jf_config as _jfc
+        self._AgentFinished = AgentFinished
+        self._soko_ms_int = int(Milestone.SOLVE_SOKOBAN)
+        self._depth_stop = 17 if _jfc.P30_SHOP_RING_AND_DEPTH17_V1 else 14
+
+        # Fast NLE step binding: skips per-step 14-array last_observation.copy() and unused _reward_fn/_get_information
+        self._fast_nle = (
+            hasattr(nle_env, 'nethack')
+            and hasattr(nle_env, 'actions')
+            and hasattr(nle_env, '_program_state_index')
+            and hasattr(nle_env, '_perform_known_steps')
+            and hasattr(nle_env, '_get_observation')
+            and hasattr(nle_env, '_get_end_status')
+            and hasattr(nle_env, '_get_information')
+        )
+        if self._fast_nle:
+            self._nle_nethack_step = nle_env.nethack.step
+            self._nle_actions = nle_env.actions
+            self._nle_ps_idx = nle_env._program_state_index
+            self._nle_allow_all = nle_env._allow_all_modes
+            self._nle_orig_pairs = tuple(zip(nle_env._original_observation_keys, nle_env._original_indices))
+            self._nle_max_ep_steps = nle_env._max_episode_steps
+            self._nle_is_base_end = (
+                getattr(type(nle_env)._is_episode_end, '__qualname__', '') == 'NLE._is_episode_end'
+            )
 
     def _maybe_record_ckpt(self, obs: Dict[str, Any]) -> None:
         bl = obs['blstats']
@@ -168,14 +208,26 @@ class DirectNLEAdapter:
             self._saved_44 = True
             self._save_ckpt('4_4', obs)
         elif dnum == 4 and dlev == 1 and not self._saved_41:
-            self._saved_41 = True
-            self._save_ckpt('4_1', obs)
+            t_now = int(bl[20])
+            if self._arrived_41_turn is None:
+                self._arrived_41_turn = t_now
+            # Save right after arrival settles (first turn advance on 4:1, outside atom_operation)
+            # so Turn-0 post-climb search_neighbors_for_traps doesn't skew replay RNG.
+            ag = self.agent_ref
+            in_atom = bool(getattr(ag, 'in_atom_operation', False)) if ag is not None else False
+            if t_now > self._arrived_41_turn and not in_atom:
+                self._saved_41 = True
+                self._save_ckpt('4_1', obs)
 
     def _save_ckpt(self, stage: str, obs: Dict[str, Any]) -> None:
         assert self._record_ckpt_dir is not None and self._tape is not None
         self._record_ckpt_dir.mkdir(parents=True, exist_ok=True)
         bl = obs['blstats']
         out = self._record_ckpt_dir / f'ckpt_{stage}_s{self._seed}.npz'
+        meta_json = ''
+        if self.agent_ref is not None:
+            from autoascend.soko_rl.controller import extract_agent_meta
+            meta_json = json.dumps(extract_agent_meta(self.agent_ref))
         np.savez_compressed(
             out,
             seed=np.int64(self._seed),
@@ -188,16 +240,37 @@ class DirectNLEAdapter:
             ac=np.int32(bl[17]),
             dnum=np.int32(bl[23]),
             dlev=np.int32(bl[24]),
+            agent_meta_json=np.array(meta_json),
         )
 
     def step(self, action: Any):
-        from autoascend.agent import AgentFinished
-        from autoascend.global_logic import Milestone
+        AgentFinished = self._AgentFinished
 
-        if self.terminated or self.truncated or self.finish_sokoban or self.early_stopped_drop:
+        if self.terminated or self.truncated or self.finish_sokoban or self.early_stopped_drop or self.stopped_at_44:
             raise AgentFinished()
         idx = self._action_to_idx[int(action)]
-        obs, reward, terminated, truncated, info = self._env.step(idx)
+        if self._fast_nle:
+            env = self._env
+            observation, done = self._nle_nethack_step(self._nle_actions[idx])
+            truncated = env._steps >= self._nle_max_ep_steps
+            if observation[self._nle_ps_idx][0] == 1 or not self._nle_allow_all:
+                observation, done = env._perform_known_steps(observation, done, exceptions=True)
+            env._steps += 1
+            env.last_observation = observation
+            if self._nle_is_base_end and not done and not truncated:
+                terminated = False
+                info = {}
+            else:
+                end_status = env._get_end_status(observation, done)
+                if end_status and not done:
+                    env._quit_game(observation, done)
+                    done = True
+                terminated = bool(done)
+                info = env._get_information(end_status)
+            obs = {k: observation[i] for k, i in self._nle_orig_pairs}
+            reward = 0.0
+        else:
+            obs, reward, terminated, truncated, info = self._env.step(idx)
         self.steps += 1
         self.last_obs = obs
         self.last_info = info
@@ -208,7 +281,16 @@ class DirectNLEAdapter:
         depth = int(bl[12])
         if depth > self.max_depth:
             self.max_depth = depth
-        self._maybe_record_ckpt(obs)
+        if self._record_ckpt_dir is not None and self._tape is not None:
+            self._maybe_record_ckpt(obs)
+        elif int(bl[23]) == 4:
+            self.entered_soko = True
+            if int(bl[24]) == 1:
+                self.reached_41 = True
+
+        if self._stop_at_44 and self.entered_soko:
+            self.stopped_at_44 = True
+            raise AgentFinished()
 
         if self._oracle is not None and self._oracle.flag():
             self.finish_sokoban = True
@@ -232,9 +314,7 @@ class DirectNLEAdapter:
                 ag = self.agent_ref
                 gl = getattr(ag, 'global_logic', None) if ag is not None else None
                 ms = getattr(gl, 'milestone', None)
-                from autoascend import jf_config as _jfc
-                _depth_stop = 17 if _jfc.P30_SHOP_RING_AND_DEPTH17_V1 else 14
-                if (ms is not None and int(ms) > int(Milestone.SOLVE_SOKOBAN)) or depth >= _depth_stop:
+                if (ms is not None and int(ms) > self._soko_ms_int) or depth >= self._depth_stop:
                     self.early_stopped_drop = True
                     raise AgentFinished()
 
@@ -284,6 +364,7 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
     max_steps = int(task['max_steps'])
     wall_budget = float(task['wall_budget'])
     early_stop = bool(task['early_stop_soko_drop'])
+    stop_at_44 = bool(task.get('stop_at_44', False))
     record_ckpt_dir = Path(task['record_checkpoints_dir']) if task.get('record_checkpoints_dir') else None
 
     t_start = time.monotonic()
@@ -294,8 +375,21 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
     end_status = ''
     bl_end = None
 
+    pre_actions = None
+    resumed = False
+    ck_meta_json = None
+    ck_acts = None
+    if ckpt_path is not None:
+        ck = np.load(ckpt_path, allow_pickle=False)
+        ck_acts = ck['actions']
+        if 'agent_meta_json' in ck.files:
+            raw_meta = str(ck['agent_meta_json'].item())
+            if raw_meta:
+                ck_meta_json = raw_meta
+
+    ff_budget = int(len(ck_acts)) + 2000 if ck_acts is not None else 60000
     arena_env = NLEEnvironment(
-        max_steps=max_steps + 60000,
+        max_steps=max_steps + ff_budget,
         no_progress_timeout=DEFAULT_NO_PROGRESS_TIMEOUT,
         character='val-dwa-law-fem',
     )
@@ -323,18 +417,14 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
                 engine_handle=_handle,
             )
 
-        pre_actions = None
-        resumed = False
-        if ckpt_path is not None:
-            ck = np.load(ckpt_path, allow_pickle=False)
-            acts = ck['actions']
+        if ck_acts is not None:
             t_ff = time.monotonic()
-            for a in acts:
+            for a in ck_acts:
                 obs, _, term, trunc, _ = env.step(int(a))
                 if term or trunc:
                     raise RuntimeError(f'Checkpoint replay ended prematurely on seed {seed}')
             ff_seconds = time.monotonic() - t_ff
-            ff_steps = int(len(acts))
+            ff_steps = int(len(ck_acts))
             resumed = True
 
         adapter = DirectNLEAdapter(
@@ -343,6 +433,7 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
             max_steps=max_steps,
             wall_budget=wall_budget,
             early_stop_soko_drop=early_stop,
+            stop_at_44=stop_at_44,
             record_ckpt_dir=record_ckpt_dir,
             pre_actions=pre_actions,
         )
@@ -351,6 +442,16 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
         agent = Agent(adapter, panic_on_errors=True)
         agent.resumed_game = resumed
         adapter.agent_ref = agent
+        if ckpt_path is not None:
+            from autoascend.soko_rl.controller import hydrate_agent_meta
+            hydrate_agent_meta(agent, ck_meta_json)
+
+        bc_dir_str = task.get('log_soko41_bc_dir')
+        bc_collector = None
+        if bc_dir_str:
+            from autoascend.soko_rl.controller import Soko41BCCollector
+            bc_collector = Soko41BCCollector()
+            agent._soko41_bc_observer = bc_collector
         import signal as _signal
 
         def _on_wall_alarm(_signum, _frame):
@@ -379,11 +480,22 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
             except Exception:
                 pass
 
+        bc_summary = None
+        if bc_collector is not None and (adapter.reached_41 or adapter.finish_sokoban):
+            try:
+                bc_collector.save_episode(Path(bc_dir_str), seed, bool(adapter.finish_sokoban))
+                bc_summary = bc_collector.summary()
+            except Exception:
+                pass
+
         bl_end = adapter.last_obs['blstats']
         info = adapter.last_info or {}
         end_status = str(info.get('end_status', ''))
         if adapter.finish_sokoban:
             cause = None
+            end_status = '0'
+        elif adapter.stopped_at_44:
+            cause = 'reached_44'
             end_status = '0'
         elif adapter.early_stopped_drop:
             cause = 'soko_drop_early_stop'
@@ -422,7 +534,10 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
                 end_hunger=int(bl_end[21]) if bl_end is not None else 0,
                 prayer_failed=bool(getattr(agent, 'prayer_failed', False)),
                 has_excal=any('Excalibur' in t for t in _txts),
+                has_mithril=any('mithril' in t.lower() for t in _txts),
                 has_pick=any('pick-axe' in t or 'mattock' in t for t in _txts),
+                presoko_option=getattr(agent, '_presoko_last_option', None),
+                presoko_layer=getattr(agent, '_presoko_last_layer', None),
                 heal_pots=sum(int(getattr(i, 'count', 1) or 1) for i in _all_i if getattr(i, 'is_unambiguous', lambda: False)() and getattr(getattr(i, 'object', None), 'name', '') in ('healing', 'extra healing', 'full healing')),
                 atk_wands=sum(1 for i in _all_i if getattr(i, 'is_unambiguous', lambda: False)() and getattr(getattr(i, 'object', None), 'name', '') in ('death', 'fire', 'cold', 'lightning', 'magic missile', 'striking', 'sleep')),
                 soko_drop_reason=getattr(_gl, '_last_soko_drop_reason', None) if _gl is not None else None,
@@ -454,6 +569,7 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
             cause_of_death=cause,
             end_status=end_status,
             error=error_str,
+            bc_summary=bc_summary,
             **diag,
         )
     finally:
@@ -477,6 +593,8 @@ def main() -> None:
     ap.add_argument('--wall-budget', type=float, default=600.0)
     ap.add_argument('--early-stop-soko-drop', action='store_true',
                     help='Stop episode immediately after SOKO DROP or depth>=14 without prize')
+    ap.add_argument('--stop-at-44', action='store_true',
+                    help='Stop episode immediately upon entering Sokoban 4:4 (fast Pre-Sokoban arrival/gear screening)')
     ap.add_argument('--min-wins', type=int, default=-1, help='Early-stop if max possible wins drops below this')
     ap.add_argument('--max-presoko', type=int, default=-1, help='Early-stop if pre-Soko deaths reach this')
     ap.add_argument('--cfg-extra', default='{}', help='JSON overrides for jf_config')
@@ -486,6 +604,7 @@ def main() -> None:
     ap.add_argument('--macro-explore-p', type=float, default=0.0)
     ap.add_argument('--record-checkpoints-dir', default='', help='Save 4:4 and 4:1 action-tape checkpoints here')
     ap.add_argument('--replay-checkpoints-dir', default='', help='Replay saved action-tape checkpoints from here')
+    ap.add_argument('--log-soko41-bc-dir', default='', help='Optional directory to save Sokoban 4:1 BC trajectories (bc_s*.npz)')
     ap.add_argument('--checkpoint-stage', choices=('4_4', '4_1'), default='4_4')
     ap.add_argument('--order-from-arena', default='', help='Optional arena.json to schedule slowest seeds first (LPT)')
     ap.add_argument('--seeds-file', default='', help='Optional JSON or newline file of explicit integer seeds')
@@ -520,9 +639,11 @@ def main() -> None:
                 max_steps=args.max_steps,
                 wall_budget=args.wall_budget,
                 early_stop_soko_drop=args.early_stop_soko_drop,
+                stop_at_44=args.stop_at_44,
                 cfg_extra=cfg_extra,
                 extra_env=extra_env,
                 record_checkpoints_dir=args.record_checkpoints_dir or None,
+                log_soko41_bc_dir=args.log_soko41_bc_dir or None,
             ))
     else:
         if args.seeds_file:
@@ -541,9 +662,11 @@ def main() -> None:
                 max_steps=args.max_steps,
                 wall_budget=args.wall_budget,
                 early_stop_soko_drop=args.early_stop_soko_drop,
+                stop_at_44=args.stop_at_44,
                 cfg_extra=cfg_extra,
                 extra_env=extra_env,
                 record_checkpoints_dir=args.record_checkpoints_dir or None,
+                log_soko41_bc_dir=args.log_soko41_bc_dir or None,
             ))
 
     if args.order_from_arena and Path(args.order_from_arena).exists():
@@ -647,6 +770,7 @@ def main() -> None:
         wins=wins,
         win_rate=round(100.0 * wins / max(1, n), 1),
         entered_soko=enter,
+        entered_soko_pct=round(100.0 * enter / max(1, n), 1),
         reached_41=r41,
         conv_41=round(100.0 * wins / max(1, r41), 1),
         early_stopped_drops=drops,
@@ -656,6 +780,40 @@ def main() -> None:
         mean_steps_per_sec=round(tot_steps / max(0.1, tot_wall), 1),
         mean_ff_s=round(mean_ff, 3),
     )
+    if args.stop_at_44 and enter > 0:
+        arr = [r for r in results if r['entered_soko']]
+        summary['arr44_median_turn'] = int(np.median([r['turns'] for r in arr]))
+        summary['arr44_median_xl'] = float(np.median([r['xl'] for r in arr]))
+        summary['arr44_median_ac'] = float(np.median([r.get('end_ac', 10) for r in arr]))
+        summary['arr44_excal_pct'] = round(100.0 * sum(1 for r in arr if r.get('has_excal')) / enter, 1)
+        summary['arr44_mithril_pct'] = round(100.0 * sum(1 for r in arr if r.get('has_mithril')) / enter, 1)
+        summary['arr44_pick_pct'] = round(100.0 * sum(1 for r in arr if r.get('has_pick')) / enter, 1)
+        summary['arr44_pf_pct'] = round(100.0 * sum(1 for r in arr if r.get('prayer_failed')) / enter, 1)
+    if args.log_soko41_bc_dir:
+        from collections import Counter as _Counter
+        bc_rows = [r['bc_summary'] for r in results if r.get('bc_summary')]
+        bc_tot = sum(int(b.get('total_decisions', 0)) for b in bc_rows)
+        bc_leg = sum(int(b.get('mapped_legal', 0)) for b in bc_rows)
+        bc_msk = sum(int(b.get('mapped_masked', 0)) for b in bc_rows)
+        bc_unm = sum(int(b.get('unmapped', 0)) for b in bc_rows)
+        unm_c = _Counter()
+        msk_c = _Counter()
+        for b in bc_rows:
+            for k, v in (b.get('unmapped_by_tag') or {}).items():
+                unm_c[k] += int(v)
+            for k, v in (b.get('masked_by_action') or {}).items():
+                msk_c[k] += int(v)
+        summary['soko41_bc'] = dict(
+            episodes_with_41=len(bc_rows),
+            total_decisions=bc_tot,
+            mapped_legal=bc_leg,
+            mapped_masked=bc_msk,
+            unmapped=bc_unm,
+            mapping_coverage_pct=round(100.0 * (bc_leg + bc_msk) / max(1, bc_tot), 2),
+            legal_mapping_pct=round(100.0 * bc_leg / max(1, bc_tot), 2),
+            top_unmapped=dict(unm_c.most_common(12)),
+            top_masked=dict(msk_c.most_common(8)),
+        )
     (out_dir / 'fast_summary.json').write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
 

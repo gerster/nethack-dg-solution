@@ -29,6 +29,17 @@ from scipy import ndimage
 
 from . import objects as O
 
+_PICK_AXE_OBJ = None
+_MATTOCK_OBJ = None
+
+
+def _init_dig_objs():
+    global _PICK_AXE_OBJ, _MATTOCK_OBJ
+    if _PICK_AXE_OBJ is None:
+        _PICK_AXE_OBJ = O.from_name('pick-axe')
+        _MATTOCK_OBJ = O.from_name('dwarvish mattock')
+    return _PICK_AXE_OBJ, _MATTOCK_OBJ
+
 from . import jf_config, jf_log, power, utils, valley
 from .castle_logic import CastlePassage
 from .character import Character
@@ -1095,6 +1106,11 @@ class DiveLogic:
 
     def _may_kill_dwarf(self, witnesses=0):
         """The alignment budget (ALIGN_BUDGET) or the flat kill cap allows one more dwarf kill."""
+        if jf_config.PRESOKO_MACRO_RL_V1 and not self.diving and self.agent.current_level().dungeon_number != Level.SOKOBAN:
+            from .presoko_rl.controller import get_presoko_rl_controller
+            ctrl = get_presoko_rl_controller(self.agent)
+            if ctrl is not None:
+                return ctrl.allow_dwarf_hunt(self, witnesses=witnesses)
         if self._dwarves_killed >= DWARF_HUNT_MAX_KILLS and not ALIGN_BUDGET:
             return False
         if not ALIGN_BUDGET:
@@ -1571,7 +1587,10 @@ class DiveLogic:
         prop = agent.character.prop
         if prop.blind or prop.hallu:
             return False
-        if getattr(prop, 'observed_passive_intrinsics', {}).get('fire resistance'):
+        if jf_config.P35_WAVE_A_V1 and callable(getattr(agent.character, 'known_passive_intrinsics', None)):
+            if 'fire resistance' in agent.character.known_passive_intrinsics():
+                return False
+        elif getattr(prop, 'observed_passive_intrinsics', {}).get('fire resistance'):
             return False
         pyros = [m for m in agent.get_visible_monsters() if getattr(m[3], 'mname', '') == 'pyrolisk']
         if not pyros:
@@ -1619,7 +1638,7 @@ class DiveLogic:
         """(ours) JF_TRIP_ESCAPE: turns-to-death from the adjacent monsters (mhitu.c to-hit, monst.c attacks) below
         `below`. Trip deaths Minetown -> Sokoban went from half HP to dead in a median 12 turns (owlbear, ogre,
         soldier ants, killer bees), too fast for the 40% HP Elbereth rule."""
-        if os.environ.get("JF_TRIP_ESCAPE") != "1":
+        if not getattr(self.agent, '_env_trip_escape', False):
             return False
         try:
             import escalation
@@ -2216,11 +2235,15 @@ class DiveLogic:
                 getattr(self, '_surface_shop_exit_logged', None) != agent.blstats.time:
             self._surface_shop_exit_logged = agent.blstats.time
             agent.log('HALLU shop escape: exclude surface exit; retain normal survival control')
+        _hallu_arr = getattr(self, '_hallu_arrival_stair', None) if jf_config.P35_WAVE_A_V1 else None
         stairs = [(dis[y, x], y, x) for y, x in zip(*utils.isin(level.objects, G.STAIR_UP, G.STAIR_DOWN).nonzero())
                   if dis[y, x] != -1 and (not jf_config.SHARED_STAIR_RETREAT_STATE or
                       self.planned_stair_available(level, y, x)) and not (
                       level.key() == (Level.DUNGEONS_OF_DOOM, 1) and
-                      level.objects[y, x] in G.STAIR_UP)]
+                      level.objects[y, x] in G.STAIR_UP) and not (
+                      _hallu_arr is not None and _hallu_arr[0] == level.key()
+                      and (_hallu_arr[1], _hallu_arr[2]) == (int(y), int(x))
+                      and int(agent.blstats.time) - _hallu_arr[3] <= 20)]
         # do.c:1124-1136: the surface upstairs exits the dungeon, rather
         # than escaping a shop. Declining its prompt leaves us here; selecting
         # it again starved the scheduler of actual turns in disc194.
@@ -2248,6 +2271,13 @@ class DiveLogic:
             return
         agent.log('HALLU leaving Minetown')
         agent.move('<' if level.objects[y, x] in G.STAIR_UP else '>')
+        if jf_config.P35_WAVE_A_V1:
+            self._hallu_arrival_stair = (
+                agent.current_level().key(),
+                int(agent.blstats.y),
+                int(agent.blstats.x),
+                int(agent.blstats.time),
+            )
 
     @Strategy.wrap
     @_hold_loop
@@ -3173,9 +3203,15 @@ class DiveLogic:
         pending = getattr(self, '_retreat_commit', None) if (jf_config.RETREAT_COMMIT or jf_config.PRE_SOKO_AND_LOWER_DESP_PRAY_V1) else None
         if pending is not None:
             key, target, until = pending
+            _arr_ok = (
+                jf_config.P35_WAVE_A_V1 and ARRIVAL_FIX
+                and self._arrival_square is not None
+                and self._arrival_square[0] == key
+                and self._arrival_square[1] == target
+            )
             if key != agent.current_level().key() or bl.time > until or \
                     bl.hitpoints >= rb * bl.max_hitpoints or \
-                    agent.current_level().objects[target] not in G.STAIR_UP:
+                    (agent.current_level().objects[target] not in G.STAIR_UP and not _arr_ok):
                 self._retreat_commit = pending = None
         if crowd is None and pending is None:
             # Preserve short-circuit evaluation and native behavior; expose why a
@@ -3197,7 +3233,7 @@ class DiveLogic:
             self._arrived = None
             agent.log(f'RETREAT crowded arrival: {[m[3].mname for m in self._near_hostiles(CROWD_RADIUS)]}')
         level = agent.current_level()
-        if level.dungeon_number == Level.SOKOBAN or bl.depth <= 1:
+        if level.dungeon_number == Level.SOKOBAN or bl.depth <= 1 or (jf_config.P35_WAVE_A_V1 and bl.carrying_capacity >= 2):
             yield False
         dis = agent.bfs()
         # fleeing across the level from a faster monster only hands it free hits: on fast HP loss
@@ -3755,14 +3791,23 @@ class DiveLogic:
     def is_digging_tool(item, shield_stuck):
         """A pick-axe, or a dwarvish mattock (both hands: the shield comes off first, so not with a
         cursed shield). A third of the dwarves' digging tools are mattocks."""
-        if not item.is_unambiguous():
+        cat = item.category
+        if cat != nh.TOOL_CLASS and cat != nh.WEAPON_CLASS:
             return False
-        if item.status == Item.CURSED and not (CURSED_PICK_OK and (item.equipped or
-                                                                   item.object == O.from_name('pick-axe'))):
+        objs = item.objs
+        if len(objs) != 1:
             return False
-        if item.object == O.from_name('pick-axe'):
-            return True
-        return item.object == O.from_name('dwarvish mattock') and not shield_stuck
+        obj = objs[0]
+        pick = _PICK_AXE_OBJ
+        if pick is None:
+            pick = _init_dig_objs()[0]
+        if obj == pick:
+            return item.status != Item.CURSED or bool(CURSED_PICK_OK)
+        if shield_stuck:
+            return False
+        if obj == _MATTOCK_OBJ:
+            return item.status != Item.CURSED or bool(CURSED_PICK_OK and item.equipped)
+        return False
 
     def _shield_stuck(self):
         shield = self.agent.inventory.items.off_hand
@@ -3770,10 +3815,26 @@ class DiveLogic:
 
     def best_digging_tool(self, items):
         shield_stuck = self._shield_stuck()
-        tools = [i for i in flatten_items(items) if self.is_digging_tool(i, shield_stuck)]
-        # the pick-axe first: it is lighter and one-handed
-        tools.sort(key=lambda i: i.object != O.from_name('pick-axe'))
-        return tools[0] if tools else None
+        pick = _PICK_AXE_OBJ
+        if pick is None:
+            pick = _init_dig_objs()[0]
+        mattock = _MATTOCK_OBJ
+        first_mattock = None
+        for i in flatten_items(items):
+            cat = i.category
+            if cat != nh.TOOL_CLASS and cat != nh.WEAPON_CLASS:
+                continue
+            objs = i.objs
+            if len(objs) != 1:
+                continue
+            obj = objs[0]
+            if obj == pick:
+                if i.status != Item.CURSED or CURSED_PICK_OK:
+                    return i
+            elif (not shield_stuck) and first_mattock is None and obj == mattock:
+                if i.status != Item.CURSED or (CURSED_PICK_OK and i.equipped):
+                    first_mattock = i
+        return first_mattock
 
     @Strategy.wrap
     def dig_first(self):

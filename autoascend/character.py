@@ -67,6 +67,9 @@ _NYMPH_MLET = nh.permonst(nh.glyph_to_mon([g for g in range(nh.GLYPH_MON_OFF, nh
 class Property:
     def __init__(self, agent):
         self.agent = agent
+        self._polymorph_step = -1
+        self._polymorph_obs = None
+        self._polymorph_val = False
 
     # The tty status line abbreviates conditions when it gets long (e.g. 'Hallu' -> 'Hl'),
     # so read them from the blstats condition bitmask instead.
@@ -93,10 +96,9 @@ class Property:
     def polymorph(self):
         ag = self.agent
         obs = getattr(ag, 'last_observation', None)
-        cache_k = (getattr(ag, 'step_count', None), id(obs))
-        cached = getattr(self, '_polymorph_cache', None)
-        if cached is not None and cached[0] == cache_k:
-            return cached[1]
+        sc = getattr(ag, 'step_count', None)
+        if sc == self._polymorph_step and obs is self._polymorph_obs:
+            return self._polymorph_val
         from .character_form import public_polymorph
         observed = public_polymorph(obs)
         if observed is not None:
@@ -107,7 +109,9 @@ class Property:
             res = False
         else:
             res = bool(ag.character.self_glyph != ag.glyphs[ag.blstats.y, ag.blstats.x])
-        self._polymorph_cache = (cache_k, res)
+        self._polymorph_step = sc
+        self._polymorph_obs = obs
+        self._polymorph_val = res
         return res
 
 

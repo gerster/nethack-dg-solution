@@ -6,6 +6,35 @@ from autoascend.glyph import MON, WEA
 from autoascend import jf_config
 
 
+_GLOB_OBJS = None
+_CORPSE_OBJ = None
+_STATUE_OBJ = None
+_EROSION_RE = re.compile(r'\b(thoroughly |very )?(?:rusty|corroded|burnt|rotted)\b')
+
+
+def _text_erosion(text):
+    if not text:
+        return 0
+    if 'rusty' not in text and 'corroded' not in text and 'burnt' not in text and 'rotted' not in text:
+        return 0
+    return max((3 if m.group(1) == 'thoroughly ' else 2 if m.group(1) == 'very ' else 1
+                for m in _EROSION_RE.finditer(text)), default=0)
+
+
+def _get_glob_objs():
+    global _GLOB_OBJS, _CORPSE_OBJ, _STATUE_OBJ
+    if _GLOB_OBJS is None:
+        _GLOB_OBJS = frozenset((
+            O.from_name("glob of gray ooze"),
+            O.from_name("glob of brown pudding"),
+            O.from_name("glob of green slime"),
+            O.from_name("glob of black pudding"),
+        ))
+        _CORPSE_OBJ = O.from_name('corpse')
+        _STATUE_OBJ = O.from_name('statue')
+    return _GLOB_OBJS
+
+
 class Item:
     # beatitude
     UNKNOWN = 0
@@ -87,20 +116,20 @@ class Item:
         if self.is_possible_container():
             return 100000
 
-        if self.objs[0] in [
-            O.from_name("glob of gray ooze"),
-            O.from_name("glob of brown pudding"),
-            O.from_name("glob of green slime"),
-            O.from_name("glob of black pudding"),
-        ]:
+        objs = self.objs
+        o0 = objs[0]
+        globs = _GLOB_OBJS
+        if globs is None:
+            globs = _get_glob_objs()
+        if o0 in globs:
             assert self.is_unambiguous()
             return 10000  # weight is unknown
 
-        weight = max((obj.wt for obj in self.objs))
+        weight = o0.wt if len(objs) == 1 else max((obj.wt for obj in objs))
 
         if self.is_container() and with_content:
             cwt = self.content.weight()
-            if jf_config.BAG_OF_HOLDING and self.is_unambiguous() and self.object.name == 'bag of holding':
+            if jf_config.BAG_OF_HOLDING and len(objs) == 1 and o0.name == 'bag of holding':
                 # mkobj.c weight(): cursed 2x, blessed (x+3)/4, otherwise (x+1)/2
                 cwt = cwt * 2 if self.status == Item.CURSED else \
                     (cwt + 3) // 4 if self.status == Item.BLESSED else (cwt + 1) // 2
@@ -132,8 +161,7 @@ class Item:
                 # Same public text erosion parser as armor below; greatest of
                 # rust/corrosion, not their sum. NetHack3.6.7 obj.h:83-86 and
                 # weapon.c:293-297,340-348. Artifact estimates stay separate.
-                erosion=max((3 if m.group(1)=='thoroughly ' else 2 if m.group(1)=='very ' else 1
-                             for m in re.finditer(r'\b(thoroughly |very )?(?:rusty|corroded|burnt|rotted)\b',self.text or '')),default=0)
+                erosion = _text_erosion(self.text)
                 dmg=WEA.expected_weapon_component(formula,self.modifier or 0,erosion)
                 jf_config._source_weapon_component_uses=getattr(jf_config,'_source_weapon_component_uses',0)+1
                 if erosion:jf_config._source_weapon_eroded_component_uses=getattr(jf_config,'_source_weapon_eroded_component_uses',0)+1
@@ -211,8 +239,7 @@ class Item:
         return self.ac_for_object(self.object)
 
     def ac_for_object(self, obj):
-        damage = max((3 if m.group(1) == 'thoroughly ' else 2 if m.group(1) == 'very ' else 1
-                      for m in re.finditer(r'\b(thoroughly |very )?(?:rusty|corroded|burnt|rotted)\b', self.text or '')), default=0)
+        damage = _text_erosion(self.text)
         return obj.ac - (self.modifier if self.modifier is not None else 0) + min(damage, -obj.ac)
 
     ######## WAND
@@ -289,7 +316,13 @@ class Item:
         return self.object.nutrition / max(self.unit_weight(), 1)
 
     def is_corpse(self):
-        if self.objs[0] == O.from_name('corpse'):
+        if self.category != nh.FOOD_CLASS:
+            return False
+        co = _CORPSE_OBJ
+        if co is None:
+            _get_glob_objs()
+            co = _CORPSE_OBJ
+        if self.objs[0] == co:
             assert self.is_unambiguous()
             return True
         return False
@@ -297,7 +330,13 @@ class Item:
     ######## STATUE
 
     def is_statue(self):
-        if self.objs[0] == O.from_name('statue'):
+        if self.category != nh.ROCK_CLASS:
+            return False
+        so = _STATUE_OBJ
+        if so is None:
+            _get_glob_objs()
+            so = _STATUE_OBJ
+        if self.objs[0] == so:
             assert self.is_unambiguous()
             return True
         return False
@@ -317,12 +356,15 @@ class Item:
         return self.content is not None
 
     def is_possible_container(self):
-        if self.is_container():
+        if self.category != nh.TOOL_CLASS or self.content is not None:
             return False
-
-        if self.is_unambiguous() and self.object.name == 'bag of tricks':
+        objs = self.objs
+        if len(objs) == 1 and objs[0].name == 'bag of tricks':
             return False
-        return any((isinstance(obj, O.Container) for obj in self.objs))
+        for obj in objs:
+            if isinstance(obj, O.Container):
+                return True
+        return False
 
     def content(self):
         assert self.is_container()

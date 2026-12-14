@@ -306,25 +306,47 @@ class ExplorationLogic:
     @Strategy.wrap
     def search_neighbors_for_traps(self, offset=0):
         search_count = 0
-        level = self.agent.current_level()
-        for y, x in self.agent.neighbors(self.agent.blstats.y, self.agent.blstats.x, shuffle=False):
-            if level.was_on[y, x] or level.objects[y, x] in G.TRAPS:
-                continue
-            c = level.search_count[max(y - 1, 0) : y + 2, max(x - 1, 0) : x + 2].sum()
-
-            if (self.agent.last_observation['specials'][y, x] & nh.MG_OBJPILE) == 0:
-                search_count = max(search_count, offset - c)
-                continue
-
-            c = level.search_count[max(y - 1, 0) : y + 2, max(x - 1, 0) : x + 2].sum()
-            search_count = max(search_count, offset + 4 - c)
+        ag = self.agent
+        level = ag.current_level()
+        was_on = level.was_on
+        objs = level.objects
+        sc_arr = level.search_count
+        specials = ag.last_observation['specials']
+        traps = G.TRAPS
+        mg_pile = nh.MG_OBJPILE
+        bl = ag.blstats
+        H, W = was_on.shape
+        by, bx = bl.y, bl.x
+        y0 = by - 1 if by > 0 else 0
+        y1 = by + 2 if by + 2 <= H else H
+        x0 = bx - 1 if bx > 0 else 0
+        x1 = bx + 2 if bx + 2 <= W else W
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                if y == by and x == bx:
+                    continue
+                if was_on[y, x] or objs[y, x] in traps:
+                    continue
+                if (specials[y, x] & mg_pile) == 0:
+                    if offset <= search_count:
+                        continue
+                    c = int(sc_arr[max(y - 1, 0):y + 2, max(x - 1, 0):x + 2].sum())
+                    if offset - c > search_count:
+                        search_count = offset - c
+                else:
+                    target = offset + 4
+                    if target <= search_count:
+                        continue
+                    c = int(sc_arr[max(y - 1, 0):y + 2, max(x - 1, 0):x + 2].sum())
+                    if target - c > search_count:
+                        search_count = target - c
 
         if search_count == 0:
             yield False
         yield True
 
         for _ in range(search_count):
-            self.agent.search()
+            ag.search()
 
     @Strategy.wrap
     def check_altar(self):
@@ -463,9 +485,40 @@ class ExplorationLogic:
                             to_visit |= utils.translate(doors, dy, dx, out=tmp)
             return to_visit
 
+        _sflags = getattr(self, '_to_search_sflags', None)
+        if _sflags is None and utils._FG is not None:
+            _mx = max(max(G.DOORS), max(G.STONE), max(G.WALL)) + 1
+            _sflags = np.zeros(_mx, dtype=np.uint8)
+            for _gv in G.DOORS:
+                _sflags[_gv] |= 1
+            for _gv in G.STONE:
+                _sflags[_gv] |= 2
+            for _gv in G.WALL:
+                _sflags[_gv] |= 4
+            self._to_search_sflags = _sflags
+
         def to_search_func(prio_limit=0, return_prio=False):
             level = self.agent.current_level()
             dis = self.agent.bfs()
+
+            if (_sflags is not None and level.search_count.flags.c_contiguous
+                    and level.objects.flags.c_contiguous and level.walkable.flags.c_contiguous
+                    and dis.flags.c_contiguous):
+                search_diff, max_cnt, res = utils._FG.fast_to_search(
+                    level.search_count, level.objects, level.walkable, dis,
+                    _sflags, float(prio_limit), bool(return_prio),
+                )
+                if max_cnt > 0:
+                    self.agent.stats_logger.log_max_value('search_diff', search_diff)
+                    if (search_diff > 400
+                            and self.agent.blstats.hitpoints == self.agent.blstats.max_hitpoints
+                            and level.search_count[self.agent.blstats.y, self.agent.blstats.x] == max_cnt):
+                        self.agent.stats_logger.log_event('allow_walk_traps')
+                        self.agent._allow_walking_through_traps_turn = self.agent._last_turn
+                        if search_diff > 500:
+                            self.agent.stats_logger.log_event('allow_attack_all')
+                            self.agent._allow_attack_all_turn = self.agent._last_turn
+                return res
 
             counts = level.search_count[level.search_count > 0]
             search_diff = 0

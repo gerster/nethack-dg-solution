@@ -16,6 +16,7 @@ import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import nle.nethack as nh
 import numpy as np
 
 from .. import jf_config
@@ -34,6 +35,10 @@ from .combat_physics import (
 )
 from .monster_hp_tracker import MonsterHPTracker
 from .public_threat import couldsee_clear_path
+try:
+    from . import _fasttactical as _FT
+except Exception:
+    _FT = None
 
 _DIRS8: Tuple[Tuple[int, int], ...] = (
     (-1, -1), (-1, 0), (-1, 1),
@@ -71,6 +76,8 @@ def _build_glyph_lut(glyph_set) -> np.ndarray:
 
 _DOOR_LUT = _build_glyph_lut(G.DOORS)
 _CLOSED_DOOR_LUT = _build_glyph_lut(G.DOOR_CLOSED)
+_WALL_OR_CLOSED_LUT = _build_glyph_lut(G.WALL | G.DOOR_CLOSED)
+_RAY_WAND_SET = frozenset(('fire', 'cold', 'lightning', 'magic missile', 'sleep', 'death', 'teleportation'))
 _TRANSPARENT_LUT = _build_glyph_lut(G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.TRAPS)
 _BOULDER_LUT = _build_glyph_lut(G.BOULDER)
 _STAIR_UP_LUT = _build_glyph_lut(G.STAIR_UP)
@@ -170,6 +177,10 @@ def _wand_effect(wand_name: str, mon_resists: frozenset, mname: str) -> Tuple[fl
     if nm == 'death':
         if 'undead' in mon_resists or 'demon' in mon_resists or 'zombie' in mname or 'vampire' in mname or 'mummy' in mname:
             return (0.0, 0, 18.0)
+        if jf_config.P35_WAVE_A_V1 and any(
+            k in mname for k in ('wraith', 'lich', 'ghost', 'shade', 'wight', 'skeleton', 'golem', 'demon', 'devil', 'imp', 'quasit', 'homunculus', 'manes', 'succubus', 'incubus', 'erinys', 'balrog', 'nalfeshnee', 'hezrou', 'vrock', 'marilith', 'pit fiend')
+        ):
+            return (0.0, 0, 18.0)
         return (999.0, 0, 18.0)
     if nm == 'teleportation':
         return (999.0, 0, 15.0)
@@ -180,7 +191,8 @@ def _wand_effect(wand_name: str, mon_resists: frozenset, mname: str) -> Tuple[fl
             return (0.0, 0, 10.0)
         return (32.0 if mname == 'fire elemental' else 21.0, 0, 10.0)
     if nm == 'lightning':
-        return (0.0 if 'elec' in mon_resists else 21.0, 0, 10.0)
+        elec_res = ('elec' in mon_resists) or (jf_config.P35_WAVE_A_V1 and 'shock' in mon_resists)
+        return (0.0 if elec_res else 21.0, 0, 10.0)
     if nm == 'striking':
         return (13.0, 0, 7.5)
     if nm == 'magic missile':
@@ -789,6 +801,108 @@ def beam_expectimax_search(
             **{**ctx.__dict__, 'deg_map': _precompute_deg_map(ctx.walkable, ctx.boulders)}
         )
 
+    if (_FT is not None and leaf_scorer is None
+            and len(ctx.mon_statics) <= 16 and len(root_state.monsters) <= 16
+            and ctx.H * ctx.W <= 4096):
+        # Native Apple M4 C++17 beam-expectimax search (exact float64 parity, ~80x faster)
+        wand_to_id: Dict[str, int] = {}
+        wand_list: List[str] = []
+
+        def _reg_wand(wnm: str) -> int:
+            w = (wnm or '').lower()
+            idx = wand_to_id.get(w)
+            if idx is None:
+                idx = len(wand_list)
+                wand_to_id[w] = idx
+                wand_list.append(w)
+            return idx
+
+        cont_w_raw = ctx.avail_wands if (ctx.soko_zoo_v1 and ctx.avail_wands) else ((ctx.best_wand_name,) if ctx.best_wand_name else ())
+        cont_wand_ids = [_reg_wand(w) for w in cont_w_raw[:3]]
+
+        enc_acts: List[Tuple[int, int, int, int]] = []
+        for act in root_actions:
+            ak = act[0]
+            if ak == 'stairs':
+                enc_acts.append((0, 0, 0, 0))
+            elif ak == 'move':
+                enc_acts.append((1, int(act[1]), int(act[2]), 0))
+            elif ak == 'melee':
+                enc_acts.append((2, int(act[1]), int(act[2]), 0))
+            elif ak == 'kick':
+                enc_acts.append((3, int(act[1]), int(act[2]), 0))
+            elif ak == 'ranged':
+                enc_acts.append((4, int(act[1]), int(act[2]), 0))
+            elif ak == 'zap':
+                if len(act) >= 4 and act[3] is not None:
+                    wobj = getattr(act[3], 'object', None)
+                    wnm = getattr(wobj, 'name', '') if wobj is not None else str(act[3])
+                else:
+                    wnm = ctx.best_wand_name
+                enc_acts.append((5, int(act[1]), int(act[2]), _reg_wand(wnm)))
+            elif ak == 'quaff':
+                pot = act[1] if len(act) >= 2 else None
+                pobj = getattr(pot, 'object', None)
+                pname = (getattr(pobj, 'name', '') if pobj is not None else str(pot or '')).lower()
+                pcode = 0 if pname == 'full healing' else (1 if pname == 'extra healing' else (2 if pname == 'healing' else (3 if pname == 'speed' else 4)))
+                enc_acts.append((6, pcode, 0, 0))
+            elif ak == 'elbereth':
+                enc_acts.append((7, 0, 0, 0))
+            elif ak in ('wait', 'bait'):
+                enc_acts.append((8, 0, 0, 0))
+            elif ak == 'pickup':
+                enc_acts.append((9, 0, 0, 0))
+            elif ak == 'go_to':
+                enc_acts.append((10, int(act[1]), int(act[2]), 0))
+            else:
+                enc_acts.append((11, 0, 0, 0))
+
+        if len(wand_list) <= 16:
+            wk = np.ascontiguousarray(ctx.walkable, dtype=bool)
+            dr = np.ascontiguousarray(ctx.doors, dtype=bool)
+            bl = np.ascontiguousarray(ctx.boulders, dtype=bool) if ctx.boulders is not None else None
+            objs_c = np.clip(ctx.objects, 0, len(_WALL_OR_CLOSED_LUT) - 1)
+            rp = np.ascontiguousarray(wk & ~_WALL_OR_CLOSED_LUT[objs_c], dtype=bool)
+            dm = np.ascontiguousarray(ctx.deg_map, dtype=np.int8)
+            sd = np.ascontiguousarray(ctx.stairs_dist, dtype=np.int16) if ctx.stairs_dist is not None else None
+            us = np.ascontiguousarray(ctx.usable_stairs_mask, dtype=bool) if ctx.usable_stairs_mask is not None else None
+            op = np.ascontiguousarray(ctx.opaque, dtype=bool) if ctx.opaque is not None else None
+
+            ms_list = [
+                (
+                    float(ms.speed), int(ms.ac), float(ms.exp_dmg_act), float(ms.burst95_act),
+                    float(ms.special_act), float(ms.ranged_dmg_act), float(ms.ranged_burst_act),
+                    bool(ms.respects_elbereth), bool(ms.is_stalker), bool(ms.is_feye),
+                    bool(ms.is_spore), bool(ms.is_pyrolisk), bool(ms.is_cancellable),
+                )
+                for ms in ctx.mon_statics
+            ]
+            wand_is_ray = [w in _RAY_WAND_SET for w in wand_list]
+            wand_eff_flat = [
+                _wand_effect(w, ms.resists, ms.name)
+                for w in wand_list
+                for ms in ctx.mon_statics
+            ]
+            ctx_scalars = (
+                float(ctx.h_speed), float(ctx.hp_max), float(ctx.melee_dmg), float(ctx.ranged_dmg),
+                int(ctx.ranged_range), int(ctx.ammo_count), bool(ctx.can_ranged), bool(ctx.can_engrave),
+                float(ctx.engrave_prob), bool(ctx.pray_ok), bool(ctx.in_soko),
+                (None if ctx.zoo_choke_wall_x is None else int(ctx.zoo_choke_wall_x)),
+                bool(ctx.soko_zoo_v1),
+            )
+            root_tup = (
+                int(root_state.hy), int(root_state.hx), float(root_state.hp), float(root_state.p_dead),
+                float(root_state.elbereth), bool(root_state.escaped), float(root_state.resource_cost),
+                root_state.monsters, float(root_state.root_killed_dmg), int(root_state.root_kills),
+                float(root_state.h_speed_mult),
+            )
+            raw_res = _FT.beam_search_native(
+                root_tup, enc_acts, wk, dr, bl, rp, dm, sd, us, op,
+                ctx_scalars, ms_list, wand_is_ray, wand_eff_flat, cont_wand_ids,
+                int(depth), int(beam_width),
+            )
+            return [(float(sc), SimState(*st_t)) for sc, st_t in raw_res]
+
     def _score_states(states: List[SimState]) -> List[Tuple[float, SimState]]:
         base_sc = [evaluate_leaf(st, ctx) for st in states]
         if leaf_scorer is not None and states:
@@ -852,6 +966,11 @@ def _bfs_from_sources(
     max_dist: int = 8,
 ) -> np.ndarray:
     """Fast local BFS (capped at max_dist) from stair tiles for stair-escape guidance."""
+    if _FT is not None and walkable.shape[0] * walkable.shape[1] <= 4096:
+        wk = np.ascontiguousarray(walkable, dtype=bool)
+        dr = np.ascontiguousarray(doors, dtype=bool)
+        bl = np.ascontiguousarray(boulders, dtype=bool) if boulders is not None else None
+        return _FT.bfs_from_sources(wk, dr, bl, list(sources), int(max_dist))
     H, W = walkable.shape
     dist = np.full((H, W), -1, dtype=np.int16)
     q = []
@@ -993,7 +1112,16 @@ def augment_candidates_v2(agent, monsters: List[Tuple], actions: List[Tuple[floa
 
     # 3. Defensive Elbereth ONLY when genuinely hurt (<55% HP) or facing lethal burst risk
     hp_frac_e = float(bl.hitpoints) / float(max(1, bl.max_hitpoints))
+    _te2_elb_imp = (
+        jf_config.P35_WAVE_A_V1 and (
+            bool(int(getattr(bl, 'prop_mask', 0)) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN))
+            or bool(getattr(agent.global_logic, 'dive', None) and (
+                agent.global_logic.dive.shot_recently() or agent.global_logic.dive.pyrolisk_gaze_exposed()
+            ))
+        )
+    )
     if ('elbereth' not in existing_kinds
+            and not _te2_elb_imp
             and (agent.inventory.engraving_below_me or '').lower() != 'elbereth'
             and not agent.character.prop.blind
             and not agent.character.prop.hallu
@@ -1015,6 +1143,44 @@ def augment_candidates_v2(agent, monsters: List[Tuple], actions: List[Tuple[floa
                     break
         if need_elb:
             out.append((-2.0, ('elbereth',)))
+
+    # 3b. P35_TE2_ZAPPER_WAND_V1: crisis <=40% HP charged wand of sleep candidate (zero-churn: only when hurt & ray safe)
+    if (jf_config.P35_TE2_ZAPPER_WAND_V1
+            and hp_frac_e <= 0.40
+            and not agent.character.prop.polymorph
+            and not agent.character.prop.hallu
+            and not fight_heur.missiles_risk_the_watch(agent)):
+        sleep_wands = [
+            it for it in getattr(agent.inventory, 'items', ())
+            if getattr(it, 'category', None) == nh.WAND_CLASS
+            and getattr(it, 'is_unambiguous', lambda: False)()
+            and getattr(getattr(it, 'object', None), 'name', '') == 'sleep'
+            and not agent.inventory.is_known_empty(it)
+            and getattr(it, 'comment', '') != 'EMPT'
+            and not (callable(getattr(it, 'has_known_empty_charges', None)) and it.has_known_empty_charges())
+        ]
+        if sleep_wands:
+            from .wand_safety import wand_affects_species
+            sw = sleep_wands[0]
+            vis_sw = agent.get_visible_monsters()
+            existing_zaps = {(a[1][1], a[1][2], getattr(getattr(a[1][3], 'object', None), 'name', ''))
+                             for a in out if a[1][0] == 'zap' and len(a[1]) >= 4}
+            for dy, dx in _DIRS8:
+                if (dy, dx, 'sleep') in existing_zaps:
+                    continue
+                if not agent.wand_ray_self_safe(sw, 'sleep', dy, dx, vis_sw):
+                    continue
+                hit_set = set()
+                unsafe_sw = False
+                for ty, tx, hit_obj, p_hit in fight_heur.simulate_wand_path(agent, sw, monsters, dy, dx):
+                    if hit_obj in ('pet', 'peaceful', 'self') and p_hit > 0:
+                        unsafe_sw = True
+                        break
+                    if isinstance(hit_obj, tuple) and p_hit > 0 and wand_affects_species('sleep', hit_obj[3]):
+                        hit_set.add((ty, tx, hit_obj))
+                if hit_set and not unsafe_sw:
+                    out.append((-4.0, ('zap', dy, dx, sw, hit_set)))
+                    existing_zaps.add((dy, dx, 'sleep'))
 
     # 4. Sokoban Track 3b / P32 Full-Agency 4:1 Zoo Candidates (100% dnum==4):
     # Add healing/speed potions, escape steps on passive stall, and (under P32_SOKO41_LIGHTSPEED_AGENCY_V1)
@@ -1171,6 +1337,16 @@ def choose_action_v2(
     any_special = False
     any_ranged_mon = False
 
+    obs_zapper = None
+    if jf_config.P35_TE2_ZAPPER_WAND_V1 and not agent.has_reflection():
+        try:
+            from ..ranged_knowledge import recent as _recent_zapper
+            zp_info = _recent_zapper(agent)
+            if zp_info is not None and (int(bl.time) - int(zp_info[2])) <= 15:
+                obs_zapper = zp_info
+        except Exception:  # noqa: BLE001
+            obs_zapper = None
+
     for m in monsters:
         _, my, mx, mon, _ = m
         my, mx = int(my), int(mx)
@@ -1181,6 +1357,31 @@ def choose_action_v2(
         prof = get_profile(mname)
         dpt, b95, spec = monster_damage_stats(mname, hero_ac, h_spd, resists)
         r_dmg, r_b95 = _ranged_attack_stats(prof, resists)
+        if obs_zapper is not None and mname == obs_zapper[0]:
+            zw = obs_zapper[1]
+            z_mean, z_b95 = 0.0, 0.0
+            if zw == 'death':
+                z_mean, z_b95 = 999.0, 999.0
+            elif zw == 'sleep':
+                if 'sleep' not in resists:
+                    z_mean, z_b95 = 25.0, 40.0
+            elif zw == 'fire':
+                if 'fire' not in resists:
+                    z_mean, z_b95 = 21.0, 32.0
+            elif zw == 'cold':
+                if 'cold' not in resists:
+                    z_mean, z_b95 = 21.0, 32.0
+            elif zw == 'lightning':
+                if 'elec' not in resists:
+                    z_mean, z_b95 = 21.0, 32.0
+            elif zw == 'striking':
+                z_mean, z_b95 = 13.0, 24.0
+            elif zw == 'magic missile':
+                z_mean, z_b95 = 7.5, 14.0
+            if z_mean > r_dmg:
+                r_dmg = z_mean
+            if z_b95 > r_b95:
+                r_b95 = z_b95
         if b95 > max_b95:
             max_b95 = b95
         sum_dpt += dpt + r_dmg
@@ -1307,6 +1508,10 @@ def choose_action_v2(
     can_eng = bool(
         not agent.character.prop.blind
         and not agent.character.prop.hallu
+        and not (jf_config.P35_WAVE_A_V1 and (
+            bool(int(getattr(bl, 'prop_mask', 0)) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN))
+            or bool(dive is not None and (dive.shot_recently() or dive.pyrolisk_gaze_exposed()))
+        ))
         and not agent.elbereth_blocked()
         and agent.can_engrave()
     )

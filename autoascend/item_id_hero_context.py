@@ -34,6 +34,8 @@ def decision_signature(agent, *, health_relevant=False):
 
 
 _ATTRIBUTE_FIELDS = _FIELDS[:7]
+_ATTRIBUTE_IDX = tuple((name, getattr(nh, 'NLE_BL_' + key)) for name, key in _ATTRIBUTE_FIELDS)
+_ALL_FIELD_IDX = tuple((name, getattr(nh, 'NLE_BL_' + key)) for name, key in _FIELDS)
 _HISTORY_LIMIT = 12
 
 
@@ -47,16 +49,33 @@ def observe(agent, observation):
     observe_tools(agent, observation)
     observe_experience_level(agent, observation)
     stats = observation['blstats']
-    current = {name: int(stats[getattr(nh, 'NLE_BL_' + key)])
-               for name, key in _ATTRIBUTE_FIELDS}
+    cur_tup = (
+        int(stats[nh.NLE_BL_STR25]), int(stats[nh.NLE_BL_STR125]),
+        int(stats[nh.NLE_BL_DEX]), int(stats[nh.NLE_BL_CON]),
+        int(stats[nh.NLE_BL_INT]), int(stats[nh.NLE_BL_WIS]),
+        int(stats[nh.NLE_BL_CHA]),
+    )
+    prev_tup = getattr(agent, '_item_attribute_prev_tup', None)
+    if prev_tup == cur_tup and getattr(agent, '_item_attr_highs_tup', None) == cur_tup:
+        return
+    current = {
+        'strength_3_to_25': cur_tup[0], 'strength_3_to_125': cur_tup[1],
+        'dexterity': cur_tup[2], 'constitution': cur_tup[3],
+        'intelligence': cur_tup[4], 'wisdom': cur_tup[5], 'charisma': cur_tup[6],
+    }
     # Level-zero forms also display HD:0. Use the public label as well as the
     # numeric field; never import their attributes as normal-form highs.
     from .character_form import public_polymorph
     if public_polymorph(observation) is not True:
         highs = agent.__dict__.setdefault('_item_normal_attribute_highs', {})
-        for key, value in current.items():highs[key] = max(value, highs.get(key, value))
+        for key, value in current.items():
+            prev_h = highs.get(key)
+            if prev_h is None or value > prev_h:
+                highs[key] = value
+        agent._item_attr_highs_tup = cur_tup
     previous = getattr(agent, '_item_attribute_previous', None)
     agent._item_attribute_previous = current
+    agent._item_attribute_prev_tup = cur_tup
     if previous is None or previous == current:
         return
     message = bytes(observation['message']).split(b'\0', 1)[0].decode('latin1')

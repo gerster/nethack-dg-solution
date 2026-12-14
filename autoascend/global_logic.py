@@ -20,10 +20,34 @@ from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
 from .glyph import Hunger, G, MON, SS
 from .item import Item, flatten_items
 from .item.enchantment import armor_enchantment_targets
+from .item.hunger import STAPLES as _HUNGER_STAPLES
 from .item.item_priority_base import ItemPriorityBase
+from . import item_values as _item_values
+from .equipment_policy import blocked_by_cursed_armor as _blocked_by_cursed_armor
 from .level import Level
 from .strategy import Strategy
 from .calm_ownership import migrated, legacy_allowed, recovery_ready
+
+_BOH_OBJ = O.from_name('bag of holding')
+_HEAL_POTION_OBJS = frozenset((
+    O.from_name('healing', nh.POTION_CLASS),
+    O.from_name('extra healing', nh.POTION_CLASS),
+    O.from_name('full healing', nh.POTION_CLASS),
+))
+_LICHEN_MON_ID = MON.id_from_name('lichen')
+_LICHEN_CNUTRIT = MON.permonst(_LICHEN_MON_ID + nh.GLYPH_MON_OFF).cnutrit
+_LIZARD_MON_ID = MON.from_name('lizard') - nh.GLYPH_MON_OFF
+_SPLIT_READY_NAMES = frozenset((
+    'sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile', 'digging', 'teleportation',
+    'healing', 'extra healing', 'full healing',
+))
+_BOH_LIKE_NAMES = frozenset(('bag of holding', 'oilskin sack'))
+_HORN_RANK_MAP = {Item.BLESSED: 0, Item.UNCURSED: 1, Item.UNKNOWN: 2, Item.CURSED: 3}
+_RANGED_KEEP_ROLES = frozenset((Character.RANGER, Character.ROGUE, Character.SAMURAI, Character.TOURIST))
+_CANCELLATION_WAND_OBJ = O.from_name('cancellation', nh.WAND_CLASS)
+_SPLIT_CATS_1 = frozenset((nh.POTION_CLASS, nh.RING_CLASS, nh.AMULET_CLASS, nh.WAND_CLASS, nh.SCROLL_CLASS, nh.TOOL_CLASS))
+_SPLIT_CATS_2 = frozenset((nh.WEAPON_CLASS, nh.ARMOR_CLASS, nh.TOOL_CLASS, nh.FOOD_CLASS, nh.GEM_CLASS,
+                           nh.AMULET_CLASS, nh.RING_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS, nh.SPBOOK_CLASS, nh.WAND_CLASS))
 
 
 class ItemPriority(ItemPriorityBase):
@@ -32,6 +56,76 @@ class ItemPriority(ItemPriorityBase):
         self.agent = agent
         self._take_sacrificial_corpses = False
         self._drop_gold_till_turn = -float('inf')
+        self._split_cache = {}
+
+    def split(self, items, forced_items, weight_capacity):
+        if self._take_sacrificial_corpses or len(items) + len(forced_items) > 80:
+            return super().split(items, forced_items, weight_capacity)
+        ag = self.agent
+        bl = ag.blstats
+        gl = ag.global_logic
+        ch = ag.character
+        inv = ag.inventory
+        it = inv.items
+        dive = getattr(gl, 'dive', None)
+        here_shop = bool(jf_config.SHOP_RULES and ag.current_level().shop[bl.y, bl.x])
+        sk = getattr(ch, 'skill_levels', None)
+        sk_b = sk.tobytes() if hasattr(sk, 'tobytes') else (tuple(sk) if sk is not None else None)
+        pet_ok = getattr(ag, '_pet_ok', None)
+        buc_r = getattr(ag, '_item_buc_receipts', None)
+        ep_intr = None
+        if jf_config.SHARED_ARMOR_POLICY is True:
+            getter = getattr(ch, 'known_passive_intrinsics', None)
+            ep_intr = frozenset(getter()) if callable(getter) else None
+        key = (
+            weight_capacity,
+            gl.milestone,
+            bool(dive.diving) if dive is not None else False,
+            bool(dive.keep_digging_tool()) if dive is not None else False,
+            bool(dive.mattock_digger()) if dive is not None else False,
+            bool(getattr(ag, '_boh_cursed', False)),
+            self._drop_gold_till_turn < bl.time,
+            here_shop,
+            tuple(id(x) for x in inv.items_below_me) if here_shop else (),
+            ch.role,
+            ch.alignment,
+            int(bl.strength),
+            int(bl.strength_percentage),
+            int(bl.dexterity),
+            int(bl.experience_level),
+            int(bl.dungeon_number) == Level.SOKOBAN,
+            int(bl.carrying_capacity) == 0,
+            sk_b,
+            os.environ.get("JF_SOKO_ROCKS") == "1",
+            os.environ.get("JF_ARMOR_RISK") == "1",
+            id(getattr(it, 'main_hand', None)),
+            id(getattr(it, 'suit', None)),
+            id(getattr(it, 'cloak', None)),
+            tuple(getattr(it, 'all_letters', ())),
+            frozenset(pet_ok) if pet_ok else (),
+            (len(buc_r), int(bl.time)) if buc_r else None,
+            ep_intr,
+            tuple(
+                (id(x), x.status, x.equipped, x.shop_status, x.count, x.modifier, x.text,
+                 x.dmg_bonus, x.to_hit_bonus, tuple(x.objs), getattr(x, 'buc_seen', False),
+                 x.monster_id, x.content is not None, x.glyphs[0] if x.glyphs else None)
+                for x in items
+            ),
+            tuple(
+                (id(x), x.status, x.equipped, x.shop_status, x.count, x.modifier, x.text,
+                 x.dmg_bonus, x.to_hit_bonus, tuple(x.objs), getattr(x, 'buc_seen', False),
+                 x.monster_id, x.content is not None, x.glyphs[0] if x.glyphs else None)
+                for x in forced_items
+            ),
+        )
+        hit = self._split_cache.get(key)
+        if hit is not None:
+            return {k: list(v) for k, v in hit.items()}
+        res = super().split(items, forced_items, weight_capacity)
+        if len(self._split_cache) >= 16:
+            self._split_cache.clear()
+        self._split_cache[key] = {k: list(v) for k, v in res.items()}
+        return res
 
     _GOAL_NAMES = frozenset(('unicorn horn', 'magic marker', 'magic lamp', 'bag of holding', 'oilskin sack',
                              'amulet of life saving', 'amulet of reflection', 'amulet of ESP', 'amulet versus poison',
@@ -43,10 +137,9 @@ class ItemPriority(ItemPriorityBase):
     @staticmethod
     def early_food_density(item):
         """Known staples and nonrotting lichen, using public type/weight only."""
-        from .item.hunger import STAPLES
-        if item.is_corpse() and item.monster_id == MON.id_from_name('lichen'):
-            return MON.permonst(item.monster_id + nh.GLYPH_MON_OFF).cnutrit / max(item.unit_weight(), 1)
-        if item.is_food() and not item.is_corpse() and item.is_unambiguous() and item.object.name in STAPLES:
+        if item.is_corpse() and item.monster_id == _LICHEN_MON_ID:
+            return _LICHEN_CNUTRIT / max(item.unit_weight(), 1)
+        if item.is_food() and not item.is_corpse() and item.is_unambiguous() and item.object.name in _HUNGER_STAPLES:
             return item.nutrition_per_weight()
         return None
 
@@ -61,8 +154,7 @@ class ItemPriority(ItemPriorityBase):
         bag = None
         use_boh = False
 
-        _ready = {'sleep', 'striking', 'cold', 'fire', 'lightning', 'magic missile', 'digging', 'teleportation',
-                  'healing', 'extra healing', 'full healing'}
+        _ready = _SPLIT_READY_NAMES
 
         def add_item(item, count=None, to_bag=False):
             nonlocal ret_inv, ret_bag, remaining_weight
@@ -111,12 +203,12 @@ class ItemPriority(ItemPriorityBase):
             for density, item in sorted((x for x in early_food if x[0] is not None), key=lambda x: -x[0]):
                 add_item(item)
 
-        boh = O.from_name('bag of holding')
+        boh = _BOH_OBJ
         boh_on = jf_config.BAG_OF_HOLDING and not getattr(self.agent, '_boh_cursed', False)
         for item in items:
-            if item.is_container() and item.status in [Item.UNCURSED, Item.BLESSED] and item.objs[0].desc == 'bag':
+            if item.is_container() and item.status in (Item.UNCURSED, Item.BLESSED) and item.objs[0].desc == 'bag':
                 if boh_on and (item.is_unambiguous() and item.object == boh or
-                               set(o.name for o in item.objs) <= {'bag of holding', 'oilskin sack'}):
+                               all(o.name in _BOH_LIKE_NAMES for o in item.objs)):
                     bag = item  # the bag of holding wins over a sack
                 elif bag is None:
                     bag = item  # TODO: select the best
@@ -124,7 +216,7 @@ class ItemPriority(ItemPriorityBase):
             add_item(bag)
         # (2026-10-10) price-ID'd (100 zm, so not a sack) and not a bag of tricks (looted without a bite): a bag of
         # holding 4 times in 5 (objects.c probs 20 vs oilskin sack 5); an oilskin sack only gets our weight model wrong
-        boh_like = bag is not None and set(o.name for o in bag.objs) <= {'bag of holding', 'oilskin sack'}
+        boh_like = bag is not None and all(o.name in _BOH_LIKE_NAMES for o in bag.objs)
         use_boh = boh_on and bag is not None and (boh_like or (bag.is_unambiguous() and bag.object == boh))
 
         def boh_ok(item):
@@ -171,8 +263,7 @@ class ItemPriority(ItemPriorityBase):
                                                                allow_unknown_status=allow_unknown_status):
                 if item is not None and not (no_shield and getattr(item.objs[0], 'sub', None) == O.ARM_SHIELD):
                     if jf_config.PACK_DEFER_BLOCKED_ARMOR and not item.equipped:
-                        from .equipment_policy import blocked_by_cursed_armor
-                        if blocked_by_cursed_armor(self.agent, item):
+                        if _blocked_by_cursed_armor(self.agent, item):
                             # do_wear.c:2371-2384,2467-2495: known cursed
                             # incumbents/layers prevent this transition. Later
                             # ordinary allocations may still retain the spare.
@@ -194,17 +285,13 @@ class ItemPriority(ItemPriorityBase):
                 if power.is_passage_boots(item) and not item.equipped:
                     add_item(item)
 
+        is_ranged_role = self.agent.character.role in _RANGED_KEEP_ROLES
         for item in items:
             if item.is_unambiguous():
-                if item.object in [
-                        O.from_name('healing', nh.POTION_CLASS),
-                        O.from_name('extra healing', nh.POTION_CLASS),
-                        O.from_name('full healing', nh.POTION_CLASS)]:
+                if item.object in _HEAL_POTION_OBJS:
                     add_item(item)
 
-                if self.agent.character.role in [Character.RANGER, Character.ROGUE,
-                                                 Character.SAMURAI, Character.TOURIST] and \
-                        (item.is_launcher() or item.is_fired_projectile()):
+                if is_ranged_role and (item.is_launcher() or item.is_fired_projectile()):
                     add_item(item)
 
         if self.agent.character.alignment == Character.LAWFUL:
@@ -231,15 +318,14 @@ class ItemPriority(ItemPriorityBase):
             # (2026-10-10) item_values.VALUE: one strategic-value table decides what the pack keeps first -- everything
             # scored >= 6 (horn, digging, healing, enchant scrolls, good rings/amulets...), highest value first, ahead
             # of daggers and food
-            from . import item_values
-            keep = [(item_values.value(i), i) for i in items]
+            keep = [(_item_values.value(i), i) for i in items]
             deferred_gear = []
             armor_seen = {i.object.name for i, n in ret_inv.items() if n and i.is_armor() and i.is_unambiguous()}
             horns_kept = sum(n for i, n in ret_inv.items() if i.is_unambiguous() and i.object.name == 'unicorn horn')
             def goal_key(t):
                 v, item = t
-                horn_rank = ({Item.BLESSED: 0, Item.UNCURSED: 1, Item.UNKNOWN: 2, Item.CURSED: 3}
-                             .get(item.status, 2) if jf_config.GOAL_DUPLICATES_AFTER_FOOD and item.is_unambiguous() and item.object.name == 'unicorn horn' else 0)
+                horn_rank = (_HORN_RANK_MAP.get(item.status, 2)
+                             if jf_config.GOAL_DUPLICATES_AFTER_FOOD and item.is_unambiguous() and item.object.name == 'unicorn horn' else 0)
                 return (-v, item.unit_weight(with_content=False), horn_rank)
             for v, item in sorted((t for t in keep if t[0] >= 6), key=goal_key):
                 if item.is_corpse() and v < 8:
@@ -282,12 +368,12 @@ class ItemPriority(ItemPriorityBase):
         # Lichen corpses never rot (NetHack 3.6.7 src/eat.c:52-53).
         # Use the normal food weight/slot budget, not LICHEN_RESERVE as a collection cap.
         for item in items:
-            if item.is_corpse() and item.monster_id == MON.id_from_name('lichen'):
+            if item.is_corpse() and item.monster_id == _LICHEN_MON_ID:
                 add_item(item)
 
         if jf_config.KEEP_LIZARD:
             # (2026-10-09, doctrine audit gap 2) one lizard corpse is always kept: the stoning cure
-            liz = next((i for i in items if i.is_corpse() and i.monster_id == MON.from_name('lizard') - nh.GLYPH_MON_OFF), None)
+            liz = next((i for i in items if i.is_corpse() and i.monster_id == _LIZARD_MON_ID), None)
             if liz is not None:
                 add_item(liz, count=1)
 
@@ -319,26 +405,35 @@ class ItemPriority(ItemPriorityBase):
         # TODO: take nh.COIN_CLASS once shopping is implemented.
         # You have to drop all coins not to be attacked by a vault guard
 
-        for item in sorted(items, key=lambda i: i.unit_weight(with_content=False)):
-            if item.category in [nh.POTION_CLASS, nh.RING_CLASS, nh.AMULET_CLASS, nh.WAND_CLASS, nh.SCROLL_CLASS, nh.TOOL_CLASS]:
+        sorted_by_weight = sorted(items, key=lambda i: i.unit_weight(with_content=False))
+        for item in sorted_by_weight:
+            if item.category in _SPLIT_CATS_1:
                 if (not isinstance(item.objs[0], O.Container) or not item.is_chest()) and \
                         not item.is_possible_container():
-                    to_bag = O.from_name('cancellation', nh.WAND_CLASS) not in item.objs and \
+                    to_bag = _CANCELLATION_WAND_OBJ not in item.objs and \
                              not item.is_offensive_usable_wand()
                     to_bag = to_bag and boh_ok(item)
+                    if (jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_PARALYSIS_DROP_V1) \
+                            and not to_bag and item.category == nh.POTION_CLASS \
+                            and item.is_unambiguous() and item.object.name == 'paralysis' \
+                            and item.shop_status == Item.NOT_SHOP:
+                        continue  # Never carry loose potion of paralysis in main pack where fire boils it (s039)
                     if not item.is_container():  # remove condition to pick up bags
                         add_item(item, to_bag=to_bag)
 
-        categories = [nh.WEAPON_CLASS, nh.ARMOR_CLASS, nh.TOOL_CLASS, nh.FOOD_CLASS, nh.GEM_CLASS, nh.AMULET_CLASS,
-                      nh.RING_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS, nh.SPBOOK_CLASS, nh.WAND_CLASS]
-        for item in sorted(items, key=lambda i: i.unit_weight(with_content=False)):
-            if item.category in categories and not isinstance(item.objs[0], O.Container) and not item.is_corpse():
+        for item in sorted_by_weight:
+            if item.category in _SPLIT_CATS_2 and not isinstance(item.objs[0], O.Container) and not item.is_corpse():
                 if item.status == Item.UNKNOWN:
                     if (jf_config.SOKO_LOCAL_ROCKS or jf_config.SOKO_AMMO_HOARD_V2) and item.is_unambiguous() and item.object.name == 'rock':
                         continue  # The bounded reserve below owns even unknown-BUC plain rocks.
-                    to_bag = O.from_name('cancellation', nh.WAND_CLASS) not in item.objs and \
+                    to_bag = _CANCELLATION_WAND_OBJ not in item.objs and \
                              not item.is_offensive_usable_wand()
                     to_bag = to_bag and boh_ok(item)
+                    if (jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_PARALYSIS_DROP_V1) \
+                            and not to_bag and item.category == nh.POTION_CLASS \
+                            and item.is_unambiguous() and item.object.name == 'paralysis' \
+                            and item.shop_status == Item.NOT_SHOP:
+                        continue
                     if not item.is_container():  # remove condition to pick up bags
                         add_item(item, to_bag=to_bag)
 
@@ -441,7 +536,7 @@ class GlobalLogic:
         """(ours) JF_SOKO_RETURN: Sokoban left unfinished (a dropped level, the solve budget) -> once, at XL
         JF_SOKO_RETURN_XL and no deeper than JF_SOKO_RETURN_MAXDL, stop the dive and go back to finish it
         (the top level's prize: an amulet of reflection or a bag of holding)."""
-        if os.environ.get("JF_SOKO_RETURN") != "1" or getattr(self, '_soko_returned', False):
+        if not getattr(self.agent, '_env_soko_return', False) or getattr(self, '_soko_returned', False):
             return
         if self.milestone < Milestone.FIND_MINES_END or \
                 not (getattr(self, '_soko_dropped', None) or getattr(self, '_soko_budget_hit', False)):
@@ -480,7 +575,7 @@ class GlobalLogic:
             # (ours) JF_SOKO_FIND: the Oracle's level also announces itself by sound (sounds.c dosounds, oracle
             # branch) or by its centre's fountains, long before the Oracle herself is in view
             lv = self.agent.current_level()
-            if os.environ.get("JF_SOKO_FIND") == "1" and self.oracle_level is None and \
+            if getattr(self.agent, '_env_soko_find', False) and self.oracle_level is None and \
                     lv.dungeon_number == Level.DUNGEONS_OF_DOOM and 5 <= lv.level_number <= 9 and \
                     (any(t in (self.agent.message or '') for t in ('a strange wind', 'convulsive ravings',
                                                                   'snoring snakes', 'No more woodchucks', 'a loud ZOT'))
@@ -841,7 +936,7 @@ class GlobalLogic:
                 yield True
                 self._soko_41_hole_rescue_step()
                 return
-            if jf_config.P30_TE2_ZOO_SEARCH_V1 or jf_config.P32_SOKO_ZERO_CHURN_FIXES_V1:
+            if jf_config.P30_TE2_ZOO_SEARCH_V1 or jf_config.P32_SOKO_ZERO_CHURN_FIXES_V1 or jf_config.P35_WAVE_A_V1:
                 # Never fall through into _soko_drop() while an active hole-rescue job is yielding to combat/eating!
                 yield False
                 return
@@ -894,7 +989,22 @@ class GlobalLogic:
                 self._top_resting = False
             else:
                 yield True
-                agent.search(5)
+                if jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_SOKO_SEARCH1_V1:
+                    fk_seen = getattr(self.dive, '_fast_killer_seen', None) or getattr(self.dive, '_fast_hostile_seen', None)
+                    fk_recent = fk_seen is not None and (int(bl.time) - int(fk_seen[0])) <= 10
+                    engr_now = (agent.inventory.engraving_below_me or '').lower()
+                    smudged = engr_now not in ('', 'elbereth')
+                    if fk_recent and smudged and agent.can_engrave() \
+                            and not agent.elbereth_blocked() and not agent.character.prop.blind \
+                            and not agent.character.prop.hallu:
+                        agent.log(f'P35_SOKO_SEARCH1 re-engraving smudged Elbereth before rest (fk={fk_seen[1]}, engr={engr_now!r})')
+                        agent.engrave('Elbereth')
+                    elif fk_recent and smudged:
+                        agent.search(1)
+                    else:
+                        agent.search(5)
+                else:
+                    agent.search(5)
                 return
         cur_key = agent.current_level().key()
         if jf_config.SOKO_LOWER_COMBAT_V1 and cur_key[0] == Level.SOKOBAN and cur_key[1] in (2, 3, 4):
@@ -915,7 +1025,16 @@ class GlobalLogic:
                     self._lower_resting = None
                 else:
                     yield True
-                    agent.search(5)
+                    if jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_SOKO_SEARCH1_V1:
+                        fk_seen = getattr(self.dive, '_fast_killer_seen', None) or getattr(self.dive, '_fast_hostile_seen', None)
+                        fk_recent = fk_seen is not None and (int(bl.time) - int(fk_seen[0])) <= 10
+                        engr_now = (agent.inventory.engraving_below_me or '').lower()
+                        if fk_recent and engr_now not in ('', 'elbereth'):
+                            agent.search(1)
+                        else:
+                            agent.search(5)
+                    else:
+                        agent.search(5)
                     return
         elif getattr(self, '_lower_resting', None) is not None:
             self._lower_resting = None
@@ -1047,7 +1166,9 @@ class GlobalLogic:
                         return
             if (jf_config.SOKO_GO_UP and lv.key() != (Level.SOKOBAN, 1)
                     and not (jf_config.SOKO_STEP_BUDGET_AND_STALL_V1
-                             and getattr(self, '_soko_xfloor_ammo', None) is not None)):
+                             and getattr(self, '_soko_xfloor_ammo', None) is not None)
+                    and not (jf_config.P35_WAVE_A_V1
+                             and getattr(self, '_soko_hole_rescue', None) is not None)):
                 agent = self.agent
                 ups = [(int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero())]
                 dis = agent.bfs()
@@ -2827,14 +2948,20 @@ class GlobalLogic:
         if ((jf_config.PRE_SOKO_UNBLOCK_V1 or jf_config.PRAYER_FAIL_UNBLOCK_V1 or jf_config.GRIND_STAGNANT_ALL_XL_V1)
                 and (getattr(agent, 'prayer_failed', False) or getattr(self.dive, '_grind_exited', False))) or (
                 (jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or jf_config.PF_PURE_RESCUE_V1) and getattr(agent, 'prayer_failed', False)) or (
-                getattr(jf_config, 'P33_NHSIM_GRIND_READY_V1', False) and getattr(self.dive, '_nhsim_grind_ready', False)):
+                jf_config.P35_WAVE_A_V1 and jf_config.PRE_SOKO_RESCUE_V2 and getattr(self.dive, '_grind_exited', False)) or (
+                getattr(jf_config, 'P33_NHSIM_GRIND_READY_V1', False) and getattr(self.dive, '_nhsim_grind_ready', False)) or (
+                jf_config.PRESOKO_MACRO_RL_V1 and getattr(getattr(agent, '_presoko_rl_ctrl', None), 'soko_advance_latched', False)):
             return False
         level = agent.current_level()
         overshot = os.environ.get("JF_SOKO_OVERSHOOT") == "1" and \
             level.dungeon_number == Level.DUNGEONS_OF_DOOM and (
                 (self.oracle_level is not None and level.level_number > self.oracle_level[1] + 1)
                 or (jf_config.SOKO_NAV_UNKNOWN_OVERSHOT and level.level_number > 10))
-        _min_xl_soko = min(int(os.environ.get("JF_SOKO_MIN_XL", 0)), 7) if jf_config.P30_GRIND_XL7_EXIT_V1 else int(os.environ.get("JF_SOKO_MIN_XL", 0))
+        _xl7_ok = bool(
+            jf_config.P30_GRIND_XL7_EXIT_V1
+            or (jf_config.PRESOKO_ROUTER_V1 and (jf_config.PRESOKO_ROUTER_XL7_READY_EXIT or jf_config.PRESOKO_ROUTER_FULL_KIT_EXIT))
+        )
+        _min_xl_soko = min(int(os.environ.get("JF_SOKO_MIN_XL", 0)), 7) if _xl7_ok else int(os.environ.get("JF_SOKO_MIN_XL", 0))
         return (agent.blstats.experience_level < _min_xl_soko
                 and level.dungeon_number != Level.GNOMISH_MINES and not overshot)
 
@@ -3148,7 +3275,7 @@ class GlobalLogic:
         - On Dlvl 1-4: find the Mines branch '>' via bounded explore1(0) without wasting thousands of turns wall-searching.
         - Inside Mines: descend known '>' immediately toward target floor (with a 120t Minetown check on Mines 3 for M2).
         - Once finished/aborted while in Mines: climb known '<' straight back to the main dungeon."""
-        if not (jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1):
+        if not (jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1 or jf_config.PRESOKO_MACRO_RL_V1):
             yield False
         agent = self.agent
         if self.milestone != Milestone.BE_ON_FIRST_LEVEL or agent.character.prop.polymorph:
@@ -3165,9 +3292,16 @@ class GlobalLogic:
         def reachable(glyphs):
             return [p for p in zip(*utils.isin(level.objects, glyphs).nonzero()) if dis[p] != -1]
 
-        mines_tgt = self._peaceful_mines_target()
+        if jf_config.PRESOKO_MACRO_RL_V1:
+            from .presoko_rl.controller import get_presoko_rl_controller
+            _rlc = get_presoko_rl_controller(agent)
+            mines_tgt = _rlc.active_mines_target(self) if _rlc is not None else None
+            _mines_climb_out = bool(_rlc is not None and mines_tgt is None and level.dungeon_number == Level.GNOMISH_MINES)
+        else:
+            mines_tgt = self._peaceful_mines_target()
+            _mines_climb_out = bool(getattr(self, '_peaceful_mines_done', False) and level.dungeon_number == Level.GNOMISH_MINES)
         if mines_tgt is None:
-            if getattr(self, '_peaceful_mines_done', False) and level.dungeon_number == Level.GNOMISH_MINES:
+            if _mines_climb_out:
                 ups = reachable(G.STAIR_UP)
                 if ups:
                     yield True
@@ -3709,9 +3843,24 @@ class GlobalLogic:
         if candidate is None:
             return
         unwielded_for_dip = False
-        excal_v23 = bool(jf_config.EXCAL_GUARANTEED_V2 or jf_config.EXCAL_GUARANTEED_V3)
+        excal_v23 = bool(
+            jf_config.EXCAL_GUARANTEED_V2
+            or jf_config.EXCAL_GUARANTEED_V3
+            or (jf_config.PRESOKO_ROUTER_V1 and jf_config.PRESOKO_ROUTER_EXCAL_UNWIELD)
+        )
         doorstep_v2 = bool(jf_config.SOKO_DOORSTEP_EXCAL_V2 and self.__dict__.get('_doorstep_excal_active', False))
-        if (os.environ.get("JF_DIP_UNWIELDED") == "1" or jf_config.EXCAL_XL5_V1 or jf_config.EXCAL_REWIELD_V1 or excal_v23 or doorstep_v2) and candidate.equipped and \
+        rl_pick_unwield = False
+        if jf_config.PRESOKO_MACRO_RL_V1 and candidate.equipped:
+            dt_rl = self.dive.digging_tool()
+            if (dt_rl is not None and getattr(dt_rl.object, 'name', '') == 'pick-axe'
+                    and dt_rl.status in (Item.UNCURSED, Item.BLESSED)):
+                if bool(self.agent.inventory.wield(dt_rl)):
+                    candidate = excalibur_candidate()
+                    if candidate is None or candidate.equipped:
+                        return
+                    unwielded_for_dip = True
+                    rl_pick_unwield = True
+        if (not rl_pick_unwield) and (os.environ.get("JF_DIP_UNWIELDED") == "1" or jf_config.EXCAL_XL5_V1 or jf_config.EXCAL_REWIELD_V1 or excal_v23 or doorstep_v2) and candidate.equipped and \
                 (self.dive.digging_tool() is not None or jf_config.EXCAL_XL5_V1 or jf_config.EXCAL_REWIELD_V1 or jf_config.EXCAL_GUARANTEED_V3 or doorstep_v2):
             # (ours) fountain.c dipfountain needs no wielded sword; a silent curse (case 16) on an unwielded sword
             # welds nothing, so the pick-axe stays usable: hold the pick (or spare 1H weapon / bare hands) while dipping
@@ -3749,7 +3898,7 @@ class GlobalLogic:
                         "You don't have anything to dip " in self.agent.message:
                     raise AgentPanic('no fountain here')
         finally:
-            if unwielded_for_dip and (jf_config.EXCAL_REWIELD_V1 or excal_v23):
+            if unwielded_for_dip and (jf_config.EXCAL_REWIELD_V1 or excal_v23 or rl_pick_unwield):
                 try:
                     self.agent.inventory.items.update(force=True)
                     best_wep = self.agent.inventory.get_best_melee_weapon()
@@ -3803,6 +3952,11 @@ class GlobalLogic:
         if ((jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1)
                 and self.dive.pick_trip and cur.dungeon_number == Level.GNOMISH_MINES):
             yield False
+        if jf_config.PRESOKO_MACRO_RL_V1 and cur.dungeon_number == Level.GNOMISH_MINES:
+            from .presoko_rl.controller import get_presoko_rl_controller
+            _rlc = get_presoko_rl_controller(agent)
+            if _rlc is not None and _rlc.active_mines_target(self) is not None:
+                yield False
         swords = [i for i in flatten_items(agent.inventory.items)
                   if i.is_unambiguous() and i.object == O.from_name('long sword')]
         if not swords or any(i.dmg_bonus is not None for i in swords):
@@ -3818,7 +3972,12 @@ class GlobalLogic:
                                           or (_shared and continuing_seek(self, k))) and
                    utils.isin(lv.objects, G.FOUNTAIN).any()]
         oracle_trip = False
-        excal_v23 = bool(jf_config.EXCAL_GUARANTEED_V2 or jf_config.EXCAL_GUARANTEED_V3)
+        excal_v23 = bool(
+            jf_config.EXCAL_GUARANTEED_V2
+            or jf_config.EXCAL_GUARANTEED_V3
+            or jf_config.PRESOKO_MACRO_RL_V1
+            or (jf_config.PRESOKO_ROUTER_V1 and jf_config.PRESOKO_ROUTER_EXCAL_UNWIELD)
+        )
         if not targets and (jf_config.EXCAL_ORACLE or jf_config.LYCAN_AND_ORACLE_V1 or excal_v23) and self.oracle_level is not None and \
                 (self.oracle_level != cur.key() or jf_config.LYCAN_AND_ORACLE_V1 or excal_v23) and tries.get(self.oracle_level, 0) < 2:
             # (2026-10-09) disc45: 25/32 long Excalibur-less games never saw a fountain; oracle.des puts four next to
@@ -3854,7 +4013,7 @@ class GlobalLogic:
             t0 = agent.blstats.time
             agent.log(f'EXCAL_SEEK oracle trip={oracle_trip}: no fountain in view, exploring (<= 400 turns)')
             have = lambda: (utils.isin(agent.current_level().objects, G.FOUNTAIN) & (agent.bfs() != -1)).any()
-            if jf_config.LYCAN_AND_ORACLE_V1 or jf_config.EXCAL_GUARANTEED_V2 or jf_config.EXCAL_GUARANTEED_V3:
+            if jf_config.LYCAN_AND_ORACLE_V1 or jf_config.EXCAL_GUARANTEED_V2 or jf_config.EXCAL_GUARANTEED_V3 or excal_v23:
                 agent.exploration.explore1(0).repeat().until(
                     agent, lambda: have() or agent.blstats.time - t0 > 350 or agent.hostile_near(4) or
                     agent.current_level().key() != target).run()
@@ -3935,6 +4094,10 @@ class GlobalLogic:
                 or getattr(agent, 'prayer_failed', False)
                 or bl.hunger_state >= Hunger.WEAK
                 or not self._excalibur_swords()):
+            return False
+        if jf_config.P35_WAVE_A_V1 and not self._safe_to_dip():
+            if jf_config.NO_DIP_WITH_TOOL and self.dive.digging_tool() is not None and not jf_config.SOKO_DOORSTEP_EXCAL_V2:
+                self._doorstep_excal_done = True
             return False
         self._doorstep_excal_entry_key = level.key()
         if self._doorstep_excal_next_target(require_path=True) is None:
@@ -4213,6 +4376,11 @@ class GlobalLogic:
 
     def _safe_to_dip(self):
         # SAFE_DIPS (full HP + prayer ready, astra) changes the tour; off until tested on its own
+        if jf_config.PRESOKO_MACRO_RL_V1 and self.agent.current_level().dungeon_number != Level.SOKOBAN:
+            from .presoko_rl.controller import get_presoko_rl_controller
+            ctrl = get_presoko_rl_controller(self.agent)
+            if ctrl is not None:
+                return ctrl.allow_excal_dip(self)
         bl = self.agent.blstats
         # NO_DIP_WITH_TOOL: a fountain dip curses the sword 1 time in 30, silently (fountain.c case 16), and a
         # welded weapon can't be swapped for the pick-axe: eg-glh-public seed 6 carried its pick from T6556, dipped
@@ -10291,10 +10459,25 @@ class GlobalLogic:
                 and self.agent.current_level().dungeon_number != Level.SOKOBAN
                 and self._calm_policy_manages())
 
+    def _get_presoko_router(self):
+        r = getattr(self, '_presoko_router', None)
+        if r is None:
+            from .presoko.router import PreSokoMacroRouter
+            r = PreSokoMacroRouter(self)
+            self._presoko_router = r
+        return r
+
     def current_strategy(self):
         # hypothesis: AutoAscend's levelling tour keeps the character alive to XL 10-13 (the elite's
         # recipe); once it is strong, the depth-first dive with the Quest-portal sweep is worth more
         # than further levelling (Home 1 = 0.366, Dlvl 20+ = 0.38+, vs XL 12 = 0.333).
+        if jf_config.PRESOKO_MACRO_RL_V1:
+            dive_cond = lambda: (self.milestone > Milestone.SOLVE_SOKOBAN) and self.dive.should_dive()
+            return self.tour_strategy().until(self.agent, dive_cond).before(self.dive.strategy())
+        if jf_config.PRESOKO_ROUTER_V1:
+            router = self._get_presoko_router()
+            dive_cond = lambda: (not router.should_block_balrog_dive()) and self.dive.should_dive()
+            return self.tour_strategy().until(self.agent, dive_cond).before(self.dive.strategy())
         return self.tour_strategy().until(self.agent, self.dive.should_dive).before(self.dive.strategy())
 
     def _run_tour_cycle(self, strategy, finished):
@@ -10323,8 +10506,28 @@ class GlobalLogic:
             explore_stairs_condition = lambda: False
             rust_exit_epoch = getattr(self.agent, '_rust_exit_epoch', 0)
             restart = lambda: False   # ends the current strategy without finishing the milestone
-            mines_tgt = self._peaceful_mines_target() if self.milestone == Milestone.BE_ON_FIRST_LEVEL else None
-            if mines_tgt is not None:
+            rl_ctrl = None
+            if jf_config.PRESOKO_MACRO_RL_V1 and self.milestone == Milestone.BE_ON_FIRST_LEVEL:
+                from .presoko_rl.controller import get_presoko_rl_controller
+                from .presoko_rl.policy import GOAL_ADVANCE_SOKO, GOAL_MINES_GEAR
+                rl_ctrl = get_presoko_rl_controller(self.agent)
+            router_plan = self._get_presoko_router().choose_pre_soko_target() if (rl_ctrl is None and jf_config.PRESOKO_ROUTER_V1) else None
+            mines_tgt = self._peaceful_mines_target() if (rl_ctrl is None and router_plan is None and self.milestone == Milestone.BE_ON_FIRST_LEVEL) else None
+            if rl_ctrl is not None:
+                rl_goal = rl_ctrl.choose_goal(self)
+                # Keep GOAL_MINES_GEAR strictly peaceful (never set pick_trip=True, which triggers dwarf hunting!)
+                self.dive.pick_trip = False
+                condition = lambda c=rl_ctrl: c.choose_goal(self) == GOAL_ADVANCE_SOKO
+                level = rl_ctrl.goal_to_level(rl_goal)
+                restart = lambda c=rl_ctrl, g=rl_goal: c.choose_goal(self) != g
+            elif router_plan is not None:
+                self.dive.pick_trip = router_plan.pick_trip
+                condition = router_plan.condition
+                level = router_plan.level
+                restart = router_plan.restart
+                self.agent._presoko_last_option = router_plan.name
+                self.agent._presoko_last_layer = f'router:{router_plan.name}'
+            elif mines_tgt is not None:
                 self.dive.pick_trip = True
                 condition = lambda: False
                 level = mines_tgt
@@ -10578,11 +10781,17 @@ class GlobalLogic:
                 the Dlvl 1 grind). GRIND_LEVELS: moving up to the next grind level (eg-gl-a public seed 11
                 spent 4,000 turns at XL 7 on Dlvl 3 before climbing to Dlvl 2), or out of the Mines a
                 random unexplored '>' took us into (seed 3 died on Mines 1)."""
-                _min_xl_hb = min(int(os.environ.get("JF_SOKO_MIN_XL", 0)), 7) if jf_config.P30_GRIND_XL7_EXIT_V1 else int(os.environ.get("JF_SOKO_MIN_XL", 0))
+                _xl7_hb = bool(
+                    jf_config.P30_GRIND_XL7_EXIT_V1
+                    or (jf_config.PRESOKO_ROUTER_V1 and (jf_config.PRESOKO_ROUTER_XL7_READY_EXIT or jf_config.PRESOKO_ROUTER_FULL_KIT_EXIT))
+                )
+                _min_xl_hb = min(int(os.environ.get("JF_SOKO_MIN_XL", 0)), 7) if _xl7_hb else int(os.environ.get("JF_SOKO_MIN_XL", 0))
                 if os.environ.get("JF_SOKO_FIND") == "1" and self.milestone == Milestone.FIND_SOKOBAN and (
                         self.agent.blstats.experience_level >= _min_xl_hb
                         or ((jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or jf_config.PF_PURE_RESCUE_V1) and getattr(self.agent, 'prayer_failed', False))
+                        or (jf_config.P35_WAVE_A_V1 and jf_config.PRE_SOKO_RESCUE_V2 and getattr(self.dive, '_grind_exited', False))
                         or (getattr(jf_config, 'P33_NHSIM_GRIND_READY_V1', False) and getattr(self.dive, '_nhsim_grind_ready', False))
+                        or (jf_config.PRESOKO_MACRO_RL_V1 and getattr(getattr(self.agent, '_presoko_rl_ctrl', None), 'soko_advance_latched', False))
                         or ((jf_config.PRE_SOKO_UNBLOCK_V1 or jf_config.PRAYER_FAIL_UNBLOCK_V1) and (
                             getattr(self.agent, 'prayer_failed', False)
                             or getattr(self.dive, '_grind_exited', False)))):
@@ -11054,19 +11263,19 @@ class GlobalLogic:
             # (ours) route hooks at the top of the chain: checked whatever the tour is doing (travel included)
             .preempt(self.agent, [self.soko_rocks().every(2)])
             .preempt(self.agent, [
-                self.go_to_sokoban().condition(lambda: os.environ.get("JF_SOKO_NAV") == "1"
-                                               and not self._strategic_progression_owns()),
-                self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"
-                                                  and not self._strategic_progression_owns()),
-                self.peaceful_mines_fast_nav().condition(
-                    lambda: (jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1)
+                *([self.go_to_sokoban().condition(lambda: self.agent._env_soko_nav
+                                                  and not self._strategic_progression_owns())] if self.agent._env_soko_nav else []),
+                *([self.climb_out_of_mines().condition(lambda: self.agent._env_soko_find
+                                                       and not self._strategic_progression_owns())] if self.agent._env_soko_find else []),
+                *([self.peaceful_mines_fast_nav().condition(
+                    lambda: (jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1 or jf_config.PRESOKO_MACRO_RL_V1)
                     and not self._strategic_progression_owns()
-                ),
+                )] if (jf_config.PEACEFUL_MINES12_GEARUP_V1 or jf_config.PEACEFUL_MINETOWN_GEARUP_V1 or jf_config.PRESOKO_MACRO_RL_V1) else []),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
             ])
-            .preempt(self.agent, [
-                self.brain_strategy().condition(lambda: os.environ.get("JF_BRAIN") == "1"),
-            ])
+            .preempt(self.agent, (
+                [self.brain_strategy().condition(lambda: self.agent._env_brain)] if self.agent._env_brain else []
+            ))
             .preempt(self.agent, [
                 self.offer_corpses().preempt(self.agent, [
                     self.agent.eat_corpses_from_ground().condition(lambda: self.agent.corpse_appetite()),
@@ -11144,16 +11353,16 @@ class GlobalLogic:
             .preempt(self.agent, [
                 self.agent.fight2(),
             ])
-            .preempt(self.agent, [self.soko_zoo_commander_step().condition(lambda: jf_config.GEMINI_NEON_ZOO_COMMANDER or jf_config.SOKO_ZOO_PLANNER_V2)])
-            .preempt(self.agent, [self.neon_fallback_combat_step().condition(lambda: jf_config.NEON_FALLBACK_MONITOR_V1)])
+            .preempt(self.agent, [self.soko_zoo_commander_step().condition(lambda: jf_config.GEMINI_NEON_ZOO_COMMANDER or jf_config.SOKO_ZOO_PLANNER_V2)] if (jf_config.GEMINI_NEON_ZOO_COMMANDER or jf_config.SOKO_ZOO_PLANNER_V2) else [])
+            .preempt(self.agent, [self.neon_fallback_combat_step().condition(lambda: jf_config.NEON_FALLBACK_MONITOR_V1)] if jf_config.NEON_FALLBACK_MONITOR_V1 else [])
             .preempt(self.agent, [self.soko_enter_fresh_zoo_gate()])
-            .preempt(self.agent, [self.soko_zoo_lcorner().condition(lambda: jf_config.SOKO_ZOO_LCORNER_V1)])
+            .preempt(self.agent, [self.soko_zoo_lcorner().condition(lambda: jf_config.SOKO_ZOO_LCORNER_V1)] if jf_config.SOKO_ZOO_LCORNER_V1 else [])
             .preempt(self.agent, [self.finish_sokoban_overshot_stair()])
             .preempt(self.agent, [
                 # Public admission allows only passive eyes; outer emergency,
                 # food, prayer and equipment recoveries retain their priorities.
                 self.local_boundary_step().condition(lambda: bool(jf_config.LOCAL_BOUNDARY_MODEL)),
-            ])
+            ] if jf_config.LOCAL_BOUNDARY_MODEL else [])
             # (2026-09-30) hunger loop q12poison s10290: 415 turns 'fighting' floating eyes / a blue jelly / a green mold
             # that never came near while Weak -> Fainting with 3 food rations in the pack (eating ranks below the
             # fight), killed fainted. Weak or worse and nothing mobile and hostile adjacent: eat what we carry first
@@ -11213,12 +11422,12 @@ class GlobalLogic:
                 self.dive.scout_arrival(),
             ])
             .preempt(self.agent, [
-                self.dive.gemini_danger().condition(lambda: os.environ.get("JF_GEMINI_DANGER") == "1"),
-                self.dive.tactics().condition(lambda: os.environ.get("JF_TACTICS") == "1"),
+                *([self.dive.gemini_danger().condition(lambda: self.agent._env_gemini_danger)] if self.agent._env_gemini_danger else []),
+                *([self.dive.tactics().condition(lambda: self.agent._env_tactics)] if self.agent._env_tactics else []),
             ])
-            .preempt(self.agent, [
-                self.dive.gemini_items().condition(lambda: os.environ.get("JF_GEMINI_ITEMS") == "1"),
-            ])
+            .preempt(self.agent, (
+                [self.dive.gemini_items().condition(lambda: self.agent._env_gemini_items)] if self.agent._env_gemini_items else []
+            ))
             .preempt(self.agent, [
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
@@ -11278,6 +11487,7 @@ class GlobalLogic:
                 self.agent.unseen_threat(),
                 self.sustenance_sequence().condition(lambda: jf_config.SUSTENANCE_PLAN),
                 self.agent.naked_combat_recovery(),
+                *self._presoko_combat_rl_strategies(),
                 self.agent.fight_or_flight(),
                 self.conflict_ring_off(),
                 self.combat_items(),
@@ -11285,6 +11495,26 @@ class GlobalLogic:
                 self.agent.feye_blocker(),
             ])
         )
+        if jf_config.SOKO41_RL_COMBAT_V1:
+            _rl_ctrl = self._get_soko41_rl_controller()
+            _rl_active = lambda c=_rl_ctrl: c.should_control(self.agent)
+            strategy = (
+                strategy
+                .preempt(self.agent, [_rl_ctrl.strategy().repeat()])
+                .preempt(self.agent, [
+                    self.agent.engulfed_fight().condition(_rl_active),
+                    self.agent.escape_bear_trap().condition(_rl_active),
+                    self.agent.blind_combat_escape().condition(_rl_active),
+                    self.agent.unihorn().condition(_rl_active),
+                    self.agent.emergency_strategy().condition(_rl_active),
+                    self.agent.naked_combat_recovery().condition(_rl_active),
+                    self.sustenance_sequence().condition(
+                        lambda: _rl_active()
+                        and jf_config.SUSTENANCE_PLAN
+                        and int(self.agent.blstats.hunger_state) >= Hunger.FAINTING
+                    ),
+                ])
+            )
         # Optional local data-collector composition. Default path is unchanged;
         # callback conditions must not issue parent keys (Strategy contract).
         # A completed bounded prize operation restarts the full arbitration
@@ -11303,3 +11533,18 @@ class GlobalLogic:
     def _build_nhsim_lycan_cure(self):
         from .combat.nhsim.macro_supervisor import nhsim_lycan_cure_strategy
         return nhsim_lycan_cure_strategy(self.agent)
+
+    def _presoko_combat_rl_strategies(self):
+        if not jf_config.PRESOKO_COMBAT_RL_V1:
+            return []
+        from .presoko_combat_rl.controller import get_presoko_combat_rl_controller
+        ctrl = get_presoko_combat_rl_controller(self.agent)
+        return [ctrl.strategy()] if ctrl is not None else []
+
+    def _get_soko41_rl_controller(self):
+        ctrl = getattr(self.agent, '_soko41_rl_controller', None)
+        if ctrl is None:
+            from .soko_rl.controller import Soko41RLController
+            ctrl = Soko41RLController(self.agent)
+            self.agent._soko41_rl_controller = ctrl
+        return ctrl

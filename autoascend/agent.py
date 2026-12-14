@@ -22,6 +22,7 @@ from .exploration_logic import ExplorationLogic
 from .global_logic import GlobalLogic, Milestone
 from .glyph import MON, C, Hunger, G, SHOP, SS
 from .item import Item, flatten_items
+from .item.hunger import before_hunger_prayer_meal as _before_hunger_prayer_meal, initial_food_refill_due as _initial_food_refill_due
 from .item.inventory import Inventory
 from .item_id_equipment_intent import observe as _observe_equipment_intent
 from .item_id_hero_context import observe as _observe_attributes
@@ -88,6 +89,11 @@ class Agent:
 
         self.last_bfs_dis = None
         self.last_bfs_step = None
+        self._cur_level_bl = None
+        self._cur_level_obj = None
+        self._update_cycle_id = 0
+        self._in_update_cycle = False
+        self._bfs_cycle_cache = None
         # Cache static diagnostic/runner env flags once per episode (avoids ~500k os.environ lookups)
         self._env_step_trace = os.environ.get("JF_STEP_TRACE")
         self._env_screen_at = os.environ.get("JF_SCREEN_AT")
@@ -98,6 +104,25 @@ class Agent:
         self._env_fast_train = os.environ.get('JF_FAST_TRAIN') == '1'
         self._env_tactical_log_dir = os.environ.get('JF_TACTICAL_LOG_DIR') or ''
         self._env_path_failure_trace = os.environ.get('JF_PATH_FAILURE_TRACE') == '1'
+        self._env_log_events = os.environ.get("JF_LOG_EVENTS") == "1"
+        self._env_nutrition = os.environ.get("JF_NUTRITION") == "1"
+        self._env_eat_satiated = os.environ.get("JF_EAT_SATIATED") == "1"
+        self._env_eat_trace = os.environ.get("JF_EAT_TRACE") == "1"
+        self._env_post_pray_escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1"
+        self._env_feye_ignore = os.environ.get("JF_FEYE_IGNORE") == "1"
+        self._env_escdiag = os.environ.get('JF_ESCDIAG') == '1'
+        self._env_unload_debug = bool(os.environ.get('JF_UNLOAD_DEBUG'))
+        self._env_arrange_fix = os.environ.get("JF_ARRANGE_FIX") == "1"
+        self._env_trip_escape = os.environ.get("JF_TRIP_ESCAPE") == "1"
+        self._env_soko_find = os.environ.get("JF_SOKO_FIND") == "1"
+        self._env_soko_nav = os.environ.get("JF_SOKO_NAV") == "1"
+        self._env_soko_return = os.environ.get("JF_SOKO_RETURN") == "1"
+        self._env_brain = os.environ.get("JF_BRAIN") == "1"
+        self._env_gemini_danger = os.environ.get("JF_GEMINI_DANGER") == "1"
+        self._env_tactics = os.environ.get("JF_TACTICS") == "1"
+        self._env_gemini_items = os.environ.get("JF_GEMINI_ITEMS") == "1"
+        self._env_no_dig = os.environ.get("JF_NO_DIG") == "1"
+        self._env_nodig_no_hunt = os.environ.get("JF_NODIG_NO_HUNT") == "1"
         self.last_prayer_turn = None
         self._last_prayer_left_hungry_turn = None
         self.prayer_hold_until = -1
@@ -300,13 +325,8 @@ class Agent:
     def preempt(self, strategies, func, first_func=None, continue_after_preemption=True):
         id2fun = {}
         for strategy in strategies:
-            def f(iden, strategy):
-                it = strategy.strategy()
-                if next(it):
-                    raise AgentChangeStrategy(iden, it)
-
-            iden = (id(f), id(strategy))
-            fun = partial(f, iden, strategy)
+            iden = (id(id2fun), id(strategy))
+            fun = strategy.build_preempt_checker(iden, AgentChangeStrategy)
             assert iden not in id2fun
             id2fun[iden] = fun
 
@@ -399,6 +419,10 @@ class Agent:
     def get_message_and_popup(self, obs):
         """ Uses MORE action to get full popup and/or message.
         """
+        if utils._FG is not None:
+            fast = utils._FG.fast_tty_message_and_marker(obs['message'], obs['tty_chars'])
+            if fast is not None:
+                return fast
 
         message = bytes(obs['message']).decode().replace('\0', ' ').replace('\n', ' ').strip()
         if message.endswith('--More--'):
@@ -582,7 +606,12 @@ class Agent:
             except Exception:
                 # Diagnostic failures must never interrupt a game.
                 self._floor_food_trace_error = True
+        _bc_obs = getattr(self, '_soko41_bc_observer', None)
+        if _bc_obs is not None:
+            _bc_obs.on_step_pre(self, action, command_input)
         observation, reward, done, info = self.env.step(action)
+        if _bc_obs is not None:
+            _bc_obs.on_step_post(self, action, observation)
         observation = {k: v.copy() for k, v in observation.items()}
         self.step_count += 1
         self._hb_actions[getattr(action, 'name', str(action))] += 1
@@ -595,7 +624,7 @@ class Agent:
 
         self.cursor_pos = (int(observation['tty_cursor'][0]) - 1, int(observation['tty_cursor'][1]))
 
-        if hasattr(self, 'blstats'):
+        if hasattr(self, 'blstats') and not getattr(self, '_env_fast_train', False):
             for item in flatten_items(self.inventory.items):
                 if item.category == nh.COIN_CLASS:
                     self.stats_logger.log_gold(item.count)
@@ -850,11 +879,11 @@ class Agent:
 
     def update(self, observation, additional_action_iterator=None):
         self._observation = observation
-        if (jf_config.SOKO_DEFER_CORPSE_AFTER_GAZE
-                and b' attacks you with a fiery gaze!' in observation['message'].tobytes()):
+        if jf_config.SOKO_DEFER_CORPSE_AFTER_GAZE:
             stats = observation['blstats']
-            if (stats[nh.NLE_BL_DNUM], stats[nh.NLE_BL_DLEVEL]) == (Level.SOKOBAN, 1):
-                self._soko_gaze_exposure = tuple(int(stats[i]) for i in (nh.NLE_BL_TIME, nh.NLE_BL_Y, nh.NLE_BL_X))
+            if (stats[nh.NLE_BL_DNUM] == Level.SOKOBAN and stats[nh.NLE_BL_DLEVEL] == 1
+                    and b' attacks you with a fiery gaze!' in observation['message'].tobytes()):
+                self._soko_gaze_exposure = (int(stats[nh.NLE_BL_TIME]), int(stats[nh.NLE_BL_Y]), int(stats[nh.NLE_BL_X]))
         if jf_config.SOKO_LIGHTNING_RETREAT or jf_config.SOKO_LIGHTNING_RETREAT_V2 or getattr(jf_config, 'PRE_SOKO_RAY_RETREAT_V1', False):
             if not hasattr(self, '_soko_lightning_retreat'):
                 from .combat.soko_lightning_retreat import LightningRetreat
@@ -925,7 +954,11 @@ class Agent:
                 ('seems mollified' in (self.single_message or '') or
                  'feeling of reconciliation' in (self.single_message or '')):
             self.prayer_failed = False
-            self._luck_penalty_until = int(self.blstats.time) + 1800
+            if jf_config.P35_WAVE_A_V1 and 'seems mollified' in (self.single_message or ''):
+                # pray.c:1700-1707: 'seems mollified' already reset u.ugangr=0 and u.uluck=0!
+                self._luck_penalty_until = -1
+            else:
+                self._luck_penalty_until = int(self.blstats.time) + 1800
             self.log(f'PRAYER recovered by sacrifice: {self.single_message[:70]!r}; prayers held until '
                      f't{self._luck_penalty_until}')
         if 'mysterious force prevents you from teleporting' in (self.single_message or '') and \
@@ -1013,12 +1046,12 @@ class Agent:
                 self._prayer_timeout_zero_turn = self.blstats.time
                 self._luck_penalty_until = -1
                 self.log('PRAYER timeout is 0 (sacrifice message): prayer safe')
-        if os.environ.get("JF_LOG_EVENTS") == "1":
+        if getattr(self, '_env_log_events', False):
             self._log_events()
         elif jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 and self.message and hasattr(self, 'blstats'):
             if ('You kill ' in self.message or 'You destroy ' in self.message) and self._EV_KILL.search(self.message):
                 self._last_kill_t = self.blstats.time
-        if os.environ.get("JF_NUTRITION") == "1":
+        if getattr(self, '_env_nutrition', False):
             self._nutrition_update()
 
         self._is_reading_message_or_popup = True
@@ -1174,7 +1207,7 @@ class Agent:
             # hadn't recorded them, explored them as unknown stairs and said 'y': score 0.018 at T875)
             # (ours) JF_EAT_SATIATED: eat.c lesshungry(): a meal begun Satiated chokes at 2000 nutrition; at 1500 the game
             # asks this -- stopping is always safe (the corpse stays, partly eaten)
-            if os.environ.get("JF_EAT_SATIATED") == "1" and 'Continue eating?' in self.single_message:
+            if getattr(self, '_env_eat_satiated', False) and 'Continue eating?' in self.single_message:
                 self.log('EAT stopping at "Continue eating?" (nearly full)')
                 self.type_text('n')
                 return
@@ -1324,51 +1357,82 @@ class Agent:
         items._callbacks_pending = False
         if funcs is None:
             funcs = self.on_update
-        else:
+        elif not getattr(self, '_env_fast_train', False):
             on_upd_set = set(self.on_update)
             assert all((func in on_upd_set for func in funcs))
 
-        with self.disallow_step_calling():
-            self.inventory.meal_equipment.observe()
-            if jf_config.ITEM_ID_PERSISTENT_PLANS:
-                _observe_equipment_intent(self)
-            if jf_config.HUNGER_FOOD_EXCURSION:
-                self.global_logic.food_excursion.observe()
-            if getattr(self, '_env_danger_capture', False):
-                from .danger_capture import capture
-                try:
-                    capture(self)
-                except Exception as error:
-                    self.log(f'DANGER capture failed: {type(error).__name__}: {error}')
-            # Assess the shared public situation before any strategy condition
-            # competes for the next action. Inventory work consumes this
-            # assessment now; legacy combat/exploration remains unmigrated.
-            if self.blstats is not None and hasattr(self, 'global_logic'):
-                if not getattr(self, '_env_fast_train', False):
-                    from .situation import assess_and_record
-                    assess_and_record(self, 'before_strategy_arbitration')
-                if getattr(self, '_env_tactical_log_dir', ''):
-                    tlog = getattr(self, '_tactical_logger', None)
-                    if tlog is None:
-                        from .combat.tactical_logger import TacticalEpisodeLogger, tactical_log_dir
-                        ldir = tactical_log_dir()
-                        if ldir:
-                            tlog = self._tactical_logger = TacticalEpisodeLogger(ldir)
-                    if tlog is not None:
-                        try:
-                            tlog.note_turn(self)
-                        except Exception:  # noqa: BLE001
-                            pass
-            for func in funcs:
-                func()
+        prev_no_step = self._no_step_calls
+        prev_in_cycle = getattr(self, '_in_update_cycle', False)
+        self._no_step_calls = True
+        self._in_update_cycle = True
+        self._update_cycle_id += 1
+        self._gvm_cache = None
+        self._bfs_cycle_cache = None
+        try:
+            obs_key = (self.step_count, self.inventory.items._inventory_valid)
+            if getattr(self, '_last_call_update_obs_key', None) != obs_key:
+                self._last_call_update_obs_key = obs_key
+                self.inventory.meal_equipment.observe()
+                if jf_config.ITEM_ID_PERSISTENT_PLANS:
+                    _observe_equipment_intent(self)
+                if jf_config.HUNGER_FOOD_EXCURSION:
+                    self.global_logic.food_excursion.observe()
+                if getattr(self, '_env_danger_capture', False):
+                    from .danger_capture import capture
+                    try:
+                        capture(self)
+                    except Exception as error:
+                        self.log(f'DANGER capture failed: {type(error).__name__}: {error}')
+                # Assess the shared public situation before any strategy condition
+                # competes for the next action. Inventory work consumes this
+                # assessment now; legacy combat/exploration remains unmigrated.
+                if self.blstats is not None and hasattr(self, 'global_logic'):
+                    if not getattr(self, '_env_fast_train', False):
+                        from .situation import assess_and_record
+                        assess_and_record(self, 'before_strategy_arbitration')
+                    if getattr(self, '_env_tactical_log_dir', ''):
+                        tlog = getattr(self, '_tactical_logger', None)
+                        if tlog is None:
+                            from .combat.tactical_logger import TacticalEpisodeLogger, tactical_log_dir
+                            ldir = tactical_log_dir()
+                            if ldir:
+                                tlog = self._tactical_logger = TacticalEpisodeLogger(ldir)
+                        if tlog is not None:
+                            try:
+                                tlog.note_turn(self)
+                            except Exception:  # noqa: BLE001
+                                pass
+            if utils._FG is not None:
+                utils._FG.run_on_update(funcs)
+            else:
+                for func in funcs:
+                    func()
+        finally:
+            self._update_cycle_id += 1
+            self._gvm_cache = None
+            self._bfs_cycle_cache = None
+            self._in_update_cycle = prev_in_cycle
+            self._no_step_calls = prev_no_step
 
-    def _update_level_items(self):
+    def _update_level_items(self, _fused_coords=None, _ver_glyph=None, _ver_pile=None):
         level = self.current_level()
+        by, bx = self.blstats.y, self.blstats.x
+        below = self.inventory.items_below_me
 
-        level.items[self.blstats.y, self.blstats.x] = self.inventory.items_below_me
-        level.item_count[self.blstats.y, self.blstats.x] = len(self.inventory.items_below_me)
+        level.items[by, bx] = below
+        level.item_count[by, bx] = len(below)
+        if _ver_glyph is not None:
+            _ver_glyph[by, bx] = -1
 
-        if (utils._FG is not None and self.glyphs.flags.c_contiguous
+        if _fused_coords is not None:
+            coords = _fused_coords
+            # Ensure hero's updated tile is checked if it has items and isn't covered by mon/pet
+            if len(below) > 0 and self.glyphs[by, bx] not in G.MONS and self.glyphs[by, bx] not in G.PETS:
+                if (by, bx) not in coords:
+                    coords.append((by, bx))
+            elif len(below) == 0:
+                level.item_disagreement_counter[by, bx] = 0
+        elif (utils._FG is not None and self.glyphs.flags.c_contiguous
                 and level.item_count.flags.c_contiguous and level.item_disagreement_counter.flags.c_contiguous):
             mi, ma, lut = utils._resolve_isin_mask((G.MONS, G.PETS))
             coords = utils._FG.item_check_coords(
@@ -1380,18 +1444,36 @@ class Agent:
             mask = item_mask & ~ignore_mask
             level.item_disagreement_counter[~mask] = 0
             coords = list(zip(*mask.nonzero()))
-        for y, x in coords:
-            if (level.item_count[y, x] >= 2) == ((self.last_observation['specials'][y, x] & nh.MG_OBJPILE) > 0):
-                glyphs = (glyph for item in level.items[y, x] for glyph in item.display_glyphs())
-                if self.glyphs[y, x] in glyphs:
-                    level.item_disagreement_counter[y, x] = 0
-                    continue
+        if coords:
+            specials = self.last_observation['specials']
+            glyphs_arr = self.glyphs
+            item_count = level.item_count
+            items_arr = level.items
+            disagree = level.item_disagreement_counter
+            mg_pile = nh.MG_OBJPILE
+            for y, x in coords:
+                is_pile = 1 if (specials[y, x] & mg_pile) > 0 else 0
+                if (item_count[y, x] >= 2) == bool(is_pile):
+                    g = glyphs_arr[y, x]
+                    matched = False
+                    for item in items_arr[y, x]:
+                        if g in item.display_glyphs():
+                            matched = True
+                            break
+                    if matched:
+                        disagree[y, x] = 0
+                        if _ver_glyph is not None:
+                            _ver_glyph[y, x] = g
+                            _ver_pile[y, x] = is_pile
+                        continue
 
-            level.item_disagreement_counter[y, x] += 1
-            if level.item_disagreement_counter[y, x] > 3:
-                level.item_disagreement_counter[y, x] = 0
-                level.items[y, x] = ()
-                level.item_count[y, x] = 0
+                disagree[y, x] += 1
+                if _ver_glyph is not None:
+                    _ver_glyph[y, x] = -1
+                if disagree[y, x] > 3:
+                    disagree[y, x] = 0
+                    items_arr[y, x] = ()
+                    item_count[y, x] = 0
 
     _DIG_TOOL_REFUSED = re.compile(r'leave (?:your|the) (?:pick-axe|mattock|digging tool)s? outside|'
                                    r'to let you in with your (?:pick-axe|mattock|digging tool)')
@@ -1402,11 +1484,11 @@ class Agent:
 
     _SHOP_WELCOME_RE = re.compile(f"Welcome( again)? to [a-zA-Z' ]*({'|'.join(SHOP.name2id.keys())})!")
 
-    def _update_level_shops(self):
+    def _update_level_shops(self, _fused_shopkeepers=None):
         level = self.current_level()
 
         msg = self.message
-        if msg and self._DIG_TOOL_REFUSED.search(msg):
+        if msg and ('outside' in msg or 'let you in' in msg) and self._DIG_TOOL_REFUSED.search(msg):
             # the refusal comes as we step into the doorway, the shopkeeper standing just inside it
             y0, x0 = self.blstats.y, self.blstats.x
             inside = [(y, x) for y, x in self.neighbors(y0, x0, shuffle=False)
@@ -1424,12 +1506,15 @@ class Agent:
                 assert shop_name in SHOP.name2id, shop_name
                 shop_type = SHOP.name2id[shop_name]
 
-        pm = self.monster_tracker.peaceful_monster_mask
-        if utils._FG is not None and self.glyphs.flags.c_contiguous and pm.flags.c_contiguous:
-            mi, ma, lut = utils._resolve_isin_mask((G.SHOPKEEPER,))
-            shopkeepers = utils._FG.find_masked_glyphs(self.glyphs, pm, mi, ma, lut, False)
+        if _fused_shopkeepers is not None:
+            shopkeepers = _fused_shopkeepers
         else:
-            shopkeepers = list(zip(*(utils.isin(self.glyphs, G.SHOPKEEPER) & pm).nonzero()))
+            pm = self.monster_tracker.peaceful_monster_mask
+            if utils._FG is not None and self.glyphs.flags.c_contiguous and pm.flags.c_contiguous:
+                mi, ma, lut = utils._resolve_isin_mask((G.SHOPKEEPER,))
+                shopkeepers = utils._FG.find_masked_glyphs(self.glyphs, pm, mi, ma, lut, False)
+            else:
+                shopkeepers = list(zip(*(utils.isin(self.glyphs, G.SHOPKEEPER) & pm).nonzero()))
         if jf_config.SHOP_ROOM_BOUNDARIES:
             if _shop_regions_update(level,shopkeepers,(int(self.blstats.y),int(self.blstats.x)),shop_type):
                 return
@@ -1463,24 +1548,26 @@ class Agent:
         except AssertionError:
             return False
 
+    _CORPSE_KILL_RE1 = re.compile(r'((kills?)|(destroys?)) ((an?)|(the) )?([a-zA-Z -]+)\!')
+    _CORPSE_KILL_RE2 = re.compile(r'((An? )|(The )( *))([a-zA-Z -]+) is ((killed)|(destroyed))\!')
+
     def _update_level_corpses(self):
         # (2026-10-09, character_improvement.md #1) names have hyphens (Woodland-elf, Uruk-hai, orc-captain, elf-lord):
         # without '-' in the class those kills were never recorded -- 2980 elf/orc kills, 0 meals in disc100/101
-        mnames = list(map(lambda x: x[-1],
-                          re.findall(r'((kills?)|(destroys?)) ((an?)|(the) )?([a-zA-Z -]+)\!', self.message)))
-        mnames += list(map(lambda x: x[-4],
-                           re.findall(r'((An? )|(The )( *))([a-zA-Z -]+) is ((killed)|(destroyed))\!', self.message)))
-        mnames = list(filter(lambda name: 'invisible' not in name and name != 'it' and not name.startswith('poor '),
-                             mnames))
-        mnames = list(map(lambda name: name[len('saddled '):] if name.startswith('saddled ') else name,
-                          mnames))
-        # a capitalised name is a pet's name or a unique ('You kill Fido!') -- unless it is a real species name
-        # (Woodland-elf, Green-elf, Grey-elf, Uruk-hai, Mordor orc, Elvenking) of a non-unique monster
-        mnames = list(filter(self._corpse_species_ok, mnames))
+        msg = self.message
+        if msg and ('kill' in msg or 'destroy' in msg):
+            mnames = [x[-1] for x in self._CORPSE_KILL_RE1.findall(msg)]
+            mnames += [x[-4] for x in self._CORPSE_KILL_RE2.findall(msg)]
+            if mnames:
+                mnames = [name for name in mnames if 'invisible' not in name and name != 'it' and not name.startswith('poor ')]
+                mnames = [name[len('saddled '):] if name.startswith('saddled ') else name for name in mnames]
+                mnames = [name for name in mnames if self._corpse_species_ok(name)]
+        else:
+            mnames = None
 
         level = self.current_level()
 
-        if not self.character.prop.hallu and mnames:
+        if mnames and not self.character.prop.hallu:
             old_mons = self._previous_glyphs.copy()
             old_mons[~utils.isin(self._previous_glyphs, G.MONS, G.INVISIBLE_MON)] = -1
             new_mons = self.glyphs.copy()
@@ -1525,18 +1612,25 @@ class Agent:
                     self.log(f'CORPSE kill {mname} recorded={recorded} was_at={was} bodies_now={body} '
                              f'me={(self.blstats.y, self.blstats.x)}')
 
-        old_possible_corpses = level.corpses_to_eat[self.blstats.y, self.blstats.x].copy()
-        del level.corpses_to_eat[self.blstats.y, self.blstats.x]
+        pos_key = (self.blstats.y, self.blstats.x)
+        below = self.inventory.items_below_me
+        if not below:
+            level.corpses_to_eat.pop(pos_key, None)
+            self._corpse_debug_pos = None
+            return
 
-        corpses = Counter((item for item in self.inventory.items_below_me if item.is_corpse()))
+        old_possible_corpses = level.corpses_to_eat[pos_key].copy()
+        del level.corpses_to_eat[pos_key]
+
+        corpses = Counter((item for item in below if item.is_corpse()))
         for item, count in corpses.items():
             if count != 1:
                 continue
 
-            level.corpses_to_eat[self.blstats.y, self.blstats.x][item.monster_id] = \
+            level.corpses_to_eat[pos_key][item.monster_id] = \
                 old_possible_corpses[item.monster_id]
-        if jf_config.CORPSE_DEBUG and corpses and self._corpse_debug_pos != (self.blstats.y, self.blstats.x):
-            self._corpse_debug_pos = (self.blstats.y, self.blstats.x)
+        if jf_config.CORPSE_DEBUG and corpses and self._corpse_debug_pos != pos_key:
+            self._corpse_debug_pos = pos_key
             self.log(f'CORPSE below {[(MON.permonst(it.monster_id + nh.GLYPH_MON_OFF).mname, n, self.blstats.time - old_possible_corpses[it.monster_id]) for it, n in corpses.items()]} '
                      f'hunger={self.blstats.hunger_state}')
         elif not corpses:
@@ -1685,14 +1779,16 @@ class Agent:
         with self.atom_operation():
             self.direction(self.calc_direction(y0, x0, y, x))
 
-    def _update_level_sessile(self, level):
+    def _update_level_sessile(self, level, _fused_hits=None):
         """SESSILE_MEMORY: remember where the monsters fight2 never melees sit (molds, jellies, floating eyes, gas
         spores: ONLY_RANGED_SLOW_MONSTERS)."""
         t = self.blstats.time
         pm = self.monster_tracker.peaceful_monster_mask
-        if utils._FG is not None and self.glyphs.flags.c_contiguous and pm.flags.c_contiguous:
+        if _fused_hits is not None or (utils._FG is not None and self.glyphs.flags.c_contiguous and pm.flags.c_contiguous):
             if not self.character.prop.hallu:
-                hits = utils._FG.find_flagged_hostiles(self.glyphs, pm, self._get_bfs_bflags(), 16)
+                hits = _fused_hits if _fused_hits is not None else utils._FG.find_flagged_hostiles(
+                    self.glyphs, pm, self._get_bfs_bflags(), 16
+                )
                 for y, x, gl in hits:
                     mon = MON.permonst(gl)
                     if (y, x) not in level.sessile:
@@ -1774,7 +1870,168 @@ class Agent:
         self._update_level_gflags_cache = (sink_on, fl)
         return fl
 
+    def _get_update_level_uflags(self):
+        sink_on = bool(jf_config.SINK_RING_ID)
+        cached = getattr(self, '_update_level_uflags_cache', None)
+        if cached is not None and cached[0] == sink_on:
+            return cached[1]
+        cg = getattr(self, '_cockatrice_mon_glyphs', None)
+        if cg is None:
+            cg = self._cockatrice_mon_glyphs = frozenset(
+                nh.GLYPH_MON_OFF + i for i in range(nh.NUMMONS)
+                if MON.permonst(nh.GLYPH_MON_OFF + i).mname in ('cockatrice', 'chickatrice')
+            )
+        bfl = self._get_bfs_bflags()
+        max_g = max(
+            len(bfl),
+            max(G.FLOOR), max(G.STAIR_UP), max(G.STAIR_DOWN), max(G.DOOR_OPENED),
+            max(G.TRAPS), max(G.ALTAR), max(G.FOUNTAIN), max(G.SINK),
+            max(G.MONS), max(G.PETS), max(G.BODIES), max(G.OBJECTS), max(G.STATUES),
+            max(G.WALL), max(G.DOOR_CLOSED), max(G.BARS), max(G.SWALLOW),
+            max(G.SHOPKEEPER), max(G.STONE),
+            max(self._wet_glyphs) if self._wet_glyphs else 0,
+            max(self._petrifying_bodies) if self._petrifying_bodies else 0,
+            max(cg) if cg else 0,
+        ) + 1
+        fl = np.zeros(max_g, dtype=np.uint16)
+        for s in (G.FLOOR, G.STAIR_UP, G.STAIR_DOWN, G.DOOR_OPENED, G.TRAPS, G.ALTAR, G.FOUNTAIN):
+            for gv in s:
+                fl[gv] |= 1
+        if sink_on:
+            for gv in G.SINK:
+                fl[gv] |= 1
+        for s in (G.MONS, G.PETS, G.BODIES, G.OBJECTS, G.STATUES):
+            for gv in s:
+                fl[gv] |= 2
+        for s in (G.BODIES, G.OBJECTS):
+            for gv in s:
+                fl[gv] |= 4
+        for s in (G.DOOR_CLOSED, G.WALL):
+            for gv in s:
+                fl[gv] |= 8
+        for s in (G.WALL, G.DOOR_CLOSED, G.BARS):
+            for gv in s:
+                fl[gv] |= 16
+        for gv in self._wet_glyphs:
+            fl[gv] |= 32
+        for gv in G.SWALLOW:
+            fl[gv] |= 64
+        for gv in self._petrifying_bodies:
+            fl[gv] |= 128
+        for gv in cg:
+            fl[gv] |= 256
+        for gv in G.PETS:
+            fl[gv] |= 512
+        for s in (G.MONS, G.PETS):
+            for gv in s:
+                fl[gv] |= 1024
+        for gv in G.ALTAR:
+            fl[gv] |= 2048
+        for gv in G.SHOPKEEPER:
+            fl[gv] |= 4096
+        for gv in G.STONE:
+            fl[gv] |= 8192
+        for gv in range(len(bfl)):
+            if bfl[gv] & 16:
+                fl[gv] |= 16384
+        self._update_level_uflags_cache = (sink_on, fl)
+        return fl
+
     def update_level(self):
+        fg = utils._FG
+        level = self.current_level()
+        specials = self.last_observation['specials']
+        pm = self.monster_tracker.peaceful_monster_mask
+        if (fg is not None and self.glyphs.flags.c_contiguous and specials.flags.c_contiguous
+                and pm.flags.c_contiguous and level.walkable.flags.c_contiguous
+                and level.seen.flags.c_contiguous and level.objects.flags.c_contiguous
+                and level.item_count.flags.c_contiguous and level.item_disagreement_counter.flags.c_contiguous):
+            vg = getattr(level, '_item_ver_glyph', None)
+            if vg is None or vg.shape != self.glyphs.shape:
+                vg = level._item_ver_glyph = np.full(self.glyphs.shape, -1, dtype=np.int16)
+                vp = level._item_ver_pile = np.full(self.glyphs.shape, -1, dtype=np.int8)
+            else:
+                vp = level._item_ver_pile
+            bl = self.blstats
+            want_sess = bool(jf_config.SESSILE_MEMORY and not self.character.prop.hallu)
+            fused = fg.update_level_fused(
+                self.glyphs, specials, pm,
+                level.walkable, level.seen, level.objects,
+                level.item_count, level.item_disagreement_counter,
+                vg, vp,
+                self._get_update_level_uflags(), bool(jf_config.DOOR_OBJECT_FIX),
+                int(nh.MG_OBJPILE), int(bl.y), int(bl.x), want_sess,
+            )
+            if fused is None:
+                return
+            has_petrify, cock_coords, has_pet, item_coords, shopkeepers, altar_coords, sess_hits = fused
+
+            if has_petrify:
+                bodies = utils.isin(self.glyphs, self._petrifying_bodies)
+                level.petrify_until[bodies] = bl.time + 300
+            msg = self.message or ''
+            has_cock_msg = bool(msg and ('cockatrice' in msg or 'chickatrice' in msg))
+            if jf_config.COCKATRICE_CORPSE_GUARD_V1:
+                _ck = self.__dict__.setdefault('_last_cockatrice_seen', {})
+                _lvkey = level.key()
+                if cock_coords:
+                    for _cy, _cx in cock_coords:
+                        _ck[(_lvkey, _cy, _cx)] = bl.time
+                if (has_cock_msg and not self.character.prop.blind
+                        and re.search(r'You kill|is killed|falls|corpse', msg)):
+                    _pu = level.petrify_until
+                    _y0, _x0 = int(bl.y), int(bl.x)
+                    for (_k, _cy, _cx), _ct in list(_ck.items()):
+                        if _k == _lvkey and bl.time - _ct <= 2 and (_cy, _cx) != (_y0, _x0):
+                            _pu[_cy, _cx] = max(int(_pu[_cy, _cx]), bl.time + 300)
+            if has_cock_msg and self.character.prop.blind and re.search(r'You kill (the |it)|(cockatrice|chickatrice) is killed', msg):
+                y0, x0 = bl.y, bl.x
+                pu = level.petrify_until
+                pu[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2] = bl.time + 300
+                pu[y0, x0] = 0
+                self.log('BLIND kill of a possible cockatrice: neighbours off-limits for 300 turns')
+
+            if has_pet:
+                self._last_pet_seen = bl.time
+
+            self._update_level_items(_fused_coords=item_coords, _ver_glyph=vg, _ver_pile=vp)
+            self._update_level_shops(_fused_shopkeepers=shopkeepers)
+            self._update_level_corpses()
+            if jf_config.SESSILE_MEMORY:
+                self._update_level_sessile(level, _fused_hits=sess_hits if want_sess else ())
+            if jf_config.PIT_AWARE_FIGHT:
+                self._update_pit_state()
+            self._update_web_state()
+            if jf_config.BEARTRAP_ESCAPE:
+                self._update_beartrap_state()
+            if jf_config.ANGRY_SHK_AVOID and 'cursing shoplifters' in msg:
+                if not getattr(level, 'angry_shk', False):
+                    level.angry_shk = True
+                    self.log('SHOP angry shopkeeper on this level (cursing shoplifters): keeping out of shops')
+            if jf_config.SHOP_DOOR_GUARD and 'You read:' in msg and \
+                    utils.engraving_could_be(msg.split('You read:', 1)[1].strip(' ".'), 'Closed for inventory'):
+                level.__dict__.setdefault('closed_shop_signs', set()).add((bl.y, bl.x))
+
+            for y, x in altar_coords:
+                if (y, x) not in level.altars:
+                    level.altars[y, x] = Character.UNKNOWN
+
+            first_visit = not level.was_on[bl.y, bl.x]
+            level.was_on[bl.y, bl.x] = True
+            if jf_config.SOKO_FIXED_ITEM_INFERENCE and first_visit:
+                from .soko_fixed_items import observe_first_visit
+                observe_first_visit(self, level, first_visit=True)
+
+            if self.inventory.engraving_below_me and _edit_distance(self.inventory.engraving_below_me,
+                                                                    "ad aerarium") <= 6:
+                self.stats_logger.log_event('ad_aerarium_below_me')
+                for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                    y, x = bl.y + dy, bl.x + dx
+                    if (0 <= y < level.forbidden.shape[0] and 0 <= x < level.forbidden.shape[1]) \
+                            and not level.walkable[y, x]:
+                        level.forbidden[y, x] = True
+            return
+
         if utils.any_in(self.glyphs, G.SWALLOW):
             return
 
@@ -1919,10 +2176,17 @@ class Agent:
     ######## TRIVIAL HELPERS
 
     def current_level(self):
-        key = (self.blstats.dungeon_number, self.blstats.level_number)
-        if key not in self.levels:
-            self.levels[key] = Level(*key)
-        return self.levels[key]
+        bl = self.blstats
+        if bl is getattr(self, '_cur_level_bl', None):
+            return self._cur_level_obj
+        key = (bl.dungeon_number, bl.level_number)
+        lv = self.levels.get(key)
+        if lv is None:
+            lv = Level(*key)
+            self.levels[key] = lv
+        self._cur_level_bl = bl
+        self._cur_level_obj = lv
+        return lv
 
     @staticmethod
     def calc_direction(from_y, from_x, to_y, to_x, allow_nonunit_distance=False):
@@ -2114,6 +2378,48 @@ class Agent:
                 best = entry
         return best
 
+    _PASSIVE_SESSILE_NAMES = frozenset((
+        'brown mold', 'yellow mold', 'green mold', 'red mold',
+        'shrieker', 'floating eye', 'acid blob', 'gas spore', 'lichen',
+    ))
+
+    def _has_mobile_hostile_near(self, radius=6):
+        """True iff any visible non-peaceful mobile hostile is within Chebyshev distance `radius`."""
+        bl = self.blstats
+        pm = self.monster_tracker.peaceful_monster_mask
+        for _, my, mx, mon, _ in self.get_visible_monsters():
+            iy, ix = int(my), int(mx)
+            if pm[iy, ix]:
+                continue
+            if max(abs(iy - int(bl.y)), abs(ix - int(bl.x))) > radius:
+                continue
+            mname = getattr(mon, 'mname', '')
+            if mname in self._PASSIVE_SESSILE_NAMES or mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS:
+                continue
+            if getattr(mon, 'mmove', 12) <= 3:
+                continue
+            return True
+        return False
+
+    def _calm_for_prayer_delay(self, *, is_fainting):
+        """PRAYER_SAFE_GAP_V2: safe to delay hunger prayer past rnz(350) k=2 cliff (gap>1200).
+
+        Never delays inside Sokoban, when diving, when HP < 75%, or when any mobile
+        hostile is within PRAYER_SAFE_GAP_CALM_RADIUS while Fainting (or within 15
+        nutrition of the guaranteed Weak->Fainting transition faint).
+        """
+        if self.current_level().dungeon_number == Level.SOKOBAN or self.global_logic.dive.diving:
+            return False
+        bl = self.blstats
+        if bl.hitpoints * 4 < bl.max_hitpoints * 3:
+            return False
+        if not self._has_mobile_hostile_near(int(jf_config.PRAYER_SAFE_GAP_CALM_RADIUS)):
+            return True
+        if is_fainting:
+            return False
+        est = self.uhunger_weak_estimate()
+        return est is not None and est > 15
+
     @property
     def SAFE_HUNGER_PRAYER_GAP(self):
         # TOUR_WEAK_PRAYER_GAP: a longer Weak gap in the tour only (the dive has no faint guard);
@@ -2134,6 +2440,15 @@ class Agent:
             gap = jf_config.DIVE_WEAK_PRAYER_GAP
         else:
             gap = jf_config.WEAK_PRAYER_GAP
+        if jf_config.PRESOKO_MACRO_RL_V1:
+            from .presoko_rl.controller import get_presoko_rl_controller
+            ctrl = get_presoko_rl_controller(self)
+            if ctrl is not None:
+                return ctrl.hunger_prayer_gap_override(is_fainting=False, base_gap=gap)
+        if jf_config.PRAYER_SAFE_GAP_V2 and self._calm_for_prayer_delay(is_fainting=False):
+            return max(gap, int(jf_config.PRAYER_SAFE_GAP_MIN))
+        if jf_config.PRAYER_SAFE_GAP_V1 and self.current_level().dungeon_number != Level.SOKOBAN:
+            return max(gap, int(jf_config.PRAYER_SAFE_GAP_MIN))
         if jf_config.HUNGER_PRAYER_FLOOR_V2:
             # NetHack 3.6.7 pray.c:1220,1819-1821: u.ublesscnt = rnz(350); major trouble needs <= 200.
             # Avoid repeated 900-1000 gap rnz(350) failures; STARVE_DEADLINE still guards true starvation.
@@ -2188,6 +2503,15 @@ class Agent:
             gap = jf_config.DIVE_FAINT_PRAYER_GAP
         else:
             gap = jf_config.FAINT_PRAYER_GAP
+        if jf_config.PRESOKO_MACRO_RL_V1:
+            from .presoko_rl.controller import get_presoko_rl_controller
+            ctrl = get_presoko_rl_controller(self)
+            if ctrl is not None:
+                return ctrl.hunger_prayer_gap_override(is_fainting=True, base_gap=gap)
+        if jf_config.PRAYER_SAFE_GAP_V2 and self._calm_for_prayer_delay(is_fainting=True):
+            return max(gap, int(jf_config.PRAYER_SAFE_GAP_MIN))
+        if jf_config.PRAYER_SAFE_GAP_V1 and self.current_level().dungeon_number != Level.SOKOBAN:
+            return max(gap, int(jf_config.PRAYER_SAFE_GAP_MIN))
         if jf_config.HUNGER_PRAYER_FLOOR_V2:
             # NetHack 3.6.7 pray.c:1220,1819-1821 & eat.c:2989,3004: dwarf Con 16-18 gives
             # 260-280 turns of fainting runway; wait past the 900-1050 rnz(350) failure cliff.
@@ -2248,7 +2572,12 @@ class Agent:
                        getattr(mon, 'mmove', 12) > 12]
             if serious or len(close) >= 2:
                 return f'no-elbereth:{(serious or close)[0].mname}'
-        if len(near) >= jf_config.THREAT_MIN_COUNT or bl.hitpoints < jf_config.THREAT_HP_FRAC * bl.max_hitpoints:
+        hp_frac = (
+            float(jf_config.PRAYER_SAFE_GAP_THREAT_HP)
+            if jf_config.PRAYER_SAFE_GAP_V1
+            else jf_config.THREAT_HP_FRAC
+        )
+        if len(near) >= jf_config.THREAT_MIN_COUNT or bl.hitpoints < hp_frac * bl.max_hitpoints:
             return f'{len(near)}x{near[0].mname}'
         return None
 
@@ -2276,6 +2605,20 @@ class Agent:
             est = self.uhunger_weak_estimate()
             if est is None or est > jf_config.THREAT_WEAK_MARGIN:
                 return False
+        if (
+            jf_config.PRAYER_SAFE_GAP_V1
+            and bl.hunger_state >= Hunger.FAINTING
+            and self.current_level().dungeon_number != Level.SOKOBAN
+            and self.is_safe_to_pray(900)
+        ):
+            dive = self.global_logic.dive
+            pm = self.monster_tracker.peaceful_monster_mask
+            for _, y, x, mon, _ in self.get_visible_monsters():
+                if pm[int(y), int(x)]:
+                    continue
+                if max(abs(int(y) - bl.y), abs(int(x) - bl.x)) <= 2 and dive._ignores_elbereth(mon):
+                    self._pray_reason = f'hunger-ignorer {mon.mname}'
+                    return True
         if not self.is_safe_to_pray(jf_config.THREAT_PRAYER_GAP):
             return False
         threat = self._hunger_threat()
@@ -2326,7 +2669,7 @@ class Agent:
             self._pray_reason = 'post-rescue food-empty Fainting'
             return True
         if not jf_config.STARVE_CLOCK:
-            if self.is_safe_to_pray(self._faint_prayer_gap()):
+            if (not jf_config.P35_WAVE_A_V1 or not self.prayer_failed) and self.is_safe_to_pray(self._faint_prayer_gap()):
                 return True
             if jf_config.P30_FAINT_DANGER_LIVE_V1 and not self.prayer_failed:
                 # Live faint-danger rescue (STARVE_CLOCK is False by default!):
@@ -2649,7 +2992,7 @@ class Agent:
             self.step(A.Command.PRAY)
         finally:
             self.last_prayer_turn = self.blstats.time
-        if os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and hp0 < hpmax0 / 3 and threats0:
+        if getattr(self, '_env_post_pray_escape', False) and hp0 < hpmax0 / 3 and threats0:
             # (ours) 8 of 19 fight deaths came 5-340 turns after a low-HP prayer: healed to full HP, the retreat
             # (HP-based) never fires and the bot walks back into the fight that nearly killed it, now without a
             # prayer for ~1000 turns. Escape from those monsters for that long (dive_logic.retreat_upstairs)
@@ -2665,11 +3008,12 @@ class Agent:
         )
         if any(msg in messages for msg in self.PRAYER_FAILURE_MESSAGES):
             self.prayer_failed = True
-            self._prayer_fail_info = (
-                f"t={int(self.blstats.time)} gap={int(self.blstats.time - self.last_prayer_turn) if self.last_prayer_turn is not None else -1} "
-                f"xl={int(self.blstats.experience_level)} dw={getattr(getattr(self, 'global_logic', None), 'dive', None) and getattr(self.global_logic.dive, '_dwarves_killed', 0)} "
-                f"msg={messages[:110]}"
-            )
+            if not getattr(self, '_prayer_fail_info', None):
+                self._prayer_fail_info = (
+                    f"t={int(self.blstats.time)} gap={int(gap) if gap is not None else -1} "
+                    f"xl={int(self.blstats.experience_level)} dw={getattr(getattr(self, 'global_logic', None), 'dive', None) and getattr(self.global_logic.dive, '_dwarves_killed', 0)} "
+                    f"msg={messages[:110]}"
+                )
             outcome = 'FAILED'
         elif wrong_deity:
             # pray.c:938-940: neutral/opposite altar deity does not fix hunger/HP
@@ -2824,14 +3168,20 @@ class Agent:
         return None
 
     def _filter_disoriented_fight_actions(self, actions):
-        if self._disoriented_move_reason(A.CompassDirection.N) != 'an unprotected floating eye':
-            return actions
-        # Keep healing, ranged attacks and escape candidates in contention;
-        # replacing the winning movement with SEARCH would hide those options.
-        safe = [entry for entry in actions if entry[1][0] not in ('move', 'go_to', 'melee')]
+        reason = self._disoriented_move_reason(A.CompassDirection.N)
+        if jf_config.P35_WAVE_A_V1:
+            if reason is None:
+                return actions
+            safe = [entry for entry in actions if entry[1][0] not in ('move', 'go_to', 'melee', 'kick')]
+        else:
+            if reason != 'an unprotected floating eye':
+                return actions
+            # Keep healing, ranged attacks and escape candidates in contention;
+            # replacing the winning movement with SEARCH would hide those options.
+            safe = [entry for entry in actions if entry[1][0] not in ('move', 'go_to', 'melee')]
         if len(safe) != len(actions) and getattr(self, '_disoriented_filtered_turn', None) != self.blstats.time:
             self._disoriented_filtered_turn = self.blstats.time
-            self.log('DISORIENTED filtering random movement/melee near an unprotected floating eye')
+            self.log(f'DISORIENTED filtering random movement/melee near {reason}')
         return safe
 
     _GAZE_PROTECT = ('amulet of reflection', 'shield of reflection', 'silver dragon scale mail',
@@ -2899,7 +3249,7 @@ class Agent:
                     self.log('JUNK retained Mjollnir: not expendable throwable ammunition')
                     self._junk_mjollnir_logged = True
                 continue
-            if jf_config.PROTECT_EXCALIBUR_JUNK_V1:
+            if jf_config.PROTECT_EXCALIBUR_JUNK_V1 or jf_config.P35_WAVE_A_V1:
                 txt_j = i.text or ''
                 if ('Excalibur' in txt_j or 'Stormbringer' in txt_j
                         or 'Grayswandir' in txt_j or 'Frost Brand' in txt_j
@@ -3882,29 +4232,42 @@ class Agent:
         return fl
 
     def bfs(self, y=None, x=None, force_squeeze=False, *, _allow_boulders=False):
+        bl = self.blstats
         if y is None:
-            y = self.blstats.y
+            y = bl.y
         if x is None:
-            x = self.blstats.x
+            x = bl.x
+
+        is_cacheable = (not force_squeeze and not _allow_boulders
+                        and y == bl.y and x == bl.x)
+        if (is_cacheable and getattr(self, '_in_update_cycle', False) and self.last_bfs_step == self.step_count
+                and getattr(self, '_bfs_cycle_cache', None) == (self._update_cycle_id, y, x, self.last_bfs_step)
+                and hasattr(self, '_last_bfs_walkable')):
+            self._bfs_walkable = self._last_bfs_walkable
+            self._bfs_walkable_diagonally = self._last_bfs_walkable_diagonally
+            return self.last_bfs_dis.copy()
 
         level = self.current_level()
-        is_cacheable = (not force_squeeze and not _allow_boulders
-                        and y == self.blstats.y and x == self.blstats.x)
         signature = None
         cur_grids = None
         use_fg = utils._FG is not None
         if is_cacheable:
             # These public memories also change the masks below, sometimes without
             # another native step. A distance-only cache must not overlook them.
+            sessile = getattr(level, 'sessile', None)
+            soko_holes = getattr(level, 'soko_holes', None)
+            dig_ref = getattr(level, 'dig_tool_refused', None)
+            ref_doors = getattr(level, 'refused_doors', None)
+            angry_shk = bool(getattr(level, 'angry_shk', False))
             routing_memory = (
-                tuple(sorted(getattr(level, 'sessile', {}))),
-                tuple(sorted(getattr(level, 'soko_holes', set()))),
-                getattr(level, 'dig_tool_refused', None),
-                tuple(sorted(getattr(level, 'refused_doors', {}).items())),
-                self._carries_digging_tool() if getattr(level, 'dig_tool_refused', None) is not None else False,
-                bool(getattr(level, 'angry_shk', False)),
+                tuple(sorted(sessile)) if sessile else (),
+                tuple(sorted(soko_holes)) if soko_holes else (),
+                dig_ref,
+                tuple(sorted(ref_doors.items())) if ref_doors else (),
+                self._carries_digging_tool() if dig_ref is not None else False,
+                angry_shk,
                 *((getattr(level, key).tobytes() for key in ('shop', 'shop_interior'))
-                  if getattr(level, 'angry_shk', False) else ()),
+                  if angry_shk else ()),
             )
             cur_grids = (
                 self.glyphs, level.walkable, level.objects, level.forbidden,
@@ -3937,6 +4300,8 @@ class Agent:
                     self.log(f'BFS cached route masks restored n={count}')
             self._bfs_walkable = self._last_bfs_walkable
             self._bfs_walkable_diagonally = self._last_bfs_walkable_diagonally
+            if self._no_step_calls:
+                self._bfs_cycle_cache = (self._update_cycle_id, y, x, self.last_bfs_step)
             return self.last_bfs_dis.copy()
         if getattr(self, '_env_path_failure_trace', False) and self.last_bfs_step == self.step_count:
             count = self.__dict__.get('_bfs_refresh_trace_count', 0) + 1
@@ -4097,6 +4462,8 @@ class Agent:
                     self._last_bfs_grids = tuple(a.copy() for a in cur_grids)
             self._last_bfs_walkable = self._bfs_walkable.copy()
             self._last_bfs_walkable_diagonally = self._bfs_walkable_diagonally.copy()
+            if self._no_step_calls:
+                self._bfs_cycle_cache = (self._update_cycle_id, y, x, self.last_bfs_step)
 
         return dis.copy()
 
@@ -4261,6 +4628,16 @@ class Agent:
         if not jf_config.UNIHORN or self.character.prop.polymorph:
             yield False
         cond = int(self.last_observation['blstats'][nh.NLE_BL_CONDITION])
+        if jf_config.P35_WAVE_A_V1:
+            if self.blstats.carrying_capacity >= 4:
+                yield False
+            if cond & (nh.BL_MASK_STONE | nh.BL_MASK_SLIME | nh.BL_MASK_STRNGL):
+                yield False
+            if (not (cond & (nh.BL_MASK_FOODPOIS | nh.BL_MASK_TERMILL))
+                    and self._critically_low_hp()
+                    and not self.prayer_failed
+                    and self.is_safe_to_pray(500)):
+                yield False
         own_blind = any(i.equipped and i.objs and i.objs[0].name in self._FEYE_TOOLS for i in self.inventory.items)
         trouble = cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_FOODPOIS | nh.BL_MASK_TERMILL)
         if (cond & nh.BL_MASK_BLIND) and not own_blind:
@@ -4286,7 +4663,20 @@ class Agent:
                 self.type_text(letter)
         self.log(f'UNIHORN applied for condition {trouble:#x} -> {(self.message or "")[:80]!r}')
         m_uh = (self.message or '').lower()
-        if any(w in m_uh for w in ('worse', 'sicker', 'more confused', 'vibrates ominously', 'black light', 'dizzy')):
+        cursed_uh = any(w in m_uh for w in ('worse', 'sicker', 'more confused', 'vibrates ominously', 'black light', 'dizzy'))
+        if jf_config.P35_WAVE_A_V1 and not cursed_uh:
+            # NetHack 3.6.7 apply.c:1919-1950 real cursed unicorn horn messages + newly gained ailment bits
+            cursed_uh = any(w in m_uh for w in (
+                'deathly sick', 'suddenly feel', 'gets dark', 'you stagger', 'so cosmic', 'seems quiet',
+            ))
+            if not cursed_uh and self.last_observation is not None:
+                cond_after = int(self.last_observation['blstats'][nh.NLE_BL_CONDITION])
+                new_ailments = (cond_after & ~cond) & (
+                    nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_BLIND | nh.BL_MASK_TERMILL | nh.BL_MASK_DEAF
+                )
+                if new_ailments:
+                    cursed_uh = True
+        if cursed_uh:
             horn.status = Item.CURSED     # a cursed horn: don't use it again
             self.__dict__.setdefault('_cursed_horn_refs', set()).add(letter)
 
@@ -4746,31 +5136,46 @@ class Agent:
 
     ######## LOW-LEVEL STRATEGIES
 
+    class _DummyPermonst:
+        mname = 'unknown'
+        mlet = '0'
+        mmove = 12
+
     def get_visible_monsters(self):
         """ Returns list of tuples (distance, y, x, permonst, monster_glyph)
         """
+        in_cyc = getattr(self, '_in_update_cycle', False)
+        if in_cyc:
+            bl = self.blstats
+            gvm_k = (self.step_count, bl.y, bl.x, self.last_bfs_step)
+            cached = getattr(self, '_gvm_cache', None)
+            if cached is not None and cached[0] == gvm_k:
+                res = cached[1]
+                return [] if not res else list(res)
         mm = self.monster_tracker.monster_mask
         pm = self.monster_tracker.peaceful_monster_mask
         if utils._FG is not None and mm.flags.c_contiguous and pm.flags.c_contiguous:
             if not utils._FG.has_hostile(mm, pm):
+                if in_cyc:
+                    self._gvm_cache = ((self.step_count, self.blstats.y, self.blstats.x, self.last_bfs_step), ())
                 return []
             dis = self.bfs()
             raw = utils._FG.visible_hostiles(mm, pm, dis, self.glyphs)
             if not raw:
+                if in_cyc:
+                    self._gvm_cache = ((self.step_count, self.blstats.y, self.blstats.x, self.last_bfs_step), ())
                 return []
             ret = []
             by, bx = self.blstats.y, self.blstats.x
             for d, y, x, gl in raw:
                 if gl == nh.GLYPH_INVISIBLE or not MON.is_monster(gl):
                     if utils.adjacent((by, bx), (y, x)):
-                        class dummy_permonst:
-                            mname = 'unknown'
-                            mlet = '0'
-                            mmove = 12
-                        ret.append((d, y, x, dummy_permonst(), gl))
+                        ret.append((d, y, x, self._DummyPermonst(), gl))
                 else:
                     ret.append((d, y, x, MON.permonst(gl), gl))
             ret.sort()
+            if in_cyc:
+                self._gvm_cache = ((self.step_count, by, bx, self.last_bfs_step), tuple(ret))
             return ret
 
         mask = mm & ~pm
@@ -4784,12 +5189,7 @@ class Agent:
                 if self.glyphs[y, x] == nh.GLYPH_INVISIBLE or \
                         not MON.is_monster(self.glyphs[y, x]):  # TODO: some ghost are not visible in glyphs (?)
                     if utils.adjacent((self.blstats.y, self.blstats.x), (y, x)):
-                        class dummy_permonst:
-                            mname = 'unknown'
-                            mlet = '0'
-                            mmove = 12
-
-                        ret.append((dis[y][x], y, x, dummy_permonst(), self.glyphs[y][x]))
+                        ret.append((dis[y][x], y, x, self._DummyPermonst(), self.glyphs[y][x]))
                 else:
                     ret.append((dis[y][x], y, x, MON.permonst(self.glyphs[y][x]), self.glyphs[y][x]))
         ret.sort()
@@ -5121,7 +5521,7 @@ class Agent:
             # (ours) JF_FEYE_IGNORE: a floating eye never attacks, so it is no fight: with FEYE_FIX filtering its
             # melee, fight2 held control with nothing to do (search loop, eat preempt starved: s10027). Leave it
             # to the stall breaker (allow_attack_all keeps it, with FEYE_FIX's safe-melee rule)
-            if os.environ.get("JF_FEYE_IGNORE") == "1" and not allow_attack_all and not self.character.prop.blind:
+            if getattr(self, '_env_feye_ignore', False) and not allow_attack_all and not self.character.prop.blind:
                 monsters = [m for m in monsters if not self._is_floating_eye_at(m[1], m[2])]
             # A nearby active slow attacker still owns combat; ranged-only does not mean harmless.
             # Preserve the legacy close-cube exception and existing melee scoring.
@@ -5161,6 +5561,29 @@ class Agent:
             actions.extend(combat.fight_heur.get_move_actions(self, dis, move_priority_heatmap))
             actions = self._filter_disoriented_fight_actions(actions)
 
+            if ((jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_EMERGENCY_WAND_STAIR_V1)
+                    and self.character.prop.hallu
+                    and self.current_level().key() == (Level.SOKOBAN, 1)
+                    and self.blstats.hitpoints * 100 < self.blstats.max_hitpoints * 45):
+                # Never step forward into the 4:1 zoo interior while hallucinating at low HP (s037: (15,50)->(14,50) at 21/94 HP)
+                hy_h, hx_h = int(self.blstats.y), int(self.blstats.x)
+                def _hallu_zoo_advance(entry):
+                    act = entry[1]
+                    if act[0] == 'move':
+                        ny, nx = hy_h + int(act[1]), hx_h + int(act[2])
+                    elif act[0] == 'go_to':
+                        ny, nx = int(act[1]), int(act[2])
+                    else:
+                        return False
+                    if 12 <= ny <= 18 and 43 <= nx <= 49:
+                        return True
+                    if hy_h == 15 and hx_h == 50 and ny <= 14 and nx <= 50:
+                        return True
+                    return False
+                non_adv = [a for a in actions if not _hallu_zoo_advance(a)]
+                if non_adv:
+                    actions = non_adv
+
             if self.character.prop.polymorph:
                 actions = list(filter(lambda x: x[1][0] != 'ranged', actions))
             # (ours) JF_SOKO_SAVE_AMMO: in Sokoban a missile thrown in an ordinary fight often ends in a hole or
@@ -5182,7 +5605,7 @@ class Agent:
                     self.log('PIT dig: finishing the hole instead of fighting from the pit')
                 dive.dig_with_tool(dive.digging_tool())
                 return
-            if jf_config.PIT_AWARE_FIGHT and self.global_logic.dive.diving and self.in_pit() and \
+            if jf_config.PIT_AWARE_FIGHT and (jf_config.P35_WAVE_A_V1 or self.global_logic.dive.diving) and self.in_pit() and \
                     any(utils.adjacent((self.blstats.y, self.blstats.x), (m[1], m[2])) for m in monsters):
                 # B001: climbing out of a pit takes several tries ('You are still in a pit'), each a turn the
                 # attacker gets for free (jf16 s11: in our dig pit beside a Grey-elf and a werewolf, 90 -> 38 HP
@@ -5815,15 +6238,15 @@ class Agent:
             worn.status = Item.CURSED
             self.log(f'UNSTICK {worn.text!r} is cursed')
 
-    def _boulder_exit_obstruction(self, component):
+    def _boulder_exit_obstruction(self, component, *, _dis=None, _exits=None):
         """Use the existing public route guards, relaxing boulders only."""
         level = self.current_level()
         if level.dungeon_number == Level.SOKOBAN:
             return None
-        exits = set(level.get_stairs(all=True)) - set(component)
-        boulders = utils.isin(self.glyphs, G.BOULDER)
-        if not exits or not boulders.any():
+        exits = _exits if _exits is not None else (set(level.get_stairs(all=True)) - set(component))
+        if not exits or not utils.any_in(self.glyphs, G.BOULDER):
             return None
+        boulders = utils.isin(self.glyphs, G.BOULDER)
         try:
             self.bfs(_allow_boulders=True)
             walkable = self._bfs_walkable.copy()
@@ -5833,6 +6256,9 @@ class Agent:
             self.bfs()
         # Never plan destructive recovery through shop merchandise.
         walkable[boulders & (level.shop | level.shop_interior)] = False
+        if (utils._FG is not None and _dis is not None and _dis.flags.c_contiguous
+                and walkable.flags.c_contiguous and boulders.flags.c_contiguous):
+            return utils._FG.exit_obstruction(_dis, exits, walkable, boulders)
         from .boulder_recovery import exit_obstruction
         return exit_obstruction(component, exits, walkable, boulders)
 
@@ -5856,16 +6282,36 @@ class Agent:
         if not jf_config.UNBOX:
             yield False
         level = self.current_level()
-        component = tuple(zip(*((self.bfs() != -1).nonzero())))
+        dis = self.bfs()
         soko = level.dungeon_number == Level.SOKOBAN
+        n_reach = utils._FG.count_reachable(dis) if (utils._FG is not None and dis.flags.c_contiguous) else int((dis != -1).sum())
+        if soko:
+            if n_reach > 1:
+                self._unbox_since = None
+                yield False
+            component = tuple(zip(*((dis != -1).nonzero())))
+            exit_plan = None
+        else:
+            # Fast-path: when >2 tiles are reachable and either no boulder is visible or all
+            # known stairs are already reachable, exit_plan is guaranteed None!
+            unreach_exits = None
+            if utils.any_in(self.glyphs, G.BOULDER):
+                unreach_exits = [p for p in level.get_stairs(all=True) if dis[p[0], p[1]] == -1]
+            if n_reach > 2 and not unreach_exits:
+                self._unbox_since = None
+                yield False
+            if unreach_exits:
+                exit_plan = self._boulder_exit_obstruction(None, _dis=dis, _exits=unreach_exits)
+            else:
+                exit_plan = None
+            if n_reach > 2 and exit_plan is None:
+                self._unbox_since = None
+                yield False
+            component = tuple(zip(*((dis != -1).nonzero())))
         # Recorded two-square pocket alternated search targets across an own pit.
         # Bind the wait to the component, not the current square. Keep the
         # existing Sokoban solver/recovery boundary unchanged.
         here = (*level.key(), component)
-        exit_plan = None if soko else self._boulder_exit_obstruction(component)
-        if (soko and len(component) > 1) or (len(component) > 2 and exit_plan is None):
-            self._unbox_since = None
-            yield False
         since = getattr(self, '_unbox_since', None)
         if since is None or since[0] != here:
             self._unbox_since = (here, self.blstats.time)
@@ -6134,9 +6580,9 @@ class Agent:
                 pmask & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN)
             )
         if (jf_config.SOKO_41_COMBAT_FIX_V1
-                and self.current_level().key() == (Level.SOKOBAN, 1)
+                and (jf_config.P35_WAVE_A_V1 or self.current_level().key() == (Level.SOKOBAN, 1))
                 and self.character.prop.blind and self._elbereth_wand() is None):
-            # On 4:1, blind dust Elbereth fails >90% and never verifies via ':', causing lethal engrave loops.
+            # Blind dust Elbereth fails >90% and never verifies via ':', causing lethal engrave loops.
             unseen_impaired = True
         if engr != 'elbereth' and not unseen_impaired and not self.elbereth_blocked() and self.can_engrave():
             yield True
@@ -6144,22 +6590,32 @@ class Agent:
             self.engrave('Elbereth')
             return
         # already on Elbereth (or can't write) and still hit: leave
-        if self._instant_escape_ok():
+        if self._instant_escape_ok() and (not jf_config.P35_WAVE_A_V1 or (
+                bl.carrying_capacity < 4 and not self.current_level().shop[bl.y, bl.x])):
             gl = self.global_logic
             dig = next(iter(gl._known(nh.WAND_CLASS, ('digging',), wand=True, top=True)), None) \
                 if self._dig_down_possible() else None
             tele = next(iter(gl._known(nh.SCROLL_CLASS, ('teleportation',), top=True)), None) \
                 if self._teleport_possible() else None
-            if dig is not None or tele is not None:
+            twand = (
+                next(iter(gl._known(nh.WAND_CLASS, ('teleportation',), wand=True, top=True)), None)
+                if (jf_config.P35_WAVE_A_V1 and self._teleport_possible()) else None
+            )
+            if dig is not None or tele is not None or twand is not None:
                 yield True
                 self.log(f'UNSEEN threat at {bl.hitpoints}/{bl.max_hitpoints}: escaping with '
-                         f'{(dig or tele).text!r}')
+                         f'{(dig or tele or twand).text!r}')
                 if dig is not None:
                     self.zap(dig, '>')
+                elif tele is not None:
+                    if jf_config.P35_WAVE_A_V1:
+                        self.teleport_escape(tele, scroll=True)
+                    else:
+                        with self.atom_operation():
+                            self.step(A.Command.READ)
+                            self.type_text(self.inventory.items.get_letter(tele))
                 else:
-                    with self.atom_operation():
-                        self.step(A.Command.READ)
-                        self.type_text(self.inventory.items.get_letter(tele))
+                    self.teleport_escape(twand)
                 return
         yield False
 
@@ -6826,7 +7282,7 @@ class Agent:
         """(ours) JF_EAT_SATIATED: eat floor corpses Satiated too (eat.c: no choking unless the meal starts Satiated
         and nutrition reaches 2000; the 'Continue eating?' at 1500 is answered no). A corpse bite is <= ~40
         nutrition, so the stop always comes in time. Otherwise the old rule: not while Satiated."""
-        if os.environ.get("JF_EAT_SATIATED") == "1":
+        if getattr(self, '_env_eat_satiated', False):
             est = self.nutrition()
             # with the tracker: never start a corpse at >= 1450 (the game's own stop comes at 1500, choking at 2000)
             return est is None or est < 1450 or self.blstats.hunger_state >= Hunger.NOT_HUNGRY
@@ -7001,7 +7457,11 @@ class Agent:
             ids.update(pois_ids)
         if (jf_config.EAT_FIRE_RES_POWER_V1
                 and 'fire resistance' not in getattr(self, '_intrinsics_logged', set())
-                and not getattr(self.character.prop, 'observed_passive_intrinsics', {}).get('fire resistance')
+                and not (
+                    ('fire resistance' in self.character.known_passive_intrinsics())
+                    if (jf_config.P35_WAVE_A_V1 and callable(getattr(self.character, 'known_passive_intrinsics', None)))
+                    else getattr(self.character.prop, 'observed_passive_intrinsics', {}).get('fire resistance')
+                )
                 and bl.hunger_state >= Hunger.NOT_HUNGRY
                 and bl.hitpoints >= 0.5 * bl.max_hitpoints):
             fire_ids = getattr(self, '_fire_res_corpse_ids', None)
@@ -7043,7 +7503,11 @@ class Agent:
                 self._zero_risk_poison_corpse_ids = safe_pois
             ids.update(safe_pois)
         if ('fire resistance' not in logged
-                and not getattr(self.character.prop, 'observed_passive_intrinsics', {}).get('fire resistance')):
+                and not (
+                    ('fire resistance' in self.character.known_passive_intrinsics())
+                    if (jf_config.P35_WAVE_A_V1 and callable(getattr(self.character, 'known_passive_intrinsics', None)))
+                    else getattr(self.character.prop, 'observed_passive_intrinsics', {}).get('fire resistance')
+                )):
             safe_fire = getattr(self, '_zero_risk_fire_corpse_ids', None)
             if safe_fire is None:
                 safe_fire = frozenset(
@@ -7079,7 +7543,7 @@ class Agent:
         yielded = False
         level = self.current_level()
         to_eat = []  # (y, x, monster_id)
-        trace = os.environ.get("JF_EAT_TRACE") == "1"
+        trace = getattr(self, '_env_eat_trace', False)
         if trace:
             self.__dict__.setdefault('_eat_calls', []).append((self.blstats.time, only_below_me))
             near = []
@@ -7335,17 +7799,18 @@ class Agent:
             self.inventory.quaff(healing)
             return
 
-        items = [item for item in flatten_items(self.inventory.items) if item.is_unambiguous() and
-                 item.category == nh.POTION_CLASS and item.object.name in ['fruit juice'] and
-                 item.shop_status != Item.UNPAID]
-        if items and self.blstats.hunger_state >= Hunger.FAINTING:
-            yield True
-            pot = items[0]
-            if jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or (jf_config.PF_PURE_RESCUE_V1 and self.prayer_failed):
-                from .curse_unlock import ensure_in_main_inventory
-                pot = ensure_in_main_inventory(self, pot) or pot
-            self.inventory.quaff(pot)
-            return
+        if self.blstats.hunger_state >= Hunger.FAINTING:
+            items = [item for item in flatten_items(self.inventory.items) if item.is_unambiguous() and
+                     item.category == nh.POTION_CLASS and item.object.name == 'fruit juice' and
+                     item.shop_status != Item.UNPAID]
+            if items:
+                yield True
+                pot = items[0]
+                if jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or (jf_config.PF_PURE_RESCUE_V1 and self.prayer_failed):
+                    from .curse_unlock import ensure_in_main_inventory
+                    pot = ensure_in_main_inventory(self, pot) or pot
+                self.inventory.quaff(pot)
+                return
 
         # LOWHP_EXACT: only where pray.c sees TROUBLE_HIT -- the DT6A 'HP < 12' rule prayed at 10/49 HP (no HP
         # trouble: base2-jf26 s8 got its lycanthropy cured, stayed at 10 HP with the timeout reset, and died)
@@ -7373,6 +7838,7 @@ class Agent:
         if low_hp and jf_config.ESCAPE_BEFORE_RISKY_PRAYER and self.last_prayer_turn is not None and \
                 self.blstats.hitpoints <= max(5, self.blstats.max_hitpoints // 10) and \
                 self.blstats.time - self.last_prayer_turn < 1000 and self._instant_escape_ok() and \
+                (not jf_config.P35_WAVE_A_V1 or (self.blstats.carrying_capacity < 4 and self.blstats.time - getattr(self, '_lr_teleport_turn', -99) > 2)) and \
                 any(utils.adjacent((m[1], m[2]), (self.blstats.y, self.blstats.x)) for m in self.get_visible_monsters()):
             self.log(f'EMERGENCY escape before a risky prayer (gap {self.blstats.time - self.last_prayer_turn})')
             low_hp = False
@@ -7381,24 +7847,23 @@ class Agent:
         # known ready meal should precede a hunger-only prayer, independently
         # of that guessed safe gap. Deadly conditions above and HP rescue keep
         # priority. Execute here so another prayer branch cannot bypass eating.
-        from .item.hunger import before_hunger_prayer_meal, initial_food_refill_due
-        if not low_hp and initial_food_refill_due(self):
+        if not low_hp and _initial_food_refill_due(self):
             self.log('HUNGER initial refill: retaining ready food for the next prayer gap')
             self._pray_reason = 'initial low-reserve food bridge'
             yield True
             self.pray()
             return
-        meal = before_hunger_prayer_meal(self) if not low_hp else None
+        meal = _before_hunger_prayer_meal(self) if not low_hp else None
         if meal is not None:
             yield True
-            meal = before_hunger_prayer_meal(self)
+            meal = _before_hunger_prayer_meal(self)
             if meal is None:
                 return
             self.log(f'HUNGER meal before prayer: {meal.text!r}')
             self.inventory.eat(meal)
             return
         if (
-                (self.is_safe_to_pray(500) and low_hp)
+                (low_hp and (not jf_config.P35_WAVE_A_V1 or not self.prayer_failed) and self.is_safe_to_pray(500))
                 or self.fainting_prayer_due()
                 or self.threat_prayer_due()
                 or (not self.prayer_failed and self.blstats.hunger_state >= Hunger.WEAK and
@@ -7514,7 +7979,7 @@ class Agent:
         # attacks x speed) able to kill within EARLY_ESCAPE_TTD turns, leave now: dig down, else teleport.
         # (2026-10-10, David: 'did you even fix the item stuff?') ESCDIAG: why a known escape isn't used -- every turn with
         # HP < 60%, a hostile adjacent and a known digging wand / teleport scroll or wand, log each gate's value
-        if os.environ.get('JF_ESCDIAG') == '1' and self.blstats.hitpoints * 10 < self.blstats.max_hitpoints * 6:
+        if getattr(self, '_env_escdiag', False) and self.blstats.hitpoints * 10 < self.blstats.max_hitpoints * 6:
             try:
                 _y, _x = self.blstats.y, self.blstats.x
                 _adj = [m for m in self.get_visible_monsters() if utils.adjacent((m[1], m[2]), (_y, _x))]
@@ -7717,7 +8182,31 @@ class Agent:
                 and self._hurt_recently(2)
                 and (self.global_logic.dive.shot_recently() or recent_zapper(self) is not None)
             )
-            if adjacent or ranged_lr:
+            p35_lof_lr = None
+            if ((jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_EMERGENCY_WAND_STAIR_V1)
+                    and not adjacent
+                    and self.blstats.hitpoints <= max(8, self.blstats.max_hitpoints // 10)
+                    and not combat.fight_heur.missiles_risk_the_watch(self)):
+                # Death's door non-adjacent hostile in clear cardinal/diagonal line-of-fire (s059: 4/104 HP vs Woodland-elf)
+                for m_lof in self.get_visible_monsters():
+                    _, my_l, mx_l, mon_l, _ = m_lof
+                    if self.monster_tracker.peaceful_monster_mask[my_l, mx_l]:
+                        continue
+                    dy_l, dx_l = int(my_l) - y, int(mx_l) - x
+                    dist_l = max(abs(dy_l), abs(dx_l))
+                    if 2 <= dist_l <= 6 and (dy_l == 0 or dx_l == 0 or abs(dy_l) == abs(dx_l)):
+                        sy_l = 0 if dy_l == 0 else (1 if dy_l > 0 else -1)
+                        sx_l = 0 if dx_l == 0 else (1 if dx_l > 0 else -1)
+                        clear = True
+                        for step_k in range(1, dist_l):
+                            ty_l, tx_l = y + sy_l * step_k, x + sx_l * step_k
+                            if not cur_lv_lr.walkable[ty_l, tx_l] or self.glyphs[ty_l, tx_l] in G.PETS:
+                                clear = False
+                                break
+                        if clear:
+                            p35_lof_lr = (m_lof, sy_l, sx_l)
+                            break
+            if adjacent or ranged_lr or p35_lof_lr is not None:
                 level = self.current_level()
                 here = level.objects[y, x]
                 # the stairs once: after that the same crowd followed us (an s9 rescue dive ping-ponged
@@ -7749,6 +8238,7 @@ class Agent:
                 # (not the Valley's '<': it leads to the castle's east edge, with no way back down to Gehennom)
                 castle_key = dive.castle.castle_key
                 if stairs_ok and here in G.STAIR_UP and self.blstats.depth > 1 and \
+                        (not jf_config.P35_WAVE_A_V1 or self.blstats.carrying_capacity <= 1) and \
                         level.dungeon_number != Level.SOKOBAN and not dive.in_valley() and \
                         not (jf_config.CASTLE_NO_RETREAT and castle_key is not None and level.key() == castle_key):
                     yield True
@@ -7756,6 +8246,39 @@ class Agent:
                     self._last_resort_stairs_turn = self.blstats.time
                     self.move('<')
                     return
+                if ((jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_EMERGENCY_WAND_STAIR_V1)
+                        and stairs_ok and self.blstats.depth > 1
+                        and level.dungeon_number != Level.SOKOBAN and not dive.in_valley()
+                        and not (jf_config.CASTLE_NO_RETREAT and castle_key is not None and level.key() == castle_key)
+                        and self.blstats.time - getattr(self, '_lr_stair_step_turn', -99) > 3):
+                    stair_adj = None
+                    H_s, W_s = level.walkable.shape
+                    for dy_s in (-1, 0, 1):
+                        for dx_s in (-1, 0, 1):
+                            if dy_s == 0 and dx_s == 0:
+                                continue
+                            ny_s, nx_s = y + dy_s, x + dx_s
+                            if not (0 <= ny_s < H_s and 0 <= nx_s < W_s):
+                                continue
+                            if not level.walkable[ny_s, nx_s] or self.monster_tracker.monster_mask[ny_s, nx_s]:
+                                continue
+                            if level.objects[ny_s, nx_s] not in G.STAIR_UP:
+                                continue
+                            if dy_s and dx_s and (level.objects[y, x] in G.DOORS or level.objects[ny_s, nx_s] in G.DOORS):
+                                continue
+                            stair_adj = (ny_s, nx_s)
+                            break
+                        if stair_adj is not None:
+                            break
+                    if stair_adj is not None:
+                        yield True
+                        self._lr_stair_step_turn = self.blstats.time
+                        self.log(f'LAST RESORT: stepping 1 tile onto adjacent STAIR_UP {stair_adj}')
+                        try:
+                            self.move(*stair_adj)
+                        except (AgentPanic, AssertionError):
+                            pass
+                        return
                 # DESPERATE_PRAYER_GAP: a prayer that may come too soon beats dying. pray.c fixes critically low HP
                 # while the timeout is <= 200; after a successful prayer it is rnz(350), which leaves ~62% of
                 # prayers working 250 turns later and ~77% after 400 (the usual rule waits 500: ~87%). A failure
@@ -7809,25 +8332,39 @@ class Agent:
                     _, my, mx, _, _ = adjacent[0]
                 # (2026-10-10) an intact Elbereth that every adjacent monster respects is holding: no random zaps or
                 # scrolls from it (hunt14 s10987: a stinking cloud read at 2 HP drove us off a working Elbereth)
-                if jf_config.LR_TRUST_ELBERETH and (self.inventory.engraving_below_me or '').lower() == 'elbereth' and \
-                        not any(self.global_logic.dive._ignores_elbereth(m[3]) for m in self.get_visible_monsters()
-                                if max(abs(m[1] - y), abs(m[2] - x)) <= 1):
+                elb_holds = (
+                    jf_config.LR_TRUST_ELBERETH
+                    and (self.inventory.engraving_below_me or '').lower() == 'elbereth'
+                    and not any(self.global_logic.dive._ignores_elbereth(m[3]) for m in self.get_visible_monsters()
+                                if max(abs(m[1] - y), abs(m[2] - x)) <= 1)
+                )
+                if elb_holds:
                     watch = True   # suppresses the zap and read loops below; potions stay allowed
-                if jf_config.SOKO_COMBAT_WAND_V1 and not watch:
+                p35_lof_ok = (
+                    p35_lof_lr is not None
+                    and not adjacent
+                    and not combat.fight_heur.missiles_risk_the_watch(self)
+                    and not (elb_holds and not self.global_logic.dive.shot_recently() and recent_zapper(self) is None)
+                )
+                if jf_config.SOKO_COMBAT_WAND_V1 and (not watch or p35_lof_ok):
                     from .combat.wand_safety import safe_striking_path, wand_affects_species
-                    try:
-                        import escalation
-                        lr_target = max(
-                            adjacent,
-                            key=lambda m: (
-                                bool(dive._melee_ignores_elbereth(m[3])),
-                                escalation.their_dpt(getattr(m[3], 'mname', ''), self.blstats.armor_class),
-                            ),
-                        )
-                    except Exception:  # noqa: BLE001
-                        lr_target = max(adjacent, key=lambda m: bool(dive._melee_ignores_elbereth(m[3])))
-                    _, my, mx, lr_mon, _ = lr_target
-                    dy_lr, dx_lr = int(my - y), int(mx - x)
+                    if adjacent:
+                        try:
+                            import escalation
+                            lr_target = max(
+                                adjacent,
+                                key=lambda m: (
+                                    bool(dive._melee_ignores_elbereth(m[3])),
+                                    escalation.their_dpt(getattr(m[3], 'mname', ''), self.blstats.armor_class),
+                                ),
+                            )
+                        except Exception:  # noqa: BLE001
+                            lr_target = max(adjacent, key=lambda m: bool(dive._melee_ignores_elbereth(m[3])))
+                        _, my, mx, lr_mon, _ = lr_target
+                        dy_lr, dx_lr = int(my - y), int(mx - x)
+                    else:
+                        lr_target, dy_lr, dx_lr = p35_lof_lr
+                        _, my, mx, lr_mon, _ = lr_target
                     in_soko_lr = level.dungeon_number == Level.SOKOBAN
                     safe_str_lr = (not in_soko_lr) or safe_striking_path(self, dy_lr, dx_lr)
                     lr_pref = ('death', 'cold', 'fire', 'lightning', 'magic missile', 'striking', 'sleep')
@@ -7861,8 +8398,10 @@ class Agent:
                         chosen = known_cands[0][1]
                         yield True
                         self.log(f'LAST RESORT: zapping known {chosen.text!r} at {getattr(lr_mon, "mname", "?")}')
-                        self.zap(chosen, self.calc_direction(y, x, my, mx))
+                        self.zap(chosen, self.calc_direction(y, x, y + dy_lr, x + dx_lr))
                         return
+                if not adjacent and not ranged_lr:
+                    yield False
                 for item in items:
                     if item.category == nh.WAND_CLASS and not item.is_unambiguous() and not watch and \
                             not self.inventory.is_known_empty(item) and item.comment != 'EMPT':
@@ -8093,7 +8632,7 @@ class Agent:
         Keep the lightest meal if surplus food itself is the remaining load.
         """
         bl = self.blstats
-        if os.environ.get('JF_UNLOAD_DEBUG') and bl.carrying_capacity >= 2 and bl.hunger_state >= Hunger.HUNGRY:
+        if getattr(self, '_env_unload_debug', False) and bl.carrying_capacity >= 2 and bl.hunger_state >= Hunger.HUNGRY:
             self.log(f'UNLOADDBG cap={bl.carrying_capacity} hunger={bl.hunger_state} food={len(self.edible_carried_food())} '
                      f'items={[(i.text[:20], i.equipped, i.can_be_dropped_from_inventory()) for i in self.inventory.items][:8]}')
         # were_unload preserves every edible item. A small form can still be
@@ -8111,10 +8650,16 @@ class Agent:
         if not cand:
             # xx10456: a were form whose pack is already only gold + food (3 food rations, pears...) is still Overloaded:
             # drop the gold, then the heaviest food, keeping the lightest edible item to eat
-            food = sorted(self.edible_carried_food(), key=lambda i: i.weight())
+            top_items_set = set(self.inventory.items) if jf_config.P35_WAVE_A_V1 else None
+            food = sorted(
+                (i for i in self.edible_carried_food() if top_items_set is None or i in top_items_set),
+                key=lambda i: i.weight(),
+            )
             cand = [i for i in self.inventory.items if i.category == nh.COIN_CLASS and i.can_be_dropped_from_inventory()]
             if not cand:
                 cand = [i for i in food[1:] if not i.equipped and i.can_be_dropped_from_inventory()]
+            if not cand and jf_config.P35_WAVE_A_V1 and polymorphed and bl.carrying_capacity >= 4:
+                cand = [i for i in self.inventory.items if i.is_container() and not i.equipped and i.can_be_dropped_from_inventory()]
         if not cand:
             yield False
         yield True
@@ -8144,6 +8689,15 @@ class Agent:
         dis = self.bfs()
         here = [p for p in piles if (p[0], p[1]) == key and dis[p[2], p[3]] != -1]
         if not here:
+            p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1)
+            need_gear = (
+                int(self.blstats.armor_class) >= 6
+                or self.inventory.items.main_hand is None
+                or (getattr(self.inventory.items.main_hand, 'is_unambiguous', lambda: False)()
+                    and getattr(getattr(self.inventory.items.main_hand, 'object', None), 'name', '') in ('knife', 'dagger', 'orcish dagger'))
+            )
+            max_lvl_delta = 4 if (p35_poly and need_gear) else 2
+            max_xl_tries = 5 if (p35_poly and need_gear) else 3
             if (jf_config.WERE_REFETCH_CROSS_LEVEL_V1
                     and key[0] == Level.DUNGEONS_OF_DOOM
                     and not self.hostile_near(3)
@@ -8151,8 +8705,8 @@ class Agent:
                 tries_xl = self.__dict__.setdefault('_were_refetch_xl_tries', {})
                 cands = [
                     p for p in reversed(piles)
-                    if p[0] == Level.DUNGEONS_OF_DOOM and abs(p[1] - key[1]) <= 2
-                    and tries_xl.get(p[:4], 0) < 3
+                    if p[0] == Level.DUNGEONS_OF_DOOM and abs(p[1] - key[1]) <= max_lvl_delta
+                    and tries_xl.get(p[:4], 0) < max_xl_tries
                 ]
                 for p in cands:
                     path = self.exploration.get_path_to_level(p[0], p[1])
@@ -8174,7 +8728,8 @@ class Agent:
             self.go_to(y, x)
             if (self.blstats.y, self.blstats.x) != (y, x):
                 return
-        if not jf_config.PRE_SOKO_STALL_AND_LYCAN_V1:
+        p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1)
+        if not jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and not p35_poly:
             piles.remove(pile)
         self.inventory.unreachable_items_until.pop((dn, ln, y, x), None)
         self.inventory.get_items_below_me()
@@ -8182,9 +8737,20 @@ class Agent:
         self.log(f'LYCAN back to normal: picking up the {len(items)} items dropped at t{t0}')
         if items:
             self.inventory.pickup(items)
-        if jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and pile in piles:
+        if p35_poly:
+            visits = self.__dict__.setdefault('_were_pile_visits', {})
+            v_cnt = visits.get(pile[:4], 0) + 1
+            visits[pile[:4]] = v_cnt
+            self.inventory.get_items_below_me()
+            rem_gear = [
+                i for i in self.inventory.items_below_me
+                if not i.is_corpse() and (i.is_armor() or i.is_weapon())
+            ]
+            if (not rem_gear or v_cnt >= 3) and pile in piles:
+                piles.remove(pile)
+        elif jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and pile in piles:
             piles.remove(pile)
-        if (jf_config.LYCAN_AND_ORACLE_V1 or jf_config.LYCAN_RECOVER_ONLY_V1 or jf_config.WERE_INSTANT_REWEAR_V1) and not self.character.prop.polymorph and (not self._mobile_hostile_adjacent(1) or jf_config.P30_NAKED_RECOVERY_V1):
+        if (jf_config.LYCAN_AND_ORACLE_V1 or jf_config.LYCAN_RECOVER_ONLY_V1 or jf_config.WERE_INSTANT_REWEAR_V1) and not self.character.prop.polymorph and (not self._mobile_hostile_adjacent(1) or jf_config.P30_NAKED_RECOVERY_V1 or p35_poly):
             try:
                 if self.inventory.items.main_hand is None:
                     best_wep = self.inventory.get_best_melee_weapon()
@@ -8201,7 +8767,7 @@ class Agent:
         """P30_NAKED_RECOVERY_V1: strictly when human, unarmed, and (AC>=9 or _were_piles) with a hostile within 2:
         (1) 1-turn wield(best_wep) from pack instead of punching with 1d2 fists;
         (2) when AC>=9 and a same-floor _were_piles tile is <=6 BFS steps away with safe HP, step/pick up/wield."""
-        if not jf_config.P30_NAKED_RECOVERY_V1 or self.character.prop.polymorph:
+        if not (jf_config.P30_NAKED_RECOVERY_V1 or jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1) or self.character.prop.polymorph:
             yield False
         if self.inventory.items.main_hand is not None:
             yield False
@@ -8599,6 +9165,14 @@ class Agent:
                         self.on_panic()
                     finally:
                         last_step = self.step_count
+
+                    if (jf_config.PRESOKO_ARBITRATOR_V1
+                            and not getattr(self, '_presoko_handed_off', False)
+                            and self.current_level().dungeon_number != Level.SOKOBAN):
+                        if getattr(self, '_presoko_arbitrator', None) is None:
+                            from .presoko import PreSokoArbitrator
+                            self._presoko_arbitrator = PreSokoArbitrator(self)
+                        self._presoko_arbitrator.run_until_sokoban()
 
                     self.global_logic.global_strategy().run()
                     assert 0

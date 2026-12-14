@@ -1,10 +1,15 @@
 def flatten_items(iterable):
     ret = []
+    append = ret.append
+    extend = ret.extend
     for item in iterable:
-        ret.append(item)
-        content = getattr(item, 'content', None)
+        append(item)
+        try:
+            content = item.content
+        except AttributeError:
+            content = None
         if content is not None:
-            ret.extend(flatten_items(content))
+            extend(flatten_items(content))
     return ret
 
 

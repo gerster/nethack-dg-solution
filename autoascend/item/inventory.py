@@ -105,6 +105,12 @@ class Inventory:
     def is_known_empty(self, item):
         # zap.c:2134-2142: public zero charges offer only a 1/121 wrest,
         # not a normal escape. Do not require another failed zap to learn this.
+        if jf_config.P35_WAVE_A_V1 and item.category == nh.WAND_CLASS:
+            counts = Item.parse_charge_counts(getattr(item, 'uses', None))
+            if counts is not None and counts[1] > 0:
+                return False
+            if getattr(item, 'comment', '') == 'EMPT':
+                return True
         if item.has_known_empty_charges():
             key = self.wand_key(item)
             notices = self.__dict__.setdefault('_public_empty_notices', set())
@@ -135,7 +141,7 @@ class Inventory:
             return False
         if not item.can_be_dropped_from_inventory():
             return False
-        if os.environ.get("JF_ARRANGE_FIX") == "1" and item.equipped and \
+        if getattr(self.agent, '_env_arrange_fix', False) and item.equipped and \
                 item.category in (nh.AMULET_CLASS, nh.RING_CLASS, nh.TOOL_CLASS):
             return False   # worn: 'You cannot drop something you are wearing.' (itr1: an endless no-time drop loop)
         return not (power.keep_scroll(item) and item in self.items.all_items)
@@ -1308,30 +1314,97 @@ class Inventory:
         ag = getattr(self, 'agent', None)
         if ag is None:
             return None
-        step = getattr(ag, 'step_count', None)
+        in_cycle = getattr(ag, '_in_update_cycle', False)
+        cid = getattr(ag, '_update_cycle_id', 0) if in_cycle else 0
+        if cid and getattr(self, '_combat_sig_cid', -1) == cid:
+            return self._combat_sig_val
         bl = getattr(ag, 'blstats', None)
         it = getattr(self, 'items', None)
+        ch = getattr(ag, 'character', None)
         me = getattr(self, 'meal_equipment', None)
-        if step is None or bl is None or it is None or not hasattr(it, 'all_items'):
+        if bl is None or it is None or ch is None or not hasattr(it, 'all_items'):
             return None
         flat = flatten_items(it)
-        return (
-            step,
-            int(bl.time),
+        sk = getattr(ch, 'skill_levels', None)
+        sk_b = sk.tobytes() if hasattr(sk, 'tobytes') else (tuple(sk) if sk is not None else None)
+        sig = (
+            ch.role,
             int(bl.strength),
             int(bl.strength_percentage),
             int(bl.dexterity),
             int(bl.experience_level),
+            sk_b,
             id(getattr(it, 'main_hand', None)),
+            getattr(it, 'suit', None) is not None,
+            getattr(it, 'off_hand', None) is not None,
             bool(getattr(me, 'active', False)),
             bool(getattr(me, 'pending', False)),
             getattr(me, 'expected', None),
+            bool(jf_config.UNARMED_FALLBACK_WIELD_V1),
             tuple(
-                (id(x), x.status, x.equipped, x.shop_status, x.count, x.text,
-                 len(x.objs), getattr(x, 'enchantment', None))
+                (id(x), x.status, x.equipped, x.shop_status, x.count, x.modifier, x.text,
+                 x.dmg_bonus, x.to_hit_bonus, tuple(x.objs))
                 for x in flat
             ),
         )
+        if cid:
+            self._combat_sig_cid = cid
+            self._combat_sig_val = sig
+        return sig
+
+    def _armor_cache_key(self):
+        ag = getattr(self, 'agent', None)
+        if ag is None:
+            return None
+        in_cycle = getattr(ag, '_in_update_cycle', False)
+        cid = getattr(ag, '_update_cycle_id', 0) if in_cycle else 0
+        if cid and getattr(self, '_armor_sig_cid', -1) == cid:
+            return self._armor_sig_val
+        bl = getattr(ag, 'blstats', None)
+        it = getattr(self, 'items', None)
+        ch = getattr(ag, 'character', None)
+        if bl is None or it is None or ch is None or not hasattr(it, 'all_items'):
+            return None
+        from .. import equipment_policy
+        ep_on = equipment_policy.enabled()
+        flat = flatten_items(it)
+        pet_ok = getattr(ag, '_pet_ok', None)
+        buc_r = getattr(ag, '_item_buc_receipts', None)
+        intr = None
+        if ep_on:
+            getter = getattr(ch, 'known_passive_intrinsics', None)
+            intr = frozenset(getter()) if callable(getter) else None
+        sig = (
+            ch.role,
+            ep_on,
+            int(bl.carrying_capacity) == 0,
+            os.environ.get("JF_ARMOR_RISK") == "1",
+            bool(jf_config.ARMOR_WEAR_ID),
+            bool(jf_config.KEEP_MAGIC_BOOTS),
+            bool(jf_config.SHOP_RULES),
+            bool(jf_config.P35_WAVE_A_V1),
+            bool(jf_config.P35_AUTOPSY_FIXES_V1),
+            bool(jf_config.P35_MUMMY_WRAP_GUARD_V1),
+            bool(jf_config.ARMOR_RISK_PLUS2_V1),
+            bool(jf_config.NONCURSED_MODEST_ARMOR),
+            id(getattr(it, 'main_hand', None)),
+            id(getattr(it, 'suit', None)),
+            id(getattr(it, 'cloak', None)),
+            tuple(getattr(it, 'all_letters', ())),
+            frozenset(pet_ok) if pet_ok else (),
+            (len(buc_r), int(bl.time)) if buc_r else None,
+            intr,
+            tuple(
+                (id(x), x.status, x.equipped, x.shop_status, x.modifier, x.text,
+                 tuple(x.objs), getattr(x, 'buc_seen', False),
+                 x.glyphs[0] if x.glyphs else None)
+                for x in flat
+            ),
+        )
+        if cid:
+            self._armor_sig_cid = cid
+            self._armor_sig_val = sig
+        return sig
 
     def get_best_melee_weapon(self, items=None, *, return_dps=False, allow_unknown_status=False):
         if self.agent.character.role == Character.MONK:
@@ -1341,16 +1414,18 @@ class Inventory:
         if items is None:
             ck = self._combat_cache_key()
             if ck is not None:
-                c = getattr(self, '_melee_cache', None)
-                if c is not None and c[0] == ck and c[1] == allow_unknown_status:
-                    return (c[2], c[3]) if return_dps else c[2]
+                c = getattr(self, '_melee_cache_map', None)
+                if c is not None and c[0] == ck:
+                    hit = c[1].get(allow_unknown_status)
+                    if hit is not None:
+                        return (hit[0], hit[1]) if return_dps else hit[0]
             items = self.items
         # select the best
         best_item = None
         best_dps = utils.calc_dps(*self.agent.character.get_melee_bonus(None, large_monster=False))
         for item in flatten_items(items):
             if item.is_weapon() and \
-                    (item.status in [Item.UNCURSED, Item.BLESSED] or
+                    (item.status in (Item.UNCURSED, Item.BLESSED) or
                      (allow_unknown_status and item.status == Item.UNKNOWN)):
                 to_hit, dmg = self.agent.character.get_melee_bonus(item, large_monster=False)
                 dps = utils.calc_dps(to_hit, dmg)
@@ -1376,53 +1451,67 @@ class Inventory:
                         best_dps = dps
                         best_item = item
         if ck is not None:
-            self._melee_cache = (ck, allow_unknown_status, best_item, best_dps)
+            c = getattr(self, '_melee_cache_map', None)
+            if c is None or c[0] != ck:
+                self._melee_cache_map = (ck, {allow_unknown_status: (best_item, best_dps)})
+            else:
+                c[1][allow_unknown_status] = (best_item, best_dps)
         if return_dps:
             return best_item, best_dps
         return best_item
 
     def get_ranged_combinations(self, items=None, throwing=True, allow_best_melee=False, allow_wielded_melee=False,
-                                allow_unknown_status=False, additional_ammo=[]):
+                                allow_unknown_status=False, additional_ammo=[], *, _already_flat=False):
         ck = None
         args_k = None
         if items is None and not additional_ammo:
             ck = self._combat_cache_key()
             if ck is not None:
                 args_k = (throwing, allow_best_melee, allow_wielded_melee, allow_unknown_status)
-                c = getattr(self, '_rcomb_cache', None)
-                if c is not None and c[0] == ck and c[1] == args_k:
-                    return c[2].copy()
+                c = getattr(self, '_rcomb_cache_map', None)
+                if c is not None and c[0] == ck:
+                    hit = c[1].get(args_k)
+                    if hit is not None:
+                        return hit.copy()
         if items is None:
             items = self.items
-        items = flatten_items(items)
+        if not _already_flat:
+            items = flatten_items(items)
         launchers = [i for i in items if i.is_launcher()]
-        ammo_list = [i for i in items if i.is_fired_projectile()]
         valid_combinations = []
 
-        # TODO: should this condition be used here
-        if any(l.equipped and l.status == Item.CURSED for l in launchers):
-            launchers = [l for l in launchers if l.equipped]
+        if launchers:
+            ammo_list = [i for i in items if i.is_fired_projectile()]
+            # TODO: should this condition be used here
+            if any(l.equipped and l.status == Item.CURSED for l in launchers):
+                launchers = [l for l in launchers if l.equipped]
 
-        for launcher in launchers:
-            for ammo in ammo_list + additional_ammo:
-                if not self.meal_equipment.protects(ammo) and ammo.is_fired_projectile(launcher):
-                    if launcher.status in [Item.UNCURSED, Item.BLESSED] or \
-                            (allow_unknown_status and launcher.status == Item.UNKNOWN):
-                        valid_combinations.append((launcher, ammo))
+            for launcher in launchers:
+                for ammo in (ammo_list + additional_ammo if additional_ammo else ammo_list):
+                    if not self.meal_equipment.protects(ammo) and ammo.is_fired_projectile(launcher):
+                        if launcher.status in (Item.UNCURSED, Item.BLESSED) or \
+                                (allow_unknown_status and launcher.status == Item.UNKNOWN):
+                            valid_combinations.append((launcher, ammo))
 
         if throwing:
-            best_melee_weapon = None
-            if not allow_best_melee:
-                best_melee_weapon = self.get_best_melee_weapon()
-            wielded_melee_weapon = None
-            if not allow_wielded_melee:
-                wielded_melee_weapon = self.items.main_hand
-            valid_combinations.extend([(None, i) for i in items
-                                       if not self.meal_equipment.protects(i) and i.is_thrown_projectile()
-                                       and i != best_melee_weapon and i != wielded_melee_weapon])
+            thrown_cands = [i for i in items if i.is_thrown_projectile() and not self.meal_equipment.protects(i)]
+            if thrown_cands:
+                best_melee_weapon = None
+                if not allow_best_melee:
+                    best_melee_weapon = self.get_best_melee_weapon()
+                wielded_melee_weapon = None
+                if not allow_wielded_melee:
+                    wielded_melee_weapon = self.items.main_hand
+                for i in thrown_cands:
+                    if i != best_melee_weapon and i != wielded_melee_weapon:
+                        valid_combinations.append((None, i))
 
         if ck is not None:
-            self._rcomb_cache = (ck, args_k, valid_combinations)
+            c = getattr(self, '_rcomb_cache_map', None)
+            if c is None or c[0] != ck:
+                self._rcomb_cache_map = (ck, {args_k: valid_combinations})
+            else:
+                c[1][args_k] = valid_combinations
             return valid_combinations.copy()
         return valid_combinations
 
@@ -1435,9 +1524,11 @@ class Inventory:
             ck = self._combat_cache_key()
             if ck is not None:
                 args_k = (throwing, allow_best_melee, allow_wielded_melee, allow_unknown_status)
-                c = getattr(self, '_rbest_cache', None)
-                if c is not None and c[0] == ck and c[1] == args_k:
-                    return (c[2], c[3], c[4]) if return_dps else (c[2], c[3])
+                c = getattr(self, '_rbest_cache_map', None)
+                if c is not None and c[0] == ck:
+                    hit = c[1].get(args_k)
+                    if hit is not None:
+                        return (hit[0], hit[1], hit[2]) if return_dps else (hit[0], hit[1])
         if items is None:
             items = self.items
         # never throw unpaid goods (you owe for them, and a shopkeeper kills a thief)
@@ -1446,13 +1537,17 @@ class Inventory:
         best_launcher, best_ammo = None, None
         best_dps = -float('inf')
         for launcher, ammo in self.get_ranged_combinations(items, throwing, allow_best_melee, allow_wielded_melee,
-                                                           allow_unknown_status, additional_ammo):
+                                                           allow_unknown_status, additional_ammo, _already_flat=True):
             to_hit, dmg = self.agent.character.get_ranged_bonus(launcher, ammo)
             dps = utils.calc_dps(to_hit, dmg)
             if dps > best_dps:
                 best_launcher, best_ammo, best_dps = launcher, ammo, dps
         if ck is not None:
-            self._rbest_cache = (ck, args_k, best_launcher, best_ammo, best_dps)
+            c = getattr(self, '_rbest_cache_map', None)
+            if c is None or c[0] != ck:
+                self._rbest_cache_map = (ck, {args_k: (best_launcher, best_ammo, best_dps)})
+            else:
+                c[1][args_k] = (best_launcher, best_ammo, best_dps)
         if return_dps:
             return best_launcher, best_ammo, best_dps
         return best_launcher, best_ammo
@@ -1469,7 +1564,15 @@ class Inventory:
         return item.equipped or item_id.armor_risk(item.objs, False) <= 0.05
 
     def get_best_armorset(self, items=None, *, return_ac=False, allow_unknown_status=False):
+        ak = None
         if items is None:
+            ak = self._armor_cache_key()
+            if ak is not None:
+                c = getattr(self, '_armor_cache_map', None)
+                if c is not None and c[0] == ak:
+                    hit = c[1].get(allow_unknown_status)
+                    if hit is not None:
+                        return (hit[0].copy(), hit[1].copy()) if return_ac else hit[0].copy()
             items = self.items
         items = flatten_items(items)
 
@@ -1478,12 +1581,20 @@ class Inventory:
             # Collection's explicit unknown-status forecast is not permission
             # to equip. Actual ordinary/advisor wear uses the shared boundary.
             best, scores = equipment_policy.select_armorset(self, items)
-            return (best, scores) if return_ac else best
+            if ak is not None:
+                c = getattr(self, '_armor_cache_map', None)
+                if c is None or c[0] != ak:
+                    self._armor_cache_map = (ak, {allow_unknown_status: (best, scores)})
+                else:
+                    c[1][allow_unknown_status] = (best, scores)
+            return (best.copy(), scores.copy()) if return_ac else best.copy()
 
         best_items = [None] * O.ARM_NUM
         best_ac = [None] * O.ARM_NUM
         for item in items:
             if not item.is_armor():
+                continue
+            if jf_config.P35_WAVE_A_V1 and jf_config.SHOP_RULES and item.shop_status == Item.UNPAID and not item.equipped:
                 continue
             if not item.is_unambiguous():
                 # (2026-10-09, doctrine audit gap 1) ARMOR_WEAR_ID: an unidentified glove/boot/helm/cloak known not to be
@@ -1500,8 +1611,19 @@ class Inventory:
             # for a +0 scale mail (being worn) (unpaid)' 9541 times, a stall on Dlvl 2)
             if jf_config.SHOP_RULES and item.shop_status == Item.UNPAID and not item.equipped:
                 continue
+            if jf_config.P35_WAVE_A_V1 and not item.equipped:
+                from .. import item_id as _item_id_mod
+                if item.object.name in _item_id_mod.BAD_ARMOR:
+                    continue
             if jf_config.KEEP_MAGIC_BOOTS and power.never_wear(item):
                 continue  # kept for the Castle; cursed levitation boots would end the dig-dive
+            if (jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_MUMMY_WRAP_GUARD_V1) \
+                    and not allow_unknown_status and not item.equipped \
+                    and item.object.name == 'mummy wrapping' \
+                    and self.items.suit is None:
+                from ..equipment_policy import _noncursed
+                if not _noncursed(self.agent, item):
+                    continue
 
             # TODO: consider other always allowed items than dragon hide
             is_dragonscale_armor = item.object.metal == O.DRAGON_HIDE
@@ -1525,9 +1647,15 @@ class Inventory:
                 best_ac[slot] = ac
                 best_items[slot] = item
 
+        if ak is not None:
+            c = getattr(self, '_armor_cache_map', None)
+            if c is None or c[0] != ak:
+                self._armor_cache_map = (ak, {allow_unknown_status: (best_items, best_ac)})
+            else:
+                c[1][allow_unknown_status] = (best_items, best_ac)
         if return_ac:
-            return best_items, best_ac
-        return best_items
+            return best_items.copy(), best_ac.copy()
+        return best_items.copy()
 
     ######## LOW-LEVEL STRATEGIES
 
@@ -4066,16 +4194,28 @@ class Inventory:
 
         items = {i: pos for item, pos in items.items() for i in expand(item, pos)}
 
-        free_items = list(filter(lambda i: self._droppable(i), flatten_items(self.items)))
-        forced_items = list(filter(lambda i: not self._droppable(i), flatten_items(self.items)))
+        free_items = []
+        forced_items = []
+        for i in flatten_items(self.items):
+            if self._droppable(i):
+                free_items.append(i)
+            else:
+                forced_items.append(i)
         item_split = self.agent.global_logic.item_priority.split(
             free_items + list(items.keys()), forced_items,
             self.agent.character.carrying_capacity)
-        counts = np.array(list(item_split.values())).sum(0)
+        svals = list(item_split.values())
+        if len(svals) == 1:
+            counts = svals[0]
+        elif len(svals) == 2:
+            v0, v1 = svals
+            counts = [a + b for a, b in zip(v0, v1)]
+        else:
+            counts = [sum(col) for col in zip(*svals)]
 
         counts = counts[len(free_items):]
         assert len(counts) == len(items)
-        if sum(counts) == 0:
+        if not any(counts):
             yield False
         yield True
 
