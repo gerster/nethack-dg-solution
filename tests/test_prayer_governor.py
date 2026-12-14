@@ -47,6 +47,10 @@ def _mon(y, x, name='hill orc', mmove=12):
 
 
 class TestPrayerGovernor(unittest.TestCase):
+    def test_default_mode_is_calm_1200(self):
+        from autoascend import jf_config
+        self.assertEqual(jf_config.PRAYER_GOVERNOR_MODE, 'calm_1200')
+
     def test_invalid_mode_raises(self):
         with self.assertRaises(ValueError):
             PrayerGovernor(_make_agent(), mode='invalid_mode')

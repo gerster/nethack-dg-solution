@@ -1411,7 +1411,7 @@ SOKO41_RL_ENTRY_ROUTER_V1 = False      # Episode-level 4:1 entry router (Pkg34 v
 SOKO41_RL_ROUTER_PATH = ''             # Relative (under soko_rl/) or absolute path to pure-NumPy Soko41EntryRouter .npz
 SOKO41_RL_ROUTER_AUX_WEIGHTS_PATH = '' # Optional secondary RL policy .npz (e.g. r3) probed ONCE at 4:1 entry for critic/KL features
 SOKO41_RL_ROUTER_THRESHOLD = None      # Optional float override for router ΔP threshold (None = use threshold stored in router .npz)
-PRAYER_GOVERNOR_MODE = ''              # Clean Strangler-Fig PrayerGovernor mode: '' (off), 'parity', 'calm_1200', 'calm_1350', 'calm_1200_elb'
+PRAYER_GOVERNOR_MODE = 'calm_1200'     # Clean Strangler-Fig PrayerGovernor mode (promoted after +11/948 full-game gate & +54/1948 4:4 entries, z=+2.66)
 PRESOKO_MACRO_RL_V1 = False            # Part 1 Pre-Sokoban Macro RL: unified 4-head Actor-Critic MLP replacing contradictory grind/prayer/dwarf/excal flags (0% post-4:4 churn)
 PRESOKO_MACRO_RL_MODE = 'policy'       # 'policy' (pure-NumPy .npz) or 'teacher' (Pkg34+V2 BC trace collection)
 PRESOKO_MACRO_RL_WEIGHTS_PATH = ''     # Path to pure-NumPy PreSokoMacroNumpyPolicy .npz weights

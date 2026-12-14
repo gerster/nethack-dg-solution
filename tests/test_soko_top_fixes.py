@@ -733,7 +733,8 @@ class TestStep3PreSokoFixes(unittest.TestCase):
         ag.blstats.experience_level = 6
         with mock.patch.object(jf_config, 'TOUR_FAINT_PRAYER_GAP', 900), \
              mock.patch.object(jf_config, 'TOUR_WEAK_PRAYER_GAP', 1000), \
-             mock.patch.object(jf_config, 'TOUR_GAPS_BY_XL', []):
+             mock.patch.object(jf_config, 'TOUR_GAPS_BY_XL', []), \
+             mock.patch.object(jf_config, 'PRAYER_GOVERNOR_MODE', ''):
             with mock.patch.object(jf_config, 'HUNGER_PRAYER_FLOOR_V2', False):
                 self.assertEqual(ag._faint_prayer_gap(), 900)
                 self.assertEqual(ag.SAFE_HUNGER_PRAYER_GAP, 1000)
