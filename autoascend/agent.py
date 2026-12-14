@@ -2376,54 +2376,26 @@ class Agent:
                 best = entry
         return best
 
-    _PASSIVE_SESSILE_NAMES = frozenset((
-        'brown mold', 'yellow mold', 'green mold', 'red mold',
-        'shrieker', 'floating eye', 'acid blob', 'gas spore', 'lichen',
-    ))
+    def _get_prayer_governor(self):
+        gov = getattr(self, '_prayer_governor', None)
+        if gov is None:
+            from .prayer_governor import PrayerGovernor
+            gov = PrayerGovernor(self)
+            self._prayer_governor = gov
+        return gov
 
     def _has_mobile_hostile_near(self, radius=6):
         """True iff any visible non-peaceful mobile hostile is within Chebyshev distance `radius`."""
-        bl = self.blstats
-        pm = self.monster_tracker.peaceful_monster_mask
-        for _, my, mx, mon, _ in self.get_visible_monsters():
-            iy, ix = int(my), int(mx)
-            if pm[iy, ix]:
-                continue
-            if max(abs(iy - int(bl.y)), abs(ix - int(bl.x))) > radius:
-                continue
-            mname = getattr(mon, 'mname', '')
-            if mname in self._PASSIVE_SESSILE_NAMES or mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS:
-                continue
-            if getattr(mon, 'mmove', 12) <= 3:
-                continue
-            return True
-        return False
+        return self._get_prayer_governor().has_mobile_hostile_near(radius)
 
     def _calm_for_prayer_delay(self, *, is_fainting):
-        """PRAYER_SAFE_GAP_V2: safe to delay hunger prayer past rnz(350) k=2 cliff (gap>1200).
-
-        Never delays inside Sokoban, when diving, when HP < 75%, or when any mobile
-        hostile is within PRAYER_SAFE_GAP_CALM_RADIUS while Fainting (or within 15
-        nutrition of the guaranteed Weak->Fainting transition faint).
-        """
-        if self.current_level().dungeon_number == Level.SOKOBAN or self.global_logic.dive.diving:
-            return False
-        bl = self.blstats
-        if bl.hitpoints * 4 < bl.max_hitpoints * 3:
-            return False
-        if not self._has_mobile_hostile_near(int(jf_config.PRAYER_SAFE_GAP_CALM_RADIUS)):
-            return True
-        if is_fainting:
-            return False
-        est = self.uhunger_weak_estimate()
-        return est is not None and est > 15
+        """Delegate calm-delay check to PrayerGovernor."""
+        return self._get_prayer_governor().is_calm_for_delay(is_fainting=is_fainting)
 
     @property
     def SAFE_HUNGER_PRAYER_GAP(self):
         # TOUR_WEAK_PRAYER_GAP: a longer Weak gap in the tour only (the dive has no faint guard);
         # DIVE_WEAK_PRAYER_GAP: a shorter one deep in the dive (castle: a faint beside a troll is worse)
-        if jf_config.PRESOKO_SMART_PRAYER_V1 and self.current_level().dungeon_number == Level.SOKOBAN:
-            return 1000
         if not self.global_logic.dive.diving:
             by_xl = self._tour_gaps_by_xl()
             if by_xl is not None:
@@ -2443,24 +2415,12 @@ class Agent:
             ctrl = get_presoko_rl_controller(self)
             if ctrl is not None:
                 return ctrl.hunger_prayer_gap_override(is_fainting=False, base_gap=gap)
-        if jf_config.PRAYER_SAFE_GAP_V2 and self._calm_for_prayer_delay(is_fainting=False):
-            return max(gap, int(jf_config.PRAYER_SAFE_GAP_MIN))
-        if jf_config.PRAYER_SAFE_GAP_V1 and self.current_level().dungeon_number != Level.SOKOBAN:
-            return max(gap, int(jf_config.PRAYER_SAFE_GAP_MIN))
+        if jf_config.PRAYER_GOVERNOR_MODE:
+            return self._get_prayer_governor().target_gap(is_fainting=False, base_gap=gap)
         if jf_config.HUNGER_PRAYER_FLOOR_V2:
             # NetHack 3.6.7 pray.c:1220,1819-1821: u.ublesscnt = rnz(350); major trouble needs <= 200.
             # Avoid repeated 900-1000 gap rnz(350) failures; STARVE_DEADLINE still guards true starvation.
             return max(gap, 1250)
-        if jf_config.P31_PRAYER_SPECIALIST_V1:
-            from .prayer_specialist import calm_hunger_prayer_gap
-            return calm_hunger_prayer_gap(
-                self, gap, is_fainting=False,
-                model_path=jf_config.P31_PRAYER_MODEL_PATH,
-                calm_weak_gap=int(jf_config.P31_PRAYER_CALM_WEAK_GAP),
-                calm_faint_gap=int(jf_config.P31_PRAYER_CALM_FAINT_GAP),
-                min_wait_surv=float(jf_config.P31_PRAYER_MIN_WAIT_SURV),
-                max_depth=int(jf_config.P31_PRAYER_MAX_DEPTH),
-            )
         return gap
 
     def _dive_tool_hunger_gap(self):
@@ -2485,8 +2445,6 @@ class Agent:
         return jf_config.DIVE_TOOL_HUNGER_GAP
 
     def _faint_prayer_gap(self):
-        if jf_config.PRESOKO_SMART_PRAYER_V1 and self.current_level().dungeon_number == Level.SOKOBAN:
-            return 900
         if not self.global_logic.dive.diving:
             by_xl = self._tour_gaps_by_xl()
             if by_xl is not None:
@@ -2506,24 +2464,12 @@ class Agent:
             ctrl = get_presoko_rl_controller(self)
             if ctrl is not None:
                 return ctrl.hunger_prayer_gap_override(is_fainting=True, base_gap=gap)
-        if jf_config.PRAYER_SAFE_GAP_V2 and self._calm_for_prayer_delay(is_fainting=True):
-            return max(gap, int(jf_config.PRAYER_SAFE_GAP_MIN))
-        if jf_config.PRAYER_SAFE_GAP_V1 and self.current_level().dungeon_number != Level.SOKOBAN:
-            return max(gap, int(jf_config.PRAYER_SAFE_GAP_MIN))
+        if jf_config.PRAYER_GOVERNOR_MODE:
+            return self._get_prayer_governor().target_gap(is_fainting=True, base_gap=gap)
         if jf_config.HUNGER_PRAYER_FLOOR_V2:
             # NetHack 3.6.7 pray.c:1220,1819-1821 & eat.c:2989,3004: dwarf Con 16-18 gives
             # 260-280 turns of fainting runway; wait past the 900-1050 rnz(350) failure cliff.
             return max(gap, 1150)
-        if jf_config.P31_PRAYER_SPECIALIST_V1:
-            from .prayer_specialist import calm_hunger_prayer_gap
-            return calm_hunger_prayer_gap(
-                self, gap, is_fainting=True,
-                model_path=jf_config.P31_PRAYER_MODEL_PATH,
-                calm_weak_gap=int(jf_config.P31_PRAYER_CALM_WEAK_GAP),
-                calm_faint_gap=int(jf_config.P31_PRAYER_CALM_FAINT_GAP),
-                min_wait_surv=float(jf_config.P31_PRAYER_MIN_WAIT_SURV),
-                max_depth=int(jf_config.P31_PRAYER_MAX_DEPTH),
-            )
         return gap
     PRAYER_FAILURE_WAIT = 2000
     PRAYER_SUCCESS_MESSAGES = ('is well-pleased', 'is pleased.', 'is satisfied', 'hopeful feeling',
@@ -2570,12 +2516,7 @@ class Agent:
                        getattr(mon, 'mmove', 12) > 12]
             if serious or len(close) >= 2:
                 return f'no-elbereth:{(serious or close)[0].mname}'
-        hp_frac = (
-            float(jf_config.PRAYER_SAFE_GAP_THREAT_HP)
-            if jf_config.PRAYER_SAFE_GAP_V1
-            else jf_config.THREAT_HP_FRAC
-        )
-        if len(near) >= jf_config.THREAT_MIN_COUNT or bl.hitpoints < hp_frac * bl.max_hitpoints:
+        if len(near) >= jf_config.THREAT_MIN_COUNT or bl.hitpoints < jf_config.THREAT_HP_FRAC * bl.max_hitpoints:
             return f'{len(near)}x{near[0].mname}'
         return None
 
@@ -2603,20 +2544,6 @@ class Agent:
             est = self.uhunger_weak_estimate()
             if est is None or est > jf_config.THREAT_WEAK_MARGIN:
                 return False
-        if (
-            jf_config.PRAYER_SAFE_GAP_V1
-            and bl.hunger_state >= Hunger.FAINTING
-            and self.current_level().dungeon_number != Level.SOKOBAN
-            and self.is_safe_to_pray(900)
-        ):
-            dive = self.global_logic.dive
-            pm = self.monster_tracker.peaceful_monster_mask
-            for _, y, x, mon, _ in self.get_visible_monsters():
-                if pm[int(y), int(x)]:
-                    continue
-                if max(abs(int(y) - bl.y), abs(int(x) - bl.x)) <= 2 and dive._ignores_elbereth(mon):
-                    self._pray_reason = f'hunger-ignorer {mon.mname}'
-                    return True
         if not self.is_safe_to_pray(jf_config.THREAT_PRAYER_GAP):
             return False
         threat = self._hunger_threat()

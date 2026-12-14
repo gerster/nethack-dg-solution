@@ -1293,7 +1293,6 @@ WERE_REFETCH_CROSS_LEVEL_V1 = True  # Allow were_refetch() to travel back <=2 ma
 ARMOR_RISK_PLUS2_V1 = False        # Fix JF_ARMOR_RISK off-by-one (+1 penalty instead of +2) so plain unknown-BUC >=+2 AC upgrades (leather->scale, scale->mithril, chain->plate) are worn
 GLOBAL_HALLU_FIX_V1 = False        # Extend hallucination fix globally: skip 99.6%-failing dust Elbereth while hallu everywhere & allow fighting adjacent hostiles outside Minetown/Oracle
 EAT_FIRE_RES_POWER_V1 = False      # Add safe non-poisonous fire-resistance corpses (red mold, fire ant, red naga, hell hound, flesh golem) to power_corpse_ids() until fire resistant
-PRESOKO_SMART_PRAYER_V1 = False    # Keep fast 900/1000 hunger prayer gaps inside Sokoban even when longer TOUR/THREAT prayer gaps are used pre-Sokoban (D1-D10)
 ALIGN_BUDGET_FIX_V1 = False        # Fix ALIGN_BUDGET overestimation (+1 chaotic kills only instead of +2 all kills) + gate peaceful dwarf hunt to XL>=7 (prevents XL 5-6 negative-alignment prayer failures)
 SOKO_41_WAND_UNLEASH_V1 = False    # Strictly on 4:1 ONLY: unpack attack wands & heals from bags at closed zoo gate + zap ray-safe known attack wands against serious adjacent zoo threats (not breaking Elbereth)
 PYROLISK_GAZE_COVER_V2 = False     # When in non-adjacent pyrolisk couldsee() LOS without fire res (HP<85% or blocked by another adj mob), strongly prefer stepping 1 tile out of LOS over meleeing a blocker
@@ -1359,12 +1358,6 @@ P31_TE2_INTREE_W_SURV = 35.0           # In-tree leaf bonus weight on calibrated
 P31_TE2_INTREE_W_WIN = 25.0            # In-tree leaf bonus weight on calibrated episode win probability (HP-equivalent units)
 P31_TE2_INTREE_BEAM_WIDTH = 4          # Beam width when in-tree NN leaf evaluation is active
 P31_TE2_ROOT_MAX_WIN_DROP = 0.025      # Win-preserving root override guard: reject survival override if p_win drops > this
-P31_PRAYER_SPECIALIST_V1 = False       # Pkg31 Track 2: dedicated non-combat calm-wait prayer specialist (exact rnz(350) math + learned 250t wait-risk MLP)
-P31_PRAYER_MODEL_PATH = ''             # Relative (under autoascend/) or absolute path to PrayerWaitRiskMLP .npz
-P31_PRAYER_CALM_WEAK_GAP = 1400        # Calm Weak hunger prayer target gap when hostiles_r6==0 & wait risk safe
-P31_PRAYER_CALM_FAINT_GAP = 1300       # Calm Fainting hunger prayer target gap when hostiles_r6==0 & wait risk safe
-P31_PRAYER_MIN_WAIT_SURV = 0.96        # Minimum learned 250-turn survival probability required to delay a calm hunger prayer
-P31_PRAYER_MAX_DEPTH = 6               # Maximum dungeon depth where calm hunger-prayer delay is allowed
 P32_LIGHTSPEED_SIM_V1 = False          # Pkg32: C++17 nethack_lightspeed exact NH 3.6.7 belief-state tactical simulator (Tier-2 deep search)
 P32_LIGHTSPEED_SOKO_ONLY = True        # Phase 1B: restrict lightspeed Tier-2 search to Sokoban 4:1 zoo combat (0% Pre-Soko churn)
 P32_LIGHTSPEED_NUM_WORLDS = 32         # Determinized belief worlds per lightspeed search
@@ -1418,11 +1411,7 @@ SOKO41_RL_ENTRY_ROUTER_V1 = False      # Episode-level 4:1 entry router (Pkg34 v
 SOKO41_RL_ROUTER_PATH = ''             # Relative (under soko_rl/) or absolute path to pure-NumPy Soko41EntryRouter .npz
 SOKO41_RL_ROUTER_AUX_WEIGHTS_PATH = '' # Optional secondary RL policy .npz (e.g. r3) probed ONCE at 4:1 entry for critic/KL features
 SOKO41_RL_ROUTER_THRESHOLD = None      # Optional float override for router ΔP threshold (None = use threshold stored in router .npz)
-PRAYER_SAFE_GAP_V1 = False             # Pre-Sokoban hunger prayer timeout discipline: wait past rnz(350) k=2 cliff (gap>1200, 7.01%->2.34% fail/pray) while faint_guard holds Elbereth; keep Sokoban 900/1000 & threat/ignorer overrides
-PRAYER_SAFE_GAP_V2 = False             # Calm-only Pre-Sokoban rnz(350) k=2 cliff discipline: wait to gap>1200 ONLY when calm (no mobile hostile within R=6 & HP>=75%) or safely Weak (>15 nut); pray immediately at 900/1000 if any mobile hostile approaches while Fainting/imminent-faint
-PRAYER_SAFE_GAP_CALM_RADIUS = 6        # Radius for mobile-hostile check in PRAYER_SAFE_GAP_V2
-PRAYER_SAFE_GAP_MIN = 1200             # Minimum Pre-Soko Weak/Fainting hunger prayer gap when PRAYER_SAFE_GAP_V1/V2 is enabled
-PRAYER_SAFE_GAP_THREAT_HP = 0.50       # Tighter HP fraction for threat_prayer_due when PRAYER_SAFE_GAP_V1 is enabled (0.75 baseline)
+PRAYER_GOVERNOR_MODE = ''              # Clean Strangler-Fig PrayerGovernor mode: '' (off), 'parity', 'calm_1200', 'calm_1350', 'calm_1200_elb'
 PRESOKO_MACRO_RL_V1 = False            # Part 1 Pre-Sokoban Macro RL: unified 4-head Actor-Critic MLP replacing contradictory grind/prayer/dwarf/excal flags (0% post-4:4 churn)
 PRESOKO_MACRO_RL_MODE = 'policy'       # 'policy' (pure-NumPy .npz) or 'teacher' (Pkg34+V2 BC trace collection)
 PRESOKO_MACRO_RL_WEIGHTS_PATH = ''     # Path to pure-NumPy PreSokoMacroNumpyPolicy .npz weights
