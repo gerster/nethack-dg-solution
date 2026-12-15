@@ -519,6 +519,89 @@ class TestTargetKitStrategy(unittest.TestCase):
         self.assertTrue(eager_flush_enabled(ag, mode='soko_stack3'))
         self.assertTrue(pack_deploy_enabled(ag, mode='soko_stack3'))
 
+    def test_baseline_mode_exact_potion_safety_and_armor_filter(self):
+        from autoascend.character import Character
+        from autoascend.global_logic import Milestone
+        from autoascend.item import ItemManager
+        from autoascend.item_economy import (
+            ItemEconomyController,
+            altar_buc_enabled,
+            eager_flush_enabled,
+            farlook_sweep_enabled,
+            price_id_enabled,
+            quaff_guard_enabled,
+            shop_buy_enabled,
+            top_level_dig_check_enabled,
+            walk_in_shop_sell_id_enabled,
+        )
+        from autoascend.level import Level
+
+        lv = SimpleNamespace(dungeon_number=Level.DUNGEONS_OF_DOOM, key=lambda: (Level.DUNGEONS_OF_DOOM, 2))
+        gl = SimpleNamespace(milestone=Milestone.BE_ON_FIRST_LEVEL)
+        im = ItemManager(None)
+        worn_suit = _known_item('leather armor', nh.ARMOR_CLASS)
+        worn_suit.equipped = True
+        p100 = _unknown_item('extra healing', nh.POTION_CLASS)
+        p200 = _unknown_item('full healing', nh.POTION_CLASS)
+        p250 = _unknown_item('acid', nh.POTION_CLASS)
+        p50 = _unknown_item('sickness', nh.POTION_CLASS)
+        # Ensure distinct glyphs for each potion tier
+        all_pg = list(O.possible_glyphs_from_object(O.from_name('healing', nh.POTION_CLASS)))
+        p100 = Item(list(O.possibilities_from_glyph(all_pg[0])), [all_pg[0]], count=1)
+        p200 = Item(list(O.possibilities_from_glyph(all_pg[1])), [all_pg[1]], count=1)
+        p250 = Item(list(O.possibilities_from_glyph(all_pg[2])), [all_pg[2]], count=1)
+        p50 = Item(list(O.possibilities_from_glyph(all_pg[3])), [all_pg[3]], count=1)
+
+        inv_list = [worn_suit, p100, p200, p250, p50]
+
+        class _InvWrap(list):
+            all_items = property(lambda self: self)
+
+        ag = SimpleNamespace(
+            global_logic=gl,
+            current_level=lambda: lv,
+            blstats=SimpleNamespace(y=5, x=5, charisma=12, time=100, hitpoints=50, max_hitpoints=50),
+            character=SimpleNamespace(
+                role=Character.VALKYRIE,
+                prop=SimpleNamespace(polymorph=False, poison_resistance=False),
+            ),
+            inventory=SimpleNamespace(item_manager=im, items=_InvWrap(inv_list)),
+        )
+
+        # Turn-1 always-on gates for 'baseline' (zero RNG-dodging deferral!)
+        self.assertTrue(price_id_enabled(ag, mode='baseline'))
+        self.assertTrue(eager_flush_enabled(ag, mode='baseline'))
+        self.assertTrue(farlook_sweep_enabled(ag, mode='baseline'))
+        self.assertTrue(shop_buy_enabled(ag, mode='baseline'))
+        self.assertTrue(altar_buc_enabled(ag, mode='baseline'))
+        self.assertTrue(quaff_guard_enabled(ag, mode='baseline'))
+        self.assertTrue(top_level_dig_check_enabled(mode='baseline'))
+        self.assertTrue(walk_in_shop_sell_id_enabled(mode='baseline'))
+
+        ctrl = ItemEconomyController(ag, mode='baseline')
+        ctrl.tracker.observe_buy_quote(all_pg[0], 100, charisma=12)  # 100zm tier (healing/extra healing)
+        ctrl.tracker.observe_buy_quote(all_pg[1], 200, charisma=12)  # 200zm tier (polymorph/full healing/speed)
+        ctrl.tracker.observe_buy_quote(all_pg[2], 250, charisma=12)  # 250zm tier (acid/oil)
+        ctrl.tracker.observe_buy_quote(all_pg[3], 50, charisma=12)   # 50zm tier (sickness/booze/juice/see invis)
+
+        # Exact NetHack 3.6.7 objects.c potion safety:
+        self.assertTrue(ctrl.allow_blind_quaff_test(p100))   # 100zm healing/extra healing SAFE on Elbereth!
+        self.assertFalse(ctrl.allow_blind_quaff_test(p200))  # 200zm polymorph destroys armor + protects FH/speed!
+        self.assertFalse(ctrl.allow_blind_quaff_test(p250))  # 250zm acid blocked!
+        self.assertFalse(ctrl.allow_blind_quaff_test(p50))   # 50zm sickness blocked without poison res / uhorn!
+        ag.character.prop.poison_resistance = True
+        self.assertTrue(ctrl.allow_blind_quaff_test(p50))    # 50zm safe once poison resistant!
+
+        # Mundane non-magic +0 suit (e.g. scale mail) rejected for buying; dwarvish mithril-coat accepted!
+        s = _state(gold=400, ac=6, carried_nutrition=1200)
+        scale = _known_item('scale mail', nh.ARMOR_CLASS)
+        mith = _known_item('dwarvish mithril-coat', nh.ARMOR_CLASS)
+        self.assertEqual(TargetKitStrategy.marginal_ev(scale.object, s, spe=0, for_buying=True), 0.0)
+        self.assertGreater(TargetKitStrategy.marginal_ev(mith.object, s, spe=0, for_buying=True), 300.0)
+
+        # Protected 200zm potion gets boosted VoI!
+        self.assertGreater(TargetKitStrategy.identify_voi(p200, s, ctrl.tracker), 50.0)
+
         # Fixed identify_voi & is_high_voi_id_candidate: never waste identify on worn armor or plain tools!
         worn_boots = _unknown_item('iron shoes', nh.ARMOR_CLASS)
         worn_boots.equipped = True
@@ -527,12 +610,12 @@ class TestTargetKitStrategy(unittest.TestCase):
         magic_lamp = _unknown_item('magic lamp', nh.TOOL_CLASS)
         plain_towel = _known_item('towel', nh.TOOL_CLASS)
         s = _state()
-        self.assertEqual(TargetKitStrategy.identify_voi(worn_boots, s, c_v5.tracker), 0.0)
-        self.assertGreater(TargetKitStrategy.identify_voi(unworn_boots, s, c_v5.tracker), 0.0)
-        self.assertFalse(c_v5.is_high_voi_id_candidate(worn_boots))
-        self.assertTrue(c_v5.is_high_voi_id_candidate(unworn_boots))
-        self.assertTrue(c_v5.is_high_voi_id_candidate(magic_lamp))
-        self.assertFalse(c_v5.is_high_voi_id_candidate(plain_towel))
+        self.assertEqual(TargetKitStrategy.identify_voi(worn_boots, s, ctrl.tracker), 0.0)
+        self.assertGreater(TargetKitStrategy.identify_voi(unworn_boots, s, ctrl.tracker), 0.0)
+        self.assertFalse(ctrl.is_high_voi_id_candidate(worn_boots))
+        self.assertTrue(ctrl.is_high_voi_id_candidate(unworn_boots))
+        self.assertTrue(ctrl.is_high_voi_id_candidate(magic_lamp))
+        self.assertFalse(ctrl.is_high_voi_id_candidate(plain_towel))
 
 
 if __name__ == '__main__':

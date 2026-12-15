@@ -1412,7 +1412,7 @@ SOKO41_RL_ROUTER_PATH = ''             # Relative (under soko_rl/) or absolute p
 SOKO41_RL_ROUTER_AUX_WEIGHTS_PATH = '' # Optional secondary RL policy .npz (e.g. r3) probed ONCE at 4:1 entry for critic/KL features
 SOKO41_RL_ROUTER_THRESHOLD = None      # Optional float override for router ΔP threshold (None = use threshold stored in router .npz)
 PRAYER_GOVERNOR_MODE = 'calm_1200'     # Clean Strangler-Fig PrayerGovernor mode (promoted after +11/948 full-game gate & +54/1948 4:4 entries, z=+2.66)
-ITEM_ECONOMY_MODE = ''                 # Clean Strangler-Fig Bayesian Item-ID, Shop, Altar & Pack Economy Engine: '', 'parity', 'price_id', 'shop_buy', 'altar_buc', 'pack_deploy', 'soko_only', 'soko_pure', 'soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6', 'full'
+ITEM_ECONOMY_MODE = 'baseline'         # Clean Strangler-Fig Bayesian Item-ID, Shop, Altar & Pack Economy Engine: '', 'parity', 'baseline', 'price_id', 'shop_buy', 'altar_buc', 'pack_deploy', 'soko_only', 'soko_pure', 'soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6', 'full'
 GEAR_RECOVERY_MODE = ''                # Clean Strangler-Fig GearRecovery mode: '' (off), 'parity', 'armor_risk_fix', 'lycan_recover', 'v1'
 UNIFIED_COMBAT_MODE = ''               # Clean Strangler-Fig UnifiedCombatController: '', 'parity', 'nnue_hybrid', 'nnue_direct', 'nnue_pure_leaf', 'nnue_all', 'nnue_all_direct'
 UNIFIED_COMBAT_NN_PATH = ''            # Relative (under combat/) or absolute .npz calibrated TacticalValueMLP (defaults to P30_MLP_PRE_PATH)

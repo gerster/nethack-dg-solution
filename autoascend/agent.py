@@ -1484,6 +1484,12 @@ class Agent:
                                    r'to let you in with your (?:pick-axe|mattock|digging tool)')
 
     def _carries_digging_tool(self):
+        if jf_config.ITEM_ECONOMY_MODE:
+            from .item_economy import top_level_dig_check_enabled
+            if top_level_dig_check_enabled():
+                # NetHack 3.6.7 shk.c:626 & invent.c:1236: carrying() checks top-level invent only (not bags!)
+                return any(o.name in ('pick-axe', 'dwarvish mattock')
+                           for item in self.inventory.items for o in item.objs)
         return any(o.name in ('pick-axe', 'dwarvish mattock')
                    for item in flatten_items(self.inventory.items) for o in item.objs)
 

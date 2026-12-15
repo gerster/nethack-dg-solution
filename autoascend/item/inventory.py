@@ -3760,6 +3760,15 @@ class Inventory:
                 if has_needed_food:
                     walk_in_food_sell = True
             if not walk_in_food_sell:
+                if jf_config.ITEM_ECONOMY_MODE:
+                    from ..item_economy import get_controller as _get_econ_ctrl, walk_in_shop_sell_id_enabled
+                    if walk_in_shop_sell_id_enabled():
+                        econ = _get_econ_ctrl(agent)
+                        walk_target = econ.select_walk_in_sell_shop() if econ is not None else None
+                        if walk_target is not None:
+                            yield True
+                            econ.execute_walk_in_shop_visit(walk_target)
+                            return
                 yield False
                 return
         elif not utils.isin(agent.glyphs, G.SHOPKEEPER).any():

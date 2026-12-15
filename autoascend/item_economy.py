@@ -66,6 +66,17 @@ Modes (`jf_config.ITEM_ECONOMY_MODE`):
                         levers: scroll_stack>=3 (89.5%), post-grind sell-price-ID
                         (73.1%), fixed VoI IDMENU (71.4%), post-grind in-shop
                         Tier-S buying, and Sokoban 4:4..4:1 calm_items / bag unpack
+  - 'baseline'        : Clean, un-gated Turn-1-to-Endgame NetHack 3.6.7 Item-ID,
+                        Shop, Altar & Pack Economy Baseline (zero RNG-dodging
+                        deferral): always-on exact shk.c/objects.c Bayesian belief
+                        tracker, pick-axe bag-stashing + doorstep shop access,
+                        walk-in shop sell-ID + shelf sweep + Target Kit buying
+                        (no mundane D1-D3 junk armor), exact objects.c potion
+                        safety (allows 100zm heals, protects 200zm polymorph/FH &
+                        250zm acid & 50zm sickness), smart altar BUC-testing +
+                        lightweight magic armor collection, scroll_stack>=3 +
+                        <=80zm safe reads, fixed VoI IDMENU, calm Sokoban 4:4..4:1
+                        deployment + 4:1 wand engrave-ID
   - 'full'            : all 4 economic levers active from Turn 1 (ungated)
 
 Zero-peeking contract: strictly public observations only (glyphs, blstats,
@@ -114,6 +125,7 @@ VALID_MODES: FrozenSet[str] = frozenset((
     'v4',
     'v5',
     'v6',
+    'baseline',
     'full',
 ))
 
@@ -156,8 +168,19 @@ def passive_buy_quote_enabled(*, mode: Optional[str] = None) -> bool:
     m = current_mode(mode)
     return m in (
         'price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy',
-        'shop_altar', 'soko_pure', 'soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6', 'full',
+        'shop_altar', 'soko_pure', 'soko_stack3', 'zero_churn',
+        'v2', 'v3', 'v4', 'v5', 'v6', 'baseline', 'full',
     )
+
+
+def top_level_dig_check_enabled(*, mode: Optional[str] = None) -> bool:
+    """True when `agent._carries_digging_tool()` uses exact NetHack 3.6.7 `invent.c:1236` top-level check."""
+    return current_mode(mode) == 'baseline'
+
+
+def walk_in_shop_sell_id_enabled(*, mode: Optional[str] = None) -> bool:
+    """True when the controller may walk into mapped shops to sell-price-ID & shop (stashing pick-axe)."""
+    return current_mode(mode) == 'baseline'
 
 
 def farlook_sweep_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
@@ -205,7 +228,7 @@ def price_id_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
         return is_in_sokoban(agent)
     if m in ('soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6'):
         return is_post_grind(agent)
-    return m in ('price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy', 'shop_altar', 'full')
+    return m in ('price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy', 'shop_altar', 'baseline', 'full')
 
 
 def global_read_scrolls_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
@@ -230,7 +253,7 @@ def idmenu_voi_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool
         return is_in_sokoban(agent)
     if m in ('soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6'):
         return is_post_grind(agent)
-    return m in ('price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy', 'shop_altar', 'full')
+    return m in ('price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy', 'shop_altar', 'baseline', 'full')
 
 
 def shop_buy_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
@@ -261,7 +284,7 @@ def shop_buy_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
             return bool(lv.shop_interior[bl.y, bl.x])
         except Exception:
             return False
-    return m in ('shop_buy', 'shop_altar', 'full')
+    return m in ('shop_buy', 'shop_altar', 'baseline', 'full')
 
 
 def altar_buc_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
@@ -270,7 +293,7 @@ def altar_buc_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
         return False  # dropped after 102-seed attribution showed 12G/12L (50.0%) noise
     if m in ('zero_churn', 'v2', 'v3'):
         return is_post_grind(agent)
-    return m in ('altar_buc', 'price_id_altar', 'shop_altar', 'full')
+    return m in ('altar_buc', 'price_id_altar', 'shop_altar', 'baseline', 'full')
 
 
 def pack_deploy_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
@@ -279,7 +302,7 @@ def pack_deploy_enabled(agent: Any = None, *, mode: Optional[str] = None) -> boo
         return is_in_sokoban(agent)
     if m in ('v4', 'v5', 'v6'):
         return is_post_grind(agent)  # 0% D1-D3 diff; full Sokoban calm_items & bag unpack post-grind!
-    return m in ('pack_deploy', 'price_id_deploy', 'zero_churn', 'v2', 'v3', 'full')
+    return m in ('pack_deploy', 'price_id_deploy', 'zero_churn', 'v2', 'v3', 'baseline', 'full')
 
 
 def quaff_guard_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
@@ -297,6 +320,8 @@ def soko_equip_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool
         return is_in_sokoban(agent)
     if m in ('zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6'):
         return is_post_grind(agent)
+    if m == 'baseline':
+        return True
     if m in ('pack_deploy', 'price_id_deploy', 'full'):
         return is_in_sokoban(agent)
     return False
@@ -514,14 +539,21 @@ def build_hero_economy_state(agent: Any) -> HeroEconomyState:
     )
 
     prop = agent.character.prop
+    _known_intr_fn = getattr(agent.character, 'known_passive_intrinsics', None)
+    known_intr = _known_intr_fn() if callable(_known_intr_fn) else set()
     has_fast = bool(
         getattr(agent, '_fast_intrinsic', False)
+        or 'intrinsic speed (Fast)' in known_intr
         or getattr(prop, 'fast', False)
         or bl.experience_level >= 7  # Valkyries gain intrinsic speed at XL 7 (role.c)
     )
-    has_poison_res = bool(getattr(prop, 'poison_resistance', False) or has_pr_gear)
-    has_fire_res = bool(getattr(prop, 'fire_resistance', False) or has_fr_gear)
-    has_telepathy = bool(getattr(prop, 'telepathy', False) or has_esp_gear)
+    has_poison_res = bool('poison resistance' in known_intr or getattr(prop, 'poison_resistance', False) or has_pr_gear)
+    has_fire_res = bool('fire resistance' in known_intr or getattr(prop, 'fire_resistance', False) or has_fr_gear)
+    has_telepathy = bool(
+        getattr(agent.character, 'telepathy', False)
+        or getattr(prop, 'telepathy', False)
+        or has_esp_gear
+    )
 
     weight_cap = inv._shop_gear_weight_cap() if hasattr(inv, '_shop_gear_weight_cap') else 600
     wep_mod = main.modifier if (main is not None and main.is_weapon()) else None
@@ -684,8 +716,15 @@ class TargetKitStrategy:
             if not cls.slot_can_accept_armor(slot, state):
                 # Still worth holding for post-remove-curse if it's a huge upgrade (mithril/MR/etc.), not buying cheap junk
                 return total * (0.15 if for_buying else 0.45)
-            # Small risk discount when buying un-BUC-tested plain armor (12% curse chance)
-            if for_buying and buc is None and getattr(obj, 'mgc', 0) == 0 and ac_gain <= 1 and bonus < 50.0:
+            if for_buying and getattr(obj, 'mgc', 0) == 0 and bonus < 50.0 and nm not in (
+                'dwarvish mithril-coat', 'elven mithril-coat',
+            ):
+                # Never blow shop gold on mundane non-magic +0 armor (Mines dwarves drop free mithril/helm/boots!)
+                if slot == O.ARM_SUIT and spe <= 0:
+                    return 0.0
+                if buc is None and ac_gain <= 2 and spe <= 0:
+                    return total * 0.25
+            elif for_buying and buc is None and getattr(obj, 'mgc', 0) == 0 and ac_gain <= 1 and bonus < 50.0:
                 return total * 0.45
             return total
 
@@ -978,6 +1017,15 @@ class TargetKitStrategy:
         elif cat == nh.SCROLL_CLASS:
             # 80zm enchant/remove-curse or 100zm scare/tele/mapping stacks are huge unlocks!
             hard_to_test_bonus = 1.15
+        elif cat == nh.POTION_CLASS:
+            # Protected 200zm (full healing/speed/polymorph) & 300zm (gain level/ability/paralysis) potions
+            # cannot be safely blind-quaffed; boost VoI so scroll of identify actually unlocks them!
+            p_high_tier = sum(
+                p for o, p in post.items()
+                if o.name in ('full healing', 'speed', 'gain level', 'gain ability')
+            )
+            if p_high_tier >= 0.30:
+                hard_to_test_bonus = 1.25
         return pos_ev * mult * hard_to_test_bonus
 
 
@@ -1009,6 +1057,7 @@ class ItemEconomyController:
         self._altar_trip_count: Dict[Any, int] = {}
         self._passive_farlooked: Set[Tuple[Any, int, int, int]] = set()
         self._shop_doorstep_tried: Set[Any] = set()
+        self._shop_walk_in_tried: Set[Any] = set()
         self._soko_engrave_bad_tiles: Dict[Tuple[Any, int, int], int] = {}
 
     def flush_deferred_beliefs(self) -> int:
@@ -1335,6 +1384,93 @@ class ItemEconomyController:
             if any(o.name in ('pick-axe', 'dwarvish mattock') for o in it.objs)
         ]
 
+    def _find_safe_stash_bag(self) -> Optional[Any]:
+        """Find a safe non-cursed carried bag (`sack`, `oilskin sack`, `bag of holding`) to stash a pick-axe.
+
+        Per NetHack 3.6.7 `shk.c:626` + `invent.c:1236`, `carrying(PICK_AXE)` checks top-level `invent`
+        only — stashing a pick-axe in a bag lets the hero walk straight into any shop with 0 floor risk!
+        """
+        for it in self.agent.inventory.items:
+            if not it.is_container() or not it.is_unambiguous() or it.shop_status == Item.UNPAID:
+                continue
+            if it.object.name not in ('sack', 'oilskin sack', 'bag of holding'):
+                continue
+            if it.status == Item.CURSED or 'cursed' in (it.text or '').replace('uncursed', ''):
+                continue
+            if it.content is None or getattr(it.content, 'locked', False):
+                continue
+            return it
+        return None
+
+    def _can_stash_or_drop_dig_tools(self, lv: Any, dis: Optional[Any] = None) -> bool:
+        """True iff carried top-level digging tools can be safely bagged or dropped outside a shop doorway."""
+        dig_tools = self._top_digging_tools()
+        if not dig_tools:
+            return True
+        if not all(
+            it.can_be_dropped_from_inventory()
+            and it.status != Item.CURSED
+            and 'cursed' not in (it.text or '').replace('uncursed', '')
+            for it in dig_tools
+        ):
+            return False
+        if self._find_safe_stash_bag() is not None:
+            return True
+        if lv.key() in self._shop_doorstep_tried:
+            return False
+        if dis is None:
+            return True
+        return self._find_shop_drop_tile(lv, dis) is not None
+
+    def _stash_dig_tools_in_bag(self, bag: Any) -> List[Any]:
+        """Put all top-level digging tools into `bag` (unwielding first if needed). Returns stashed list."""
+        a = self.agent
+        inv = a.inventory
+        dig_now = self._top_digging_tools()
+        if not dig_now:
+            return []
+        # If wielding a digging tool, switch to best melee weapon first so it can be bagged cleanly
+        wep = inv.items.main_hand
+        if wep is not None and any(wep is d for d in dig_now):
+            if wep.status == Item.CURSED or a.hands_welded():
+                return []
+            best_w = inv.get_best_melee_weapon(
+                items=[i for i in inv.items if i not in dig_now],
+                allow_unknown_status=False,
+            )
+            try:
+                if best_w is not None:
+                    inv.wield(best_w)
+                else:
+                    inv.wield(None)
+                inv.items.update(force=True)
+            except Exception:
+                return []
+            dig_now = self._top_digging_tools()
+            bag = self._find_safe_stash_bag()
+            if not dig_now or bag is None:
+                return []
+        try:
+            a.log(f'ITEM_ECON bag-stashing {[i.text for i in dig_now]} into {bag.text!r} for shop visit')
+            inv.use_container(bag, dig_now, [])
+            inv.items.update(force=True)
+            return dig_now if not self._top_digging_tools() else []
+        except Exception:
+            return []
+
+    def _restore_bagged_dig_tools(self) -> None:
+        """Pull stashed pick-axe / mattock back out to top-level inventory after shop visit."""
+        a = self.agent
+        inv = a.inventory
+        top_ids = {id(i) for i in inv.items}
+        for it in list(flatten_items(inv.items)):
+            if id(it) not in top_ids and any(o.name in ('pick-axe', 'dwarvish mattock') for o in it.objs):
+                try:
+                    inv.move_to_inventory(it)
+                    inv.items.update(force=True)
+                except Exception:
+                    pass
+
     def _find_shop_drop_tile(self, lv: Any, dis: Any) -> Optional[Tuple[int, int]]:
         """Find a safe walkable non-shop tile 1 step OUTSIDE a shop doorway (`shk.c:3905`).
 
@@ -1357,7 +1493,7 @@ class ItemEconomyController:
                 if dis[ny, nx] < 0 or dis[ny, nx] > 35:
                     continue
                 obj_g = lv.objects[ny, nx]
-                if obj_g in G.DOORS or obj_g in G.TRAP or obj_g in G.WATER or obj_g in G.LAVA:
+                if obj_g not in G.FLOOR or obj_g in G.DOORS or obj_g in G.TRAPS:
                     continue
                 if any(max(abs(my - ny), abs(mx - nx)) <= 3 for my, mx in mons_pts):
                     continue
@@ -1373,17 +1509,17 @@ class ItemEconomyController:
         in_interior = bool(lv.shop_interior[bl.y, bl.x])
         dig_tools = self._top_digging_tools()
         carries_top_dig = bool(dig_tools)
-        can_drop_dig = (
-            self.mode == 'v2' and not in_interior and carries_top_dig
-            and is_post_grind(a)
-            and lv.key() not in self._shop_doorstep_tried
-            and all(
-                it.can_be_dropped_from_inventory()
-                and it.status != Item.CURSED
-                and 'cursed' not in (it.text or '').replace('uncursed', '')
-                for it in dig_tools
-            )
-        )
+        can_handle_dig = False
+        if not in_interior and carries_top_dig:
+            if self.mode == 'baseline':
+                can_handle_dig = self._can_stash_or_drop_dig_tools(lv)
+            elif self.mode == 'v2' and is_post_grind(a) and lv.key() not in self._shop_doorstep_tried:
+                can_handle_dig = all(
+                    it.can_be_dropped_from_inventory()
+                    and it.status != Item.CURSED
+                    and 'cursed' not in (it.text or '').replace('uncursed', '')
+                    for it in dig_tools
+                )
         if (not shop_buy_enabled(a, mode=self.mode)
                 or bl.gold < 20
                 or lv.dungeon_number == Level.SOKOBAN
@@ -1398,7 +1534,7 @@ class ItemEconomyController:
                     & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_LEV))
                 or (a.character.teleportitis and not a.character.teleport_control)
                 or getattr(a, '_shop_debt', False)
-                or (not in_interior and carries_top_dig and not can_drop_dig)
+                or (not in_interior and carries_top_dig and not can_handle_dig)
                 or inv._food_shop_busy()
                 or any(i.shop_status == Item.UNPAID for i in flatten_items(inv.items))):
             return False
@@ -1410,12 +1546,8 @@ class ItemEconomyController:
         """Select highest-margin Target Kit shop purchase on the current level.
 
         Returns `(score, y, x, glyph, unit_price, reason)` or `None`.
-        Under `v2`:
-          - On D1-D3 while ALREADY inside `shop_interior`: buys ONLY Tier-S/A upgrades
-            (`ev >= 140`, `margin >= 60`) using passive `self.tracker` without mutating ItemManager.
-          - Post-grind (`FIND_SOKOBAN`+): can also step into a mapped shop on the current level
-            (`dis <= 35`, no hostiles nearby) for high-margin (`>= 40 zm`, or `>= 80 zm` when
-            temporarily depositing a pick-axe 1 tile outside the doorway per `shk.c:3905`) upgrades!
+        Under `baseline`: works from Turn 1 both inside AND stepping into a mapped shop
+        (`dis <= 30`, no hostiles nearby), using bag-stashing or doorstep drop for pick-axe!
         """
         if not self._shop_buy_safe():
             return None
@@ -1429,7 +1561,10 @@ class ItemEconomyController:
         post_grind = is_post_grind(a)
         carries_top_dig = bool(self._top_digging_tools())
         if not in_interior:
-            if self.mode != 'v2' or not post_grind or a.hostile_near(6):
+            if self.mode == 'baseline':
+                if a.hostile_near(5):
+                    return None
+            elif self.mode != 'v2' or not post_grind or a.hostile_near(6):
                 return None
         else:
             if not utils.isin(a.glyphs, G.SHOPKEEPER).any():
@@ -1439,21 +1574,31 @@ class ItemEconomyController:
         dis = a.bfs()
         lkey = lv.key()
         if not in_interior and carries_top_dig:
-            if self._find_shop_drop_tile(lv, dis) is None:
+            if self.mode == 'baseline':
+                if not self._can_stash_or_drop_dig_tools(lv, dis):
+                    return None
+            elif self._find_shop_drop_tile(lv, dis) is None:
                 return None
 
         best: Optional[Tuple[float, int, int, int, int, str]] = None
-        max_dist = 999 if in_interior else 35
+        max_dist = 999 if in_interior else (30 if self.mode == 'baseline' else 35)
         if in_interior:
-            if self.mode in ('v5', 'v6'):
+            if self.mode == 'baseline':
+                min_margin = 15.0
+                min_ev = 0.0
+            elif self.mode in ('v5', 'v6'):
                 min_margin = 20.0 if post_grind else 40.0
                 min_ev = 0.0 if post_grind else 140.0
             else:
                 min_margin = 0.0 if post_grind else 60.0
                 min_ev = 0.0 if post_grind else 140.0
         else:
-            min_margin = 80.0 if carries_top_dig else 40.0
-            min_ev = 140.0 if carries_top_dig else 0.0
+            if self.mode == 'baseline':
+                min_margin = 40.0 if carries_top_dig else 25.0
+                min_ev = 120.0 if carries_top_dig else 0.0
+            else:
+                min_margin = 80.0 if carries_top_dig else 40.0
+                min_ev = 140.0 if carries_top_dig else 0.0
 
         # Gather all public priced FOR_SALE candidates from `lv.items`, `_shop_quotes`, AND `_shop_quoted_tiles`!
         seen_tiles: Set[Tuple[int, int, int]] = set()
@@ -1572,20 +1717,43 @@ class ItemEconomyController:
         return False
 
     def execute_shop_purchase(self, plan: Tuple[float, int, int, int, int, str]) -> bool:
-        """Execute purchase; safely deposit & retrieve pick-axe outside doorway if needed."""
+        """Execute purchase; safely bag-stash (preferred) or doorstep-drop pick-axe if needed."""
         _, y, x, glyph, quoted_unit, reason = plan
         a = self.agent
         inv = a.inventory
         lv = a.current_level()
+        lkey = lv.key()
+        bkey = (lkey, y, x)
         in_interior = bool(lv.shop_interior[a.blstats.y, a.blstats.x])
         dig_tools = self._top_digging_tools() if not in_interior else []
 
         if not dig_tools:
             return self._buy_one_at_tile(y, x, glyph, lv)
 
+        # Preferred under 'baseline': stash pick-axe inside a safe carried bag (0 floor risk, invent.c:1236)!
+        bag = self._find_safe_stash_bag() if self.mode == 'baseline' else None
+        if bag is not None:
+            stashed = self._stash_dig_tools_in_bag(bag)
+            if stashed:
+                try:
+                    ok = self._buy_one_at_tile(y, x, glyph, lv)
+                    if ok and a.current_level() is lv and lv.shop_interior[a.blstats.y, a.blstats.x]:
+                        self.quote_all_adjacent_shop_tiles()
+                        for _ in range(3):
+                            nxt = self.select_shop_purchase()
+                            if nxt is None:
+                                break
+                            if not self._buy_one_at_tile(nxt[1], nxt[2], nxt[3], lv):
+                                break
+                    return ok
+                finally:
+                    if a.current_level() is lv and lv.shop_interior[a.blstats.y, a.blstats.x]:
+                        # Step out or restore pick-axe safely (if still inside shop, pull out ONLY after leaving?
+                        # Actually pulling out inside a shop does NOT anger shopkeeper, shk.c only checks entry!)
+                        pass
+                    self._restore_bagged_dig_tools()
+
         drop_pos = self._find_shop_drop_tile(lv, a.bfs())
-        lkey = lv.key()
-        bkey = (lkey, y, x)
         if drop_pos is None:
             self._shop_buy_blocked[bkey] = (2, int(a.blstats.time) + 1000)
             return False
@@ -1624,6 +1792,238 @@ class ItemEconomyController:
             return ok
         finally:
             if dropped_any and a.current_level() is lv:
+                try:
+                    if (a.blstats.y, a.blstats.x) != (dy, dx):
+                        a.go_to(dy, dx)
+                    if a.current_level() is lv and (a.blstats.y, a.blstats.x) == (dy, dx):
+                        inv.get_items_below_me()
+                        for it in list(inv.items_below_me or ()):
+                            if it.shop_status == Item.NOT_SHOP and any(
+                                o.name in ('pick-axe', 'dwarvish mattock') for o in it.objs
+                            ):
+                                inv.pickup(it)
+                        inv.items.update(force=True)
+                except Exception:
+                    pass
+
+    def select_walk_in_sell_shop(self) -> Optional[Tuple[int, int, int]]:
+        """Under `baseline`, select a mapped shop on this level to walk into for batch sell-ID + shopping.
+
+        Returns `(ty, tx, shop_type)` for an empty non-doorway floor tile inside the shop, or `None`.
+        Fires at most once per level key (`_shop_walk_in_tried`) when carrying >= 2 learnable unknown
+        items (or >= 1 unknown scroll/ring/wand/bag/lamp) so Minetown & Main Dungeon shops actually get used!
+        """
+        if not walk_in_shop_sell_id_enabled(mode=self.mode):
+            return None
+        a = self.agent
+        inv = a.inventory
+        lv = a.current_level()
+        bl = a.blstats
+        lkey = lv.key()
+        if (lkey in self._shop_walk_in_tried
+                or lv.dungeon_number == Level.SOKOBAN
+                or (not lv.shop_interior.any() and not getattr(lv, 'refused_doors', None))
+                or lv.shop_interior[bl.y, bl.x]
+                or bl.hunger_state >= Hunger.WEAK
+                or bl.hitpoints < 0.75 * bl.max_hitpoints
+                or int(bl.carrying_capacity) != 0
+                or inv.items.free_slots() < 2
+                or a.in_atom_operation
+                or a.character.prop.blind or a.character.prop.hallu or a.character.prop.polymorph
+                or (a.character.teleportitis and not a.character.teleport_control)
+                or getattr(a, '_shop_debt', False)
+                or inv._food_shop_busy()
+                or a.hostile_near(5)
+                or any(i.shop_status == Item.UNPAID for i in flatten_items(inv.items))):
+            return None
+        dis = a.bfs()
+        # Case 1: Refused shop doorway (shopkeeper refused us for pick-axe before mapping shop_interior/shop_type!)
+        ref_doors = getattr(lv, 'refused_doors', None)
+        if ref_doors:
+            unknown_val = sum(
+                1 for it in inv.items
+                if not it.equipped and not it.is_unambiguous() and it.shop_status == Item.NOT_SHOP
+                and it.category in (nh.SCROLL_CLASS, nh.POTION_CLASS, nh.RING_CLASS, nh.WAND_CLASS, nh.TOOL_CLASS)
+            )
+            if unknown_val >= 2 or int(bl.gold) >= 80:
+                can_bag = self._find_safe_stash_bag() is not None
+                can_drop = (
+                    lkey not in self._shop_doorstep_tried
+                    and all(
+                        it.can_be_dropped_from_inventory()
+                        and it.status != Item.CURSED
+                        and 'cursed' not in (it.text or '').replace('uncursed', '')
+                        for it in self._top_digging_tools()
+                    )
+                )
+                if can_bag or can_drop:
+                    hh, ww = dis.shape
+                    best_ref = None
+                    for (dy, dx), (iy, ix) in list(ref_doors.items()):
+                        oy, ox = int(dy - iy), int(dx - ix)
+                        sy, sx = int(dy + iy), int(dx + ix)
+                        if not (0 <= oy < hh and 0 <= ox < ww and 0 <= sy < hh and 0 <= sx < ww):
+                            continue
+                        if dis[oy, ox] < 0 or dis[oy, ox] > 25 or lv.shop_interior[oy, ox]:
+                            continue
+                        if best_ref is None or int(dis[oy, ox]) < best_ref[0]:
+                            best_ref = (int(dis[oy, ox]), int(sy), int(sx), 0, (oy, ox), (int(dy), int(dx)))
+                    if best_ref is not None:
+                        return (best_ref[1], best_ref[2], best_ref[3], best_ref[4], best_ref[5])
+
+        if not lv.shop_interior.any():
+            return None
+        if not self._can_stash_or_drop_dig_tools(lv, dis):
+            return None
+        # Find reachable empty non-doorway floor tiles inside mapped shops (`shk.c` costly_spot)
+        doors = utils.isin(lv.objects, G.DOORS) | lv.intact_doors
+        near_door = np.zeros_like(lv.shop_interior)
+        for dy, dx in zip(*doors.nonzero()):
+            near_door[max(0, dy - 1):dy + 2, max(0, dx - 1):dx + 2] = True
+        free = lv.shop_interior & (lv.item_count == 0) & ~near_door
+        # If pick-axe currently blocks BFS through refused_doors, check if we have a stash bag or drop tile
+        # and inspect shop types directly across all mapped interior squares
+        shop_types = sorted({int(lv.shop_type[y, x]) for y, x in zip(*lv.shop_interior.nonzero()) if int(lv.shop_type[y, x]) > 0})
+        best = None
+        for stype in shop_types:
+            cands = self.sell_price_id_candidates(stype)
+            high_val = [c for c in cands if c[0].category in (nh.SCROLL_CLASS, nh.RING_CLASS, nh.WAND_CLASS, nh.TOOL_CLASS)]
+            if len(cands) < 2 and not high_val:
+                continue
+            st_free = free & (lv.shop_type == stype)
+            if not st_free.any():
+                continue
+            pts = list(zip(*st_free.nonzero()))
+            # Prefer reachable points when not currently blocked by refused_doors
+            if not self._top_digging_tools():
+                pts = [(int(y), int(x)) for y, x in pts if 0 <= dis[y, x] <= 28]
+            else:
+                # Approximate distance by Chebyshev to nearest shop interior tile
+                pts = [(int(y), int(x)) for y, x in pts if max(abs(int(y) - int(bl.y)), abs(int(x) - int(bl.x))) <= 25]
+            if not pts:
+                continue
+            ty, tx = min(pts, key=lambda p: (dis[p] if dis[p] >= 0 else 999, abs(p[0] - bl.y) + abs(p[1] - bl.x)))
+            score = len(cands) * 10 + len(high_val) * 15 - (abs(ty - int(bl.y)) + abs(tx - int(bl.x)))
+            if best is None or score > best[0]:
+                best = (score, ty, tx, stype)
+        return (best[1], best[2], best[3]) if best is not None else None
+
+    def execute_walk_in_shop_visit(self, target: Tuple[Any, ...]) -> bool:
+        """Walk into a mapped or refused shop (stashing pick-axe in bag or at doorway), batch sell-ID + sweep + buy."""
+        ty, tx, stype = target[0], target[1], target[2]
+        explicit_drop = target[3] if len(target) >= 4 else None
+        door_pos = target[4] if len(target) >= 5 else None
+        a = self.agent
+        inv = a.inventory
+        lv = a.current_level()
+        lkey = lv.key()
+        self._shop_walk_in_tried.add(lkey)
+        dig_tools = self._top_digging_tools()
+
+        bag_stashed = False
+        drop_pos = None
+        dropped_any = False
+        try:
+            if dig_tools:
+                bag = self._find_safe_stash_bag()
+                if bag is not None and self._stash_dig_tools_in_bag(bag):
+                    bag_stashed = True
+                else:
+                    drop_pos = explicit_drop if explicit_drop is not None else self._find_shop_drop_tile(lv, a.bfs())
+                    if drop_pos is None:
+                        return False
+                    self._shop_doorstep_tried.add(lkey)
+                    dy, dx = drop_pos
+                    if (a.blstats.y, a.blstats.x) != (dy, dx):
+                        a.go_to(dy, dx)
+                    if a.current_level() is not lv or (a.blstats.y, a.blstats.x) != (dy, dx):
+                        return False
+                    dig_now = self._top_digging_tools()
+                    if dig_now:
+                        a.log(f'ITEM_ECON doorstep drop {[i.text for i in dig_now]} at {(dy, dx)} for sell-ID visit')
+                        inv.drop(dig_now)
+                        inv.items.update(force=True)
+                        dropped_any = True
+                    if self._top_digging_tools():
+                        return False
+
+            # Step through doorway if this was a refused shop so NetHack greets us & maps shop_interior/shop_type!
+            if door_pos is not None:
+                try:
+                    a.go_to(door_pos[0], door_pos[1])
+                except Exception:
+                    return False
+                if a.current_level() is not lv:
+                    return False
+            # Now step onto an interior floor square (not right on top of the shopkeeper!)
+            if not lv.shop_interior[a.blstats.y, a.blstats.x]:
+                dis2 = a.bfs()
+                # Prefer a reachable empty interior tile away from the door; fallback to `(ty, tx)`
+                cand_tile = None
+                if lv.shop_interior.any():
+                    doors = utils.isin(lv.objects, G.DOORS) | lv.intact_doors
+                    near_door = np.zeros_like(lv.shop_interior)
+                    for ddy, ddx in zip(*doors.nonzero()):
+                        near_door[max(0, ddy - 1):ddy + 2, max(0, ddx - 1):ddx + 2] = True
+                    free_in = lv.shop_interior & (lv.item_count == 0) & ~near_door & (dis2 >= 0)
+                    if free_in.any():
+                        cand_tile = min(zip(*free_in.nonzero()), key=lambda p: dis2[p])
+                    else:
+                        any_in = lv.shop_interior & (dis2 >= 0)
+                        if any_in.any():
+                            cand_tile = min(zip(*any_in.nonzero()), key=lambda p: dis2[p])
+                dest_y, dest_x = (int(cand_tile[0]), int(cand_tile[1])) if cand_tile is not None else (int(ty), int(tx))
+                try:
+                    a.go_to(dest_y, dest_x)
+                except Exception:
+                    return False
+            if a.current_level() is not lv or not lv.shop_interior[a.blstats.y, a.blstats.x]:
+                return False
+
+            # 1. Sweep all adjacent shop shelf prices at 0 game turns!
+            self.quote_all_adjacent_shop_tiles()
+            # 2. Batch sell-price-ID up to 6 carried items on a clean empty shop square!
+            cur_stype = int(lv.shop_type[a.blstats.y, a.blstats.x]) or stype
+            did_any = False
+            if cur_stype > 0 and lv.item_count[a.blstats.y, a.blstats.x] == 0:
+                for _ in range(6):
+                    if a.current_level() is not lv or not lv.shop_interior[a.blstats.y, a.blstats.x]:
+                        break
+                    if a.hostile_near(3) or getattr(a, '_shop_debt', False):
+                        break
+                    cands = self.sell_price_id_candidates(cur_stype)
+                    if not cands:
+                        break
+                    econ_item, econ_tkey, econ_inst_key = cands[0]
+                    prompts = inv._sell_test(econ_item)
+                    self.record_sell_test_result(
+                        econ_item, prompts, cur_stype,
+                        tkey=econ_tkey, inst_key=econ_inst_key,
+                    )
+                    inv.get_items_below_me()
+                    mine = [i for i in (inv.items_below_me or ()) if i.shop_status == Item.NOT_SHOP]
+                    if mine:
+                        inv.pickup(mine)
+                    inv.items.update(force=True)
+                    did_any = True
+            # 3. While already inside, buy up to 3 positive-EV Target Kit upgrades!
+            for _ in range(3):
+                if a.current_level() is not lv or not lv.shop_interior[a.blstats.y, a.blstats.x]:
+                    break
+                plan = self.select_shop_purchase()
+                if plan is None:
+                    break
+                if not self._buy_one_at_tile(plan[1], plan[2], plan[3], lv):
+                    break
+                did_any = True
+            return did_any
+        except Exception:
+            return False
+        finally:
+            if bag_stashed:
+                self._restore_bagged_dig_tools()
+            elif dropped_any and drop_pos is not None and a.current_level() is lv:
+                dy, dx = drop_pos
                 try:
                     if (a.blstats.y, a.blstats.x) != (dy, dx):
                         a.go_to(dy, dx)
@@ -1740,7 +2140,7 @@ class ItemEconomyController:
             nh.TOOL_CLASS: 3, nh.SCROLL_CLASS: 4, nh.POTION_CLASS: 5,
             nh.WAND_CLASS: 6,
         }
-        if self.mode not in ('v2', 'v3'):
+        if self.mode not in ('v2', 'v3', 'baseline'):
             prio_cat[nh.WEAPON_CLASS] = 7
         for it in flatten_items(a.inventory.items):
             if not it.can_be_dropped_from_inventory() or it.category == nh.COIN_CLASS:
@@ -1757,8 +2157,8 @@ class ItemEconomyController:
             # Never drop an already-identified scroll of scare monster (pickup turns it to dust!)
             if it.category == nh.SCROLL_CLASS and it.is_unambiguous() and it.object.name == 'scare monster':
                 continue
-            # Under v2/v3, skip low-value plain tools (whistles/mirrors/tin openers) on altar trips
-            if self.mode in ('v2', 'v3') and it.category == nh.TOOL_CLASS:
+            # Skip low-value plain tools (whistles/mirrors/tin openers) on altar trips
+            if self.mode in ('v2', 'v3', 'baseline') and it.category == nh.TOOL_CLASS:
                 if it.is_unambiguous() and it.object.name not in (
                     'bag of holding', 'oilskin sack', 'unicorn horn', 'magic lamp', 'magic marker', 'blindfold', 'towel'
                 ):
@@ -1783,7 +2183,7 @@ class ItemEconomyController:
         """Batch & distance gate preventing low-EV cross-level altar backtracking."""
         if not econ_pairs:
             return False
-        if self.mode not in ('v2', 'v3'):
+        if self.mode not in ('v2', 'v3', 'baseline'):
             return True
         if min_dist <= 0:
             return True  # already standing on the altar: free 1-turn drop/pickup!
@@ -1792,14 +2192,16 @@ class ItemEconomyController:
             return False
         if min_dist <= 2:
             return True
-        if min_dist > 12:
+        max_d = 15 if self.mode == 'baseline' else 12
+        if min_dist > max_d:
             return False
-        # Distance 3..12: require at least 1 high-EV gear/accessory item OR >=3 untested consumables
+        # Medium distance: require at least 1 high-EV gear/accessory item OR >=3-4 untested consumables
         has_high_ev = any(
             it.category in (nh.ARMOR_CLASS, nh.AMULET_CLASS, nh.RING_CLASS, nh.TOOL_CLASS)
             for it, _ in econ_pairs
         )
-        return has_high_ev or len(econ_pairs) >= 3
+        min_cons = 4 if self.mode == 'baseline' else 3
+        return has_high_ev or len(econ_pairs) >= min_cons
 
     def record_altar_trip(self) -> None:
         lkey = self.agent.current_level().key()
@@ -1812,7 +2214,7 @@ class ItemEconomyController:
         """True iff `item` is lightweight unidentified magic armor worth carrying to altar/ID."""
         if self.mode == 'v3' or not altar_buc_enabled(self.agent, mode=self.mode):
             return False
-        if self.mode == 'v2' and is_in_sokoban(self.agent):
+        if self.mode in ('v2', 'baseline') and is_in_sokoban(self.agent):
             return False
         if not item.is_armor() or item.is_unambiguous() or item.equipped:
             return False
@@ -1828,24 +2230,24 @@ class ItemEconomyController:
         wt = item.unit_weight(with_content=False)
         if wt > 35:
             return False
-        if self.mode == 'v2':
+        if self.mode in ('v2', 'baseline'):
             inv = self.agent.inventory.items
             if inv.total_weight + wt > 480:
                 return False
-            # Cap at 1 unidentified magic armor in pack to preserve Sokoban weight budget
+            cap = 2 if self.mode == 'baseline' else 1
             carried_unid_ma = sum(
                 1 for i in flatten_items(inv)
                 if i is not item and i.is_armor() and not i.is_unambiguous() and not i.equipped
                 and int(i.objs[0].sub) in COLLECTIBLE_MAGIC_ARMOR_SLOTS
             )
-            if carried_unid_ma >= 1:
+            if carried_unid_ma >= cap:
                 return False
         return True
 
     # ---- Hook 7: Smart Bayesian `QUAFF_TEST` Conservation & Sokoban Calm Deployment ----
 
     def allow_blind_quaff_test(self, potion: Any) -> bool:
-        """Exact Bayesian guard on blind `QUAFF_TEST` (`pack_deploy` / `zero_churn` / `v3`)."""
+        """Exact NetHack 3.6.7 `objects.c` Bayesian guard on blind `QUAFF_TEST`."""
         if not quaff_guard_enabled(self.agent, mode=self.mode):
             return True
         if not potion.glyphs:
@@ -1857,11 +2259,52 @@ class ItemEconomyController:
             if j.category == nh.POTION_CLASS and j.glyphs and j.glyphs[0] == g
         )
         post = self.tracker.posterior(potion, stack_copies=copies)
-        # Never blind-quaff if hazard probability is elevated (>= 25% paralysis/sickness/acid/polymorph/blindness)
+        if self.mode == 'baseline':
+            # Exact objects.c potion tiers:
+            #   100zm (healing/extra healing/restore ability/sleeping/confusion/hallu): SAFE on Elbereth -> ALLOW!
+            #   200zm (polymorph destroys armor! + full healing/speed): BLOCK while armored or singleton FH/speed!
+            #   250zm (acid/oil): BLOCK!
+            #   50zm  (sickness/booze/juice/see invis): BLOCK if sickness possible without poison res or unicorn horn!
+            #   300zm (paralysis/gain level/gain ability): BLOCK singleton / high paralysis risk without free action!
+            a = self.agent
+            # Exact objects.c + shk.c: unpriced P(polymorph)=1.09%, 200zm quote ({150,200}) P=3.0%, 267zm ({200}) P=8.1%
+            wearing_armor = any(i.is_armor() and i.equipped for i in a.inventory.items)
+            if wearing_armor and post.get('polymorph', 0.0) >= 0.025:
+                return False
+            if post.get('acid', 0.0) >= 0.15:
+                return False
+            has_uhorn = any(
+                i.category == nh.TOOL_CLASS and i.is_unambiguous() and i.object.name == 'unicorn horn'
+                and i.status != Item.CURSED
+                for i in flatten_items(a.inventory.items)
+            )
+            _known_intr_fn = getattr(a.character, 'known_passive_intrinsics', None)
+            known_intr = _known_intr_fn() if callable(_known_intr_fn) else set()
+            has_pois = bool(
+                'poison resistance' in known_intr
+                or getattr(a.character.prop, 'poison_resistance', False)
+                or any(
+                    i.equipped and i.is_unambiguous() and i.object.name in ('amulet versus poison', 'poison resistance')
+                    for i in a.inventory.items
+                )
+            )
+            if not (has_pois or has_uhorn) and post.get('sickness', 0.0) >= 0.15:
+                return False
+            if copies == 1 and (post.get('full healing', 0.0) + post.get('speed', 0.0)) >= 0.30:
+                return False
+            has_fa = any(
+                i.category == nh.RING_CLASS and i.equipped and i.is_unambiguous() and i.object.name == 'free action'
+                for i in a.inventory.items
+            )
+            if not has_fa and post.get('paralysis', 0.0) >= 0.25 and (
+                copies == 1 or a.blstats.hitpoints < 0.9 * a.blstats.max_hitpoints
+            ):
+                return False
+            return True
+        # Legacy experimental modes
         p_nasty = sum(post.get(n, 0.0) for n in ('paralysis', 'sickness', 'acid', 'polymorph', 'blindness'))
         if p_nasty >= 0.25:
             return False
-        # Never blind-quaff precious singleton 200/300 zm potions (full healing / gain level / speed)
         p_precious = sum(post.get(n, 0.0) for n in ('full healing', 'gain level', 'speed', 'extra healing'))
         if copies == 1 and p_precious >= 0.25:
             return False
@@ -1948,7 +2391,7 @@ class ItemEconomyController:
         """
         if not soko_equip_enabled(self.agent, mode=self.mode):
             return None
-        if self.mode not in ('v2', 'v3', 'v4', 'v5', 'v6') and not is_in_sokoban(self.agent):
+        if self.mode not in ('v2', 'v3', 'v4', 'v5', 'v6', 'baseline') and not is_in_sokoban(self.agent):
             return None
         self.flush_deferred_beliefs()
         a = self.agent
@@ -2003,7 +2446,11 @@ class ItemEconomyController:
         unidentified right before the 4:1 zoo. Strict zero-churn: ONLY inside Sokoban when calm,
         clean empty floor/stair tile, never overwriting Elbereth, 1-turn engrave-ID per wand.
         """
-        if self.mode not in ('soko_stack3', 'v6') or not is_in_sokoban(self.agent):
+        if self.mode == 'baseline':
+            # Under 'baseline', engrave-ID Sokoban wands ONLY on 4:1 (zero boulder-push interference on 4:4..4:2!)
+            if self.agent.current_level().key() != (Level.SOKOBAN, 1):
+                return None
+        elif self.mode not in ('soko_stack3', 'v6') or not is_in_sokoban(self.agent):
             return None
         a = self.agent
         bl = a.blstats
@@ -2044,6 +2491,8 @@ def get_controller(agent: Any) -> Optional[ItemEconomyController]:
     """Return or lazily construct the per-agent `ItemEconomyController` when active."""
     mode = current_mode()
     if not mode:
+        return None
+    if getattr(getattr(agent, 'inventory', None), 'item_manager', None) is None:
         return None
     ctrl = getattr(agent, '_item_economy_ctrl', None)
     if ctrl is None or ctrl.mode != mode:
