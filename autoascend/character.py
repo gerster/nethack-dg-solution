@@ -464,7 +464,11 @@ class Character:
             bl = self.agent.blstats
             self._last_normal_hp = (bl.hitpoints, bl.max_hitpoints)
             self.hp_before_poly = None
-            if jf_config.P30_NAKED_RECOVERY_V1:
+            _gr_strip = False
+            if jf_config.GEAR_RECOVERY_MODE:
+                from .gear_recovery import record_strip_pile_enabled
+                _gr_strip = record_strip_pile_enabled()
+            if jf_config.P30_NAKED_RECOVERY_V1 or _gr_strip:
                 m_low = (self.agent.message or '').lower()
                 if ('gladly start removing' in m_low or 'seductively' in m_low
                         or 'stole your' in m_low or 'takes off your' in m_low):

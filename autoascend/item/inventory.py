@@ -1639,6 +1639,10 @@ class Inventory:
 
             slot = item.object.sub
             ac = item.get_ac() + ((1 if jf_config.ARMOR_RISK_PLUS2_V1 else 2) if risky else 0)
+            if risky and jf_config.GEAR_RECOVERY_MODE:
+                from ..gear_recovery import allow_empty_slot_risky_armor
+                if not allow_empty_slot_risky_armor(ac):
+                    continue
 
             if self.agent.character.role == Character.MONK and slot == O.ARM_SUIT:
                 continue

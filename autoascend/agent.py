@@ -8614,7 +8614,11 @@ class Agent:
         dis = self.bfs()
         here = [p for p in piles if (p[0], p[1]) == key and dis[p[2], p[3]] != -1]
         if not here:
-            p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1)
+            _gr_lycan = False
+            if jf_config.GEAR_RECOVERY_MODE:
+                from .gear_recovery import lycan_recovery_enabled
+                _gr_lycan = lycan_recovery_enabled()
+            p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_lycan)
             need_gear = (
                 int(self.blstats.armor_class) >= 6
                 or self.inventory.items.main_hand is None
@@ -8653,7 +8657,11 @@ class Agent:
             self.go_to(y, x)
             if (self.blstats.y, self.blstats.x) != (y, x):
                 return
-        p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1)
+        _gr_lycan = False
+        if jf_config.GEAR_RECOVERY_MODE:
+            from .gear_recovery import lycan_recovery_enabled
+            _gr_lycan = lycan_recovery_enabled()
+        p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_lycan)
         if not jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and not p35_poly:
             piles.remove(pile)
         self.inventory.unreachable_items_until.pop((dn, ln, y, x), None)
@@ -8692,7 +8700,11 @@ class Agent:
         """P30_NAKED_RECOVERY_V1: strictly when human, unarmed, and (AC>=9 or _were_piles) with a hostile within 2:
         (1) 1-turn wield(best_wep) from pack instead of punching with 1d2 fists;
         (2) when AC>=9 and a same-floor _were_piles tile is <=6 BFS steps away with safe HP, step/pick up/wield."""
-        if not (jf_config.P30_NAKED_RECOVERY_V1 or jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1) or self.character.prop.polymorph:
+        _gr_naked = False
+        if jf_config.GEAR_RECOVERY_MODE:
+            from .gear_recovery import naked_combat_recovery_enabled
+            _gr_naked = naked_combat_recovery_enabled()
+        if not (jf_config.P30_NAKED_RECOVERY_V1 or jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_naked) or self.character.prop.polymorph:
             yield False
         if self.inventory.items.main_hand is not None:
             yield False

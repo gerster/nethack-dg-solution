@@ -1412,6 +1412,7 @@ SOKO41_RL_ROUTER_PATH = ''             # Relative (under soko_rl/) or absolute p
 SOKO41_RL_ROUTER_AUX_WEIGHTS_PATH = '' # Optional secondary RL policy .npz (e.g. r3) probed ONCE at 4:1 entry for critic/KL features
 SOKO41_RL_ROUTER_THRESHOLD = None      # Optional float override for router ΔP threshold (None = use threshold stored in router .npz)
 PRAYER_GOVERNOR_MODE = 'calm_1200'     # Clean Strangler-Fig PrayerGovernor mode (promoted after +11/948 full-game gate & +54/1948 4:4 entries, z=+2.66)
+GEAR_RECOVERY_MODE = ''                # Clean Strangler-Fig GearRecovery mode: '' (off), 'parity', 'armor_risk_fix', 'lycan_recover', 'v1'
 PRESOKO_MACRO_RL_V1 = False            # Part 1 Pre-Sokoban Macro RL: unified 4-head Actor-Critic MLP replacing contradictory grind/prayer/dwarf/excal flags (0% post-4:4 churn)
 PRESOKO_MACRO_RL_MODE = 'policy'       # 'policy' (pure-NumPy .npz) or 'teacher' (Pkg34+V2 BC trace collection)
 PRESOKO_MACRO_RL_WEIGHTS_PATH = ''     # Path to pure-NumPy PreSokoMacroNumpyPolicy .npz weights
