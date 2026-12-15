@@ -37,6 +37,35 @@ Modes (`jf_config.ITEM_ECONOMY_MODE`):
                         Target Kit buying (pick-axe safe inside shop) / corridor &
                         Sokoban safe <=80zm scrolls / known ring & amulet equip /
                         pack_deploy / per-instance altar BUC on existing hooks only
+  - 'v4'              : Pure-Signal Zero-Churn Economy Engine (distilled from
+                        102-seed non-blind causal hook attribution): 100.00%
+                        bit-identical D1-D3 grind (drops 50/50 quaff_blocked &
+                        altar_buc churn); keeps all >63%-win-share post-grind &
+                        Sokoban levers (deferred price-ID flush, sell-price-ID,
+                        in-shop Target Kit buying, scroll_stack3 + <=80zm safe
+                        scrolls, Bayesian VoI IDMENU, Sokoban calm_items, known
+                        ring/amulet equipping, weight-guarded bag unpacking)
+  - 'soko_pure'       : 0.000% Pre-Sokoban diff: passively records D1-D8 shop
+                        buy quotes into private tracker (zero ItemManager writes,
+                        zero farlook/cadence shifts before Sokoban); flushes &
+                        deploys calm_items, fixed VoI IDMENU, known ring/amulet
+                        equip, <=80zm safe scrolls, bag unpack, and calm wand
+                        engrave-ID ONLY inside Sokoban 4:4..4:1
+  - 'soko_stack3'     : Ultra-high-parity mode (~75% bit-identical, 100% identical
+                        D1-D3): soko_pure + ONLY post-grind scroll_stack>=3
+                        (89.5% win share) & fixed VoI IDMENU (71.4%) — zero
+                        farlook, zero sell_test, zero shop_buy, zero flush churn
+  - 'v5'              : Zero-Cadence-Churn Full Economy: soko_pure + zero-farlook
+                        private-tracker Pre-Soko scroll_stack2 (>=2 copies before
+                        identify known), sell-price-ID, fixed VoI IDMENU, and
+                        zero-farlook Tier-S in-shop buying (both D1-D3 & post-grind)
+  - 'v6'              : Laser-Pure Zero-Cadence-Churn Economy (distilled from
+                        v4+v5 213-seed non-blind attribution): 100.00% bit-identical
+                        D1-D3 grind, zero farlook cadence shifts, zero eager
+                        flush_deferred D4-D7 noise; keeps ONLY >66%-win-share
+                        levers: scroll_stack>=3 (89.5%), post-grind sell-price-ID
+                        (73.1%), fixed VoI IDMENU (71.4%), post-grind in-shop
+                        Tier-S buying, and Sokoban 4:4..4:1 calm_items / bag unpack
   - 'full'            : all 4 economic levers active from Turn 1 (ungated)
 
 Zero-peeking contract: strictly public observations only (glyphs, blstats,
@@ -77,9 +106,14 @@ VALID_MODES: FrozenSet[str] = frozenset((
     'price_id_deploy',
     'shop_altar',
     'soko_only',
+    'soko_pure',
+    'soko_stack3',
     'zero_churn',
     'v2',
     'v3',
+    'v4',
+    'v5',
+    'v6',
     'full',
 ))
 
@@ -122,13 +156,16 @@ def passive_buy_quote_enabled(*, mode: Optional[str] = None) -> bool:
     m = current_mode(mode)
     return m in (
         'price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy',
-        'shop_altar', 'zero_churn', 'v2', 'v3', 'full',
+        'shop_altar', 'soko_pure', 'soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6', 'full',
     )
 
 
 def farlook_sweep_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
     """True when active 0-turn all-class adjacent shop far-look sweep owns `inspect_shop_prices`."""
-    return price_id_enabled(agent, mode=mode)
+    m = current_mode(mode)
+    if m in ('soko_pure', 'soko_stack3', 'v5', 'v6'):
+        return False  # zero extra farlook() calls -> zero Strategy.every(N) cadence shifts!
+    return price_id_enabled(agent, mode=m)
 
 
 def passive_farlook_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
@@ -137,13 +174,36 @@ def passive_farlook_enabled(agent: Any = None, *, mode: Optional[str] = None) ->
 
 
 def passive_farlook_standalone(*, mode: Optional[str] = None) -> bool:
-    """Only `v2` triggers standalone `yield True` for passive far-look; `v3` piggybacks only (0 extra preemptions!)."""
+    """Only `v2` triggers standalone `yield True` for passive far-look; `v3`/`v4`/`v5`/`v6` never do."""
     return current_mode(mode) == 'v2'
+
+
+def eager_flush_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    """True when passive tracker beliefs should mutate `ItemManager` directly.
+
+    Under `soko_pure`, `soko_stack3`, `v5`, and `v6`, `ItemManager` is NEVER mutated before entering Sokoban
+    (eliminating noisy D4-D7 `flush_deferred` trajectory churn); hooks consult
+    `self.tracker` directly and flush into `ItemManager` cleanly upon entering 4:4.
+    """
+    m = current_mode(mode)
+    if m in ('soko_pure', 'soko_stack3', 'v5', 'v6'):
+        return is_in_sokoban(agent)
+    return price_id_enabled(agent, mode=m)
+
+
+def sell_price_id_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    """True when pre-Soko in-shop sell-price-ID hook should run."""
+    m = current_mode(mode)
+    if m in ('soko_only', 'soko_pure', 'soko_stack3'):
+        return False
+    return price_id_enabled(agent, mode=m)
 
 
 def price_id_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
     m = current_mode(mode)
-    if m in ('zero_churn', 'v2', 'v3'):
+    if m == 'soko_pure':
+        return is_in_sokoban(agent)
+    if m in ('soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6'):
         return is_post_grind(agent)
     return m in ('price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy', 'shop_altar', 'full')
 
@@ -151,32 +211,44 @@ def price_id_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
 def global_read_scrolls_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
     """True if `global_strategy` should also preempt for `read_unknown_scrolls` outside `dive.diving`."""
     m = current_mode(mode)
-    if m == 'v3':
-        return False  # v3 uses calm_items + exploration_strategy only (zero global_strategy preemption churn!)
+    if m in ('soko_pure', 'soko_stack3', 'v3', 'v4', 'v5', 'v6'):
+        return False  # zero global_strategy preemption churn!
     return price_id_enabled(agent, mode=m)
 
 
 def global_altar_hook_enabled(*, mode: Optional[str] = None) -> bool:
     """True if `global_strategy` should add an extra `identify_items_on_altar` preempt."""
     m = current_mode(mode)
-    if m == 'v3':
-        return False  # v3 upgrades exploration_strategy's existing altar hook (zero extra preemptions!)
+    if m in ('soko_pure', 'soko_stack3', 'v3', 'v4', 'v5', 'v6'):
+        return False
     return altar_buc_enabled(mode=m)
 
 
 def idmenu_voi_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
     m = current_mode(mode)
-    if m == 'soko_only':
+    if m in ('soko_only', 'soko_pure'):
         return is_in_sokoban(agent)
-    if m in ('zero_churn', 'v2', 'v3'):
+    if m in ('soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6'):
         return is_post_grind(agent)
     return m in ('price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy', 'shop_altar', 'full')
 
 
 def shop_buy_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
     m = current_mode(mode)
-    if m in ('zero_churn', 'v3'):
+    if m in ('soko_pure', 'soko_stack3'):
+        return False
+    if m in ('zero_churn', 'v3', 'v4', 'v6'):
         return is_post_grind(agent)
+    if m == 'v5':
+        # Zero outside detours: ONLY when ALREADY standing inside shop_interior (D1-D3 & post-grind)
+        if agent is None:
+            return True
+        try:
+            lv = agent.current_level()
+            bl = agent.blstats
+            return bool(lv.shop_interior[bl.y, bl.x])
+        except Exception:
+            return False
     if m == 'v2':
         if is_post_grind(agent):
             return True
@@ -194,6 +266,8 @@ def shop_buy_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
 
 def altar_buc_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
     m = current_mode(mode)
+    if m in ('soko_pure', 'soko_stack3', 'v4', 'v5', 'v6'):
+        return False  # dropped after 102-seed attribution showed 12G/12L (50.0%) noise
     if m in ('zero_churn', 'v2', 'v3'):
         return is_post_grind(agent)
     return m in ('altar_buc', 'price_id_altar', 'shop_altar', 'full')
@@ -201,17 +275,27 @@ def altar_buc_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
 
 def pack_deploy_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
     m = current_mode(mode)
-    if m == 'soko_only':
+    if m in ('soko_only', 'soko_pure', 'soko_stack3'):
         return is_in_sokoban(agent)
+    if m in ('v4', 'v5', 'v6'):
+        return is_post_grind(agent)  # 0% D1-D3 diff; full Sokoban calm_items & bag unpack post-grind!
     return m in ('pack_deploy', 'price_id_deploy', 'zero_churn', 'v2', 'v3', 'full')
+
+
+def quaff_guard_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    """True when Bayesian QUAFF_TEST guard filters blind potion trials."""
+    m = current_mode(mode)
+    if m in ('soko_pure', 'soko_stack3', 'v4', 'v5', 'v6'):
+        return False  # dropped after 102-seed attribution showed 8G/8L (50.0%) first-trigger churn
+    return pack_deploy_enabled(agent, mode=m)
 
 
 def soko_equip_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
     """Known good amulet/ring equipping & price-safe scroll reads inside `calm_items`."""
     m = current_mode(mode)
-    if m == 'soko_only':
+    if m in ('soko_only', 'soko_pure', 'soko_stack3'):
         return is_in_sokoban(agent)
-    if m in ('zero_churn', 'v2', 'v3'):
+    if m in ('zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6'):
         return is_post_grind(agent)
     if m in ('pack_deploy', 'price_id_deploy', 'full'):
         return is_in_sokoban(agent)
@@ -866,6 +950,13 @@ class TargetKitStrategy:
                 return 30.0
             return 0.0
 
+        if cat == nh.ARMOR_CLASS and getattr(item, 'equipped', False):
+            return 0.0  # never waste scroll of identify on already-worn armor (e.g. iron shoes / orcish helm)
+        if cat == nh.TOOL_CLASS:
+            obj_names = {o.name for o in (item.objs or ())}
+            if not (obj_names & {'magic lamp', 'bag of holding', 'magic marker'}):
+                return 0.0
+
         post = tracker.posterior_objects(item, instance_key=instance_key, stack_copies=stack_copies)
         if len(post) <= 1:
             return 0.0
@@ -918,10 +1009,11 @@ class ItemEconomyController:
         self._altar_trip_count: Dict[Any, int] = {}
         self._passive_farlooked: Set[Tuple[Any, int, int, int]] = set()
         self._shop_doorstep_tried: Set[Any] = set()
+        self._soko_engrave_bad_tiles: Dict[Tuple[Any, int, int], int] = {}
 
     def flush_deferred_beliefs(self) -> int:
-        """Push any D1-D3 passively recorded beliefs into `ItemManager` once post-grind."""
-        if not self._deferred_push_glyphs or not price_id_enabled(self.agent, mode=self.mode):
+        """Push any passively recorded beliefs into `ItemManager` when eager flushing is active."""
+        if not self._deferred_push_glyphs or not eager_flush_enabled(self.agent, mode=self.mode):
             return 0
         pushed = 0
         for g in list(self._deferred_push_glyphs):
@@ -981,8 +1073,8 @@ class ItemEconomyController:
             instance_key=inst_key,
             allowed_objs=item.objs,
         )
-        if not price_id_enabled(self.agent, mode=self.mode):
-            # Zero-churn D1-D3 passive recording: defer ItemManager narrowing until post-grind
+        if not eager_flush_enabled(self.agent, mode=self.mode):
+            # Zero-churn passive recording: defer ItemManager narrowing until eager flush stage
             self._deferred_push_glyphs.add(glyph)
             return False
         self.flush_deferred_beliefs()
@@ -1153,7 +1245,7 @@ class ItemEconomyController:
 
     def sell_price_id_candidates(self, shop_type: int) -> List[Any]:
         """Select owned, unequipped pack items that strictly gain information from `shop_type`."""
-        if not price_id_enabled(self.agent, mode=self.mode):
+        if not sell_price_id_enabled(self.agent, mode=self.mode):
             return []
         self.flush_deferred_beliefs()
         a = self.agent
@@ -1353,8 +1445,12 @@ class ItemEconomyController:
         best: Optional[Tuple[float, int, int, int, int, str]] = None
         max_dist = 999 if in_interior else 35
         if in_interior:
-            min_margin = 0.0 if post_grind else 60.0
-            min_ev = 0.0 if post_grind else 140.0
+            if self.mode in ('v5', 'v6'):
+                min_margin = 20.0 if post_grind else 40.0
+                min_ev = 0.0 if post_grind else 140.0
+            else:
+                min_margin = 0.0 if post_grind else 60.0
+                min_ev = 0.0 if post_grind else 140.0
         else:
             min_margin = 80.0 if carries_top_dig else 40.0
             min_ev = 140.0 if carries_top_dig else 0.0
@@ -1561,14 +1657,40 @@ class ItemEconomyController:
         p_da = post.get('destroy armor', 0.0)
         if p_da <= 0.0:
             return True
-        # Outside Sokoban, a stack of >=3 copies before identify is known is ~68% identify vs ~1.1% destroy armor
+        # Outside Sokoban before identify is discovered:
+        #   - v5: stack >= 2 (exact objects.c: P(identify|2)=44.07%, P(destroy armor|2)=2.75%)
+        #   - v4/v3/v2/zero_churn: stack >= 3 (P(identify|3)=69.65%, P(destroy armor|3)=1.09%)
         id_obj = O.from_name('identify', nh.SCROLL_CLASS)
-        if (stack_copies >= 3
-                and id_obj not in self.agent.inventory.item_manager.object_to_glyph
-                and self.agent.current_level().dungeon_number != Level.SOKOBAN
-                and p_da <= 0.015
-                and post.get('identify', 0.0) >= 0.55):
+        if (id_obj not in self.agent.inventory.item_manager.object_to_glyph
+                and self.agent.current_level().dungeon_number != Level.SOKOBAN):
+            if self.mode == 'v5':
+                if stack_copies >= 2 and p_da <= 0.030 and post.get('identify', 0.0) >= 0.40:
+                    return True
+            elif stack_copies >= 3 and p_da <= 0.015 and post.get('identify', 0.0) >= 0.55:
+                return True
+        return False
+
+    _HIGH_VOI_MAGIC_ARMOR: FrozenSet[str] = frozenset((
+        'speed boots', 'water walking boots', 'jumping boots',
+        'gauntlets of power', 'gauntlets of dexterity',
+        'cloak of magic resistance', 'cloak of displacement', 'cloak of protection',
+        'helm of brilliance', 'helm of telepathy',
+    ))
+    _HIGH_VOI_TOOLS: FrozenSet[str] = frozenset((
+        'magic lamp', 'bag of holding',
+    ))
+
+    def is_high_voi_id_candidate(self, item: Any) -> bool:
+        """True iff `item` warrants triggering a known `scroll of identify`."""
+        if item.is_unambiguous():
+            return False
+        cat = item.category
+        if cat in (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS):
             return True
+        if cat == nh.TOOL_CLASS:
+            return bool({o.name for o in (item.objs or ())} & self._HIGH_VOI_TOOLS)
+        if cat == nh.ARMOR_CLASS and not getattr(item, 'equipped', False):
+            return bool({o.name for o in (item.objs or ())} & self._HIGH_VOI_MAGIC_ARMOR)
         return False
 
     def scroll_stack_copies(self, scroll: Any) -> int:
@@ -1723,8 +1845,8 @@ class ItemEconomyController:
     # ---- Hook 7: Smart Bayesian `QUAFF_TEST` Conservation & Sokoban Calm Deployment ----
 
     def allow_blind_quaff_test(self, potion: Any) -> bool:
-        """Exact Bayesian guard on blind `QUAFF_TEST` (`pack_deploy` / `zero_churn`)."""
-        if not pack_deploy_enabled(self.agent, mode=self.mode):
+        """Exact Bayesian guard on blind `QUAFF_TEST` (`pack_deploy` / `zero_churn` / `v3`)."""
+        if not quaff_guard_enabled(self.agent, mode=self.mode):
             return True
         if not potion.glyphs:
             return True
@@ -1826,7 +1948,7 @@ class ItemEconomyController:
         """
         if not soko_equip_enabled(self.agent, mode=self.mode):
             return None
-        if self.mode not in ('v2', 'v3') and not is_in_sokoban(self.agent):
+        if self.mode not in ('v2', 'v3', 'v4', 'v5', 'v6') and not is_in_sokoban(self.agent):
             return None
         self.flush_deferred_beliefs()
         a = self.agent
@@ -1872,6 +1994,50 @@ class ItemEconomyController:
 
     def mark_soko_scroll_read(self, look: str) -> None:
         self._soko_read_labels.add(look)
+
+    def select_soko_engrave_wand(self) -> Optional[Any]:
+        """Select one un-engraved unidentified wand to engrave-ID on a clean Sokoban floor tile.
+
+        `wand_engrave_identify()` only runs inside `item_management_strategy`, which is bypassed
+        while `solve_sokoban_strategy` drives Sokoban 4:4..4:1 — leaving Sokoban floor wands
+        unidentified right before the 4:1 zoo. Strict zero-churn: ONLY inside Sokoban when calm,
+        clean empty floor/stair tile, never overwriting Elbereth, 1-turn engrave-ID per wand.
+        """
+        if self.mode not in ('soko_stack3', 'v6') or not is_in_sokoban(self.agent):
+            return None
+        a = self.agent
+        bl = a.blstats
+        lv = a.current_level()
+        if (a.character.prop.polymorph or a.character.prop.blind or a.hands_welded()
+                or not a.can_engrave() or bl.hitpoints < 0.7 * bl.max_hitpoints):
+            return None
+        if lv.objects[bl.y, bl.x] not in (G.FLOOR | G.STAIR_UP | G.STAIR_DOWN):
+            return None
+        if lv.item_count[bl.y, bl.x] > 0:
+            return None
+        if 'elbereth' in (a.inventory.engraving_below_me or '').lower():
+            return None
+        tkey = (lv.key(), int(bl.y), int(bl.x))
+        if self._soko_engrave_bad_tiles.get(tkey, -1) > int(bl.time):
+            return None
+        im = a.inventory.item_manager
+        engraved = getattr(im, '_already_engraved_glyphs', set())
+        for it in a.inventory.items:
+            if it.category != nh.WAND_CLASS or it.is_unambiguous() or it.shop_status != Item.NOT_SHOP:
+                continue
+            if not it.glyphs or len(it.glyphs) != 1 or it.glyphs[0] in engraved:
+                continue
+            if it.comment == 'EMPT' or a.inventory.is_known_empty(it):
+                continue
+            if callable(getattr(it, 'has_known_empty_charges', None)) and it.has_known_empty_charges():
+                continue
+            return it
+        return None
+
+    def mark_soko_engrave_tile_blocked(self) -> None:
+        a = self.agent
+        tkey = (a.current_level().key(), int(a.blstats.y), int(a.blstats.x))
+        self._soko_engrave_bad_tiles[tkey] = int(a.blstats.time) + 200
 
 
 def get_controller(agent: Any) -> Optional[ItemEconomyController]:

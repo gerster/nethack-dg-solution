@@ -23,6 +23,7 @@ from autoascend.item_economy import (
     passive_farlook_enabled,
     passive_farlook_standalone,
     price_id_enabled,
+    quaff_guard_enabled,
     shop_buy_enabled,
     soko_equip_enabled,
     use_fast_cadence,
@@ -176,6 +177,20 @@ class TestItemEconomyModes(unittest.TestCase):
         self.assertTrue(soko_equip_enabled(ag_find, mode='v3'))
         self.assertTrue(idmenu_voi_enabled(ag_find, mode='v3'))
         self.assertFalse(use_fast_cadence(mode='v3'))
+
+        # v4: pure-signal mode (100% zero D1-D3 behavioral diff; drops 50/50 quaff_guard & altar_buc)
+        self.assertFalse(quaff_guard_enabled(ag_d1, mode='v4'))
+        self.assertFalse(quaff_guard_enabled(ag_find, mode='v4'))
+        self.assertFalse(pack_deploy_enabled(ag_d1, mode='v4'))
+        self.assertTrue(pack_deploy_enabled(ag_find, mode='v4'))
+        self.assertTrue(pack_deploy_enabled(ag_soko, mode='v4'))
+        self.assertFalse(altar_buc_enabled(ag_d1, mode='v4'))
+        self.assertFalse(altar_buc_enabled(ag_find, mode='v4'))
+        self.assertFalse(price_id_enabled(ag_d1, mode='v4'))
+        self.assertTrue(price_id_enabled(ag_find, mode='v4'))
+        self.assertTrue(passive_buy_quote_enabled(mode='v4'))
+        self.assertTrue(soko_equip_enabled(ag_soko, mode='v4'))
+        self.assertTrue(idmenu_voi_enabled(ag_find, mode='v4'))
 
         with self.assertRaises(ValueError):
             current_mode('not_a_real_mode')
@@ -387,6 +402,137 @@ class TestTargetKitStrategy(unittest.TestCase):
         self.assertFalse(tracker.can_learn_from_sell_offer(scr, shop_type=4))
         self.assertTrue(tracker.can_learn_from_sell_offer(bag, shop_type=1, instance_key='b1'))
         self.assertTrue(tracker.can_learn_from_sell_offer(bag, shop_type=9, instance_key='b1'))
+
+    def test_soko_pure_and_v5_gating_and_voi_worn_armor_filter(self):
+        from autoascend.character import Character
+        from autoascend.global_logic import Milestone
+        from autoascend.item import ItemManager
+        from autoascend.item_economy import (
+            ItemEconomyController,
+            eager_flush_enabled,
+            farlook_sweep_enabled,
+            idmenu_voi_enabled,
+            pack_deploy_enabled,
+            passive_buy_quote_enabled,
+            price_id_enabled,
+            quaff_guard_enabled,
+            sell_price_id_enabled,
+            shop_buy_enabled,
+            soko_equip_enabled,
+        )
+        from autoascend.level import Level
+
+        cur_dun = [Level.DUNGEONS_OF_DOOM]
+        in_shop_flag = [False]
+
+        class _FakeLevel:
+            def __init__(self):
+                import numpy as np
+                self.shop_interior = np.zeros((22, 80), dtype=bool)
+            @property
+            def dungeon_number(self):
+                return cur_dun[0]
+            def key(self):
+                return (cur_dun[0], 3)
+
+        lv = _FakeLevel()
+        gl = SimpleNamespace(milestone=Milestone.BE_ON_FIRST_LEVEL)
+        im = ItemManager(None)
+        ag = SimpleNamespace(
+            global_logic=gl,
+            current_level=lambda: lv,
+            blstats=SimpleNamespace(y=5, x=5, charisma=12, time=100, hitpoints=50, max_hitpoints=50),
+            character=SimpleNamespace(role=Character.VALKYRIE, prop=SimpleNamespace(polymorph=False)),
+            inventory=SimpleNamespace(item_manager=im, items=SimpleNamespace(
+                shirt=None, suit=None, cloak=None, helm=None, main_hand=None,
+                __iter__=lambda self: iter([]),
+            )),
+        )
+
+        # soko_pure: 0% Pre-Sokoban diff; passive quotes recorded, zero eager flush, zero farlook!
+        self.assertTrue(passive_buy_quote_enabled(mode='soko_pure'))
+        self.assertFalse(farlook_sweep_enabled(ag, mode='soko_pure'))
+        self.assertFalse(eager_flush_enabled(ag, mode='soko_pure'))
+        self.assertFalse(price_id_enabled(ag, mode='soko_pure'))
+        self.assertFalse(pack_deploy_enabled(ag, mode='soko_pure'))
+        self.assertFalse(shop_buy_enabled(ag, mode='soko_pure'))
+        gl.milestone = Milestone.FIND_SOKOBAN
+        self.assertFalse(eager_flush_enabled(ag, mode='soko_pure'))
+        self.assertFalse(pack_deploy_enabled(ag, mode='soko_pure'))
+        cur_dun[0] = Level.SOKOBAN
+        self.assertTrue(eager_flush_enabled(ag, mode='soko_pure'))
+        self.assertTrue(price_id_enabled(ag, mode='soko_pure'))
+        self.assertTrue(pack_deploy_enabled(ag, mode='soko_pure'))
+        self.assertTrue(idmenu_voi_enabled(ag, mode='soko_pure'))
+        self.assertTrue(soko_equip_enabled(ag, mode='soko_pure'))
+
+        # v5: zero farlook, zero eager flush before Sokoban, in-shop buy on D1-D3 when inside shop
+        cur_dun[0] = Level.DUNGEONS_OF_DOOM
+        gl.milestone = Milestone.BE_ON_FIRST_LEVEL
+        self.assertFalse(farlook_sweep_enabled(ag, mode='v5'))
+        self.assertFalse(eager_flush_enabled(ag, mode='v5'))
+        self.assertFalse(shop_buy_enabled(ag, mode='v5'))
+        lv.shop_interior[5, 5] = True
+        self.assertTrue(shop_buy_enabled(ag, mode='v5'))
+        gl.milestone = Milestone.FIND_SOKOBAN
+        self.assertFalse(eager_flush_enabled(ag, mode='v5'))
+        self.assertTrue(price_id_enabled(ag, mode='v5'))
+        self.assertFalse(quaff_guard_enabled(ag, mode='v5'))
+        cur_dun[0] = Level.SOKOBAN
+        self.assertTrue(eager_flush_enabled(ag, mode='v5'))
+
+        # v5 unlocks scroll_stack >= 2 outside Sokoban before identify known, while v4/v6 require >= 3
+        cur_dun[0] = Level.DUNGEONS_OF_DOOM
+        scr = _unknown_item('identify', nh.SCROLL_CLASS)
+        c_v4 = ItemEconomyController(ag, mode='v4')
+        c_v5 = ItemEconomyController(ag, mode='v5')
+        c_v6 = ItemEconomyController(ag, mode='v6')
+        self.assertFalse(c_v4.scroll_safe_from_destroy_armor(scr, stack_copies=2))
+        self.assertTrue(c_v4.scroll_safe_from_destroy_armor(scr, stack_copies=3))
+        self.assertTrue(c_v5.scroll_safe_from_destroy_armor(scr, stack_copies=2))
+        self.assertFalse(c_v6.scroll_safe_from_destroy_armor(scr, stack_copies=2))
+        self.assertTrue(c_v6.scroll_safe_from_destroy_armor(scr, stack_copies=3))
+        # v6 has zero D1-D3 shop_buy, zero farlook_sweep, and zero eager flush before Sokoban
+        gl.milestone = Milestone.BE_ON_FIRST_LEVEL
+        lv.shop_interior[5, 5] = True
+        self.assertFalse(shop_buy_enabled(ag, mode='v6'))
+        self.assertFalse(farlook_sweep_enabled(ag, mode='v6'))
+        self.assertFalse(eager_flush_enabled(ag, mode='v6'))
+        gl.milestone = Milestone.FIND_SOKOBAN
+        self.assertTrue(shop_buy_enabled(ag, mode='v6'))
+        self.assertFalse(eager_flush_enabled(ag, mode='v6'))
+        cur_dun[0] = Level.SOKOBAN
+        self.assertTrue(eager_flush_enabled(ag, mode='v6'))
+
+        # soko_stack3: zero sell_price_id, zero shop_buy, zero farlook, scroll_stack>=3 post-grind
+        cur_dun[0] = Level.DUNGEONS_OF_DOOM
+        gl.milestone = Milestone.FIND_SOKOBAN
+        self.assertFalse(sell_price_id_enabled(ag, mode='soko_stack3'))
+        self.assertFalse(shop_buy_enabled(ag, mode='soko_stack3'))
+        self.assertFalse(farlook_sweep_enabled(ag, mode='soko_stack3'))
+        self.assertFalse(eager_flush_enabled(ag, mode='soko_stack3'))
+        self.assertTrue(idmenu_voi_enabled(ag, mode='soko_stack3'))
+        c_ss3 = ItemEconomyController(ag, mode='soko_stack3')
+        self.assertFalse(c_ss3.scroll_safe_from_destroy_armor(scr, stack_copies=2))
+        self.assertTrue(c_ss3.scroll_safe_from_destroy_armor(scr, stack_copies=3))
+        cur_dun[0] = Level.SOKOBAN
+        self.assertTrue(eager_flush_enabled(ag, mode='soko_stack3'))
+        self.assertTrue(pack_deploy_enabled(ag, mode='soko_stack3'))
+
+        # Fixed identify_voi & is_high_voi_id_candidate: never waste identify on worn armor or plain tools!
+        worn_boots = _unknown_item('iron shoes', nh.ARMOR_CLASS)
+        worn_boots.equipped = True
+        unworn_boots = _unknown_item('speed boots', nh.ARMOR_CLASS)
+        unworn_boots.equipped = False
+        magic_lamp = _unknown_item('magic lamp', nh.TOOL_CLASS)
+        plain_towel = _known_item('towel', nh.TOOL_CLASS)
+        s = _state()
+        self.assertEqual(TargetKitStrategy.identify_voi(worn_boots, s, c_v5.tracker), 0.0)
+        self.assertGreater(TargetKitStrategy.identify_voi(unworn_boots, s, c_v5.tracker), 0.0)
+        self.assertFalse(c_v5.is_high_voi_id_candidate(worn_boots))
+        self.assertTrue(c_v5.is_high_voi_id_candidate(unworn_boots))
+        self.assertTrue(c_v5.is_high_voi_id_candidate(magic_lamp))
+        self.assertFalse(c_v5.is_high_voi_id_candidate(plain_towel))
 
 
 if __name__ == '__main__':

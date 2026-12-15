@@ -2262,11 +2262,15 @@ class GlobalLogic:
         if act is None and jf_config.ITEM_USE:
             idn = self._known(nh.SCROLL_CLASS, ('identify',))
             _id_cats = (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS)
-            if jf_config.ITEM_ECONOMY_MODE:
+            _use_econ_id_filter = False
+            if jf_config.ITEM_ECONOMY_MODE and _econ_ctrl is not None:
                 from .item_economy import idmenu_voi_enabled as _econ_voi_c
                 if _econ_voi_c(agent):
-                    _id_cats = _id_cats + (nh.TOOL_CLASS, nh.ARMOR_CLASS)
-            unknown_good = [i for i in agent.inventory.items if not i.is_unambiguous() and i.category in _id_cats]
+                    _use_econ_id_filter = True
+            if _use_econ_id_filter:
+                unknown_good = [i for i in agent.inventory.items if _econ_ctrl.is_high_voi_id_candidate(i)]
+            else:
+                unknown_good = [i for i in agent.inventory.items if not i.is_unambiguous() and i.category in _id_cats]
             if idn and unknown_good:
                 act = ('read', idn[0], 'identify (unknown items carried)')
         yielded_early = False
@@ -2335,6 +2339,10 @@ class GlobalLogic:
             ]
             if bagged_combat:
                 act = ('unpack', bagged_combat[0], f'unpack combat {bagged_combat[0].object.name}')
+        if act is None and _econ_ctrl is not None and in_soko:
+            _soko_wand = _econ_ctrl.select_soko_engrave_wand()
+            if _soko_wand is not None:
+                act = ('engrave_wand', _soko_wand, f'soko engrave-ID {_soko_wand.text!r}')
         # (bundle 6, borrow audit: BotHack mainbot.clj:1931-1937) MAXHP_QUAFF: at full HP a healing potion raises max HP
         # for good (potion.c healup: uncursed healing +1, extra +2, full +4; blessed more). Keep the 2 best for
         # emergencies (full healing first), drink the rest one per calm moment
@@ -2361,6 +2369,23 @@ class GlobalLogic:
         agent.log(f'ITEMUSE {why}: {item.text!r}')
         if kind == 'unpack':
             pass  # move_to_inventory() above already unpacked it into main inventory
+        elif kind == 'engrave_wand':
+            im = agent.inventory.item_manager
+            try:
+                with agent.atom_operation():
+                    wand_types = agent.inventory._engrave_single_wand(item)
+                    if wand_types is None:
+                        if _econ_ctrl is not None:
+                            _econ_ctrl.mark_soko_engrave_tile_blocked()
+                    else:
+                        im._glyph_to_possible_wand_types[item.glyphs[0]] = wand_types
+                        im._already_engraved_glyphs.add(item.glyphs[0])
+                        im.possible_objects_from_glyph(item.glyphs[0])
+                        agent.log(f'ITEMUSE soko engrave-ID {item.text!r}: {[o.name for o in wand_types]}')
+            except (AgentPanic, AssertionError) as e:
+                agent.log(f'ITEMUSE soko engrave-ID failed: {e}')
+                if _econ_ctrl is not None:
+                    _econ_ctrl.mark_soko_engrave_tile_blocked()
         elif kind == 'puton_amulet':
             def _gen_am():
                 if 'What do you want to put on?' in agent.single_message:
@@ -3828,12 +3853,14 @@ class GlobalLogic:
         known_id = None
         if jf_config.READ_KNOWN_IDENTIFY and _trial_ref is None:
             _worth_cats = (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS)
+            _econ_id_ctrl = None
             if jf_config.ITEM_ECONOMY_MODE:
-                from .item_economy import idmenu_voi_enabled as _econ_voi_w
+                from .item_economy import get_controller as _get_econ_ctrl_w, idmenu_voi_enabled as _econ_voi_w
                 if _econ_voi_w(agent):
-                    _worth_cats = _worth_cats + (nh.TOOL_CLASS, nh.ARMOR_CLASS)
+                    _econ_id_ctrl = _get_econ_ctrl_w(agent)
             worth = [i for i in agent.inventory.items if
-                     (i.category in _worth_cats and not i.is_unambiguous()) or
+                     (_econ_id_ctrl.is_high_voi_id_candidate(i) if _econ_id_ctrl is not None
+                      else (i.category in _worth_cats and not i.is_unambiguous())) or
                      (i.is_unambiguous() and (i.category == nh.WAND_CLASS or
                        (i.category == nh.TOOL_CLASS and i.object.name == 'magic marker'))
                       and Item.parse_charge_counts(i.uses) is None)]

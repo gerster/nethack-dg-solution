@@ -3785,8 +3785,8 @@ class Inventory:
         econ_sell_plan = None
         if jf_config.ITEM_ECONOMY_MODE and in_shop and not getattr(agent, '_shop_debt', False) \
                 and not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
-            from ..item_economy import get_controller as _get_econ_ctrl, price_id_enabled
-            if price_id_enabled(agent):
+            from ..item_economy import get_controller as _get_econ_ctrl, sell_price_id_enabled
+            if sell_price_id_enabled(agent):
                 econ = _get_econ_ctrl(agent)
                 if econ is not None:
                     econ_cands = econ.sell_price_id_candidates(int(level.shop_type[bl.y, bl.x]))
