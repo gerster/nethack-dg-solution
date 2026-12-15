@@ -1413,6 +1413,12 @@ SOKO41_RL_ROUTER_AUX_WEIGHTS_PATH = '' # Optional secondary RL policy .npz (e.g.
 SOKO41_RL_ROUTER_THRESHOLD = None      # Optional float override for router ΔP threshold (None = use threshold stored in router .npz)
 PRAYER_GOVERNOR_MODE = 'calm_1200'     # Clean Strangler-Fig PrayerGovernor mode (promoted after +11/948 full-game gate & +54/1948 4:4 entries, z=+2.66)
 GEAR_RECOVERY_MODE = ''                # Clean Strangler-Fig GearRecovery mode: '' (off), 'parity', 'armor_risk_fix', 'lycan_recover', 'v1'
+UNIFIED_COMBAT_MODE = ''               # Clean Strangler-Fig UnifiedCombatController: '', 'parity', 'nnue_hybrid', 'nnue_direct', 'nnue_pure_leaf', 'nnue_all', 'nnue_all_direct'
+UNIFIED_COMBAT_NN_PATH = ''            # Relative (under combat/) or absolute .npz calibrated TacticalValueMLP (defaults to P30_MLP_PRE_PATH)
+UNIFIED_COMBAT_SOKO_NN_PATH = ''       # Optional Sokoban specialist .npz (falls back to UNIFIED_COMBAT_NN_PATH)
+UNIFIED_COMBAT_W_SURV = 40.0           # In-tree C++ NNUE weight (HP-eq) on calibrated 34-turn survival (p_tot - anchor)
+UNIFIED_COMBAT_W_HP = 12.0             # In-tree C++ NNUE weight (HP-eq) on calibrated expected ΔHP
+UNIFIED_COMBAT_SURV_ANCHOR = 0.85      # Centering anchor for in-tree C++ NNUE survival bonus
 PRESOKO_MACRO_RL_V1 = False            # Part 1 Pre-Sokoban Macro RL: unified 4-head Actor-Critic MLP replacing contradictory grind/prayer/dwarf/excal flags (0% post-4:4 churn)
 PRESOKO_MACRO_RL_MODE = 'policy'       # 'policy' (pure-NumPy .npz) or 'teacher' (Pkg34+V2 BC trace collection)
 PRESOKO_MACRO_RL_WEIGHTS_PATH = ''     # Path to pure-NumPy PreSokoMacroNumpyPolicy .npz weights

@@ -15,6 +15,10 @@ namespace {
 
 constexpr int MAX_MONS = 16;
 constexpr int MAX_WANDS = 16;
+constexpr int NN_DYN_DIM = 24;
+constexpr int NN_MAX_H1 = 256;
+constexpr int NN_MAX_H2 = 128;
+constexpr int NN_MAX_STAIRS = 8;
 constexpr int DIRS8[8][2] = {
     {-1, -1}, {-1, 0}, {-1, 1},
     {0, -1},           {0, 1},
@@ -74,6 +78,50 @@ struct Action {
     int a3;
 };
 
+struct NNMonMeta {
+    int level;
+    bool is_zapper;
+    bool is_poison;
+    bool is_para;
+    bool is_drainer;
+    bool is_boss;
+};
+
+struct NNLeafCtx {
+    bool active;
+    int mode;       // 0 = hybrid bonus on evaluate_leaf, 1 = pure NNUE leaf (exact physics + NN)
+    int h1_dim;
+    int h2_dim;
+    int out_dim;    // 2 or 3
+    float clip_z;
+    float max_hp_snap;
+    float prefix_27;
+    float prefix_28;
+    float prefix_29;
+    bool has_reflection;
+    bool has_poison_res;
+    double w_surv;
+    double w_hp;
+    double surv_anchor;
+
+    const float* h1_static;   // [h1_dim]
+    const float* w1_dyn;      // [NN_DYN_DIM, h1_dim] row-major
+    const float* mean_dyn;    // [NN_DYN_DIM]
+    const float* inv_std_dyn; // [NN_DYN_DIM]
+    const float* lo_dyn;      // [NN_DYN_DIM]
+    const float* hi_dyn;      // [NN_DYN_DIM]
+    const float* w2;          // [h1_dim, h2_dim] row-major
+    const float* b2;          // [h2_dim]
+    const float* w3;          // [h2_dim, out_dim] row-major
+    const float* b3;          // [out_dim]
+
+    const uint8_t* seen_walkable; // nullable [H, W]
+    int n_esc_stairs;
+    int16_t esc_sy[NN_MAX_STAIRS];
+    int16_t esc_sx[NN_MAX_STAIRS];
+    NNMonMeta mon_meta[MAX_MONS];
+};
+
 struct SimCtx {
     int H;
     int W;
@@ -110,6 +158,8 @@ struct SimCtx {
 
     int n_cont_wands;
     int cont_wand_ids[3];
+
+    NNLeafCtx nn;
 };
 
 static inline bool can_step_legal(int y0, int x0, int y1, int x1, const SimCtx& ctx) {
@@ -519,7 +569,194 @@ struct ThreatItem {
     int dist;
 };
 
-static double evaluate_leaf(const SimState& state, const SimCtx& ctx) {
+static inline void eval_nn_raw(const SimState& state, const SimCtx& ctx, float& out_psurv, float& out_dhp) {
+    const NNLeafCtx& nn = ctx.nn;
+    const float hp_leaf = static_cast<float>(std::max(0.0, state.hp));
+    const int py = state.hy;
+    const int px = state.hx;
+    const float max_hp = nn.max_hp_snap;
+
+    float on_esc = 0.0f;
+    float dist_esc = nn.prefix_27;
+    if (nn.n_esc_stairs > 0) {
+        int best_d = 20;
+        for (int i = 0; i < nn.n_esc_stairs; ++i) {
+            const int d = std::max(std::abs(static_cast<int>(nn.esc_sy[i]) - py),
+                                   std::abs(static_cast<int>(nn.esc_sx[i]) - px));
+            if (d == 0) on_esc = 1.0f;
+            if (d < best_d) best_d = d;
+        }
+        dist_esc = static_cast<float>(best_d) / 20.0f;
+    }
+
+    float free_nb = nn.prefix_28;
+    float is_corr = nn.prefix_29;
+    if (nn.seen_walkable != nullptr) {
+        int fn = 0;
+        int wn = 0;
+        for (int k = 0; k < 8; ++k) {
+            const int ny = py + DIRS8[k][0];
+            const int nx = px + DIRS8[k][1];
+            if (ny >= 0 && ny < ctx.H && nx >= 0 && nx < ctx.W && nn.seen_walkable[ny * ctx.W + nx]) {
+                ++fn;
+            } else {
+                ++wn;
+            }
+        }
+        free_nb = static_cast<float>(fn) / 8.0f;
+        is_corr = (wn >= 5) ? 1.0f : 0.0f;
+    }
+
+    const float on_elb = (state.elbereth >= 0.70) ? 1.0f : 0.0f;
+
+    int r1 = 0, r2 = 0, r6 = 0, max_ml = 0, adj_ign = 0, adj_stalk = 0;
+    double adj_dpt = 0.0;
+    double sum_hp_r3 = 0.0;
+    float fast_r3 = 0.0f, zapper_line = 0.0f, pyro_exp = 0.0f, poison_r3 = 0.0f;
+    float adj_para = 0.0f, drainer = 0.0f, boss = 0.0f;
+    const double h_spd = std::max(1.0, ctx.h_speed);
+
+    for (int i = 0; i < state.n_mons; ++i) {
+        const MonState& m = state.mons[i];
+        const MonStatic& ms = ctx.mon_statics[m.m_idx];
+        const NNMonMeta& mm = nn.mon_meta[m.m_idx];
+        const int dy = m.my - py;
+        const int dx = m.mx - px;
+        const int d = std::max(std::abs(dy), std::abs(dx));
+        if (d <= 6) ++r6;
+        if (d <= 2) ++r2;
+        if (d <= 3) {
+            sum_hp_r3 += std::max(0.0, m.rem_hp);
+            if (ms.speed > 12.0) fast_r3 = 1.0f;
+            if (!nn.has_poison_res && mm.is_poison) poison_r3 = 1.0f;
+        }
+        if (d <= 1) {
+            ++r1;
+            adj_dpt += ms.exp_dmg_act * (ms.speed / h_spd);
+            if (!ms.respects_elbereth) ++adj_ign;
+            if (ms.is_stalker) ++adj_stalk;
+            if (mm.is_para) adj_para = 1.0f;
+        }
+        if (mm.level > max_ml) max_ml = mm.level;
+        if (mm.is_zapper && !nn.has_reflection && d <= 8) {
+            if (dy == 0 || dx == 0 || std::abs(dy) == std::abs(dx)) zapper_line = 1.0f;
+        }
+        if (ms.is_pyrolisk && d <= 8) {
+            if (ctx.opaque == nullptr) {
+                pyro_exp = 1.0f;
+            } else if (couldsee_clear_path(ctx.opaque, ctx.H, ctx.W, m.my, m.mx, py, px)) {
+                pyro_exp = 1.0f;
+            }
+        }
+        if (mm.is_drainer) drainer = 1.0f;
+        if (mm.is_boss) boss = 1.0f;
+    }
+
+    const double hp_safe = std::max(1.0, static_cast<double>(hp_leaf));
+    const double est_rem = adj_dpt * std::max(1.0, sum_hp_r3 / std::max(2.0, ctx.melee_dmg));
+    const float leaf_outlook = static_cast<float>(
+        std::max(-1.0, std::min(1.0, (static_cast<double>(hp_leaf) - est_rem) / static_cast<double>(max_hp)))
+    );
+
+    float dyn[NN_DYN_DIM] = {
+        hp_leaf / 200.0f,
+        hp_leaf / max_hp,
+        on_esc,
+        dist_esc,
+        free_nb,
+        is_corr,
+        on_elb,
+        static_cast<float>(r1),
+        static_cast<float>(r2),
+        static_cast<float>(r6),
+        static_cast<float>(adj_dpt / 50.0),
+        static_cast<float>(adj_dpt / hp_safe),
+        static_cast<float>(max_ml) / 30.0f,
+        fast_r3,
+        static_cast<float>(adj_ign),
+        static_cast<float>(adj_stalk),
+        zapper_line,
+        pyro_exp,
+        poison_r3,
+        adj_para,
+        drainer,
+        boss,
+        static_cast<float>(std::log1p(sum_hp_r3)),
+        leaf_outlook,
+    };
+
+    const int h1_dim = nn.h1_dim;
+    const int h2_dim = nn.h2_dim;
+    const int out_dim = nn.out_dim;
+    const float cz = nn.clip_z;
+
+    float h1[NN_MAX_H1];
+    for (int k = 0; k < h1_dim; ++k) h1[k] = nn.h1_static[k];
+
+    for (int j = 0; j < NN_DYN_DIM; ++j) {
+        float x = dyn[j];
+        if (x < nn.lo_dyn[j]) x = nn.lo_dyn[j];
+        else if (x > nn.hi_dyn[j]) x = nn.hi_dyn[j];
+        float z = (x - nn.mean_dyn[j]) * nn.inv_std_dyn[j];
+        if (z < -cz) z = -cz;
+        else if (z > cz) z = cz;
+        if (z == 0.0f) continue;
+        const float* wrow = nn.w1_dyn + j * h1_dim;
+        for (int k = 0; k < h1_dim; ++k) {
+            h1[k] += z * wrow[k];
+        }
+    }
+
+    float h2[NN_MAX_H2];
+    for (int m = 0; m < h2_dim; ++m) h2[m] = nn.b2[m];
+    for (int k = 0; k < h1_dim; ++k) {
+        const float a = h1[k];
+        if (a <= 0.0f) continue;
+        const float* wrow = nn.w2 + k * h2_dim;
+        for (int m = 0; m < h2_dim; ++m) {
+            h2[m] += a * wrow[m];
+        }
+    }
+
+    float logit0 = nn.b3[0];
+    float pred1 = nn.b3[1];
+    for (int m = 0; m < h2_dim; ++m) {
+        const float a = h2[m];
+        if (a <= 0.0f) continue;
+        const float* wrow = nn.w3 + m * out_dim;
+        logit0 += a * wrow[0];
+        pred1 += a * wrow[1];
+    }
+
+    if (logit0 < -20.0f) logit0 = -20.0f;
+    else if (logit0 > 20.0f) logit0 = 20.0f;
+    out_psurv = 1.0f / (1.0f + std::exp(-logit0));
+    out_dhp = pred1;
+}
+
+static inline double nn_leaf_bonus(const SimState& state, const SimCtx& ctx) {
+    const NNLeafCtx& nn = ctx.nn;
+    double p_tot = 0.0;
+    double dhp_clamped = 0.0;
+    if (state.hp <= 0.0) {
+        p_tot = 0.0;
+        dhp_clamped = -1.0;
+    } else if (state.escaped) {
+        p_tot = std::max(0.0, 1.0 - state.p_dead) * 0.999;
+        dhp_clamped = 0.0;
+    } else if (state.n_mons == 0) {
+        p_tot = std::max(0.0, 1.0 - state.p_dead) * 0.995;
+        dhp_clamped = 0.25;
+    } else {
+        float ps = 0.5f, dhp = 0.0f;
+        eval_nn_raw(state, ctx, ps, dhp);
+        p_tot = std::max(0.0, 1.0 - state.p_dead) * static_cast<double>(ps);
+        dhp_clamped = std::max(-1.0, std::min(0.5, static_cast<double>(dhp)));
+    }
+    return nn.w_surv * (p_tot - nn.surv_anchor) + nn.w_hp * dhp_clamped;
+}
+
+static double evaluate_leaf_physics(const SimState& state, const SimCtx& ctx) {
     const double death_w = ctx.pray_ok ? 460.0 : 360.0;
     double score = -death_w * state.p_dead;
     if (state.hp <= 0.0) return score - 120.0 + 0.2 * state.root_killed_dmg;
@@ -629,6 +866,35 @@ static double evaluate_leaf(const SimState& state, const SimCtx& ctx) {
     }
 
     score += 0.85 * state.root_killed_dmg + 14.0 * state.root_kills - state.resource_cost;
+    return score;
+}
+
+static double evaluate_leaf(const SimState& state, const SimCtx& ctx) {
+    if (!ctx.nn.active) {
+        return evaluate_leaf_physics(state, ctx);
+    }
+    if (ctx.nn.mode == 0) {
+        return evaluate_leaf_physics(state, ctx) + nn_leaf_bonus(state, ctx);
+    }
+    // mode == 1: Pure NNUE leaf (exact 4-ply physics outcomes + calibrated NN survival/ΔHP;
+    // replaces the 100-line hand-coded quiescence heuristics).
+    const double death_w = ctx.pray_ok ? 460.0 : 360.0;
+    double score = -death_w * state.p_dead;
+    if (state.hp <= 0.0) {
+        return score - 120.0 + 0.2 * state.root_killed_dmg + nn_leaf_bonus(state, ctx);
+    }
+    if (state.escaped) {
+        const double reluctance = ctx.in_soko ? 26.0 : 18.0;
+        return score + state.hp - reluctance - state.resource_cost
+            + 0.6 * state.root_killed_dmg + nn_leaf_bonus(state, ctx);
+    }
+    if (ctx.has_zoo_wall && state.hx <= ctx.zoo_choke_wall_x) score -= 120.0;
+    if (state.n_mons == 0) {
+        return score + state.hp + 28.0 + 12.0 * state.root_kills
+            + 0.7 * state.root_killed_dmg - state.resource_cost + nn_leaf_bonus(state, ctx);
+    }
+    score += state.hp + 0.85 * state.root_killed_dmg + 14.0 * state.root_kills - state.resource_cost;
+    score += nn_leaf_bonus(state, ctx);
     return score;
 }
 
@@ -847,17 +1113,99 @@ static PyObject* state_to_py_clean(const SimState& st) {
     return tup;
 }
 
+static bool unpack_nn_pack(PyObject* nn_pack, SimCtx& ctx) {
+    ctx.nn.active = false;
+    if (nn_pack == nullptr || nn_pack == Py_None) return true;
+    if (!PyTuple_Check(nn_pack) || PyTuple_GET_SIZE(nn_pack) != 14) {
+        PyErr_SetString(PyExc_TypeError, "nn_pack must be None or a 14-tuple");
+        return false;
+    }
+    // 0: scalars (mode, clip_z, max_hp_snap, p27, p28, p29, has_refl, has_pois, w_surv, w_hp, surv_anchor)
+    PyObject* sc = PyTuple_GET_ITEM(nn_pack, 0);
+    ctx.nn.mode = static_cast<int>(PyLong_AsLong(PyTuple_GET_ITEM(sc, 0)));
+    ctx.nn.clip_z = static_cast<float>(PyFloat_AsDouble(PyTuple_GET_ITEM(sc, 1)));
+    ctx.nn.max_hp_snap = static_cast<float>(PyFloat_AsDouble(PyTuple_GET_ITEM(sc, 2)));
+    ctx.nn.prefix_27 = static_cast<float>(PyFloat_AsDouble(PyTuple_GET_ITEM(sc, 3)));
+    ctx.nn.prefix_28 = static_cast<float>(PyFloat_AsDouble(PyTuple_GET_ITEM(sc, 4)));
+    ctx.nn.prefix_29 = static_cast<float>(PyFloat_AsDouble(PyTuple_GET_ITEM(sc, 5)));
+    ctx.nn.has_reflection = PyObject_IsTrue(PyTuple_GET_ITEM(sc, 6)) == 1;
+    ctx.nn.has_poison_res = PyObject_IsTrue(PyTuple_GET_ITEM(sc, 7)) == 1;
+    ctx.nn.w_surv = PyFloat_AsDouble(PyTuple_GET_ITEM(sc, 8));
+    ctx.nn.w_hp = PyFloat_AsDouble(PyTuple_GET_ITEM(sc, 9));
+    ctx.nn.surv_anchor = PyFloat_AsDouble(PyTuple_GET_ITEM(sc, 10));
+
+    auto* h1_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 1));
+    auto* w1d_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 2));
+    auto* md_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 3));
+    auto* isd_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 4));
+    auto* lod_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 5));
+    auto* hid_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 6));
+    auto* w2_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 7));
+    auto* b2_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 8));
+    auto* w3_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 9));
+    auto* b3_arr = reinterpret_cast<PyArrayObject*>(PyTuple_GET_ITEM(nn_pack, 10));
+    PyObject* sw_obj = PyTuple_GET_ITEM(nn_pack, 11);
+    PyObject* esc_seq = PyTuple_GET_ITEM(nn_pack, 12);
+    PyObject* mm_seq = PyTuple_GET_ITEM(nn_pack, 13);
+
+    const int h1_dim = static_cast<int>(PyArray_DIM(h1_arr, 0));
+    const int h2_dim = static_cast<int>(PyArray_DIM(b2_arr, 0));
+    const int out_dim = static_cast<int>(PyArray_DIM(b3_arr, 0));
+    if (h1_dim <= 0 || h1_dim > NN_MAX_H1 || h2_dim <= 0 || h2_dim > NN_MAX_H2 || out_dim < 2 || out_dim > 3) {
+        PyErr_SetString(PyExc_ValueError, "nn_pack dims out of range");
+        return false;
+    }
+    ctx.nn.h1_dim = h1_dim;
+    ctx.nn.h2_dim = h2_dim;
+    ctx.nn.out_dim = out_dim;
+    ctx.nn.h1_static = static_cast<const float*>(PyArray_DATA(h1_arr));
+    ctx.nn.w1_dyn = static_cast<const float*>(PyArray_DATA(w1d_arr));
+    ctx.nn.mean_dyn = static_cast<const float*>(PyArray_DATA(md_arr));
+    ctx.nn.inv_std_dyn = static_cast<const float*>(PyArray_DATA(isd_arr));
+    ctx.nn.lo_dyn = static_cast<const float*>(PyArray_DATA(lod_arr));
+    ctx.nn.hi_dyn = static_cast<const float*>(PyArray_DATA(hid_arr));
+    ctx.nn.w2 = static_cast<const float*>(PyArray_DATA(w2_arr));
+    ctx.nn.b2 = static_cast<const float*>(PyArray_DATA(b2_arr));
+    ctx.nn.w3 = static_cast<const float*>(PyArray_DATA(w3_arr));
+    ctx.nn.b3 = static_cast<const float*>(PyArray_DATA(b3_arr));
+    ctx.nn.seen_walkable = (sw_obj == Py_None) ? nullptr : static_cast<const uint8_t*>(PyArray_DATA(reinterpret_cast<PyArrayObject*>(sw_obj)));
+
+    const Py_ssize_t n_esc = PyList_Check(esc_seq) ? PyList_GET_SIZE(esc_seq) : PyTuple_GET_SIZE(esc_seq);
+    ctx.nn.n_esc_stairs = static_cast<int>(std::min<Py_ssize_t>(NN_MAX_STAIRS, n_esc));
+    for (int i = 0; i < ctx.nn.n_esc_stairs; ++i) {
+        PyObject* pt = PyList_Check(esc_seq) ? PyList_GET_ITEM(esc_seq, i) : PyTuple_GET_ITEM(esc_seq, i);
+        ctx.nn.esc_sy[i] = static_cast<int16_t>(PyLong_AsLong(PyTuple_GET_ITEM(pt, 0)));
+        ctx.nn.esc_sx[i] = static_cast<int16_t>(PyLong_AsLong(PyTuple_GET_ITEM(pt, 1)));
+    }
+
+    const Py_ssize_t n_mm = PyList_Check(mm_seq) ? PyList_GET_SIZE(mm_seq) : PyTuple_GET_SIZE(mm_seq);
+    const int lim_mm = static_cast<int>(std::min<Py_ssize_t>(MAX_MONS, n_mm));
+    for (int i = 0; i < lim_mm; ++i) {
+        PyObject* t = PyList_Check(mm_seq) ? PyList_GET_ITEM(mm_seq, i) : PyTuple_GET_ITEM(mm_seq, i);
+        ctx.nn.mon_meta[i] = {
+            static_cast<int>(PyLong_AsLong(PyTuple_GET_ITEM(t, 0))),
+            PyObject_IsTrue(PyTuple_GET_ITEM(t, 1)) == 1,
+            PyObject_IsTrue(PyTuple_GET_ITEM(t, 2)) == 1,
+            PyObject_IsTrue(PyTuple_GET_ITEM(t, 3)) == 1,
+            PyObject_IsTrue(PyTuple_GET_ITEM(t, 4)) == 1,
+            PyObject_IsTrue(PyTuple_GET_ITEM(t, 5)) == 1,
+        };
+    }
+    ctx.nn.active = true;
+    return true;
+}
+
 }  // namespace
 
 // beam_search_native(
 //   root_tuple, root_actions_list,
 //   walkable, doors, boulders_or_None, ray_passable, deg_map, stairs_dist_or_None, usable_stairs_or_None, opaque_or_None,
 //   ctx_scalars_tuple, mon_statics_list, wand_is_ray_list, wand_eff_flat_list, cont_wand_ids_list,
-//   depth, beam_width
+//   depth, beam_width[, nn_pack_or_None]
 // ) -> list[(score, state_tuple)]
 static PyObject* py_beam_search_native(PyObject* /*self*/, PyObject* const* args, Py_ssize_t nargs) {
-    if (nargs != 17) {
-        PyErr_SetString(PyExc_TypeError, "beam_search_native expects 17 args");
+    if (nargs != 17 && nargs != 18) {
+        PyErr_SetString(PyExc_TypeError, "beam_search_native expects 17 or 18 args");
         return nullptr;
     }
     PyObject* root_tup = args[0];
@@ -953,6 +1301,9 @@ static PyObject* py_beam_search_native(PyObject* /*self*/, PyObject* const* args
     ctx.n_cont_wands = static_cast<int>(std::min<Py_ssize_t>(3, PyList_GET_SIZE(cw_seq)));
     for (int i = 0; i < ctx.n_cont_wands; ++i) {
         ctx.cont_wand_ids[i] = static_cast<int>(PyLong_AsLong(PyList_GET_ITEM(cw_seq, i)));
+    }
+    if (!unpack_nn_pack((nargs == 18) ? args[17] : nullptr, ctx)) {
+        return nullptr;
     }
 
     // Unpack root state

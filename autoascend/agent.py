@@ -5641,8 +5641,18 @@ class Agent:
                         ]
 
             priority, best_action = max(actions, key=lambda x: x[0]) if actions else None
-            _ls_solo_acted = False
-            if jf_config.P32_LIGHTSPEED_SOLO_COMBAT_V1 and actions and not allow_attack_all and not self.character.prop.hallu:
+            _unified_acted = False
+            if jf_config.UNIFIED_COMBAT_MODE and actions:
+                from .combat.unified_combat import UnifiedCombatController
+                u_ctrl = getattr(self, '_unified_combat_ctrl', None)
+                if u_ctrl is None or u_ctrl.mode != jf_config.UNIFIED_COMBAT_MODE:
+                    u_ctrl = self._unified_combat_ctrl = UnifiedCombatController(jf_config.UNIFIED_COMBAT_MODE)
+                priority, best_action, actions = u_ctrl.choose(
+                    self, monsters, actions, allow_attack_all=allow_attack_all,
+                )
+                _unified_acted = True
+            _ls_solo_acted = _unified_acted
+            if not _unified_acted and jf_config.P32_LIGHTSPEED_SOLO_COMBAT_V1 and actions and not allow_attack_all and not self.character.prop.hallu:
                 from .combat.lightspeed.solo_commander import choose_solo_lightspeed_action
                 ls_act = choose_solo_lightspeed_action(self, monsters, allow_attack_all=allow_attack_all, dis=dis)
                 if ls_act is not None:
@@ -5668,7 +5678,7 @@ class Agent:
                     if old_act != best_action[0] and getattr(self, '_te2_log_t', -1) != self.blstats.time:
                         self._te2_log_t = self.blstats.time
                         self.log(dbg)
-            elif jf_config.TACTICAL_SEARCH_V1 and len(actions) >= 2:
+            elif not _unified_acted and jf_config.TACTICAL_SEARCH_V1 and len(actions) >= 2:
                 from .combat.tactical_search import evaluate_actions_3ply
                 sim_res = evaluate_actions_3ply(self, monsters, actions)
                 if sim_res is not None:
@@ -5690,7 +5700,7 @@ class Agent:
                                 f'TACTICAL_SEARCH override {old_act}->{best_action[0]} '
                                 f'(p_surv {h_ps:.2f}->{s_ps:.2f}, end_hp {h_ehp:.2f}->{s_ehp:.2f})'
                             )
-            if jf_config.P30_MLP_GATED_OVERRIDE_V1 and actions and len(actions) >= 2 and not self.character.prop.hallu:
+            if not _unified_acted and jf_config.P30_MLP_GATED_OVERRIDE_V1 and actions and len(actions) >= 2 and not self.character.prop.hallu:
                 lvl_g = self.current_level()
                 in_soko_g = (lvl_g.dungeon_number == Level.SOKOBAN)
                 in_soko41_g = in_soko_g and (int(getattr(lvl_g, 'dungeon_level', 0)) == 1)

@@ -787,6 +787,7 @@ def beam_expectimax_search(
     depth: int = 4,
     beam_width: int = 3,
     leaf_scorer=None,
+    nn_pack=None,
 ) -> List[Tuple[float, SimState]]:
     """Evaluate each root action with a `depth`-ply beam-expectimax search.
 
@@ -896,11 +897,18 @@ def beam_expectimax_search(
                 root_state.monsters, float(root_state.root_killed_dmg), int(root_state.root_kills),
                 float(root_state.h_speed_mult),
             )
-            raw_res = _FT.beam_search_native(
-                root_tup, enc_acts, wk, dr, bl, rp, dm, sd, us, op,
-                ctx_scalars, ms_list, wand_is_ray, wand_eff_flat, cont_wand_ids,
-                int(depth), int(beam_width),
-            )
+            if nn_pack is not None:
+                raw_res = _FT.beam_search_native(
+                    root_tup, enc_acts, wk, dr, bl, rp, dm, sd, us, op,
+                    ctx_scalars, ms_list, wand_is_ray, wand_eff_flat, cont_wand_ids,
+                    int(depth), int(beam_width), nn_pack,
+                )
+            else:
+                raw_res = _FT.beam_search_native(
+                    root_tup, enc_acts, wk, dr, bl, rp, dm, sd, us, op,
+                    ctx_scalars, ms_list, wand_is_ray, wand_eff_flat, cont_wand_ids,
+                    int(depth), int(beam_width),
+                )
             return [(float(sc), SimState(*st_t)) for sc, st_t in raw_res]
 
     def _score_states(states: List[SimState]) -> List[Tuple[float, SimState]]:
@@ -1293,6 +1301,11 @@ def choose_action_v2(
     monsters: List[Tuple],
     actions: List[Tuple[float, Tuple]],
     hp_tracker: Optional[MonsterHPTracker] = None,
+    *,
+    unified_nnue: bool = False,
+    unified_direct: bool = False,
+    unified_nn_mode: int = 0,
+    unified_all_branches: bool = False,
 ) -> Optional[Tuple[int, float, float, str]]:
     """Run TacticalEngineV2 on a non-trivial combat turn.
 
@@ -1579,12 +1592,28 @@ def choose_action_v2(
         monsters=tuple(init_mons),
     )
 
-    # Evaluate all root actions with 4-ply beam-expectimax (optionally guided in-tree by 3-head Leaf NN)
+    # Evaluate all root actions with 4-ply beam-expectimax
     root_acts = [a[1] for a in actions]
     intree_scorer = None
+    nn_pack = None
     search_bw = 3
     snap_shared = None
-    if jf_config.P31_TE2_INTREE_3HEAD_V1 and len(actions) >= 2 and not agent.character.prop.hallu:
+    if unified_nnue and len(actions) >= 2 and not agent.character.prop.hallu:
+        from .unified_combat import build_nn_pack, resolve_value_net
+        u_model = resolve_value_net(in_soko=in_soko)
+        if u_model is not None:
+            from .tactical_features import capture_public_tactical_snapshot
+            snap_shared = capture_public_tactical_snapshot(agent, monsters=monsters)
+            nn_pack = build_nn_pack(
+                u_model,
+                snap_shared,
+                mon_statics,
+                nn_mode=int(unified_nn_mode),
+                w_surv=float(jf_config.UNIFIED_COMBAT_W_SURV),
+                w_hp=float(jf_config.UNIFIED_COMBAT_W_HP),
+                surv_anchor=float(jf_config.UNIFIED_COMBAT_SURV_ANCHOR),
+            )
+    elif jf_config.P31_TE2_INTREE_3HEAD_V1 and len(actions) >= 2 and not agent.character.prop.hallu:
         # Activate in-tree NN only on genuinely contested/dangerous fights (0% overhead on trivial fights)
         min_m_dist = min((max(abs(m[0] - hy), abs(m[1] - hx)) for m in init_mons), default=99)
         if hp < 0.78 * hp_max or len(init_mons) >= 2 or min_m_dist <= 2:
@@ -1631,7 +1660,8 @@ def choose_action_v2(
                     intree_scorer = _intree_leaf_scorer
 
     sim_out = beam_expectimax_search(
-        root_state, root_acts, ctx, depth=4, beam_width=search_bw, leaf_scorer=intree_scorer,
+        root_state, root_acts, ctx, depth=4, beam_width=search_bw,
+        leaf_scorer=intree_scorer, nn_pack=nn_pack,
     )
 
     heur_idx = max(range(len(actions)), key=lambda i: actions[i][0])
@@ -1639,12 +1669,27 @@ def choose_action_v2(
     h_score, h_st = sim_out[heur_idx]
     b_score, b_st = sim_out[best_idx]
 
-    # Require meaningful improvement to override baseline (prevents noisy twitching & protects safe pickups/Elbereth)
-    if best_idx != heur_idx:
+    if unified_direct:
+        # Full collapse: unified 4-ply C++17 NNUE search picks directly without fight_heur
+        # override-margin gating (retain only the two hard domain safety guards).
+        if best_idx != heur_idx:
+            h_kind = actions[heur_idx][1][0]
+            b_kind = actions[best_idx][1][0]
+            if h_kind == 'pickup' and h_st.p_dead < 0.03 and hp >= 0.40 * hp_max:
+                best_idx = heur_idx
+                b_score = h_score
+            elif (h_kind == 'elbereth'
+                    and b_kind in ('melee', 'kick')
+                    and hp < 0.35 * hp_max
+                    and not (b_st.root_kills >= 1 and b_st.p_dead < 0.01)):
+                best_idx = heur_idx
+                b_score = h_score
+    elif best_idx != heur_idx:
+        # Require meaningful improvement to override baseline (prevents noisy twitching & protects safe pickups/Elbereth)
         h_kind = actions[heur_idx][1][0]
         b_kind = actions[best_idx][1][0]
         # Inside Sokoban with SOKO_RESCUE mode (TACTICAL_ENGINE_V2_SOKO=False):
-        if in_soko and not jf_config.TACTICAL_ENGINE_V2_SOKO:
+        if in_soko and not jf_config.TACTICAL_ENGINE_V2_SOKO and not unified_all_branches:
             if soko_zoo_v1:
                 # Strictly zero-churn Sokoban rescue: keep the exact Package 29 p_dead>=0.08 rescue gate
                 # AND rescue passive wait/bait stalls next to an adjacent damaging threat (e.g. black pudding).
@@ -1688,11 +1733,9 @@ def choose_action_v2(
                 best_idx = heur_idx
                 b_score = h_score
 
-    # Optional 4-ply simulated leaf neural-net survival gate (P31 v2 120-dim OR P30 v1 68-dim):
-    # Combines exact 4-ply physics burst survival (1 - p_dead) with calibrated 30-turn
-    # continuation survival from a branch-specialist state_only TacticalValueMLP.
+    # Optional 4-ply simulated leaf neural-net survival gate (skipped when unified_nnue already scored in-tree):
     use_p31_v2 = bool(jf_config.P31_TE2_NN_LEAF_V2)
-    if (use_p31_v2 or jf_config.P30_TE2_NN_LEAF_GATE_V1) and len(actions) >= 2 and not agent.character.prop.hallu:
+    if (not unified_nnue) and (use_p31_v2 or jf_config.P30_TE2_NN_LEAF_GATE_V1) and len(actions) >= 2 and not agent.character.prop.hallu:
         in_soko41 = in_soko and (level.key() == (Level.SOKOBAN, 1))
         if use_p31_v2:
             if in_soko41 and (jf_config.P31_MLP_SOKO41_PATH or float(jf_config.P31_MLP_SOKO41_GATE_CUT) > 0.0):
