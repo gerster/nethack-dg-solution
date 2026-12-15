@@ -1,0 +1,1885 @@
+"""Clean Strangler-Fig Bayesian Item-ID, Shop, Altar & Pack Economy Engine.
+
+Unifies:
+  1. Exact NetHack 3.6.7 Bayesian Item-ID (`autoascend/item/bayesian_id.py`)
+  2. Explicit State-Conditioned Lawful Dwarven Valkyrie Target Kit & Marginal-EV
+     Acquisition Strategy (`TargetKitStrategy` / `HeroEconomyState`)
+  3. Strangler-Fig Execution Controller (`ItemEconomyController`) behind a
+     single default-off config switch: `jf_config.ITEM_ECONOMY_MODE`.
+
+Modes (`jf_config.ITEM_ECONOMY_MODE`):
+  - ''                : disabled (exact `ec57ab2` baseline untouched)
+  - 'parity'          : routed through this module with exact legacy behavior (0-diff)
+  - 'price_id'        : exact `shk.c` buy/sell Bayesian ID + 0-turn all-class adjacent
+                        far-look sweep + safe in-shop pre-Soko sell-price-ID +
+                        price-safe scroll-read unlock + Bayesian VoI IDMENU ranking
+  - 'shop_buy'        : 'price_id' + state-conditioned Target Kit shop buying
+                        (identify, enchant/remove-curse, magic lamp, 500zm wands,
+                        AC armor upgrades, key potions/wands/tools with food reserve)
+  - 'altar_buc'       : per-instance altar BUC-testing on any reachable altar
+                        (including FIND_SOKOBAN transit) + lightweight magic armor
+                        collection + cursed-gear unlock
+  - 'pack_deploy'     : Bayesian QUAFF_TEST conservation (protect healing/speed/
+                        gain-level & skip hazard price tiers) + calm/Sokoban
+                        4:4..4:1 pack deployment & bag-unpacking
+  - 'price_id_altar'  : 'price_id' + 'altar_buc'
+  - 'price_id_deploy' : 'price_id' + 'pack_deploy'
+  - 'shop_altar'      : 'shop_buy' + 'altar_buc'
+  - 'soko_only'       : 0.00% Pre-Sokoban diff; inside Sokoban 4:4..4:1 unlocks
+                        calm_items, Bayesian VoI IDMENU, known good ring/amulet
+                        equipping, price-safe (<=80zm) scroll reads, bag unpacking
+  - 'zero_churn'      : stage-gated Zero-Churn full economy (v1)
+  - 'v2'              : refined Zero-Churn Economy Engine (with doorstep shop return)
+  - 'v3'              : Zero-Preemption-Churn Economy Engine: ZERO new preemptions
+                        in global_strategy, ZERO cadence shifts, piggybacks 0-turn
+                        D1-D3 passive farlook ONLY on existing legacy quotes,
+                        unlocks full Bayesian Price-ID / VoI IDMENU / in-shop
+                        Target Kit buying (pick-axe safe inside shop) / corridor &
+                        Sokoban safe <=80zm scrolls / known ring & amulet equip /
+                        pack_deploy / per-instance altar BUC on existing hooks only
+  - 'full'            : all 4 economic levers active from Turn 1 (ungated)
+
+Zero-peeking contract: strictly public observations only (glyphs, blstats,
+messages, shop quotes/offers, altar BUC observations, engrave/use results).
+"""
+from __future__ import annotations
+
+import math
+import os
+from dataclasses import dataclass, field
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
+
+import nle.nethack as nh
+import numpy as np
+
+from . import jf_config
+from . import objects as O
+from . import utils
+from .character import Character
+from .glyph import G, Hunger
+from .item import Item, flatten_items
+from .item.bayesian_id import (
+    BayesianItemTracker,
+    estimate_armor_spe_from_buy_price,
+    get_catalog,
+    shop_buys_object,
+)
+from .level import Level
+
+
+VALID_MODES: FrozenSet[str] = frozenset((
+    'parity',
+    'price_id',
+    'shop_buy',
+    'altar_buc',
+    'pack_deploy',
+    'price_id_altar',
+    'price_id_deploy',
+    'shop_altar',
+    'soko_only',
+    'zero_churn',
+    'v2',
+    'v3',
+    'full',
+))
+
+
+def current_mode(mode: Optional[str] = None) -> str:
+    resolved = str(
+        mode if mode is not None else getattr(jf_config, 'ITEM_ECONOMY_MODE', '') or ''
+    ).strip().lower()
+    if resolved and resolved not in VALID_MODES:
+        raise ValueError(
+            f'Unknown ITEM_ECONOMY_MODE={resolved!r}; expected one of {sorted(VALID_MODES)}'
+        )
+    return resolved
+
+
+def is_in_sokoban(agent: Any = None) -> bool:
+    if agent is None:
+        return False
+    try:
+        return agent.current_level().dungeon_number == Level.SOKOBAN
+    except Exception:
+        return False
+
+
+def is_post_grind(agent: Any = None) -> bool:
+    """True once out of D1-D3 BE_ON_FIRST_LEVEL grind (FIND_SOKOBAN, SOLVE_SOKOBAN, Mines, Dive)."""
+    if agent is None:
+        return True
+    if is_in_sokoban(agent):
+        return True
+    gl = getattr(agent, 'global_logic', None)
+    if gl is None:
+        return True
+    from .global_logic import Milestone
+    return gl.milestone != Milestone.BE_ON_FIRST_LEVEL
+
+
+def passive_buy_quote_enabled(*, mode: Optional[str] = None) -> bool:
+    """True when exact `shk.c` buy quotes should be recorded into `BayesianItemTracker`."""
+    m = current_mode(mode)
+    return m in (
+        'price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy',
+        'shop_altar', 'zero_churn', 'v2', 'v3', 'full',
+    )
+
+
+def farlook_sweep_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    """True when active 0-turn all-class adjacent shop far-look sweep owns `inspect_shop_prices`."""
+    return price_id_enabled(agent, mode=mode)
+
+
+def passive_farlook_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    """True when 0-turn pure-passive D1-D3 far-look records into tracker without mutating ItemManager."""
+    return current_mode(mode) == 'v2' and not is_post_grind(agent)
+
+
+def passive_farlook_standalone(*, mode: Optional[str] = None) -> bool:
+    """Only `v2` triggers standalone `yield True` for passive far-look; `v3` piggybacks only (0 extra preemptions!)."""
+    return current_mode(mode) == 'v2'
+
+
+def price_id_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    m = current_mode(mode)
+    if m in ('zero_churn', 'v2', 'v3'):
+        return is_post_grind(agent)
+    return m in ('price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy', 'shop_altar', 'full')
+
+
+def global_read_scrolls_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    """True if `global_strategy` should also preempt for `read_unknown_scrolls` outside `dive.diving`."""
+    m = current_mode(mode)
+    if m == 'v3':
+        return False  # v3 uses calm_items + exploration_strategy only (zero global_strategy preemption churn!)
+    return price_id_enabled(agent, mode=m)
+
+
+def global_altar_hook_enabled(*, mode: Optional[str] = None) -> bool:
+    """True if `global_strategy` should add an extra `identify_items_on_altar` preempt."""
+    m = current_mode(mode)
+    if m == 'v3':
+        return False  # v3 upgrades exploration_strategy's existing altar hook (zero extra preemptions!)
+    return altar_buc_enabled(mode=m)
+
+
+def idmenu_voi_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    m = current_mode(mode)
+    if m == 'soko_only':
+        return is_in_sokoban(agent)
+    if m in ('zero_churn', 'v2', 'v3'):
+        return is_post_grind(agent)
+    return m in ('price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy', 'shop_altar', 'full')
+
+
+def shop_buy_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    m = current_mode(mode)
+    if m in ('zero_churn', 'v3'):
+        return is_post_grind(agent)
+    if m == 'v2':
+        if is_post_grind(agent):
+            return True
+        # On D1-D3: ONLY when ALREADY standing inside shop_interior (0 outside detours!)
+        if agent is None:
+            return True
+        try:
+            lv = agent.current_level()
+            bl = agent.blstats
+            return bool(lv.shop_interior[bl.y, bl.x])
+        except Exception:
+            return False
+    return m in ('shop_buy', 'shop_altar', 'full')
+
+
+def altar_buc_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    m = current_mode(mode)
+    if m in ('zero_churn', 'v2', 'v3'):
+        return is_post_grind(agent)
+    return m in ('altar_buc', 'price_id_altar', 'shop_altar', 'full')
+
+
+def pack_deploy_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    m = current_mode(mode)
+    if m == 'soko_only':
+        return is_in_sokoban(agent)
+    return m in ('pack_deploy', 'price_id_deploy', 'zero_churn', 'v2', 'v3', 'full')
+
+
+def soko_equip_enabled(agent: Any = None, *, mode: Optional[str] = None) -> bool:
+    """Known good amulet/ring equipping & price-safe scroll reads inside `calm_items`."""
+    m = current_mode(mode)
+    if m == 'soko_only':
+        return is_in_sokoban(agent)
+    if m in ('zero_churn', 'v2', 'v3'):
+        return is_post_grind(agent)
+    if m in ('pack_deploy', 'price_id_deploy', 'full'):
+        return is_in_sokoban(agent)
+    return False
+
+
+def use_fast_cadence(*, mode: Optional[str] = None) -> bool:
+    """Only ungated legacy experimental modes shift `global_strategy` polling cadences."""
+    return current_mode(mode) in (
+        'price_id', 'shop_buy', 'price_id_altar', 'price_id_deploy', 'shop_altar', 'full',
+    )
+
+
+# ---------------------------------------------------------------------------
+# 1. Explicit Lawful Dwarven Valkyrie Target Kit & Marginal-EV Strategy
+# ---------------------------------------------------------------------------
+
+# Tier C: Hazardous / trap items never to buy or blind-equip.
+HAZARD_ARMOR: FrozenSet[str] = frozenset((
+    'fumble boots', 'levitation boots', 'gauntlets of fumbling',
+    'helm of opposite alignment', 'dunce cap', 'cornuthaum',
+))
+HAZARD_AMULETS: FrozenSet[str] = frozenset((
+    'amulet of strangulation', 'amulet of restful sleep', 'amulet of change',
+))
+HAZARD_RINGS: FrozenSet[str] = frozenset((
+    'hunger', 'aggravate monster', 'polymorph', 'teleportation',
+))
+HAZARD_SCROLLS: FrozenSet[str] = frozenset((
+    'destroy armor', 'amnesia', 'punishment', 'fire', 'create monster', 'stinking cloud',
+))
+HAZARD_POTIONS: FrozenSet[str] = frozenset((
+    'paralysis', 'sleeping', 'sickness', 'acid', 'polymorph', 'blindness',
+    'hallucination', 'confusion', 'booze', 'oil',
+))
+
+# Safe scroll price tiers (objects.c exact: 20, 50, 60, 80 — zero destroy armor / amnesia / punishment!)
+SAFE_SCROLL_NAMES: FrozenSet[str] = frozenset((
+    'identify', 'light', 'enchant weapon', 'blank paper',
+    'enchant armor', 'remove curse', 'mail',
+))
+
+# Good magic armor appearances worth collecting (lightweight, high-EV once BUC/ID'd)
+COLLECTIBLE_MAGIC_ARMOR_SLOTS: FrozenSet[int] = frozenset((
+    O.ARM_BOOTS, O.ARM_GLOVES, O.ARM_CLOAK, O.ARM_HELM,
+))
+
+
+@dataclass
+class HeroEconomyState:
+    """Public-only snapshot of hero kit & economic state for marginal-EV scoring."""
+    stage: str                          # 'pre_soko', 'soko', 'post_soko'
+    depth: int
+    xl: int
+    ac: int
+    gold: int
+    charisma: int
+    carried_nutrition: int
+    weight_used: int
+    weight_cap: int
+    free_slots: int
+    has_excalibur: bool
+    has_fast: bool
+    has_poison_res: bool
+    has_fire_res: bool
+    has_reflection: bool
+    has_magic_res: bool
+    has_telepathy: bool
+    has_unicorn_horn: bool
+    has_bag_of_holding: bool
+    has_blindfold_or_towel: bool
+    has_slow_digestion: bool
+    has_free_action: bool
+    worn_ac_by_slot: Dict[int, int]     # AutoAscend convention: more negative = better (e.g. -6 mithril)
+    worn_hard_helm: bool
+    cursed_worn_slots: Set[int]         # armor slots currently locked by a cursed worn piece
+    cursed_weapon: bool
+    cursed_accessory: bool
+    has_two_handed_weapon: bool
+    owned_counts: Dict[Tuple[int, str], int]
+    unknown_pack_count: int
+    max_unknown_voi_estimate: float = 0.0
+    worn_armor_over_enchant_limit: bool = False
+    wielded_weapon_modifier: Optional[int] = None
+
+    @property
+    def any_cursed_worn(self) -> bool:
+        return bool(self.cursed_worn_slots) or self.cursed_weapon or self.cursed_accessory
+
+    @property
+    def suit_locked_by_cursed_cloak(self) -> bool:
+        return O.ARM_CLOAK in self.cursed_worn_slots
+
+    def food_gold_reserve(self, *, for_identify: bool = False) -> int:
+        """Dynamic zorkmid reserve preserved for emergency shop food."""
+        if self.carried_nutrition >= 1200:
+            return 0
+        if self.carried_nutrition >= 800:
+            return 30 if for_identify else 50
+        return 60 if for_identify else 80
+
+    def spendable_gold(self, *, for_identify: bool = False) -> int:
+        return max(0, self.gold - self.food_gold_reserve(for_identify=for_identify))
+
+    def can_carry(self, unit_weight: int) -> bool:
+        return self.free_slots >= 2 and (self.weight_used + max(0, int(unit_weight))) <= self.weight_cap
+
+
+def build_hero_economy_state(agent: Any) -> HeroEconomyState:
+    """Build a 100% public `HeroEconomyState` from `agent`."""
+    bl = agent.blstats
+    inv = agent.inventory
+    lv = agent.current_level()
+    gl = getattr(agent, 'global_logic', None)
+    from .global_logic import Milestone
+    ms = getattr(gl, 'milestone', Milestone.BE_ON_FIRST_LEVEL) if gl is not None else Milestone.BE_ON_FIRST_LEVEL
+    if lv.dungeon_number == Level.SOKOBAN:
+        stage = 'soko'
+    elif ms > Milestone.SOLVE_SOKOBAN or getattr(agent, '_soko_prize_logged', False):
+        stage = 'post_soko'
+    else:
+        stage = 'pre_soko'
+
+    all_items = list(flatten_items(inv.items))
+    top_items = list(inv.items)
+
+    owned_counts: Dict[Tuple[int, str], int] = {}
+    has_excal = False
+    has_unihorn = False
+    has_boh = False
+    has_blind = False
+    has_refl = False
+    has_mr = False
+    has_sd = False
+    has_fa = False
+    has_pr_gear = False
+    has_fr_gear = False
+    has_esp_gear = False
+    unknown_pack_n = 0
+
+    for it in all_items:
+        if it.shop_status != Item.NOT_SHOP:
+            continue
+        txt = it.text or ''
+        if 'Excalibur' in txt:
+            has_excal = True
+        if not it.is_unambiguous():
+            if it.category in (nh.SCROLL_CLASS, nh.POTION_CLASS, nh.RING_CLASS,
+                               nh.WAND_CLASS, nh.AMULET_CLASS, nh.TOOL_CLASS, nh.ARMOR_CLASS):
+                unknown_pack_n += 1
+            continue
+        nm = it.object.name
+        k = (it.category, nm)
+        owned_counts[k] = owned_counts.get(k, 0) + max(1, int(it.count or 1))
+        non_cursed = it.status != Item.CURSED and 'cursed' not in txt.replace('uncursed', '')
+        if it.category == nh.TOOL_CLASS:
+            if nm == 'unicorn horn' and non_cursed:
+                has_unihorn = True
+            elif nm == 'bag of holding' and non_cursed:
+                has_boh = True
+            elif nm in ('blindfold', 'towel') and non_cursed:
+                has_blind = True
+        elif it.category == nh.AMULET_CLASS and it.equipped:
+            if nm == 'amulet of reflection':
+                has_refl = True
+            elif nm == 'amulet versus poison':
+                has_pr_gear = True
+            elif nm == 'amulet of ESP':
+                has_esp_gear = True
+        elif it.category == nh.RING_CLASS and it.equipped:
+            if nm == 'slow digestion':
+                has_sd = True
+            elif nm == 'free action':
+                has_fa = True
+            elif nm == 'poison resistance':
+                has_pr_gear = True
+            elif nm == 'fire resistance':
+                has_fr_gear = True
+        elif it.category == nh.ARMOR_CLASS and it.equipped:
+            if nm in ('silver dragon scale mail', 'silver dragon scales', 'shield of reflection'):
+                has_refl = True
+            elif nm in ('gray dragon scale mail', 'gray dragon scales', 'cloak of magic resistance'):
+                has_mr = True
+            elif nm == 'helm of telepathy':
+                has_esp_gear = True
+
+    worn_ac_by_slot: Dict[int, int] = {}
+    cursed_worn_slots: Set[int] = set()
+    worn_hard_helm = False
+    over_enchant = False
+    for it in top_items:
+        if it.is_armor() and it.equipped:
+            slot = int(it.objs[0].sub)
+            ac = it.get_ac() if it.is_unambiguous() else max(it.ac_for_object(o) for o in it.objs)
+            worn_ac_by_slot[slot] = ac
+            txt = it.text or ''
+            if it.status == Item.CURSED or 'cursed' in txt.replace('uncursed', ''):
+                cursed_worn_slots.add(slot)
+            if slot == O.ARM_HELM and all(
+                o.sub == O.ARM_HELM and O.IRON <= getattr(o, 'metal', 0) <= O.MITHRIL for o in it.objs
+            ):
+                worn_hard_helm = True
+            lim = 5 if 'elven' in txt else 3
+            if it.modifier is not None and it.modifier > lim:
+                over_enchant = True
+
+    main = inv.items.main_hand
+    cursed_wep = bool(main is not None and (
+        main.status == Item.CURSED or 'cursed' in (main.text or '').replace('uncursed', '')
+    ))
+    two_handed = bool(main is not None and getattr(main.objs[0], 'bi', False))
+    cursed_acc = any(
+        it.equipped and it.category in (nh.RING_CLASS, nh.AMULET_CLASS)
+        and (it.status == Item.CURSED or 'cursed' in (it.text or '').replace('uncursed', ''))
+        for it in top_items
+    )
+
+    prop = agent.character.prop
+    has_fast = bool(
+        getattr(agent, '_fast_intrinsic', False)
+        or getattr(prop, 'fast', False)
+        or bl.experience_level >= 7  # Valkyries gain intrinsic speed at XL 7 (role.c)
+    )
+    has_poison_res = bool(getattr(prop, 'poison_resistance', False) or has_pr_gear)
+    has_fire_res = bool(getattr(prop, 'fire_resistance', False) or has_fr_gear)
+    has_telepathy = bool(getattr(prop, 'telepathy', False) or has_esp_gear)
+
+    weight_cap = inv._shop_gear_weight_cap() if hasattr(inv, '_shop_gear_weight_cap') else 600
+    wep_mod = main.modifier if (main is not None and main.is_weapon()) else None
+
+    return HeroEconomyState(
+        stage=stage,
+        depth=int(bl.depth),
+        xl=int(bl.experience_level),
+        ac=int(bl.armor_class),
+        gold=int(bl.gold),
+        charisma=int(bl.charisma),
+        carried_nutrition=int(inv.carried_nutrition()),
+        weight_used=int(inv.items.total_weight),
+        weight_cap=int(weight_cap),
+        free_slots=int(inv.items.free_slots()),
+        has_excalibur=has_excal,
+        has_fast=has_fast,
+        has_poison_res=has_poison_res,
+        has_fire_res=has_fire_res,
+        has_reflection=has_refl,
+        has_magic_res=has_mr,
+        has_telepathy=has_telepathy,
+        has_unicorn_horn=has_unihorn,
+        has_bag_of_holding=has_boh,
+        has_blindfold_or_towel=has_blind,
+        has_slow_digestion=has_sd,
+        has_free_action=has_fa,
+        worn_ac_by_slot=worn_ac_by_slot,
+        worn_hard_helm=worn_hard_helm,
+        cursed_worn_slots=cursed_worn_slots,
+        cursed_weapon=cursed_wep,
+        cursed_accessory=cursed_acc,
+        has_two_handed_weapon=two_handed,
+        owned_counts=owned_counts,
+        unknown_pack_count=unknown_pack_n,
+        worn_armor_over_enchant_limit=over_enchant,
+        wielded_weapon_modifier=wep_mod,
+    )
+
+
+class TargetKitStrategy:
+    """Explicit Lawful Dwarven Valkyrie Target Kit & State-Conditioned EV Model.
+
+    Values are calibrated in **zorkmid-equivalent marginal utility** (`EV_zm`)
+    so buying decisions compare `E[marginal_ev(item | state)]` directly against
+    the shopkeeper's exact quoted `unit_price` (with ROI threshold & food reserve).
+
+    Explicit Priority Hierarchy (Valkyrie, Pre-Soko → Sokoban → Mines' End / Castle):
+      - **Tier S (EV 400–1200):** Wishing / magic lamp / GDSM / SDSM / cloak of MR /
+        amulet of reflection (if missing) / amulet of life saving / speed boots /
+        gauntlets of power / bag of holding (if missing) / wand of death.
+      - **Tier A (EV 140–380):** Major AC armor upgrades (mithril-coat, cloak of
+        protection/displacement, hard iron helm, empty-slot gloves/boots/cloak),
+        scroll of identify (scaled by pack unknowns), scroll of enchant armor,
+        scroll of remove curse (HUGE spike when wearing cursed gear!), scroll of
+        enchant weapon (scaled by Excalibur), full/extra healing & gain level
+        potions, unicorn horn (1st), slow digestion / free action / poison-res
+        rings, digging / sleep / cold / fire / lightning wands, scare monster.
+      - **Tier B (EV 50–135):** Plain healing / speed / gain ability potions,
+        magic mapping / teleportation / charging / genocide scrolls, protection /
+        +damage / regeneration / warning rings, striking / magic missile /
+        teleportation wands, oilskin sack, magic marker, blindfold/towel (1st).
+      - **Tier C (EV <= 0):** Cursed/trap armor (`HAZARD_ARMOR`), bad amulets,
+        bad rings, hazard scrolls, hazard potions, redundant duplicates.
+    """
+
+    @staticmethod
+    def slot_can_accept_armor(slot: int, state: HeroEconomyState) -> bool:
+        if slot in state.cursed_worn_slots:
+            return False
+        if slot == O.ARM_SHIELD and state.has_two_handed_weapon:
+            return False
+        if slot == O.ARM_GLOVES and state.cursed_weapon:
+            return False
+        if slot in (O.ARM_SUIT, O.ARM_SHIRT) and (
+            O.ARM_CLOAK in state.cursed_worn_slots or (state.cursed_weapon and state.has_two_handed_weapon)
+        ):
+            return False
+        if slot == O.ARM_SHIRT and O.ARM_SUIT in state.cursed_worn_slots:
+            return False
+        return True
+
+    @classmethod
+    def marginal_ev(
+        cls,
+        obj: Any,
+        state: HeroEconomyState,
+        *,
+        spe: int = 0,
+        buc: Optional[int] = None,
+        for_buying: bool = False,
+    ) -> float:
+        """Compute state-conditioned marginal utility (in zorkmid-equivalents) of `obj`."""
+        if obj is None or obj.name is None:
+            return 0.0
+        if buc == Item.CURSED:
+            # Cursed items have negative value unless it's a scroll of identify or artifact/wish
+            if not (O.get_category(obj) == nh.SCROLL_CLASS and obj.name == 'identify'):
+                return -50.0 if for_buying else 0.0
+
+        cat = O.get_category(obj)
+        nm = obj.name
+        owned = state.owned_counts.get((cat, nm), 0)
+
+        # ---- ARMOR ----
+        if cat == nh.ARMOR_CLASS:
+            if nm in HAZARD_ARMOR:
+                return -200.0
+            slot = int(obj.sub)
+            # In AutoAscend, obj.ac is negative (mithril = -6, leather = -2); more negative = better.
+            cand_ac = int(obj.ac) - max(0, int(spe))
+            cur_ac = state.worn_ac_by_slot.get(slot, 0)
+            ac_gain = cur_ac - cand_ac  # positive = strictly better AC
+
+            # Special intrinsic/extrinsic armor bonuses
+            bonus = 0.0
+            if nm == 'gray dragon scale mail' and not state.has_magic_res:
+                bonus += 700.0
+            elif nm == 'silver dragon scale mail' and not state.has_reflection:
+                bonus += 700.0
+            elif nm == 'cloak of magic resistance' and not state.has_magic_res:
+                bonus += 600.0
+            elif nm == 'shield of reflection' and not state.has_reflection and not state.has_two_handed_weapon:
+                bonus += 450.0
+            elif nm == 'speed boots':
+                bonus += 320.0 if not state.has_fast else 180.0
+            elif nm == 'gauntlets of power':
+                bonus += 340.0
+            elif nm == 'gauntlets of dexterity':
+                bonus += 180.0
+            elif nm == 'cloak of protection':
+                bonus += 140.0  # MC3 + AC3
+            elif nm == 'cloak of displacement':
+                bonus += 150.0
+            elif nm == 'oilskin cloak':
+                bonus += 80.0   # MC3 + grab immunity
+            elif nm == 'elven cloak':
+                bonus += 65.0   # stealth + MC3
+            elif nm == 'helm of brilliance':
+                bonus += 150.0
+            elif nm == 'helm of telepathy' and not state.has_telepathy:
+                bonus += 220.0
+            elif nm in ('jumping boots', 'water walking boots', 'elven boots', 'kicking boots'):
+                bonus += 60.0
+            elif slot == O.ARM_HELM and not state.worn_hard_helm and O.IRON <= getattr(obj, 'metal', 0) <= O.MITHRIL:
+                bonus += 70.0  # falling-rock protection!
+
+            # Marginal value per point of AC improvement scales strongly when AC is still poor!
+            per_ac = 105.0 if state.ac >= 2 else (85.0 if state.ac >= -2 else 65.0)
+            ac_val = max(0, ac_gain) * per_ac if ac_gain > 0 else 0.0
+
+            # Weight penalty for ultra-heavy suits (plate mail=450, splint=400 vs mithril=150)
+            wt = int(getattr(obj, 'wt', 0) or 0)
+            if slot == O.ARM_SUIT and wt >= 350 and ac_gain < 3:
+                ac_val *= 0.6
+
+            total = ac_val + bonus
+            if total <= 0.0:
+                return 0.0
+            if not cls.slot_can_accept_armor(slot, state):
+                # Still worth holding for post-remove-curse if it's a huge upgrade (mithril/MR/etc.), not buying cheap junk
+                return total * (0.15 if for_buying else 0.45)
+            # Small risk discount when buying un-BUC-tested plain armor (12% curse chance)
+            if for_buying and buc is None and getattr(obj, 'mgc', 0) == 0 and ac_gain <= 1 and bonus < 50.0:
+                return total * 0.45
+            return total
+
+        # ---- SCROLLS ----
+        if cat == nh.SCROLL_CLASS:
+            if nm in HAZARD_SCROLLS:
+                return -120.0 if for_buying else 0.0
+            if nm == 'identify':
+                # Dynamic value: huge when carrying unidentified items, diminishing once >3 stocked
+                if state.unknown_pack_count <= 0:
+                    return 60.0 if owned < 2 else 25.0
+                scale = min(4, state.unknown_pack_count) / 2.0
+                base = 170.0 + 40.0 * scale
+                return base if owned < 3 else base * 0.5
+            if nm == 'enchant armor':
+                if state.worn_armor_over_enchant_limit:
+                    return 90.0
+                return 260.0 if state.ac >= -2 else 210.0
+            if nm == 'remove curse':
+                if state.any_cursed_worn:
+                    # Massive spike when cursed cloak locks ARM_SUIT or cursed gear worn!
+                    return 380.0 if state.suit_locked_by_cursed_cloak else 290.0
+                return 160.0 if owned == 0 else (95.0 if owned == 1 else 30.0)
+            if nm == 'enchant weapon':
+                if state.wielded_weapon_modifier is not None and state.wielded_weapon_modifier >= 5:
+                    return 40.0
+                return 230.0 if state.has_excalibur else 145.0
+            if nm == 'scare monster':
+                return 190.0 if owned < 2 else 60.0
+            if nm == 'charging':
+                return 220.0 if owned < 2 else 80.0
+            if nm == 'genocide':
+                return 280.0 if owned < 2 else 120.0
+            if nm == 'teleportation':
+                return 135.0 if owned < 2 else 45.0
+            if nm == 'magic mapping':
+                return 120.0 if owned < 2 else 40.0
+            if nm == 'earth':
+                return 110.0 if (state.stage != 'post_soko' and owned < 2) else 25.0
+            return 10.0
+
+        # ---- POTIONS ----
+        if cat == nh.POTION_CLASS:
+            if nm in HAZARD_POTIONS:
+                return -100.0 if for_buying else 0.0
+            if nm == 'full healing':
+                return 340.0
+            if nm == 'extra healing':
+                return 240.0 if owned < 4 else 160.0
+            if nm == 'gain level':
+                return 320.0
+            if nm == 'healing':
+                return 135.0 if owned < 3 else 75.0
+            if nm == 'speed':
+                return 175.0 if not state.has_fast else 95.0
+            if nm == 'gain ability':
+                return 185.0
+            if nm == 'restore ability':
+                return 75.0 if owned < 1 else 20.0
+            if nm == 'see invisible':
+                return 70.0 if owned < 1 else 15.0
+            if nm == 'levitation':
+                return 90.0 if (state.stage == 'post_soko' and owned < 2) else 25.0
+            if nm == 'water' and buc == Item.BLESSED:
+                return 180.0
+            return 5.0
+
+        # ---- WANDS ----
+        if cat == nh.WAND_CLASS:
+            if nm == 'wishing':
+                return 1200.0
+            if nm == 'death':
+                return 550.0
+            if nm == 'digging':
+                return 280.0 if owned < 2 else 110.0
+            if nm == 'sleep':
+                return 250.0 if owned < 2 else 120.0
+            if nm in ('cold', 'fire', 'lightning'):
+                # Valkyrie is cold-resistant -> cold wand is bounce-proof!
+                base = 240.0 if nm == 'cold' else 220.0
+                return base if owned < 2 else 110.0
+            if nm == 'teleportation':
+                return 230.0 if owned < 2 else 90.0
+            if nm == 'speed monster':
+                return 220.0 if (not state.has_fast and owned < 1) else 25.0
+            if nm in ('magic missile', 'striking'):
+                return 175.0 if owned < 2 else 75.0
+            if nm == 'polymorph':
+                return 150.0 if owned < 1 else 45.0
+            if nm == 'cancellation':
+                return 110.0 if owned < 1 else 30.0
+            return 10.0
+
+        # ---- RINGS ----
+        if cat == nh.RING_CLASS:
+            if nm in HAZARD_RINGS:
+                return -150.0 if for_buying else 0.0
+            if nm == 'slow digestion':
+                return 340.0 if not state.has_slow_digestion and owned == 0 else 20.0
+            if nm == 'free action':
+                return 330.0 if not state.has_free_action and owned == 0 else 20.0
+            if nm == 'poison resistance':
+                return 260.0 if not state.has_poison_res and owned == 0 else 20.0
+            if nm == 'regeneration':
+                return 230.0 if owned == 0 else 20.0
+            if nm == 'protection':
+                return 210.0 + max(0, spe) * 70.0
+            if nm == 'increase damage':
+                return 185.0 + max(0, spe) * 40.0
+            if nm == 'fire resistance':
+                return 190.0 if not state.has_fire_res and owned == 0 else 20.0
+            if nm == 'levitation':
+                return 210.0 if owned == 0 else 20.0
+            if nm in ('gain strength', 'gain constitution', 'increase accuracy'):
+                return 140.0 + max(0, spe) * 35.0
+            if nm in ('warning', 'see invisible', 'shock resistance', 'conflict', 'teleport control'):
+                return 135.0 if owned == 0 else 15.0
+            if nm == 'searching':
+                return 80.0 if owned == 0 else 10.0
+            return 10.0
+
+        # ---- AMULETS ----
+        if cat == nh.AMULET_CLASS:
+            if nm in HAZARD_AMULETS:
+                return -250.0 if for_buying else 0.0
+            if nm == 'amulet of reflection':
+                return 650.0 if not state.has_reflection else 80.0
+            if nm == 'amulet of life saving':
+                return 600.0
+            if nm == 'amulet of ESP':
+                return 260.0 if not state.has_telepathy and owned == 0 else 40.0
+            if nm == 'amulet versus poison':
+                return 240.0 if not state.has_poison_res and owned == 0 else 30.0
+            if nm == 'amulet of magical breathing':
+                return 120.0 if owned == 0 else 20.0
+            return 15.0
+
+        # ---- TOOLS ----
+        if cat == nh.TOOL_CLASS:
+            if nm == 'magic lamp':
+                return 850.0
+            if nm == 'unicorn horn':
+                return 340.0 if not state.has_unicorn_horn else 40.0
+            if nm == 'bag of holding':
+                return 420.0 if not state.has_bag_of_holding else 40.0
+            if nm == 'magic marker':
+                return 260.0 if owned < 2 else 100.0
+            if nm in ('blindfold', 'towel'):
+                return 180.0 if not state.has_blindfold_or_towel else 15.0
+            if nm == 'oilskin sack':
+                return 130.0 if (not state.has_bag_of_holding and owned == 0) else 20.0
+            if nm == 'skeleton key' or nm == 'lock pick':
+                return 0.0 if for_buying else (40.0 if owned == 0 else 5.0)
+            return 5.0
+
+        return 0.0
+
+    @classmethod
+    def expected_buy_ev(
+        cls,
+        item: Any,
+        unit_price: int,
+        state: HeroEconomyState,
+        tracker: BayesianItemTracker,
+        *,
+        instance_key: Optional[Any] = None,
+    ) -> Tuple[float, float, str]:
+        """Return `(expected_ev, net_margin, reason)` for buying 1 unit of shop `item`.
+
+        Uses exact Bayesian posterior over `item` (including inferred armor `spe`
+        from the shop quote!). Enforces strict positive EV margin over `unit_price`.
+        """
+        if unit_price <= 0:
+            return (0.0, -999.0, 'invalid_price')
+        # Note: Item.unit_weight() returns 100000 sentinel for unchecked containers (bags/boxes);
+        # use real NetHack object weight (`max(o.wt)`) so shop bags of holding aren't rejected!
+        real_wt = max((int(getattr(o, 'wt', 0) or 0) for o in item.objs), default=0) if item.is_possible_container() else item.unit_weight(with_content=False)
+        if not state.can_carry(real_wt):
+            return (0.0, -999.0, 'overweight_or_slots')
+        if item.status == Item.CURSED or 'cursed' in (item.text or '').replace('uncursed', ''):
+            if not (item.is_unambiguous() and item.category == nh.SCROLL_CLASS and item.object.name == 'identify'):
+                return (0.0, -999.0, 'cursed')
+        if item.category == nh.WAND_CLASS and (':0)' in (item.text or '') or ':-1)' in (item.text or '')):
+            return (0.0, -999.0, 'empty_wand')
+
+        post = tracker.posterior_objects(item, instance_key=instance_key)
+        # Never blindly buy an item with high hazard probability (>15%)
+        p_hazard = sum(
+            p for o, p in post.items()
+            if (O.get_category(o) == nh.ARMOR_CLASS and o.name in HAZARD_ARMOR)
+            or (O.get_category(o) == nh.AMULET_CLASS and o.name in HAZARD_AMULETS)
+            or (O.get_category(o) == nh.RING_CLASS and o.name in HAZARD_RINGS)
+            or (O.get_category(o) == nh.SCROLL_CLASS and o.name in HAZARD_SCROLLS)
+            or (O.get_category(o) == nh.POTION_CLASS and o.name in HAZARD_POTIONS)
+        )
+        if p_hazard > 0.15:
+            return (0.0, -999.0, f'hazard_p={p_hazard:.2f}')
+
+        # Special identify reserve rule
+        is_certain_id = (
+            len(post) == 1
+            and next(iter(post)).name == 'identify'
+            and item.category == nh.SCROLL_CLASS
+        )
+        budget = state.spendable_gold(for_identify=is_certain_id)
+        if unit_price > budget:
+            return (0.0, -999.0, 'over_budget')
+
+        obs_buc = item.status if getattr(item, 'buc_seen', False) else None
+        ev = 0.0
+        top_o = None
+        top_p = -1.0
+        for o, p in post.items():
+            if p > top_p:
+                top_p, top_o = p, o
+            spe = 0
+            if O.get_category(o) == nh.ARMOR_CLASS:
+                if item.modifier is not None:
+                    spe = int(item.modifier)
+                elif item.is_unambiguous():
+                    est = estimate_armor_spe_from_buy_price(o, unit_price, state.charisma, is_known_type=True)
+                    if est is not None:
+                        spe = est
+            ev += p * cls.marginal_ev(o, state, spe=spe, buc=obs_buc, for_buying=True)
+
+        # Require clean positive ROI (`ev >= max(unit_price * 1.15, unit_price + 20)`)
+        min_ev = max(unit_price * 1.15, unit_price + 20.0)
+        margin = ev - min_ev
+        top_nm = top_o.name if top_o is not None else 'unknown'
+        reason = f'{top_nm}(p={top_p:.2f},ev={ev:.0f},price={unit_price})'
+        return (ev, margin, reason)
+
+    @classmethod
+    def identify_voi(
+        cls,
+        item: Any,
+        state: HeroEconomyState,
+        tracker: BayesianItemTracker,
+        *,
+        stack_copies: int = 1,
+        instance_key: Optional[Any] = None,
+    ) -> float:
+        """Expected Value of Information (VoI) of identifying `item` with a scroll of identify.
+
+        High VoI = high-value item that is CURRENTLY UNUSABLE until identified
+        (e.g., 500zm wand, 80zm enchant/remove-curse scroll stack, 200zm/300zm
+        potion stack, 200zm ring, unknown amulet, 100zm bag, unknown magic armor).
+        Low VoI = already narrowed to low-value tier (50zm light scroll, 50zm
+        booze/juice potion, 100zm junk ring) or already unambiguously known.
+        """
+        cat = item.category
+        if item.is_unambiguous():
+            # Already known type: only modest VoI for charge/enchantment check on key wands/numeric rings
+            if cat == nh.WAND_CLASS and Item.parse_charge_counts(item.uses) is None:
+                nm = item.object.name
+                return 35.0 if nm in ('wishing', 'death', 'digging', 'sleep', 'cold', 'fire', 'lightning') else 8.0
+            if cat == nh.RING_CLASS and item.modifier is None and item.object.name in (
+                'protection', 'increase damage', 'increase accuracy', 'gain strength', 'gain constitution'
+            ):
+                return 55.0
+            if cat == nh.TOOL_CLASS and item.object.name == 'magic marker' and Item.parse_charge_counts(item.uses) is None:
+                return 30.0
+            return 0.0
+
+        post = tracker.posterior_objects(item, instance_key=instance_key, stack_copies=stack_copies)
+        if len(post) <= 1:
+            return 0.0
+
+        # Expected actionable upside: sum over positive-EV candidates (things we'd actually use/equip once ID'd)
+        pos_ev = sum(p * max(0.0, cls.marginal_ev(o, state, for_buying=False)) for o, p in post.items())
+        # Stack multiplier: identifying a stack of 2-3 scrolls/potions unlocks ALL copies at once!
+        copies = max(1, int(stack_copies))
+        mult = 1.0 + 0.35 * min(copies - 1, 3) if cat in (nh.SCROLL_CLASS, nh.POTION_CLASS) else 1.0
+        # Slight bonus for items that CANNOT be safely use-tested (amulets, rings, 100zm bags, magic armor, 300zm potions)
+        hard_to_test_bonus = 1.0
+        if cat in (nh.AMULET_CLASS, nh.RING_CLASS, nh.ARMOR_CLASS):
+            hard_to_test_bonus = 1.20
+        elif cat == nh.TOOL_CLASS:
+            hard_to_test_bonus = 1.25  # bag of holding vs bag of tricks, magic lamp vs oil lamp
+        elif cat == nh.WAND_CLASS:
+            # Already engrave-narrowed wands (e.g. death/sleep, tele/cancel/invis, 500zm) have huge VoI
+            hard_to_test_bonus = 1.15
+        elif cat == nh.SCROLL_CLASS:
+            # 80zm enchant/remove-curse or 100zm scare/tele/mapping stacks are huge unlocks!
+            hard_to_test_bonus = 1.15
+        return pos_ev * mult * hard_to_test_bonus
+
+
+# ---------------------------------------------------------------------------
+# 2. Strangler-Fig Economy Controller (`ItemEconomyController`)
+# ---------------------------------------------------------------------------
+
+class ItemEconomyController:
+    """Single owner of Bayesian Item-ID, Shop, Altar & Pack Economy decisions."""
+
+    # Shop categories to far-look at 0 game turns when standing adjacent inside a shop
+    _QUOTE_CATS = (
+        nh.SCROLL_CLASS, nh.POTION_CLASS, nh.RING_CLASS, nh.WAND_CLASS,
+        nh.TOOL_CLASS, nh.ARMOR_CLASS, nh.AMULET_CLASS,
+    )
+
+    def __init__(self, agent: Any, mode: Optional[str] = None) -> None:
+        self.agent = agent
+        self.mode: str = current_mode(mode)
+        self.tracker = BayesianItemTracker(agent.inventory.item_manager)
+        self._altar_tested_instances: Set[Tuple[int, str, str]] = set()
+        self._sell_tried_keys: Set[Tuple[Any, Any]] = set()
+        self._shop_buy_blocked: Dict[Tuple[Any, int, int], Tuple[int, int]] = {}
+        self._shop_buy_count: Dict[Any, int] = {}
+        self._shop_quoted_tiles: Dict[Tuple[Any, int, int], Dict[str, Any]] = {}
+        self._deferred_push_glyphs: Set[int] = set()
+        self._rejected_amulet_glyphs: Set[int] = set()
+        self._soko_read_labels: Set[str] = set()
+        self._altar_trip_count: Dict[Any, int] = {}
+        self._passive_farlooked: Set[Tuple[Any, int, int, int]] = set()
+        self._shop_doorstep_tried: Set[Any] = set()
+
+    def flush_deferred_beliefs(self) -> int:
+        """Push any D1-D3 passively recorded beliefs into `ItemManager` once post-grind."""
+        if not self._deferred_push_glyphs or not price_id_enabled(self.agent, mode=self.mode):
+            return 0
+        pushed = 0
+        for g in list(self._deferred_push_glyphs):
+            if self.tracker.push_to_item_manager(g, agent=self.agent):
+                pushed += 1
+        self._deferred_push_glyphs.clear()
+        return pushed
+
+    @property
+    def active(self) -> bool:
+        return bool(self.mode)
+
+    @property
+    def is_parity(self) -> bool:
+        return self.mode == 'parity'
+
+    def _dupe_possible(self) -> Tuple[bool, ...]:
+        a = self.agent
+        items = a.inventory.items
+        if (a.character.role == Character.TOURIST and a.blstats.experience_level < 15) or \
+                (items.shirt is not None and items.suit is None and items.cloak is None) or \
+                (items.helm is not None and items.helm.is_unambiguous()
+                 and items.helm.object == O.from_name('dunce cap')):
+            return (True,)
+        if items.helm is not None and any(o.name == 'dunce cap' for o in items.helm.objs):
+            return (False, True)
+        return (False,)
+
+    # ---- Hook 1: Exact Bayesian Buy-Quote Inference (`item_manager._buy_price_identification`) ----
+
+    def on_buy_quote(self, item: Any, *, level_key: Any = None, pos: Optional[Tuple[int, int]] = None) -> bool:
+        """Feed a public `FOR_SALE` quote into `BayesianItemTracker` and push exact narrowing."""
+        if not passive_buy_quote_enabled(mode=self.mode):
+            return False
+        if item.shop_status != Item.FOR_SALE or not item.glyphs or len(item.glyphs) != 1:
+            return False
+        if not item.price or item.count < 1 or item.price % item.count != 0:
+            return False
+        if item.category not in self._QUOTE_CATS:
+            return False
+
+        unit_price = int(item.price) // int(item.count)
+        glyph = item.glyphs[0]
+        cha = int(self.agent.blstats.charisma)
+        dupe_opts = self._dupe_possible()
+        is_known = bool(item.is_unambiguous())
+        obs_buc = item.status if getattr(item, 'buc_seen', False) else None
+        inst_key = (level_key, pos, glyph) if (level_key is not None and pos is not None) else None
+
+        self.tracker.observe_buy_quote(
+            glyph,
+            unit_price,
+            cha,
+            dupe_possible=dupe_opts,
+            is_known_type=is_known,
+            buc=obs_buc,
+            instance_key=inst_key,
+            allowed_objs=item.objs,
+        )
+        if not price_id_enabled(self.agent, mode=self.mode):
+            # Zero-churn D1-D3 passive recording: defer ItemManager narrowing until post-grind
+            self._deferred_push_glyphs.add(glyph)
+            return False
+        self.flush_deferred_beliefs()
+        return self.tracker.push_to_item_manager(glyph, agent=self.agent)
+
+    # ---- Hook 2: Zero-Turn All-Class Adjacent Shop Far-Look Sweep ----
+
+    def shop_quote_candidates(self) -> List[Tuple[int, int, int, int, Any]]:
+        """Public adjacent shop tiles across ALL valuable classes (`pager.c:223` distu<=2).
+
+        Zero turns, zero movement, zero gold spent. Covers scrolls, potions, rings,
+        wands, tools (bags/lamps/horns), armor, and amulets.
+        """
+        a = self.agent
+        inv = a.inventory
+        level = a.current_level()
+        bl = a.blstats
+        if (a.character.prop.blind or a.character.prop.hallu
+                or not level.shop_interior[bl.y, bl.x]
+                or (a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask).any()):
+            return []
+
+        ctx = inv.item_id_shop_quote_context()
+        tried = inv.__dict__.setdefault('_shop_quote_attempts', {})
+        unavail = inv.__dict__.get('_shop_quote_unavailable', {})
+        quotes = inv.__dict__.get('_shop_quotes', {})
+        candidates = []
+        prio_map = {
+            nh.SCROLL_CLASS: 0, nh.TOOL_CLASS: 1, nh.WAND_CLASS: 2,
+            nh.POTION_CLASS: 3, nh.ARMOR_CLASS: 4, nh.RING_CLASS: 5, nh.AMULET_CLASS: 6,
+        }
+        for y, x in a.neighbors(bl.y, bl.x, shuffle=False):
+            glyph = int(a.glyphs[y, x])
+            if glyph not in G.NORMAL_OBJECTS or not level.shop_interior[y, x]:
+                continue
+            cat = ord(nh.objclass(nh.glyph_to_obj(glyph)).oc_class)
+            if cat not in self._QUOTE_CATS:
+                continue
+            cached = quotes.get((level.key(), int(y), int(x)))
+            if cached is not None and cached['glyph'] == glyph and cached.get('context') == ctx:
+                continue
+            key = (level.key(), int(y), int(x), glyph, int(bl.charisma))
+            uv = unavail.get(key)
+            if uv is not None and uv['context'] == ctx and uv['until'] > bl.time:
+                continue
+            if tried.get(key, -1000) + 100 > bl.time:
+                continue
+            # Always quote unidentified appearances; ALSO quote known armor/tools/consumables when shop_buy is enabled!
+            n_poss = len(inv.item_manager.possible_objects_from_glyph(glyph))
+            if n_poss <= 1 and not shop_buy_enabled(a, mode=self.mode):
+                continue
+            candidates.append((prio_map.get(cat, 9), int(y), int(x), glyph, key))
+        return candidates
+
+    def has_passive_shop_targets(self) -> bool:
+        """Pure read: True iff un-observed adjacent shop tiles exist for 0-turn passive far-look."""
+        if not passive_farlook_enabled(self.agent, mode=self.mode):
+            return False
+        a = self.agent
+        level = a.current_level()
+        bl = a.blstats
+        if (a.character.prop.blind or a.character.prop.hallu
+                or not level.shop_interior[bl.y, bl.x]
+                or (a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask).any()):
+            return False
+        lkey = level.key()
+        for y, x in a.neighbors(bl.y, bl.x, shuffle=False):
+            glyph = int(a.glyphs[y, x])
+            if glyph not in G.NORMAL_OBJECTS or not level.shop_interior[y, x]:
+                continue
+            cat = ord(nh.objclass(nh.glyph_to_obj(glyph)).oc_class)
+            if cat in self._QUOTE_CATS and (lkey, int(y), int(x), glyph) not in self._passive_farlooked:
+                return True
+        return False
+
+    def passive_observe_adjacent_shop_tiles(self) -> int:
+        """0-turn pure-passive far-look on D1-D3: feeds tracker + deferred glyphs ONLY.
+
+        Never mutates `ItemManager`, `inv.items`, or `inv._shop_quotes`, so D1-D3
+        behavior stays 100% unchanged while memorizing every D1-D3 shop floor item
+        for instant flushing upon entering `FIND_SOKOBAN`.
+        """
+        if not passive_farlook_enabled(self.agent, mode=self.mode):
+            return 0
+        a = self.agent
+        inv = a.inventory
+        level = a.current_level()
+        bl = a.blstats
+        if (a.character.prop.blind or a.character.prop.hallu
+                or not level.shop_interior[bl.y, bl.x]
+                or (a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask).any()):
+            return 0
+        lkey = level.key()
+        seen = 0
+        for y, x in a.neighbors(bl.y, bl.x, shuffle=False):
+            glyph = int(a.glyphs[y, x])
+            if glyph not in G.NORMAL_OBJECTS or not level.shop_interior[y, x]:
+                continue
+            cat = ord(nh.objclass(nh.glyph_to_obj(glyph)).oc_class)
+            if cat not in self._QUOTE_CATS:
+                continue
+            pkey = (lkey, int(y), int(x), glyph)
+            if pkey in self._passive_farlooked:
+                continue
+            self._passive_farlooked.add(pkey)
+            text = a.farlook(int(y), int(x))
+            quote = inv.item_manager.shop_quote_text(text)
+            if quote is None:
+                continue
+            try:
+                quoted = inv.item_manager.get_item_from_text(quote, glyph=glyph, position=(int(y), int(x)))
+            except Exception:
+                continue
+            self.on_buy_quote(quoted, level_key=lkey, pos=(int(y), int(x)))
+            if quoted.shop_status == Item.FOR_SALE and quoted.price and quoted.count >= 1:
+                self._shop_quoted_tiles[(lkey, int(y), int(x))] = dict(
+                    glyph=glyph, text=quote, turn=int(bl.time),
+                    unit_price=int(quoted.price) // max(1, int(quoted.count or 1)),
+                    count=int(quoted.count or 1),
+                )
+            seen += 1
+        return seen
+
+    def quote_all_adjacent_shop_tiles(self) -> bool:
+        """Quote all unquoted adjacent shop tiles in one 0-turn sweep."""
+        if not farlook_sweep_enabled(self.agent, mode=self.mode):
+            return False
+        self.flush_deferred_beliefs()
+        cands = self.shop_quote_candidates()
+        if not cands:
+            return False
+        a = self.agent
+        inv = a.inventory
+        level = a.current_level()
+        bl = a.blstats
+        ctx = inv.item_id_shop_quote_context()
+        did_any = False
+        for _, y, x, glyph, key in sorted(cands)[:8]:
+            inv.__dict__.setdefault('_shop_quote_attempts', {})[key] = int(bl.time)
+            text = a.farlook(y, x)
+            quote = inv.item_manager.shop_quote_text(text)
+            if quote is None:
+                inv.__dict__.setdefault('_shop_quote_unavailable', {})[key] = dict(
+                    glyph=glyph, position_yx=[y, x], turn=int(bl.time),
+                    until=int(bl.time) + 1000, context=ctx, reason='no_public_sale_price',
+                )
+                continue
+            try:
+                quoted = inv.item_manager.get_item_from_text(quote, glyph=glyph, position=(y, x))
+            except Exception:
+                continue
+            inv.item_manager._buy_price_identification((quoted,))
+            self.on_buy_quote(quoted, level_key=level.key(), pos=(y, x))
+            rec = dict(
+                glyph=glyph, text=quote, turn=int(bl.time), context=ctx,
+                unit_price=(int(quoted.price) // max(1, int(quoted.count or 1))) if quoted.price else 0,
+                count=int(quoted.count or 1),
+            )
+            inv.__dict__.setdefault('_shop_quotes', {})[(level.key(), y, x)] = rec
+            self._shop_quoted_tiles[(level.key(), y, x)] = rec
+            for it in inv.items:
+                if it.glyphs and glyph in it.glyphs:
+                    inv.item_manager.update_possible_objects(it)
+            did_any = True
+        return did_any
+
+    # ---- Hook 3: Safe Pre-Sokoban In-Shop Sell-Price-ID ----
+
+    def sell_price_id_candidates(self, shop_type: int) -> List[Any]:
+        """Select owned, unequipped pack items that strictly gain information from `shop_type`."""
+        if not price_id_enabled(self.agent, mode=self.mode):
+            return []
+        self.flush_deferred_beliefs()
+        a = self.agent
+        inv = a.inventory
+        lkey = a.current_level().key()
+        dupe = self._dupe_possible() == (True,)
+        if self._dupe_possible() == (False, True):
+            return []  # ambiguous dunce cap: skip sell-price-ID cleanly
+
+        prio_cat = {
+            nh.SCROLL_CLASS: 0, nh.TOOL_CLASS: 1, nh.POTION_CLASS: 2,
+            nh.RING_CLASS: 3, nh.WAND_CLASS: 4, nh.ARMOR_CLASS: 5,
+        }
+        out = []
+        for it in inv.items:
+            if it.equipped or it.is_unambiguous() or it.shop_status != Item.NOT_SHOP:
+                continue
+            if it.category not in prio_cat or not it.glyphs:
+                continue
+            # Never drop non-empty containers or unpaid/cursed-stuck items
+            if it.category == nh.TOOL_CLASS and it.is_possible_container() and ' empty ' not in f' {it.text} ':
+                continue
+            if not it.can_be_dropped_from_inventory():
+                continue
+            g = it.glyphs[0]
+            exclusive = self.tracker.catalog.is_exclusive_appearance(g, it.objs)
+            tkey = (lkey, g if exclusive else (g, inv.items.get_letter(it)))
+            if tkey in self._sell_tried_keys or (lkey, g) in inv._sell_tested:
+                continue
+            inst_key = None if exclusive else ('inv', inv.items.get_letter(it), g)
+            if not self.tracker.can_learn_from_sell_offer(
+                it, shop_type, shop_key=lkey, dupe=dupe, instance_key=inst_key
+            ):
+                continue
+            out.append((prio_cat[it.category], -int(it.count or 1), it, tkey, inst_key))
+        out.sort(key=lambda row: (row[0], row[1]))
+        return [(row[2], row[3], row[4]) for row in out]
+
+    def record_sell_test_result(
+        self, item: Any, prompts: Sequence[str], shop_type: int,
+        *, tkey: Any, inst_key: Any = None,
+    ) -> None:
+        """Update exact `BayesianItemTracker` + `ItemManager` from sell-offer prompt."""
+        a = self.agent
+        inv = a.inventory
+        lkey = a.current_level().key()
+        self._sell_tried_keys.add(tkey)
+        g = item.glyphs[0]
+        if self.tracker.catalog.is_exclusive_appearance(g, item.objs):
+            inv._sell_tested.add((lkey, g))
+
+        offer = None
+        for p in prompts:
+            m = inv._SELL_OFFER.search(p)
+            if m and not m.group(1):
+                offer = int(m.group(2))
+                break
+        if offer is None:
+            # Check for explicit 'seems uninterested' (`shk.c:3077`) — eliminates saleable candidates!
+            if 'seems uninterested' in (a.message or ''):
+                self.tracker.observe_sell_offer(
+                    g, 0, shop_type, shop_key=lkey, count=1,
+                    dupe=(self._dupe_possible() == (True,)),
+                    instance_key=inst_key, allowed_objs=item.objs,
+                )
+                self.tracker.push_to_item_manager(g, agent=a)
+            return
+
+        obs_buc = item.status if getattr(item, 'buc_seen', False) else None
+        self.tracker.observe_sell_offer(
+            g, offer, shop_type, shop_key=lkey, count=1,
+            dupe=(self._dupe_possible() == (True,)),
+            is_known_type=False, buc=obs_buc,
+            instance_key=inst_key, allowed_objs=item.objs,
+        )
+        self.tracker.push_to_item_manager(g, agent=a)
+        # Also mirror into legacy `_sell_record` when exclusive so legacy caches stay consistent
+        if self.tracker.catalog.is_exclusive_appearance(g, item.objs):
+            inv._sell_record(item, prompts)
+
+    # ---- Hook 4: State-Conditioned Target Kit Shop Buying ----
+
+    def _top_digging_tools(self) -> List[Any]:
+        """NetHack 3.6.7 shk.c:626 & invent.c:1236: carrying() checks top-level invent only."""
+        return [
+            it for it in self.agent.inventory.items
+            if any(o.name in ('pick-axe', 'dwarvish mattock') for o in it.objs)
+        ]
+
+    def _find_shop_drop_tile(self, lv: Any, dis: Any) -> Optional[Tuple[int, int]]:
+        """Find a safe walkable non-shop tile 1 step OUTSIDE a shop doorway (`shk.c:3905`).
+
+        Per `shk.c:3905`, Fast heroes cannot drop a pick-axe ON the doorway tile itself;
+        dropping 1 tile outside the doorway (not in `lv.shop`) lets us enter cleanly.
+        """
+        a = self.agent
+        door_tiles = list(zip(*(lv.shop & ~lv.shop_interior).nonzero()))
+        if not door_tiles:
+            return None
+        mons_y, mons_x = utils.isin(a.glyphs, G.MONS).nonzero()
+        mons_pts = [(int(my), int(mx)) for my, mx in zip(mons_y, mons_x)
+                    if (int(my), int(mx)) != (int(a.blstats.y), int(a.blstats.x))]
+        best = None
+        for dy, dx in door_tiles:
+            for ny, nx in a.neighbors(int(dy), int(dx), shuffle=False):
+                ny, nx = int(ny), int(nx)
+                if lv.shop[ny, nx] or lv.shop_interior[ny, nx] or not lv.walkable[ny, nx]:
+                    continue
+                if dis[ny, nx] < 0 or dis[ny, nx] > 35:
+                    continue
+                obj_g = lv.objects[ny, nx]
+                if obj_g in G.DOORS or obj_g in G.TRAP or obj_g in G.WATER or obj_g in G.LAVA:
+                    continue
+                if any(max(abs(my - ny), abs(mx - nx)) <= 3 for my, mx in mons_pts):
+                    continue
+                if best is None or int(dis[ny, nx]) < best[0]:
+                    best = (int(dis[ny, nx]), ny, nx)
+        return (best[1], best[2]) if best is not None else None
+
+    def _shop_buy_safe(self) -> bool:
+        a = self.agent
+        inv = a.inventory
+        bl = a.blstats
+        lv = a.current_level()
+        in_interior = bool(lv.shop_interior[bl.y, bl.x])
+        dig_tools = self._top_digging_tools()
+        carries_top_dig = bool(dig_tools)
+        can_drop_dig = (
+            self.mode == 'v2' and not in_interior and carries_top_dig
+            and is_post_grind(a)
+            and lv.key() not in self._shop_doorstep_tried
+            and all(
+                it.can_be_dropped_from_inventory()
+                and it.status != Item.CURSED
+                and 'cursed' not in (it.text or '').replace('uncursed', '')
+                for it in dig_tools
+            )
+        )
+        if (not shop_buy_enabled(a, mode=self.mode)
+                or bl.gold < 20
+                or lv.dungeon_number == Level.SOKOBAN
+                or not lv.shop_interior.any()
+                or bl.hunger_state >= Hunger.WEAK
+                or bl.hitpoints < 0.7 * bl.max_hitpoints
+                or int(bl.carrying_capacity) != 0
+                or inv.items.free_slots() < 2
+                or a.in_atom_operation
+                or a.character.prop.blind or a.character.prop.hallu or a.character.prop.polymorph
+                or (int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
+                    & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_LEV))
+                or (a.character.teleportitis and not a.character.teleport_control)
+                or getattr(a, '_shop_debt', False)
+                or (not in_interior and carries_top_dig and not can_drop_dig)
+                or inv._food_shop_busy()
+                or any(i.shop_status == Item.UNPAID for i in flatten_items(inv.items))):
+            return False
+        if self._shop_buy_count.get(lv.key(), 0) >= 8:
+            return False
+        return True
+
+    def select_shop_purchase(self) -> Optional[Tuple[float, int, int, int, int, str]]:
+        """Select highest-margin Target Kit shop purchase on the current level.
+
+        Returns `(score, y, x, glyph, unit_price, reason)` or `None`.
+        Under `v2`:
+          - On D1-D3 while ALREADY inside `shop_interior`: buys ONLY Tier-S/A upgrades
+            (`ev >= 140`, `margin >= 60`) using passive `self.tracker` without mutating ItemManager.
+          - Post-grind (`FIND_SOKOBAN`+): can also step into a mapped shop on the current level
+            (`dis <= 35`, no hostiles nearby) for high-margin (`>= 40 zm`, or `>= 80 zm` when
+            temporarily depositing a pick-axe 1 tile outside the doorway per `shk.c:3905`) upgrades!
+        """
+        if not self._shop_buy_safe():
+            return None
+        if price_id_enabled(self.agent, mode=self.mode):
+            self.flush_deferred_beliefs()
+        a = self.agent
+        inv = a.inventory
+        lv = a.current_level()
+        bl = a.blstats
+        in_interior = bool(lv.shop_interior[bl.y, bl.x])
+        post_grind = is_post_grind(a)
+        carries_top_dig = bool(self._top_digging_tools())
+        if not in_interior:
+            if self.mode != 'v2' or not post_grind or a.hostile_near(6):
+                return None
+        else:
+            if not utils.isin(a.glyphs, G.SHOPKEEPER).any():
+                return None
+
+        state = build_hero_economy_state(a)
+        dis = a.bfs()
+        lkey = lv.key()
+        if not in_interior and carries_top_dig:
+            if self._find_shop_drop_tile(lv, dis) is None:
+                return None
+
+        best: Optional[Tuple[float, int, int, int, int, str]] = None
+        max_dist = 999 if in_interior else 35
+        if in_interior:
+            min_margin = 0.0 if post_grind else 60.0
+            min_ev = 0.0 if post_grind else 140.0
+        else:
+            min_margin = 80.0 if carries_top_dig else 40.0
+            min_ev = 140.0 if carries_top_dig else 0.0
+
+        # Gather all public priced FOR_SALE candidates from `lv.items`, `_shop_quotes`, AND `_shop_quoted_tiles`!
+        seen_tiles: Set[Tuple[int, int, int]] = set()
+        cand_items: List[Tuple[int, int, Any, int]] = []
+
+        for y, x in zip(*(lv.shop_interior & (lv.item_count > 0)).nonzero()):
+            y, x = int(y), int(x)
+            if dis[y, x] < 0 or dis[y, x] > max_dist or self._shop_buy_blocked.get((lkey, y, x), (0, -1))[1] > bl.time:
+                continue
+            for it in (lv.items[y, x] or ()):
+                if it.shop_status != Item.FOR_SALE or not it.price or it.count < 1:
+                    continue
+                unit = math.ceil(int(it.price) / max(1, int(it.count or 1)))
+                g = it.glyphs[0] if it.glyphs else -1
+                if g < 0:
+                    continue
+                seen_tiles.add((y, x, g))
+                cand_items.append((y, x, it, unit))
+
+        # Include fresh 0-turn far-look quotes AND memorized D1-D3 passive quotes on this level!
+        ctx = inv.item_id_shop_quote_context()
+        quote_sources = [
+            (inv.__dict__.get('_shop_quotes', {}), True),
+            (self._shop_quoted_tiles, False),
+        ]
+        for qdict, check_age in quote_sources:
+            for (qk, qy, qx), rec in list(qdict.items()):
+                if qk != lkey:
+                    continue
+                if check_age and (bl.time - rec['turn'] > 150 or rec.get('context') != ctx):
+                    continue
+                if dis[qy, qx] < 0 or dis[qy, qx] > max_dist or self._shop_buy_blocked.get((lkey, qy, qx), (0, -1))[1] > bl.time:
+                    continue
+                g = int(rec['glyph'])
+                if (qy, qx, g) in seen_tiles:
+                    continue
+                if in_interior and int(a.glyphs[qy, qx]) != g and (qy, qx) != (bl.y, bl.x):
+                    continue
+                try:
+                    it = inv.item_manager.get_item_from_text(rec['text'], glyph=g, position=(qy, qx))
+                except Exception:
+                    continue
+                if it.shop_status != Item.FOR_SALE or not it.price or it.count < 1:
+                    continue
+                unit = math.ceil(int(it.price) / max(1, int(it.count or 1)))
+                seen_tiles.add((qy, qx, g))
+                cand_items.append((qy, qx, it, unit))
+
+        for y, x, it, unit in cand_items:
+            g = it.glyphs[0]
+            inst_key = (lkey, (y, x), g)
+            ev, margin, reason = TargetKitStrategy.expected_buy_ev(
+                it, unit, state, self.tracker, instance_key=inst_key
+            )
+            if margin <= min_margin or ev < min_ev:
+                continue
+            score = margin - float(dis[y, x]) * 3.0
+            if best is None or score > best[0]:
+                best = (score, y, x, g, unit, reason)
+        return best
+
+    def _buy_one_at_tile(self, y: int, x: int, glyph: int, lv: Any) -> bool:
+        """Walk to `(y, x)`, re-observe fresh arrival price (`shk.c:2078-2126`), buy 1, pay."""
+        a = self.agent
+        inv = a.inventory
+        lkey = lv.key()
+        bkey = (lkey, y, x)
+
+        if (a.blstats.y, a.blstats.x) != (y, x):
+            try:
+                a.go_to(y, x)
+            except Exception:
+                fails = self._shop_buy_blocked.get(bkey, (0, -1))[0] + 1
+                self._shop_buy_blocked[bkey] = (fails, int(a.blstats.time) + (2000 if fails >= 2 else 100))
+                return False
+            if a.current_level() is not lv or (a.blstats.y, a.blstats.x) != (y, x):
+                fails = self._shop_buy_blocked.get(bkey, (0, -1))[0] + 1
+                self._shop_buy_blocked[bkey] = (fails, int(a.blstats.time) + (2000 if fails >= 2 else 100))
+                return False
+
+        inv.get_items_below_me()
+        matches = [
+            i for i in (inv.items_below_me or ())
+            if i.shop_status == Item.FOR_SALE and i.glyphs == [glyph] and i.price and i.count >= 1
+        ]
+        if not matches:
+            self._shop_quoted_tiles.pop(bkey, None)
+            self._shop_buy_blocked[bkey] = (2, int(a.blstats.time) + 1000)
+            return False
+
+        target = matches[0]
+        unit = math.ceil(int(target.price) / max(1, int(target.count or 1)))
+        # Re-evaluate at fresh arrival price (`docs/identify_arrival_repricing.md`)
+        self.on_buy_quote(target, level_key=lkey, pos=(y, x))
+        state = build_hero_economy_state(a)
+        ev, margin, fresh_reason = TargetKitStrategy.expected_buy_ev(
+            target, unit, state, self.tracker, instance_key=(lkey, (y, x), glyph)
+        )
+        if margin <= 0.0:
+            self._shop_buy_blocked[bkey] = (2, int(a.blstats.time) + 500)
+            return False
+
+        gold_before = int(a.blstats.gold)
+        a.log(f'ITEM_ECON buy {fresh_reason} for {unit} (gold {gold_before}) at {(y, x)}')
+        with a.atom_operation():
+            inv.pickup(target, 1)
+            inv.items.update(force=True)
+            inv.pay_or_drop_unpaid(max_total=int(unit))
+            inv.items.update(force=True)
+        spent = gold_before - int(a.blstats.gold)
+        if spent > 0:
+            self._shop_buy_count[lkey] = self._shop_buy_count.get(lkey, 0) + 1
+            return True
+        fails = self._shop_buy_blocked.get(bkey, (0, -1))[0] + 1
+        self._shop_buy_blocked[bkey] = (fails, int(a.blstats.time) + (2000 if fails >= 2 else 200))
+        return False
+
+    def execute_shop_purchase(self, plan: Tuple[float, int, int, int, int, str]) -> bool:
+        """Execute purchase; safely deposit & retrieve pick-axe outside doorway if needed."""
+        _, y, x, glyph, quoted_unit, reason = plan
+        a = self.agent
+        inv = a.inventory
+        lv = a.current_level()
+        in_interior = bool(lv.shop_interior[a.blstats.y, a.blstats.x])
+        dig_tools = self._top_digging_tools() if not in_interior else []
+
+        if not dig_tools:
+            return self._buy_one_at_tile(y, x, glyph, lv)
+
+        drop_pos = self._find_shop_drop_tile(lv, a.bfs())
+        lkey = lv.key()
+        bkey = (lkey, y, x)
+        if drop_pos is None:
+            self._shop_buy_blocked[bkey] = (2, int(a.blstats.time) + 1000)
+            return False
+        # Strict 1 doorstep-drop attempt per level key: guarantees zero retry loops!
+        self._shop_doorstep_tried.add(lkey)
+        dy, dx = drop_pos
+        dropped_any = False
+        try:
+            if (a.blstats.y, a.blstats.x) != (dy, dx):
+                try:
+                    a.go_to(dy, dx)
+                except Exception:
+                    self._shop_buy_blocked[bkey] = (2, int(a.blstats.time) + 1000)
+                    return False
+            if a.current_level() is not lv or (a.blstats.y, a.blstats.x) != (dy, dx):
+                self._shop_buy_blocked[bkey] = (2, int(a.blstats.time) + 1000)
+                return False
+            dig_now = self._top_digging_tools()
+            if dig_now:
+                a.log(f'ITEM_ECON doorstep drop {[i.text for i in dig_now]} at {(dy, dx)} for {reason}')
+                inv.drop(dig_now)
+                inv.items.update(force=True)
+                dropped_any = True
+            if self._top_digging_tools():
+                self._shop_buy_blocked[bkey] = (2, int(a.blstats.time) + 1000)
+                return False
+            ok = self._buy_one_at_tile(y, x, glyph, lv)
+            # While already inside without pick-axe, grab up to 2 more positive-EV items in one trip!
+            if ok and a.current_level() is lv and lv.shop_interior[a.blstats.y, a.blstats.x]:
+                for _ in range(2):
+                    nxt = self.select_shop_purchase()
+                    if nxt is None:
+                        break
+                    if not self._buy_one_at_tile(nxt[1], nxt[2], nxt[3], lv):
+                        break
+            return ok
+        finally:
+            if dropped_any and a.current_level() is lv:
+                try:
+                    if (a.blstats.y, a.blstats.x) != (dy, dx):
+                        a.go_to(dy, dx)
+                    if a.current_level() is lv and (a.blstats.y, a.blstats.x) == (dy, dx):
+                        inv.get_items_below_me()
+                        for it in list(inv.items_below_me or ()):
+                            if it.shop_status == Item.NOT_SHOP and any(
+                                o.name in ('pick-axe', 'dwarvish mattock') for o in it.objs
+                            ):
+                                inv.pickup(it)
+                        inv.items.update(force=True)
+                except Exception:
+                    pass
+
+    # ---- Hook 5: Exact Bayesian Scroll-Read Unlock & IDMENU VoI Targeting ----
+
+    def scroll_safe_from_destroy_armor(self, scroll: Any, *, stack_copies: int = 1) -> bool:
+        """True iff `scroll` is safe to read while wearing armor.
+
+        Under `price_id`+ (or `zero_churn` post-grind):
+          - Any scroll whose exact Bayesian support excludes `destroy armor`
+            (e.g., price-ID'd to `20/50/60/80 zm`!) is 100% safe.
+          - Any scroll stack of `>= 3` copies outside Sokoban (`P(identify) >= 0.55`,
+            `P(destroy armor) <= 0.015`) when `identify` is not yet discovered is
+            also unlocked (massive positive EV vs 1.1% risk).
+        """
+        if not price_id_enabled(self.agent, mode=self.mode):
+            return False
+        self.flush_deferred_beliefs()
+        post = self.tracker.posterior(scroll, stack_copies=stack_copies)
+        p_da = post.get('destroy armor', 0.0)
+        if p_da <= 0.0:
+            return True
+        # Outside Sokoban, a stack of >=3 copies before identify is known is ~68% identify vs ~1.1% destroy armor
+        id_obj = O.from_name('identify', nh.SCROLL_CLASS)
+        if (stack_copies >= 3
+                and id_obj not in self.agent.inventory.item_manager.object_to_glyph
+                and self.agent.current_level().dungeon_number != Level.SOKOBAN
+                and p_da <= 0.015
+                and post.get('identify', 0.0) >= 0.55):
+            return True
+        return False
+
+    def scroll_stack_copies(self, scroll: Any) -> int:
+        if not scroll.glyphs:
+            return int(getattr(scroll, 'count', 1) or 1)
+        g = scroll.glyphs[0]
+        return sum(
+            int(getattr(j, 'count', 1) or 1)
+            for j in flatten_items(self.agent.inventory.items)
+            if j.category == nh.SCROLL_CLASS and j.glyphs and j.glyphs[0] == g
+        )
+
+    def identify_menu_choice(self, listed_letters: Set[str]) -> Optional[str]:
+        """Rank listed `IDMENU` candidates by exact Bayesian Value of Information (VoI)."""
+        if not idmenu_voi_enabled(self.agent, mode=self.mode):
+            return None
+        self.flush_deferred_beliefs()
+        a = self.agent
+        state = build_hero_economy_state(a)
+        best: Optional[Tuple[float, str]] = None
+        for it in a.inventory.items:
+            try:
+                let = a.inventory.items.get_letter(it)
+            except Exception:
+                continue
+            if let not in listed_letters:
+                continue
+            copies = self.scroll_stack_copies(it) if it.category == nh.SCROLL_CLASS else int(it.count or 1)
+            voi = TargetKitStrategy.identify_voi(it, state, self.tracker, stack_copies=copies)
+            if best is None or voi > best[0]:
+                best = (voi, let)
+        if best is not None and best[0] > 0.0:
+            return best[1]
+        return None
+
+    # ---- Hook 6: Per-Instance Altar BUC-Testing & Lightweight Magic Armor Collection ----
+
+    def altar_untested_items(self) -> List[Any]:
+        """Per-instance unknown-BUC droppable items worth altar BUC-testing (`do.c:271-296`)."""
+        if not altar_buc_enabled(self.agent, mode=self.mode):
+            return []
+        self.flush_deferred_beliefs()
+        a = self.agent
+        out = []
+        prio_cat = {
+            nh.ARMOR_CLASS: 0, nh.AMULET_CLASS: 1, nh.RING_CLASS: 2,
+            nh.TOOL_CLASS: 3, nh.SCROLL_CLASS: 4, nh.POTION_CLASS: 5,
+            nh.WAND_CLASS: 6,
+        }
+        if self.mode not in ('v2', 'v3'):
+            prio_cat[nh.WEAPON_CLASS] = 7
+        for it in flatten_items(a.inventory.items):
+            if not it.can_be_dropped_from_inventory() or it.category == nh.COIN_CLASS:
+                continue
+            if it.shop_status != Item.NOT_SHOP:
+                continue
+            if getattr(it, 'buc_seen', False):
+                continue
+            # Weapons/wands with known modifier/uses are implicitly uncursed (`objnam.c:1025-1045`)
+            if it.category == nh.WEAPON_CLASS and it.modifier is not None:
+                continue
+            if it.category == nh.WAND_CLASS and Item.parse_charge_counts(it.uses) is not None:
+                continue
+            # Never drop an already-identified scroll of scare monster (pickup turns it to dust!)
+            if it.category == nh.SCROLL_CLASS and it.is_unambiguous() and it.object.name == 'scare monster':
+                continue
+            # Under v2/v3, skip low-value plain tools (whistles/mirrors/tin openers) on altar trips
+            if self.mode in ('v2', 'v3') and it.category == nh.TOOL_CLASS:
+                if it.is_unambiguous() and it.object.name not in (
+                    'bag of holding', 'oilskin sack', 'unicorn horn', 'magic lamp', 'magic marker', 'blindfold', 'towel'
+                ):
+                    continue
+            # Prioritize gear, accessories, and consumables; skip plain food/rocks/gems unless needed
+            if it.category not in prio_cat:
+                continue
+            let = ''
+            try:
+                if it in a.inventory.items.all_items:
+                    let = a.inventory.items.get_letter(it)
+            except Exception:
+                pass
+            sig = (it.glyphs[0] if it.glyphs else -1, let, it.text or '')
+            if sig in self._altar_tested_instances:
+                continue
+            out.append((prio_cat[it.category], it, sig))
+        out.sort(key=lambda r: r[0])
+        return [(r[1], r[2]) for r in out]
+
+    def should_altar_trip(self, min_dist: int, econ_pairs: Sequence[Tuple[Any, Any]]) -> bool:
+        """Batch & distance gate preventing low-EV cross-level altar backtracking."""
+        if not econ_pairs:
+            return False
+        if self.mode not in ('v2', 'v3'):
+            return True
+        if min_dist <= 0:
+            return True  # already standing on the altar: free 1-turn drop/pickup!
+        lkey = self.agent.current_level().key()
+        if self._altar_trip_count.get(lkey, 0) >= 2:
+            return False
+        if min_dist <= 2:
+            return True
+        if min_dist > 12:
+            return False
+        # Distance 3..12: require at least 1 high-EV gear/accessory item OR >=3 untested consumables
+        has_high_ev = any(
+            it.category in (nh.ARMOR_CLASS, nh.AMULET_CLASS, nh.RING_CLASS, nh.TOOL_CLASS)
+            for it, _ in econ_pairs
+        )
+        return has_high_ev or len(econ_pairs) >= 3
+
+    def record_altar_trip(self) -> None:
+        lkey = self.agent.current_level().key()
+        self._altar_trip_count[lkey] = self._altar_trip_count.get(lkey, 0) + 1
+
+    def mark_altar_tested(self, sigs: Iterable[Tuple[int, str, str]]) -> None:
+        self._altar_tested_instances.update(sigs)
+
+    def should_collect_unid_magic_armor(self, item: Any) -> bool:
+        """True iff `item` is lightweight unidentified magic armor worth carrying to altar/ID."""
+        if self.mode == 'v3' or not altar_buc_enabled(self.agent, mode=self.mode):
+            return False
+        if self.mode == 'v2' and is_in_sokoban(self.agent):
+            return False
+        if not item.is_armor() or item.is_unambiguous() or item.equipped:
+            return False
+        if item.shop_status != Item.NOT_SHOP or item.status == Item.CURSED:
+            return False
+        # Exclude conical hats (100% dunce cap / cornuthaum — useless for Valkyrie!)
+        names = {o.name for o in item.objs}
+        if names <= HAZARD_ARMOR:
+            return False
+        slot = int(item.objs[0].sub)
+        if slot not in COLLECTIBLE_MAGIC_ARMOR_SLOTS:
+            return False
+        wt = item.unit_weight(with_content=False)
+        if wt > 35:
+            return False
+        if self.mode == 'v2':
+            inv = self.agent.inventory.items
+            if inv.total_weight + wt > 480:
+                return False
+            # Cap at 1 unidentified magic armor in pack to preserve Sokoban weight budget
+            carried_unid_ma = sum(
+                1 for i in flatten_items(inv)
+                if i is not item and i.is_armor() and not i.is_unambiguous() and not i.equipped
+                and int(i.objs[0].sub) in COLLECTIBLE_MAGIC_ARMOR_SLOTS
+            )
+            if carried_unid_ma >= 1:
+                return False
+        return True
+
+    # ---- Hook 7: Smart Bayesian `QUAFF_TEST` Conservation & Sokoban Calm Deployment ----
+
+    def allow_blind_quaff_test(self, potion: Any) -> bool:
+        """Exact Bayesian guard on blind `QUAFF_TEST` (`pack_deploy` / `zero_churn`)."""
+        if not pack_deploy_enabled(self.agent, mode=self.mode):
+            return True
+        if not potion.glyphs:
+            return True
+        g = potion.glyphs[0]
+        copies = sum(
+            int(getattr(j, 'count', 1) or 1)
+            for j in flatten_items(self.agent.inventory.items)
+            if j.category == nh.POTION_CLASS and j.glyphs and j.glyphs[0] == g
+        )
+        post = self.tracker.posterior(potion, stack_copies=copies)
+        # Never blind-quaff if hazard probability is elevated (>= 25% paralysis/sickness/acid/polymorph/blindness)
+        p_nasty = sum(post.get(n, 0.0) for n in ('paralysis', 'sickness', 'acid', 'polymorph', 'blindness'))
+        if p_nasty >= 0.25:
+            return False
+        # Never blind-quaff precious singleton 200/300 zm potions (full healing / gain level / speed)
+        p_precious = sum(post.get(n, 0.0) for n in ('full healing', 'gain level', 'speed', 'extra healing'))
+        if copies == 1 and p_precious >= 0.25:
+            return False
+        return True
+
+    def allow_soko_calm_items(self) -> bool:
+        """Enable safe calm-turn deployment inside Sokoban 4:4..4:1."""
+        return pack_deploy_enabled(self.agent, mode=self.mode)
+
+    _GOOD_AMULET_ORDER: Tuple[str, ...] = (
+        'amulet of reflection',
+        'amulet of life saving',
+        'amulet of ESP',
+        'amulet versus poison',
+    )
+
+    def select_known_amulet_to_wear(self) -> Optional[Any]:
+        """Select highest-priority unambiguously known non-cursed amulet when neck is empty."""
+        if not soko_equip_enabled(self.agent, mode=self.mode):
+            return None
+        a = self.agent
+        if a.character.prop.polymorph:
+            return None
+        if any(i.category == nh.AMULET_CLASS and i.equipped for i in a.inventory.items):
+            return None
+        best = None
+        for it in flatten_items(a.inventory.items):
+            if it.category != nh.AMULET_CLASS or it.equipped or not it.is_unambiguous():
+                continue
+            if it.shop_status != Item.NOT_SHOP:
+                continue
+            if it.status == Item.CURSED or 'cursed' in (it.text or '').replace('uncursed', ''):
+                continue
+            g = it.glyphs[0] if it.glyphs else -1
+            if g in self._rejected_amulet_glyphs:
+                continue
+            nm = it.object.name
+            if nm not in self._GOOD_AMULET_ORDER:
+                continue
+            prio = self._GOOD_AMULET_ORDER.index(nm)
+            if best is None or prio < best[0]:
+                best = (prio, it)
+        return best[1] if best is not None else None
+
+    def mark_amulet_rejected(self, amulet: Any) -> None:
+        if amulet.glyphs:
+            self._rejected_amulet_glyphs.add(amulet.glyphs[0])
+
+    def select_known_ring_to_wear(self, gl: Any) -> Optional[Any]:
+        """Select highest-priority unambiguously known non-cursed good ring (zero blind trials)."""
+        if not soko_equip_enabled(self.agent, mode=self.mode):
+            return None
+        a = self.agent
+        if a.character.prop.polymorph or a.hands_welded():
+            return None
+        gloves = a.inventory.items.gloves
+        if gloves is not None and (gloves.status == Item.CURSED or 'cursed' in (gloves.text or '').replace('uncursed', '')):
+            return None
+        worn = [i for i in a.inventory.items if i.category == nh.RING_CLASS and i.equipped]
+        if len(worn) >= 2:
+            return None
+        worn_names = {i.object.name for i in worn if i.is_unambiguous()}
+        all_rings = [
+            i for i in flatten_items(a.inventory.items)
+            if i.category == nh.RING_CLASS and not i.equipped and i.is_unambiguous()
+            and i.shop_status == Item.NOT_SHOP
+            and i.status != Item.CURSED and 'cursed' not in (i.text or '').replace('uncursed', '')
+            and not (i.glyphs and i.glyphs[0] in getattr(gl, '_ring_rejected', ()))
+        ]
+        if not all_rings:
+            return None
+        cands = gl._known_ring_candidates(all_rings, worn_names)
+        if not cands:
+            return None
+        return min(cands, key=lambda c: c[0])[1]
+
+    def select_soko_safe_scroll(self, worn_over_limit: bool = False) -> Optional[Tuple[Any, str]]:
+        """Pick an unidentified scroll proven 100% in `SAFE_SCROLL_NAMES` (`<=80 zm`).
+
+        Zero risk of earth (boulders), teleport, destroy armor, create monster, fire,
+        punishment, or amnesia: ONLY {identify, light, enchant weapon, blank paper,
+        enchant armor, remove curse, mail} narrowed via exact shop price-ID.
+        Under `v2`, fires in BOTH `FIND_SOKOBAN`+ AND Sokoban (even in corridors!).
+        """
+        if not soko_equip_enabled(self.agent, mode=self.mode):
+            return None
+        if self.mode not in ('v2', 'v3') and not is_in_sokoban(self.agent):
+            return None
+        self.flush_deferred_beliefs()
+        a = self.agent
+        bl = a.blstats
+        if bl.hitpoints < 0.85 * bl.max_hitpoints:
+            return None
+        wep = a.inventory.items.main_hand
+        wep_over = bool(wep is not None and wep.is_weapon() and wep.modifier is not None and wep.modifier >= 6)
+        best = None
+        for it in flatten_items(a.inventory.items):
+            if it.category != nh.SCROLL_CLASS or it.is_unambiguous() or it.shop_status != Item.NOT_SHOP:
+                continue
+            txt = it.text or ''
+            if 'labeled' not in txt:
+                continue
+            if it.status == Item.CURSED or 'cursed' in txt.replace('uncursed', ''):
+                continue
+            look = txt.split(' (')[0].split(' ', 1)[-1]
+            if look in self._soko_read_labels:
+                continue
+            names = {o.name for o in (it.objs or ())}
+            t_names = {o.name for o in self.tracker.candidates(it)}
+            eff = names & t_names if (names and t_names) else (names or t_names)
+            if not eff or not (eff <= SAFE_SCROLL_NAMES):
+                continue
+            if 'enchant armor' in eff and worn_over_limit:
+                continue
+            if 'enchant weapon' in eff and wep_over:
+                continue
+            # Prefer 20zm (identify) > 80zm (enchant armor/remove curse) > 60zm (enchant weapon) > 50zm (light)
+            if 'identify' in eff:
+                prio = 0
+            elif 'enchant armor' in eff or 'remove curse' in eff:
+                prio = 1
+            elif 'enchant weapon' in eff:
+                prio = 2
+            else:
+                prio = 3
+            key = (prio, -int(it.count or 1))
+            if best is None or key < best[0]:
+                best = (key, it, look)
+        return (best[1], best[2]) if best is not None else None
+
+    def mark_soko_scroll_read(self, look: str) -> None:
+        self._soko_read_labels.add(look)
+
+
+def get_controller(agent: Any) -> Optional[ItemEconomyController]:
+    """Return or lazily construct the per-agent `ItemEconomyController` when active."""
+    mode = current_mode()
+    if not mode:
+        return None
+    ctrl = getattr(agent, '_item_economy_ctrl', None)
+    if ctrl is None or ctrl.mode != mode:
+        ctrl = agent._item_economy_ctrl = ItemEconomyController(agent, mode=mode)
+    return ctrl

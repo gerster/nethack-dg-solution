@@ -225,6 +225,15 @@ class ItemManager:
                 # update mapping for that object
                 self.possible_objects_from_glyph(item.glyphs[0])
 
+        from autoascend import jf_config as _jfc
+        if _jfc.ITEM_ECONOMY_MODE:
+            from autoascend.item_economy import get_controller as _get_econ_ctrl
+            econ = _get_econ_ctrl(self.agent)
+            if econ is not None and not econ.is_parity:
+                lv_key = self.agent.current_level().key()
+                for item in (self.agent.inventory.items_below_me if quoted_items is None else quoted_items):
+                    econ.on_buy_quote(item, level_key=lv_key)
+
     def price_identification(self):
         if self.agent.character.prop.hallu:
             return

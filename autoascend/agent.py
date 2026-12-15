@@ -861,6 +861,13 @@ class Agent:
             self._id_menu_abort = True
             self.log('IDMENU explicit target unavailable; cancel instead of retargeting')
             return None
+        if jf_config.ITEM_ECONOMY_MODE:
+            from .item_economy import get_controller as _get_econ_ctrl, idmenu_voi_enabled as _econ_voi
+            if _econ_voi(self):
+                _ec = _get_econ_ctrl(self)
+                _econ_let = _ec.identify_menu_choice(listed) if _ec is not None else None
+                if _econ_let is not None:
+                    return _econ_let
         best = None
         try:
             for it in self.inventory.items:

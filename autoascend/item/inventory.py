@@ -3105,13 +3105,38 @@ class Inventory:
     @Strategy.wrap
     @migrated('inspect_shop_prices')
     def inspect_shop_prices(self):
+        econ_passive = None
+        econ_passive_standalone = False
+        if jf_config.ITEM_ECONOMY_MODE:
+            from ..item_economy import (
+                farlook_sweep_enabled,
+                get_controller as _get_econ_ctrl,
+                passive_farlook_enabled,
+                passive_farlook_standalone,
+            )
+            if farlook_sweep_enabled(self.agent):
+                econ = _get_econ_ctrl(self.agent)
+                cands = econ.shop_quote_candidates() if econ is not None else []
+                if not cands:
+                    yield False
+                    return
+                yield True
+                econ.quote_all_adjacent_shop_tiles()
+                return
+            if passive_farlook_enabled(self.agent):
+                econ_passive = _get_econ_ctrl(self.agent)
+                econ_passive_standalone = passive_farlook_standalone()
         candidates = self.item_id_shop_quote_candidates()
-        if not candidates:
+        has_passive = bool(econ_passive is not None and econ_passive.has_passive_shop_targets())
+        if not candidates and not (econ_passive_standalone and has_passive):
             yield False
             return
         yield True
-        _, y, x, glyph, _ = min(candidates)
-        self.item_id_quote_shop(y, x, glyph)
+        if candidates:
+            _, y, x, glyph, _ = min(candidates)
+            self.item_id_quote_shop(y, x, glyph)
+        if has_passive:
+            econ_passive.passive_observe_adjacent_shop_tiles()
 
     def _identify_local_stock_offer(self, *, ignore_retry=None, for_quote_refresh=False):
         """One adjacent publicly known identify scroll, with a useful owned target.
@@ -3387,6 +3412,17 @@ class Inventory:
     @utils.debug_log('inventory.buy_shop_gear')
     @Strategy.wrap
     def buy_shop_gear(self):
+        if jf_config.ITEM_ECONOMY_MODE:
+            from ..item_economy import get_controller as _get_econ_ctrl, shop_buy_enabled
+            if shop_buy_enabled(self.agent):
+                econ = _get_econ_ctrl(self.agent)
+                plan = econ.select_shop_purchase() if econ is not None else None
+                if plan is None:
+                    yield False
+                    return
+                yield True
+                econ.execute_shop_purchase(plan)
+                return
         if not self._shop_gear_safe():
             yield False
             return
@@ -3746,8 +3782,20 @@ class Inventory:
         gl = getattr(agent, 'global_logic', None)
         soko_pending = gl is not None and gl.milestone <= Milestone.SOLVE_SOKOBAN and \
             not getattr(agent, '_soko_prize_logged', False)
-        candidates = self._sell_candidates(int(level.shop_type[bl.y, bl.x])) \
+        econ_sell_plan = None
+        if jf_config.ITEM_ECONOMY_MODE and in_shop and not getattr(agent, '_shop_debt', False) \
+                and not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
+            from ..item_economy import get_controller as _get_econ_ctrl, price_id_enabled
+            if price_id_enabled(agent):
+                econ = _get_econ_ctrl(agent)
+                if econ is not None:
+                    econ_cands = econ.sell_price_id_candidates(int(level.shop_type[bl.y, bl.x]))
+                    if econ_cands:
+                        econ_sell_plan = (econ, econ_cands[0])
+        candidates = [econ_sell_plan[1][0]] if econ_sell_plan is not None else (
+            self._sell_candidates(int(level.shop_type[bl.y, bl.x]))
             if in_shop and jf_config.SELL_PRICE_ID and not (jf_config.SELL_AFTER_SOKO and soko_pending) else []
+        )
         sell_gold = False
         if not candidates and jf_config.SELL_FOR_FOOD and bl.gold < 60 and self.carried_nutrition() < 800 and \
                 (walk_in_food_sell or int(level.shop_type[bl.y, bl.x]) in (1, 6)) and \
@@ -3797,9 +3845,17 @@ class Inventory:
             if agent.blstats.gold >= 60 or not self._spare_for_gold():
                 self._sell_tested.add((level.key(), 'sold'))
             return
-        self._sell_tested.add((level.key(), item.glyphs[0]))
-        prompts = self._sell_test(item)
-        self._sell_record(item, prompts)
+        if econ_sell_plan is not None:
+            econ_ctrl, (econ_item, econ_tkey, econ_inst_key) = econ_sell_plan
+            prompts = self._sell_test(econ_item)
+            econ_ctrl.record_sell_test_result(
+                econ_item, prompts, int(level.shop_type[bl.y, bl.x]),
+                tkey=econ_tkey, inst_key=econ_inst_key,
+            )
+        else:
+            self._sell_tested.add((level.key(), item.glyphs[0]))
+            prompts = self._sell_test(item)
+            self._sell_record(item, prompts)
         self.get_items_below_me()
         mine = [i for i in self.items_below_me if i.shop_status == Item.NOT_SHOP]
         if mine:

@@ -225,11 +225,21 @@ class ItemPriority(ItemPriorityBase):
             if not use_boh or not item.is_unambiguous() or item.equipped or item.is_container():
                 return False
             name = item.object.name
+            _econ_pd_bag = False
+            if jf_config.ITEM_ECONOMY_MODE:
+                from .item_economy import pack_deploy_enabled as _econ_pd_bag_fn
+                _econ_pd_bag = _econ_pd_bag_fn(self.agent)
             if item.category == nh.POTION_CLASS:
+                if _econ_pd_bag and name == 'speed':
+                    return False
                 return name not in ('healing', 'extra healing', 'full healing')
             if item.category == nh.SCROLL_CLASS:
+                if _econ_pd_bag and name == 'scare monster':
+                    return False
                 return name not in ('teleportation', 'remove curse')
             if item.category == nh.WAND_CLASS:
+                if _econ_pd_bag and name in ('striking', 'teleportation'):
+                    return False
                 return name not in ('cancellation', 'digging', 'sleep') and not item.is_offensive_usable_wand()
             return False
 
@@ -436,6 +446,15 @@ class ItemPriority(ItemPriorityBase):
                         continue
                     if not item.is_container():  # remove condition to pick up bags
                         add_item(item, to_bag=to_bag)
+
+        if jf_config.ITEM_ECONOMY_MODE:
+            from .item_economy import altar_buc_enabled, get_controller as _get_econ_ctrl
+            if altar_buc_enabled(self.agent):
+                _econ_sp = _get_econ_ctrl(self.agent)
+                if _econ_sp is not None:
+                    for item in sorted_by_weight:
+                        if _econ_sp.should_collect_unid_magic_armor(item):
+                            add_item(item, count=1)
 
         # The old global JF_SOKO_ROCKS experiment changed early combat. Keep
         # this reserve inside Sokoban and allocate it LAST, never over food or
@@ -1505,6 +1524,41 @@ class GlobalLogic:
             # Its appearance-wide suppression is not public BUC evidence and
             # must never override the current direct-inventory observation.
             return not getattr(item, 'buc_seen', True) and key(item) not in tested
+        econ_altar = None
+        if jf_config.ITEM_ECONOMY_MODE:
+            from .item_economy import altar_buc_enabled, get_controller as _get_econ_ctrl
+            if altar_buc_enabled(self.agent):
+                econ_altar = _get_econ_ctrl(self.agent)
+        if econ_altar is not None:
+            econ_pairs = econ_altar.altar_untested_items()
+            min_dist = int(dis[mask].min())
+            yield econ_altar.should_altar_trip(min_dist, econ_pairs)
+            (ty, tx), *_ = zip(*(mask & (dis == min_dist)).nonzero())
+            if min_dist > 0:
+                econ_altar.record_altar_trip()
+            self.agent.go_to(ty, tx)
+            econ_pairs = econ_altar.altar_untested_items()
+            if not econ_pairs:
+                return
+            free_s = max(1, self.agent.inventory.items.free_slots())
+            econ_pairs = econ_pairs[:free_s]
+            items_to_drop = [p[0] for p in econ_pairs]
+            sigs = [p[1] for p in econ_pairs]
+            with self.agent.inventory_transaction():
+                from .item.consultation import inventory_snapshot, record_bot_receipt
+                before_public = inventory_snapshot(self.agent)
+                self.agent.log(f'ALTAR BUC-testing {len(items_to_drop)} items: {[i.text for i in items_to_drop][:6]}')
+                econ_altar.mark_altar_tested(sigs)
+                tested.update(key(i) for i in items_to_drop)
+                self.agent.inventory.drop(items_to_drop, recovery_kind='altar' if jf_config.ALTAR_PICKUP_BACK else None)
+                if jf_config.ALTAR_PICKUP_BACK:
+                    job = self.agent.inventory.last_drop_recovery
+                    if job is not None and self.agent.inventory.floor_recovery.pending(job):
+                        self.agent.inventory.floor_recovery.recover_here(job)
+                self.agent.inventory.items.update(force=True)
+                record_bot_receipt(self.agent, 'altar BUC testing', before_public, self.agent.message or '')
+            return
+
         yield any((unknown(item) for item in flatten_items(self.agent.inventory.items)
                    if item.can_be_dropped_from_inventory() and item.category != nh.COIN_CLASS))
 
@@ -2172,9 +2226,17 @@ class GlobalLogic:
         agent = self.agent
         bl = agent.blstats
         in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
+        _econ_ctrl = None
+        _econ_soko_calm = False
+        if jf_config.ITEM_ECONOMY_MODE:
+            from .item_economy import get_controller as _get_econ_ctrl, pack_deploy_enabled as _econ_pack_deploy
+            _econ_ctrl = _get_econ_ctrl(agent)
+            if _econ_ctrl is not None:
+                _econ_ctrl.flush_deferred_beliefs()
+            _econ_soko_calm = _econ_pack_deploy(agent)
         if not jf_config.ITEM_USE or agent.character.prop.polymorph or agent.character.prop.blind or \
                 agent.get_visible_monsters() or bl.hitpoints < 0.5 * bl.max_hitpoints or \
-                (in_soko and not jf_config.SOKO_CALM_ITEMS_V1):
+                (in_soko and not jf_config.SOKO_CALM_ITEMS_V1 and not _econ_soko_calm):
             yield False
         cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
         if cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU):
@@ -2199,8 +2261,12 @@ class GlobalLogic:
             act = ('read', mm[0], 'magic mapping (no down stairs found)')
         if act is None and jf_config.ITEM_USE:
             idn = self._known(nh.SCROLL_CLASS, ('identify',))
-            unknown_good = [i for i in agent.inventory.items if not i.is_unambiguous() and i.category in
-                            (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS)]
+            _id_cats = (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS)
+            if jf_config.ITEM_ECONOMY_MODE:
+                from .item_economy import idmenu_voi_enabled as _econ_voi_c
+                if _econ_voi_c(agent):
+                    _id_cats = _id_cats + (nh.TOOL_CLASS, nh.ARMOR_CLASS)
+            unknown_good = [i for i in agent.inventory.items if not i.is_unambiguous() and i.category in _id_cats]
             if idn and unknown_good:
                 act = ('read', idn[0], 'identify (unknown items carried)')
         yielded_early = False
@@ -2235,6 +2301,40 @@ class GlobalLogic:
         gp = self._known(nh.POTION_CLASS, ('gain level', 'gain ability'))
         if act is None and gp:
             act = ('quaff', gp[0], gp[0].object.name)
+        if act is None and _econ_ctrl is not None:
+            _econ_am = _econ_ctrl.select_known_amulet_to_wear()
+            if _econ_am is not None:
+                act = ('puton_amulet', _econ_am, f'equip known {_econ_am.object.name}')
+            else:
+                _econ_rg = _econ_ctrl.select_known_ring_to_wear(self)
+                if _econ_rg is not None:
+                    act = ('puton_ring', _econ_rg, f'equip known ring {_econ_rg.object.name}')
+                else:
+                    _worn_ea = armor_enchantment_targets(agent.inventory.items)
+                    _lim_ea = lambda i: 5 if 'elven' in (i.text or '') else 3
+                    _over_ea = any(i.modifier is not None and i.modifier > _lim_ea(i) for i in _worn_ea)
+                    _soko_scr = _econ_ctrl.select_soko_safe_scroll(worn_over_limit=_over_ea)
+                    if _soko_scr is not None:
+                        act = ('read_soko_safe', _soko_scr, f'soko safe scroll {_soko_scr[0].text!r}')
+        if act is None and _econ_soko_calm and agent.inventory.items.free_slots() >= 2:
+            # Unpack known emergency heals / speed / scare monster / charged attack wands from bags so combat_items & TE2 see them!
+            # Guard Sokoban weight budget (<=550 aum) so unpacking never triggers >600 diagonal squeeze failure!
+            top_ids = {id(i) for i in agent.inventory.items}
+            cur_wt = int(agent.inventory.items.total_weight)
+            bagged_combat = [
+                i for i in flatten_items(agent.inventory.items)
+                if id(i) not in top_ids and i.is_unambiguous() and i.shop_status == Item.NOT_SHOP
+                and (not in_soko or cur_wt + i.unit_weight(with_content=False) <= 550)
+                and i.status != Item.CURSED and (
+                    (i.category == nh.POTION_CLASS and i.object.name in ('full healing', 'extra healing', 'healing', 'speed'))
+                    or (i.category == nh.SCROLL_CLASS and i.object.name in ('scare monster', 'teleportation', 'remove curse'))
+                    or (i.category == nh.WAND_CLASS and not agent.inventory.is_known_empty(i)
+                        and i.comment != 'EMPT' and not i.has_known_empty_charges()
+                        and i.object.name in ('death', 'fire', 'cold', 'lightning', 'sleep', 'magic missile', 'striking', 'digging', 'teleportation'))
+                )
+            ]
+            if bagged_combat:
+                act = ('unpack', bagged_combat[0], f'unpack combat {bagged_combat[0].object.name}')
         # (bundle 6, borrow audit: BotHack mainbot.clj:1931-1937) MAXHP_QUAFF: at full HP a healing potion raises max HP
         # for good (potion.c healup: uncursed healing +1, extra +2, full +4; blessed more). Keep the 2 best for
         # emergencies (full healing first), drink the rest one per calm moment
@@ -2249,18 +2349,55 @@ class GlobalLogic:
         if not yielded_early:
             yield True
         kind, item, why = act
+        _soko_scroll_look = None
+        if kind == 'read_soko_safe':
+            item, _soko_scroll_look = item
+            if _econ_ctrl is not None:
+                _econ_ctrl.mark_soko_scroll_read(_soko_scroll_look)
         item = agent.inventory.move_to_inventory(item)
         letter = agent.inventory.items.get_letter(item)
         from .item.consultation import inventory_snapshot, record_bot_receipt
         before_public = inventory_snapshot(agent)
         agent.log(f'ITEMUSE {why}: {item.text!r}')
-        if kind == 'read':
+        if kind == 'unpack':
+            pass  # move_to_inventory() above already unpacked it into main inventory
+        elif kind == 'puton_amulet':
+            def _gen_am():
+                if 'What do you want to put on?' in agent.single_message:
+                    yield letter
+            with agent.atom_operation():
+                agent.step(A.Command.PUTON, _gen_am())
+            agent.inventory.items.update(force=True)
+            if _econ_ctrl is not None and not any(
+                i.category == nh.AMULET_CLASS and i.equipped for i in agent.inventory.items
+            ):
+                _econ_ctrl.mark_amulet_rejected(item)
+        elif kind == 'puton_ring':
+            def _gen_rg():
+                if 'What do you want to put on?' in agent.single_message:
+                    yield letter
+                if 'Which ring-finger' in agent.single_message:
+                    main = agent.inventory.items.main_hand
+                    yield 'l' if main is not None and main.status == Item.CURSED else 'r'
+            with agent.atom_operation():
+                agent.step(A.Command.PUTON, _gen_rg())
+            put_msg = agent.message or ''
+            agent.inventory.items.update(force=True)
+            if not any(i.category == nh.RING_CLASS and i.equipped and i.glyphs and item.glyphs
+                       and i.glyphs[0] == item.glyphs[0] for i in agent.inventory.items):
+                self._record_ring_access_failure(item, put_msg)
+                if item.glyphs:
+                    self._ring_rejected.add(item.glyphs[0])
+        elif kind in ('read', 'read_soko_safe'):
             with agent.atom_operation():
                 agent.step(A.Command.READ)
                 if 'What do you want to read?' in (agent.single_message or agent.message):
                     agent.type_text(letter)
                 else:
                     agent.step(A.Command.ESC)
+            if kind == 'read_soko_safe' and jf_config.ITEM_ID_MSGS:
+                from . import item_id
+                item_id.learn(agent, item, agent.message or '')
         elif kind == 'quaff':
             agent.inventory.quaff(item)
         else:
@@ -3503,9 +3640,15 @@ class GlobalLogic:
         if open_nb < 6 or level.objects[y0, x0] not in (SS.S_room, SS.S_darkroom):
             yield False
         done = self.__dict__.setdefault('_quaffed_looks', set())
+        _econ_quaff = None
+        if jf_config.ITEM_ECONOMY_MODE:
+            from .item_economy import get_controller as _get_econ_ctrl, pack_deploy_enabled as _econ_pd
+            if _econ_pd(agent):
+                _econ_quaff = _get_econ_ctrl(agent)
         pot = next((i for i in agent.inventory.items
                     if i.category == nh.POTION_CLASS and not i.is_unambiguous() and i.status != Item.CURSED and
                     (_trial_ref is None or agent.inventory.items.get_letter(i)==_trial_ref) and
+                    (_econ_quaff is None or _econ_quaff.allow_blind_quaff_test(i)) and
                     (i.text or '').split(' (')[0].split(' ', 1)[-1] not in done), None)
         if pot is None or self._elb_test_cooldown():
             yield False
@@ -3560,6 +3703,14 @@ class GlobalLogic:
         # read.c:1157-1183, do_wear.c:2701-2756: an unknown destroy-armor
         # scroll can destroy worn equipment even when blessed. Stacks/late-game
         # status do not remove this risk. Safe price/type narrowing still works.
+        if jf_config.ITEM_ECONOMY_MODE:
+            from .item_economy import get_controller as _get_econ_ctrl, price_id_enabled as _econ_pid
+            if _econ_pid(self.agent):
+                _ec = _get_econ_ctrl(self.agent)
+                if _ec is not None and _ec.scroll_safe_from_destroy_armor(
+                    scroll, stack_copies=_ec.scroll_stack_copies(scroll)
+                ):
+                    return False
         return (any(o.name == 'destroy armor' for o in scroll.objs)
                 and any(i.is_armor() and i.equipped for i in self.agent.inventory.items))
 
@@ -3676,9 +3827,13 @@ class GlobalLogic:
         # ever read the rest). Rings/wands/amulets first; the menu handler below picks the target.
         known_id = None
         if jf_config.READ_KNOWN_IDENTIFY and _trial_ref is None:
+            _worth_cats = (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS, nh.POTION_CLASS, nh.SCROLL_CLASS)
+            if jf_config.ITEM_ECONOMY_MODE:
+                from .item_economy import idmenu_voi_enabled as _econ_voi_w
+                if _econ_voi_w(agent):
+                    _worth_cats = _worth_cats + (nh.TOOL_CLASS, nh.ARMOR_CLASS)
             worth = [i for i in agent.inventory.items if
-                     (i.category in (nh.RING_CLASS, nh.WAND_CLASS, nh.AMULET_CLASS,
-                                     nh.POTION_CLASS, nh.SCROLL_CLASS) and not i.is_unambiguous()) or
+                     (i.category in _worth_cats and not i.is_unambiguous()) or
                      (i.is_unambiguous() and (i.category == nh.WAND_CLASS or
                        (i.category == nh.TOOL_CLASS and i.object.name == 'magic marker'))
                       and Item.parse_charge_counts(i.uses) is None)]
@@ -3730,6 +3885,19 @@ class GlobalLogic:
                     agent.log(f'READ genocide: {tgt}')
                     continue
                 if 'identify' in msg and 'Choose an item' in msg or 'What would you like to identify' in scr:
+                    econ_pick_let = None
+                    if jf_config.ITEM_ECONOMY_MODE:
+                        from .item_economy import get_controller as _get_econ_ctrl, idmenu_voi_enabled as _econ_voi_m
+                        if _econ_voi_m(agent):
+                            _ec_m = _get_econ_ctrl(agent)
+                            if _ec_m is not None:
+                                _all_lets = {agent.inventory.items.get_letter(i) for i in agent.inventory.items}
+                                econ_pick_let = _ec_m.identify_menu_choice(_all_lets)
+                    if econ_pick_let is not None:
+                        agent.type_text(econ_pick_let)
+                        agent.step(A.MiscAction.MORE)
+                        agent.log(f'READ identify: Bayesian VoI picked {econ_pick_let!r}')
+                        continue
                     # pick the most valuable unknown: ring > wand > amulet > potion > scroll
                     rank = {nh.RING_CLASS: 0, nh.WAND_CLASS: 1, nh.AMULET_CLASS: 2, nh.POTION_CLASS: 3,
                             nh.SCROLL_CLASS: 4}
@@ -11026,6 +11194,17 @@ class GlobalLogic:
 
     def global_strategy(self):
         from .combat.soko_lightning_retreat import retreat_from_lightning
+        from .item_economy import (
+            altar_buc_enabled as _econ_altar_en,
+            current_mode as _econ_cur_mode,
+            global_altar_hook_enabled as _econ_global_altar_en,
+            global_read_scrolls_enabled as _econ_global_read_en,
+            shop_buy_enabled as _econ_buy_en,
+            use_fast_cadence as _econ_fast_cadence,
+        )
+        _econ_fast = _econ_fast_cadence()
+        _econ_has_altar_mode = _econ_global_altar_en()
+        _econ_altar_every = 50 if _econ_cur_mode() == 'v2' else 20
 
         base = (
             self.current_strategy().repeat()
@@ -11127,12 +11306,16 @@ class GlobalLogic:
                 self.pet_buc_test().condition(lambda: jf_config.PET_BUC_TEST).every(20),
                 # (2026-10-09) READ_EVERYWHERE: scroll reading lived only in exploration/tour, never the dive -- disc96
                 # ground truth: unread identify in 35/132 games, enchant armor 26, remove curse 26 at the end
-                self.read_unknown_scrolls().condition(lambda: jf_config.READ_EVERYWHERE and jf_config.READ_SCROLLS and
-                                                      self.dive.diving).every(50),
+                self.read_unknown_scrolls().condition(lambda: jf_config.READ_EVERYWHERE and jf_config.READ_SCROLLS and (
+                    self.dive.diving or _econ_global_read_en(self.agent)
+                )).every(25 if _econ_fast else 50),
+                *([self.identify_items_on_altar().condition(
+                    lambda: _econ_altar_en(self.agent) and bool(self.agent.current_level().altars) and not self.agent.hostile_near()
+                ).every(_econ_altar_every)] if _econ_has_altar_mode else []),
                 self.agent.inventory.buy_food().condition(lambda: not self._calm_policy_manages()).every(3),
-                self.agent.inventory.buy_shop_gear().condition(lambda: jf_config.SHOP_GEAR_BUY_V1 or jf_config.SHOP_GEAR_BUY_V2).every(3),
+                self.agent.inventory.buy_shop_gear().condition(lambda: jf_config.SHOP_GEAR_BUY_V1 or jf_config.SHOP_GEAR_BUY_V2 or _econ_buy_en(self.agent)).every(3),
                 # power (SELL_PRICE_ID): offer unknown potions/rings/boots to a shopkeeper for their price group
-                self.agent.inventory.inspect_shop_prices().condition(lambda: jf_config.SHOP_REMOTE_PRICE_ID).every(3),
+                self.agent.inventory.inspect_shop_prices().condition(lambda: jf_config.SHOP_REMOTE_PRICE_ID).every(1 if _econ_fast else 3),
                 self.agent.inventory.buy_identify().condition(lambda: jf_config.SHOP_BUY_IDENTIFY).every(3),
                 self.agent.inventory.sell_price_identify().every(3),
             ], continue_after_preemption=not (jf_config.DECISION1_CALM_POLICY and

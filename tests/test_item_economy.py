@@ -1,0 +1,393 @@
+"""Unit tests for Strangler-Fig Target Kit & Economy Engine (`item_economy.py`)."""
+from types import SimpleNamespace
+import unittest
+
+import nle.nethack as nh
+
+from autoascend import objects as O
+from autoascend.global_logic import Milestone
+from autoascend.item.bayesian_id import BayesianItemTracker
+from autoascend.item.item import Item
+from autoascend.item_economy import (
+    HeroEconomyState,
+    ItemEconomyController,
+    TargetKitStrategy,
+    altar_buc_enabled,
+    current_mode,
+    farlook_sweep_enabled,
+    global_altar_hook_enabled,
+    global_read_scrolls_enabled,
+    idmenu_voi_enabled,
+    pack_deploy_enabled,
+    passive_buy_quote_enabled,
+    passive_farlook_enabled,
+    passive_farlook_standalone,
+    price_id_enabled,
+    shop_buy_enabled,
+    soko_equip_enabled,
+    use_fast_cadence,
+)
+from autoascend.level import Level
+
+
+def _state(**overrides) -> HeroEconomyState:
+    base = dict(
+        stage='pre_soko',
+        depth=5,
+        xl=7,
+        ac=3,
+        gold=400,
+        charisma=12,
+        carried_nutrition=600,
+        weight_used=250,
+        weight_cap=650,
+        free_slots=20,
+        has_excalibur=False,
+        has_fast=False,
+        has_poison_res=False,
+        has_fire_res=False,
+        has_reflection=False,
+        has_magic_res=False,
+        has_telepathy=False,
+        has_unicorn_horn=False,
+        has_bag_of_holding=False,
+        has_blindfold_or_towel=False,
+        has_slow_digestion=False,
+        has_free_action=False,
+        worn_ac_by_slot={O.ARM_SUIT: -2, O.ARM_SHIELD: -1},
+        worn_hard_helm=False,
+        cursed_worn_slots=set(),
+        cursed_weapon=False,
+        cursed_accessory=False,
+        has_two_handed_weapon=False,
+        owned_counts={},
+        unknown_pack_count=6,
+    )
+    base.update(overrides)
+    return HeroEconomyState(**base)
+
+
+def _unknown_item(obj_name: str, cls: int, *, count: int = 1, text: str = '') -> Item:
+    obj = O.from_name(obj_name, cls)
+    g = O.possible_glyphs_from_object(obj)[0]
+    it = Item(list(O.possibilities_from_glyph(g)), [g], count=count, status=Item.UNCURSED, text=text)
+    it.buc_seen = False
+    return it
+
+
+def _known_item(obj_name: str, cls: int, *, count: int = 1, status: int = Item.UNCURSED,
+                buc_seen: bool = True, text: str = '', modifier=None) -> Item:
+    obj = O.from_name(obj_name, cls)
+    g = O.possible_glyphs_from_object(obj)[0]
+    it = Item([obj], [g], count=count, status=status, modifier=modifier, text=text or obj_name)
+    it.buc_seen = buc_seen
+    return it
+
+
+class TestItemEconomyModes(unittest.TestCase):
+    def test_mode_predicates_and_validation(self):
+        self.assertEqual(current_mode(''), '')
+        self.assertEqual(current_mode('parity'), 'parity')
+        self.assertFalse(price_id_enabled(mode=''))
+        self.assertFalse(price_id_enabled(mode='parity'))
+        self.assertFalse(shop_buy_enabled(mode='parity'))
+        self.assertFalse(altar_buc_enabled(mode='parity'))
+        self.assertFalse(pack_deploy_enabled(mode='parity'))
+
+        self.assertTrue(price_id_enabled(mode='price_id'))
+        self.assertFalse(shop_buy_enabled(mode='price_id'))
+        self.assertTrue(price_id_enabled(mode='shop_buy'))
+        self.assertTrue(shop_buy_enabled(mode='shop_buy'))
+        self.assertTrue(altar_buc_enabled(mode='altar_buc'))
+        self.assertFalse(price_id_enabled(mode='altar_buc'))
+        self.assertTrue(pack_deploy_enabled(mode='pack_deploy'))
+
+        for fn in (price_id_enabled, shop_buy_enabled, altar_buc_enabled, pack_deploy_enabled):
+            self.assertTrue(fn(mode='full'))
+
+        # Stage-gated 'soko_only' & 'zero_churn'
+        ag_d1 = SimpleNamespace(
+            global_logic=SimpleNamespace(milestone=Milestone.BE_ON_FIRST_LEVEL),
+            current_level=lambda: SimpleNamespace(dungeon_number=Level.DUNGEONS_OF_DOOM),
+        )
+        ag_find = SimpleNamespace(
+            global_logic=SimpleNamespace(milestone=Milestone.FIND_SOKOBAN),
+            current_level=lambda: SimpleNamespace(dungeon_number=Level.DUNGEONS_OF_DOOM),
+        )
+        ag_soko = SimpleNamespace(
+            global_logic=SimpleNamespace(milestone=Milestone.SOLVE_SOKOBAN),
+            current_level=lambda: SimpleNamespace(dungeon_number=Level.SOKOBAN),
+        )
+
+        # soko_only: strictly 0 Pre-Soko hooks, active inside Sokoban only
+        for ag in (ag_d1, ag_find):
+            self.assertFalse(price_id_enabled(ag, mode='soko_only'))
+            self.assertFalse(shop_buy_enabled(ag, mode='soko_only'))
+            self.assertFalse(altar_buc_enabled(ag, mode='soko_only'))
+            self.assertFalse(pack_deploy_enabled(ag, mode='soko_only'))
+            self.assertFalse(idmenu_voi_enabled(ag, mode='soko_only'))
+            self.assertFalse(soko_equip_enabled(ag, mode='soko_only'))
+        self.assertTrue(pack_deploy_enabled(ag_soko, mode='soko_only'))
+        self.assertTrue(idmenu_voi_enabled(ag_soko, mode='soko_only'))
+        self.assertTrue(soko_equip_enabled(ag_soko, mode='soko_only'))
+        self.assertFalse(use_fast_cadence(mode='soko_only'))
+
+        # zero_churn: D1-D3 keeps only pack_deploy + passive quote recording; FIND_SOKOBAN+ unlocks all!
+        self.assertTrue(passive_buy_quote_enabled(mode='zero_churn'))
+        self.assertFalse(use_fast_cadence(mode='zero_churn'))
+        self.assertTrue(pack_deploy_enabled(ag_d1, mode='zero_churn'))
+        self.assertFalse(price_id_enabled(ag_d1, mode='zero_churn'))
+        self.assertFalse(shop_buy_enabled(ag_d1, mode='zero_churn'))
+        self.assertFalse(altar_buc_enabled(ag_d1, mode='zero_churn'))
+        self.assertFalse(soko_equip_enabled(ag_d1, mode='zero_churn'))
+        for ag in (ag_find, ag_soko):
+            self.assertTrue(price_id_enabled(ag, mode='zero_churn'))
+            self.assertTrue(shop_buy_enabled(ag, mode='zero_churn'))
+            self.assertTrue(altar_buc_enabled(ag, mode='zero_churn'))
+            self.assertTrue(pack_deploy_enabled(ag, mode='zero_churn'))
+            self.assertTrue(idmenu_voi_enabled(ag, mode='zero_churn'))
+            self.assertTrue(soko_equip_enabled(ag, mode='zero_churn'))
+
+        # v2: pure-passive 0-turn D1-D3 farlook, active price-ID/shop/altar/VoI post-grind!
+        self.assertTrue(passive_farlook_enabled(ag_d1, mode='v2'))
+        self.assertFalse(passive_farlook_enabled(ag_find, mode='v2'))
+        self.assertFalse(farlook_sweep_enabled(ag_d1, mode='v2'))
+        self.assertTrue(farlook_sweep_enabled(ag_find, mode='v2'))
+        self.assertFalse(shop_buy_enabled(ag_d1, mode='v2'))
+        self.assertTrue(shop_buy_enabled(ag_find, mode='v2'))
+        self.assertFalse(idmenu_voi_enabled(ag_d1, mode='v2'))
+        self.assertTrue(idmenu_voi_enabled(ag_find, mode='v2'))
+        self.assertFalse(price_id_enabled(ag_d1, mode='v2'))
+        self.assertFalse(altar_buc_enabled(ag_d1, mode='v2'))
+        self.assertTrue(altar_buc_enabled(ag_find, mode='v2'))
+        self.assertFalse(use_fast_cadence(mode='v2'))
+
+        # v3: zero-preemption-churn (no D1-D3 farlook phase shift, no extra global_strategy hooks!)
+        self.assertFalse(passive_farlook_enabled(ag_d1, mode='v3'))
+        self.assertFalse(passive_farlook_standalone(mode='v3'))
+        self.assertFalse(global_read_scrolls_enabled(ag_find, mode='v3'))
+        self.assertFalse(global_altar_hook_enabled(mode='v3'))
+        self.assertTrue(passive_buy_quote_enabled(mode='v3'))
+        self.assertTrue(pack_deploy_enabled(ag_d1, mode='v3'))
+        self.assertFalse(price_id_enabled(ag_d1, mode='v3'))
+        self.assertTrue(price_id_enabled(ag_find, mode='v3'))
+        self.assertTrue(shop_buy_enabled(ag_find, mode='v3'))
+        self.assertTrue(altar_buc_enabled(ag_find, mode='v3'))
+        self.assertTrue(soko_equip_enabled(ag_find, mode='v3'))
+        self.assertTrue(idmenu_voi_enabled(ag_find, mode='v3'))
+        self.assertFalse(use_fast_cadence(mode='v3'))
+
+        with self.assertRaises(ValueError):
+            current_mode('not_a_real_mode')
+
+    def test_zero_churn_deferred_quote_flush_and_soko_helpers(self):
+        class _DummyIM:
+            def __init__(self):
+                self.glyph_to_object = {}
+                self.object_to_glyph = {}
+                self._glyph_to_allowed_names = {}
+
+            def possible_objects_from_glyph(self, g):
+                base = list(O.possibilities_from_glyph(g))
+                allowed = self._glyph_to_allowed_names.get(g)
+                if allowed is not None:
+                    base = [o for o in base if o.name in allowed]
+                    if len(base) == 1:
+                        self.glyph_to_object[g] = base[0]
+                        self.object_to_glyph[base[0]] = g
+                return base
+
+        im = _DummyIM()
+        scr_id = _unknown_item('identify', nh.SCROLL_CLASS, text='scroll labeled HACKEM MUCHE')
+        scr_id.shop_status = Item.FOR_SALE
+        scr_id.price = 20
+
+        scr_80_g = next(g for g in O.possible_glyphs_from_object(O.from_name('enchant armor', nh.SCROLL_CLASS)) if g != scr_id.glyphs[0])
+        scr_80 = Item(list(O.possibilities_from_glyph(scr_80_g)), [scr_80_g], count=1, status=Item.UNCURSED, text='scroll labeled VELOX NEB')
+        scr_80.objs = [O.from_name('enchant armor', nh.SCROLL_CLASS), O.from_name('remove curse', nh.SCROLL_CLASS)]
+
+        scr_100_g = next(g for g in O.possible_glyphs_from_object(O.from_name('destroy armor', nh.SCROLL_CLASS)) if g not in (scr_id.glyphs[0], scr_80_g))
+        scr_100 = Item(list(O.possibilities_from_glyph(scr_100_g)), [scr_100_g], count=1, status=Item.UNCURSED, text='scroll labeled DAIYEN FOOELS')
+
+        am_ls = _known_item('amulet of life saving', nh.AMULET_CLASS, text='uncursed amulet of life saving')
+        am_rf = _known_item('amulet of reflection', nh.AMULET_CLASS, text='uncursed amulet of reflection')
+        am_cursed = _known_item('amulet of reflection', nh.AMULET_CLASS, status=Item.CURSED, text='cursed amulet of reflection')
+
+        inv_list = [scr_80, scr_100, am_ls, am_rf]
+        gl = SimpleNamespace(milestone=Milestone.BE_ON_FIRST_LEVEL)
+        cur_dun = [Level.DUNGEONS_OF_DOOM]
+        ag = SimpleNamespace(
+            global_logic=gl,
+            current_level=lambda: SimpleNamespace(dungeon_number=cur_dun[0]),
+            blstats=SimpleNamespace(charisma=12, experience_level=5, hitpoints=50, max_hitpoints=50),
+            character=SimpleNamespace(role=0, prop=SimpleNamespace(polymorph=False)),
+            inventory=SimpleNamespace(
+                item_manager=im,
+                items=SimpleNamespace(
+                    __iter__=lambda self=None: iter(inv_list),
+                    shirt=None, suit=None, cloak=None, helm=None, main_hand=None, gloves=None,
+                ),
+            ),
+        )
+        # Allow flatten_items(ag.inventory.items) to iterate inv_list
+        class _FakeInv(list):
+            shirt = suit = cloak = helm = main_hand = gloves = None
+        ag.inventory.items = _FakeInv(inv_list)
+
+        ctrl = ItemEconomyController(ag, mode='zero_churn')
+        # On D1 (BE_ON_FIRST_LEVEL): quote is recorded in tracker, NOT pushed to ItemManager!
+        pushed = ctrl.on_buy_quote(scr_id, level_key=(0, 2), pos=(5, 5))
+        self.assertFalse(pushed)
+        self.assertIn(scr_id.glyphs[0], ctrl._deferred_push_glyphs)
+        self.assertNotIn(scr_id.glyphs[0], im.glyph_to_object)
+
+        # Transition to FIND_SOKOBAN -> flush pushes exact discovery to ItemManager!
+        gl.milestone = Milestone.FIND_SOKOBAN
+        n_pushed = ctrl.flush_deferred_beliefs()
+        self.assertEqual(n_pushed, 1)
+        self.assertIn(scr_id.glyphs[0], im.glyph_to_object)
+        self.assertEqual(im.glyph_to_object[scr_id.glyphs[0]].name, 'identify')
+
+        # Known amulet selection prefers reflection over life saving and skips cursed
+        pick_am = ctrl.select_known_amulet_to_wear()
+        self.assertIs(pick_am, am_rf)
+        ag.inventory.items = _FakeInv([scr_80, scr_100, am_cursed, am_ls])
+        self.assertIs(ctrl.select_known_amulet_to_wear(), am_ls)
+
+        # Sokoban safe scroll: blocked outside Sokoban, allowed inside Sokoban for 80zm only (never 100zm!)
+        self.assertIsNone(ctrl.select_soko_safe_scroll(worn_over_limit=False))
+        cur_dun[0] = Level.SOKOBAN
+        gl.milestone = Milestone.SOLVE_SOKOBAN
+        self.assertIsNone(ctrl.select_soko_safe_scroll(worn_over_limit=True))  # enchant armor blocked when over limit!
+        pick_s = ctrl.select_soko_safe_scroll(worn_over_limit=False)
+        self.assertIsNotNone(pick_s)
+        self.assertIs(pick_s[0], scr_80)
+        ctrl.mark_soko_scroll_read(pick_s[1])
+        self.assertIsNone(ctrl.select_soko_safe_scroll(worn_over_limit=False))  # never re-reads same label!
+
+
+class TestTargetKitStrategy(unittest.TestCase):
+    def test_tier_ordering_and_state_conditioning(self):
+        s_plain = _state()
+        s_excal = _state(has_excalibur=True)
+        s_cursed_cloak = _state(cursed_worn_slots={O.ARM_CLOAK})
+        s_reflected = _state(has_reflection=True)
+
+        # Tier S > Tier A > Tier C
+        ev_wish = TargetKitStrategy.marginal_ev(O.from_name('wishing', nh.WAND_CLASS), s_plain)
+        ev_lamp = TargetKitStrategy.marginal_ev(O.from_name('magic lamp', nh.TOOL_CLASS), s_plain)
+        ev_cmr = TargetKitStrategy.marginal_ev(O.from_name('cloak of magic resistance', nh.ARMOR_CLASS), s_plain)
+        ev_mithril = TargetKitStrategy.marginal_ev(O.from_name('dwarvish mithril-coat', nh.ARMOR_CLASS), s_plain)
+        ev_fumble = TargetKitStrategy.marginal_ev(O.from_name('fumble boots', nh.ARMOR_CLASS), s_plain)
+        self.assertGreater(ev_wish, ev_lamp)
+        self.assertGreater(ev_lamp, ev_cmr)
+        self.assertGreater(ev_cmr, ev_mithril)
+        self.assertGreater(ev_mithril, 300.0)
+        self.assertLess(ev_fumble, 0.0)
+
+        # State-conditioning: remove curse spikes when cursed cloak locks ARM_SUIT!
+        rc_obj = O.from_name('remove curse', nh.SCROLL_CLASS)
+        self.assertGreater(
+            TargetKitStrategy.marginal_ev(rc_obj, s_cursed_cloak),
+            TargetKitStrategy.marginal_ev(rc_obj, s_plain) + 150.0,
+        )
+        # Enchant weapon jumps once Excalibur is wielded!
+        ew_obj = O.from_name('enchant weapon', nh.SCROLL_CLASS)
+        self.assertGreater(
+            TargetKitStrategy.marginal_ev(ew_obj, s_excal),
+            TargetKitStrategy.marginal_ev(ew_obj, s_plain) + 50.0,
+        )
+        # Amulet of reflection drops sharply once already reflected!
+        refl_obj = O.from_name('amulet of reflection', nh.AMULET_CLASS)
+        self.assertGreater(
+            TargetKitStrategy.marginal_ev(refl_obj, s_plain),
+            TargetKitStrategy.marginal_ev(refl_obj, s_reflected) + 400.0,
+        )
+
+    def test_expected_buy_ev_for_narrowed_and_known_shop_goods(self):
+        tracker = BayesianItemTracker()
+        s = _state(gold=600, carried_nutrition=1200)
+
+        # 1. Price-ID'd 20zm identify scroll -> BUY!
+        scr_id = _unknown_item('identify', nh.SCROLL_CLASS)
+        tracker.observe_buy_quote(scr_id.glyphs[0], 20, charisma=12)
+        ev, margin, _ = TargetKitStrategy.expected_buy_ev(scr_id, 20, s, tracker)
+        self.assertGreater(margin, 100.0)
+
+        # 2. Price-ID'd 80zm scroll ({enchant armor, remove curse}) -> BUY even while ambiguous!
+        all_g = O.possible_glyphs_from_object(O.from_name('enchant armor', nh.SCROLL_CLASS))
+        g80 = next(g for g in all_g if g != scr_id.glyphs[0])
+        scr_80 = Item(list(O.possibilities_from_glyph(g80)), [g80], status=Item.UNCURSED)
+        tracker.observe_buy_quote(g80, 107, charisma=12)
+        ev80, margin80, _ = TargetKitStrategy.expected_buy_ev(scr_80, 107, s, tracker)
+        self.assertGreater(margin80, 40.0)
+
+        # 3. Price-ID'd 50zm magic lamp (non-exclusive tool!) -> HUGE BUY!
+        lamp = _unknown_item('magic lamp', nh.TOOL_CLASS)
+        inst_l = ((0, 3), (5, 5), lamp.glyphs[0])
+        tracker.observe_buy_quote(lamp.glyphs[0], 50, charisma=12, instance_key=inst_l)
+        ev_l, margin_l, _ = TargetKitStrategy.expected_buy_ev(lamp, 50, s, tracker, instance_key=inst_l)
+        self.assertGreater(margin_l, 700.0)
+
+        # 4. Price-ID'd 500zm wand ({wishing, death}) -> BUY!
+        wand = _unknown_item('wishing', nh.WAND_CLASS)
+        tracker.observe_buy_quote(wand.glyphs[0], 500, charisma=12)
+        ev_w, margin_w, _ = TargetKitStrategy.expected_buy_ev(wand, 500, s, tracker)
+        self.assertGreater(margin_w, 200.0)
+
+        # 5. Dwarvish mithril-coat at 240zm (+4 AC gain over leather!) -> BUY!
+        mith = _known_item('dwarvish mithril-coat', nh.ARMOR_CLASS)
+        ev_m, margin_m, _ = TargetKitStrategy.expected_buy_ev(mith, 240, s, tracker)
+        self.assertGreater(margin_m, 100.0)
+
+        # 6. Respect food gold reserve when hungry/low nutrition!
+        s_poor = _state(gold=95, carried_nutrition=200)
+        _, margin_poor, reason_poor = TargetKitStrategy.expected_buy_ev(mith, 240, s_poor, tracker)
+        self.assertLess(margin_poor, 0.0)
+        self.assertEqual(reason_poor, 'over_budget')
+
+        # 7. Never buy hazard armor (fumble boots / dunce cap)!
+        fumble = _known_item('fumble boots', nh.ARMOR_CLASS)
+        _, margin_f, _ = TargetKitStrategy.expected_buy_ev(fumble, 30, s, tracker)
+        self.assertLess(margin_f, 0.0)
+
+    def test_identify_voi_ranks_high_value_targets_above_trash(self):
+        tracker = BayesianItemTracker()
+        s = _state()
+
+        # 500zm wand ({wishing, death}) vs 50zm scroll (light) vs 80zm scroll stack (x3)
+        w500 = _unknown_item('wishing', nh.WAND_CLASS)
+        tracker.observe_buy_quote(w500.glyphs[0], 500, charisma=12)
+
+        all_sg = O.possible_glyphs_from_object(O.from_name('enchant armor', nh.SCROLL_CLASS))
+        s80 = Item(list(O.possibilities_from_glyph(all_sg[0])), [all_sg[0]], count=3)
+        tracker.observe_buy_quote(all_sg[0], 107, charisma=12)
+
+        p50 = _unknown_item('booze', nh.POTION_CLASS)
+        tracker.observe_buy_quote(p50.glyphs[0], 50, charisma=12)
+
+        voi_w500 = TargetKitStrategy.identify_voi(w500, s, tracker)
+        voi_s80 = TargetKitStrategy.identify_voi(s80, s, tracker, stack_copies=3)
+        voi_p50 = TargetKitStrategy.identify_voi(p50, s, tracker)
+
+        self.assertGreater(voi_w500, voi_s80)
+        self.assertGreater(voi_s80, voi_p50 * 4.0)
+
+    def test_can_learn_from_sell_offer_skips_amulets_and_accepts_scrolls_and_bags(self):
+        tracker = BayesianItemTracker()
+        am = _unknown_item('amulet of reflection', nh.AMULET_CLASS)
+        scr = _unknown_item('identify', nh.SCROLL_CLASS)
+        bag = _unknown_item('bag of holding', nh.TOOL_CLASS)
+
+        self.assertFalse(tracker.can_learn_from_sell_offer(am, shop_type=1))
+        self.assertFalse(tracker.can_learn_from_sell_offer(am, shop_type=7))
+        self.assertTrue(tracker.can_learn_from_sell_offer(scr, shop_type=1))
+        self.assertTrue(tracker.can_learn_from_sell_offer(scr, shop_type=3))
+        self.assertTrue(tracker.can_learn_from_sell_offer(scr, shop_type=10))
+        self.assertFalse(tracker.can_learn_from_sell_offer(scr, shop_type=4))
+        self.assertTrue(tracker.can_learn_from_sell_offer(bag, shop_type=1, instance_key='b1'))
+        self.assertTrue(tracker.can_learn_from_sell_offer(bag, shop_type=9, instance_key='b1'))
+
+
+if __name__ == '__main__':
+    unittest.main()
