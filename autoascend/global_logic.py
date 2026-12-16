@@ -1008,17 +1008,22 @@ class GlobalLogic:
                 self._top_resting = False
             else:
                 yield True
-                if jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_SOKO_SEARCH1_V1:
+                if jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_SOKO_SEARCH1_V1 or jf_config.COMBAT_SURVIVAL_V1:
                     fk_seen = getattr(self.dive, '_fast_killer_seen', None) or getattr(self.dive, '_fast_hostile_seen', None)
-                    fk_recent = fk_seen is not None and (int(bl.time) - int(fk_seen[0])) <= 10
-                    engr_now = (agent.inventory.engraving_below_me or '').lower()
+                    fk_recent = fk_seen is not None and (int(bl.time) - int(fk_seen[0])) <= (15 if jf_config.COMBAT_SURVIVAL_V1 else 10)
+                    unseen_recent = bool(
+                        jf_config.COMBAT_SURVIVAL_V1
+                        and (int(bl.time) - int(getattr(getattr(agent, 'monster_tracker', None), '_unseen_attack_turn', -10 ** 6))) <= 40
+                    )
+                    engr_now = (getattr(getattr(agent, 'inventory', None), 'engraving_below_me', '') or '').lower()
                     smudged = engr_now not in ('', 'elbereth')
-                    if fk_recent and smudged and agent.can_engrave() \
+                    if (fk_recent or unseen_recent) and smudged and agent.can_engrave() \
                             and not agent.elbereth_blocked() and not agent.character.prop.blind \
                             and not agent.character.prop.hallu:
-                        agent.log(f'P35_SOKO_SEARCH1 re-engraving smudged Elbereth before rest (fk={fk_seen[1]}, engr={engr_now!r})')
+                        who_s = fk_seen[1] if fk_recent else 'unseen_attacker'
+                        agent.log(f'P35_SOKO_SEARCH1 re-engraving smudged Elbereth before rest (fk={who_s}, engr={engr_now!r})')
                         agent.engrave('Elbereth')
-                    elif fk_recent and smudged:
+                    elif (fk_recent or unseen_recent) and smudged:
                         agent.search(1)
                     else:
                         agent.search(5)
@@ -1044,11 +1049,20 @@ class GlobalLogic:
                     self._lower_resting = None
                 else:
                     yield True
-                    if jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_SOKO_SEARCH1_V1:
+                    if jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_SOKO_SEARCH1_V1 or jf_config.COMBAT_SURVIVAL_V1:
                         fk_seen = getattr(self.dive, '_fast_killer_seen', None) or getattr(self.dive, '_fast_hostile_seen', None)
-                        fk_recent = fk_seen is not None and (int(bl.time) - int(fk_seen[0])) <= 10
-                        engr_now = (agent.inventory.engraving_below_me or '').lower()
-                        if fk_recent and engr_now not in ('', 'elbereth'):
+                        fk_recent = fk_seen is not None and (int(bl.time) - int(fk_seen[0])) <= (15 if jf_config.COMBAT_SURVIVAL_V1 else 10)
+                        unseen_recent = bool(
+                            jf_config.COMBAT_SURVIVAL_V1
+                            and (int(bl.time) - int(getattr(getattr(agent, 'monster_tracker', None), '_unseen_attack_turn', -10 ** 6))) <= 40
+                        )
+                        engr_now = (getattr(getattr(agent, 'inventory', None), 'engraving_below_me', '') or '').lower()
+                        smudged = engr_now not in ('', 'elbereth')
+                        if (fk_recent or unseen_recent) and smudged and jf_config.COMBAT_SURVIVAL_V1 \
+                                and agent.can_engrave() and not agent.elbereth_blocked() \
+                                and not agent.character.prop.blind and not agent.character.prop.hallu:
+                            agent.engrave('Elbereth')
+                        elif (fk_recent or unseen_recent) and smudged:
                             agent.search(1)
                         else:
                             agent.search(5)

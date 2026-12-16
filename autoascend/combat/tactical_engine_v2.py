@@ -177,7 +177,7 @@ def _wand_effect(wand_name: str, mon_resists: frozenset, mname: str) -> Tuple[fl
     if nm == 'death':
         if 'undead' in mon_resists or 'demon' in mon_resists or 'zombie' in mname or 'vampire' in mname or 'mummy' in mname:
             return (0.0, 0, 18.0)
-        if jf_config.P35_WAVE_A_V1 and any(
+        if (jf_config.P35_WAVE_A_V1 or jf_config.COMBAT_SURVIVAL_V1) and any(
             k in mname for k in ('wraith', 'lich', 'ghost', 'shade', 'wight', 'skeleton', 'golem', 'demon', 'devil', 'imp', 'quasit', 'homunculus', 'manes', 'succubus', 'incubus', 'erinys', 'balrog', 'nalfeshnee', 'hezrou', 'vrock', 'marilith', 'pit fiend')
         ):
             return (0.0, 0, 18.0)
@@ -191,7 +191,7 @@ def _wand_effect(wand_name: str, mon_resists: frozenset, mname: str) -> Tuple[fl
             return (0.0, 0, 10.0)
         return (32.0 if mname == 'fire elemental' else 21.0, 0, 10.0)
     if nm == 'lightning':
-        elec_res = ('elec' in mon_resists) or (jf_config.P35_WAVE_A_V1 and 'shock' in mon_resists)
+        elec_res = ('elec' in mon_resists) or ((jf_config.P35_WAVE_A_V1 or jf_config.COMBAT_SURVIVAL_V1) and 'shock' in mon_resists)
         return (0.0 if elec_res else 21.0, 0, 10.0)
     if nm == 'striking':
         return (13.0, 0, 7.5)

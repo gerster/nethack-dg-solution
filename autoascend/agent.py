@@ -8198,6 +8198,8 @@ class Agent:
             p35_lof_lr = None
             if ((jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_EMERGENCY_WAND_STAIR_V1)
                     and not adjacent
+                    and getattr(cur_lv_lr, 'walkable', None) is not None
+                    and getattr(self, 'glyphs', None) is not None
                     and self.blstats.hitpoints <= max(8, self.blstats.max_hitpoints // 10)
                     and not combat.fight_heur.missiles_risk_the_watch(self)):
                 # Death's door non-adjacent hostile in clear cardinal/diagonal line-of-fire (s059: 4/104 HP vs Woodland-elf)
@@ -8263,7 +8265,8 @@ class Agent:
                         and stairs_ok and self.blstats.depth > 1
                         and level.dungeon_number != Level.SOKOBAN and not dive.in_valley()
                         and not (jf_config.CASTLE_NO_RETREAT and castle_key is not None and level.key() == castle_key)
-                        and self.blstats.time - getattr(self, '_lr_stair_step_turn', -99) > 3):
+                        and self.blstats.time - getattr(self, '_lr_stair_step_turn', -99) > 3
+                        and getattr(level, 'walkable', None) is not None):
                     stair_adj = None
                     H_s, W_s = level.walkable.shape
                     for dy_s in (-1, 0, 1):

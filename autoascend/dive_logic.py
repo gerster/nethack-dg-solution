@@ -2147,7 +2147,8 @@ class DiveLogic:
             self._demon_vigil_until = turn + (jf_config.DEMON_VIGIL_TURNS if jf_config.DEMON_FIX else 150)
         if self.shot_recently():
             yield False
-        if turn > self._demon_vigil_until or agent.current_level().dungeon_number == GEHENNOM:
+        level = agent.current_level()
+        if level.dungeon_number == GEHENNOM:
             yield False
         if DiveLogic.WATER_DEMON is None:
             DiveLogic.WATER_DEMON = MON.from_name('water demon')
@@ -2156,11 +2157,20 @@ class DiveLogic:
         # at it from the Elbereth square, which erases the engraving (jf14 s11: 'Olbereth', then melee)
         radius = jf_config.DEMON_VIGIL_RADIUS if jf_config.DEMON_FIX else 2
         all_demons = list(zip(*utils.isin(agent.glyphs, [DiveLogic.WATER_DEMON]).nonzero()))
+        if jf_config.COMBAT_SURVIVAL_V1:
+            pm = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
+            all_demons = [p for p in all_demons if pm is None or not pm[p[0], p[1]]]
+            if all_demons and int(agent.blstats.depth) <= 8:
+                if any(max(abs(p[0] - y0), abs(p[1] - x0)) <= max(radius, 5) for p in all_demons):
+                    # NetHack 3.6.7 mhitu.c: water demons summon demons 1-in-13 on melee regardless of age;
+                    # keep vigil active while any hostile water demon remains nearby on D1-D8 (975200074).
+                    self._demon_vigil_until = max(self._demon_vigil_until, turn + 50)
+        if turn > self._demon_vigil_until:
+            yield False
         demons = [p for p in all_demons if max(abs(p[0] - y0), abs(p[1] - x0)) <= radius]
         if not demons:
             yield False
         engraving = (agent.inventory.engraving_below_me or '').lower()
-        level = agent.current_level()
         # DEMON_FIX: the dip leaves us standing on the fountain, where 'You can't write on the fountain!':
         # the old vigil gave up there and fought -- the demon summoned three more in three turns and an
         # XL7 died at T14764 (jf16 s8). Step off to the free square farthest from the demons first.
@@ -2179,8 +2189,8 @@ class DiveLogic:
         if engraving != 'elbereth':
             agent.log('DEMON vigil: Elbereth against the water demon')
             agent.engrave('Elbereth')
-            if ((jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1 or jf_config.EXCAL_XL5_V1
-                 or jf_config.PROTECT_EXCALIBUR_JUNK_V1
+            if ((jf_config.COMBAT_SURVIVAL_V1 or jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1
+                 or jf_config.EXCAL_XL5_V1 or jf_config.PROTECT_EXCALIBUR_JUNK_V1
                  or (jf_config.SOKO_DOORSTEP_EXCAL_V2 and getattr(agent.global_logic, '_doorstep_excal_active', False)))
                     and not agent.character.prop.blind and not agent.character.prop.hallu
                     and (agent.inventory.engraving_below_me or '').lower() != 'elbereth'):
@@ -2685,6 +2695,16 @@ class DiveLogic:
         # next level, instantly. Not in Sokoban (its floors can't be dug) or a shop (the shopkeeper grabs the pack).
         dig_ok = 'digging' in wands and level.dungeon_number != Level.SOKOBAN and \
             not (level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]) and not self.in_valley()
+        if dig_ok and jf_config.COMBAT_SURVIVAL_V1:
+            # NetHack 3.6.7 zap.c:2958: downward digging ray bounces off stairs/altars/thrones and drops a rock
+            # on the hero's head (975200041); also avoid digging past Sokoban below D12 unless at death's door.
+            if not agent._dig_down_possible():
+                dig_ok = False
+            elif (getattr(getattr(agent, 'global_logic', None), 'milestone', 99) <= 4
+                  and level.dungeon_number == Level.DUNGEONS_OF_DOOM
+                  and int(bl.depth) >= 12
+                  and int(bl.hitpoints) > max(14, int(bl.max_hitpoints) // 4)):
+                dig_ok = False
         if dig_ok and not early_only and not (boss and 'teleportation' in wands):
             order = ['digging'] + order
         if not order:

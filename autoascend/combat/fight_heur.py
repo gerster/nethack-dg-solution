@@ -182,18 +182,22 @@ def missiles_risk_the_watch(agent):
     the watchmen killed the XL8). Melee only there."""
     gl = agent.global_logic
     lv_key = agent.current_level().key()
-    if gl.minetown_level is not None and lv_key == gl.minetown_level:
+    mt_lv = getattr(gl, 'minetown_level', None)
+    if mt_lv is not None and lv_key == mt_lv:
         return True
     step = getattr(agent, 'step_count', None)
     if step is not None:
-        key = (step, id(agent.glyphs), lv_key, gl.minetown_level)
+        key = (step, id(agent.glyphs), lv_key, mt_lv)
         cache = getattr(agent, '_watch_risk_cache', None)
         if cache is not None and cache[0] == key:
             return cache[1]
         res = bool(utils.any_in(agent.glyphs, WATCH_GLYPHS))
         agent._watch_risk_cache = (key, res)
         return res
-    return utils.any_in(agent.glyphs, WATCH_GLYPHS)
+    glyphs = getattr(agent, 'glyphs', None)
+    if glyphs is None:
+        return False
+    return utils.any_in(glyphs, WATCH_GLYPHS)
 
 
 def permitted_ranged_set(agent):
@@ -667,16 +671,34 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
             if jf_config.COMBAT_WAND_BOOST_V3 and has_apex_v3 and (
                     player_hp_ratio < 0.70 or agent.losing_fight()):
                 priority += 10  # Beat plain melee (16) vs apex killers when hurt or losing
-            if (jf_config.SOKO_41_KILLER_WAND_V1 and in_soko and priority > 0
-                    and any(
-                        m_[3].mname in (
-                            'pyrolisk', 'cockatrice', 'chickatrice', 'leocrotta', 'mumak',
-                            'minotaur', 'troll', 'rock troll', 'ice troll', 'water troll', 'olog-hai',
-                            'master lich', 'demilich', 'arch-lich', 'mind flayer', 'master mind flayer',
-                        ) or 'dragon' in m_[3].mname
-                        for _, _, m_ in targeted_monsters
-                    )):
-                priority += 12  # Beat plain melee (16) vs top Sokoban killers when ray is safe
+            if jf_config.SOKO_41_KILLER_WAND_V1 and in_soko and priority > 0:
+                _soko_killers = (
+                    'pyrolisk', 'cockatrice', 'chickatrice', 'leocrotta', 'mumak',
+                    'minotaur', 'troll', 'rock troll', 'ice troll', 'water troll', 'olog-hai',
+                    'master lich', 'demilich', 'arch-lich', 'mind flayer', 'master mind flayer',
+                )
+                _extra_41 = (
+                    'sergeant', 'lieutenant', 'captain', 'soldier', 'Elvenking', 'elf-lord',
+                    'mountain centaur', 'forest centaur', 'plains centaur',
+                    'air elemental', 'fire elemental', 'water elemental',
+                ) if jf_config.COMBAT_SURVIVAL_V1 else ()
+                _obs_zp_name = None
+                if jf_config.COMBAT_SURVIVAL_V1:
+                    try:
+                        from ..ranged_knowledge import recent as _recent_zp_fh
+                        _zp_fh = _recent_zp_fh(agent)
+                        if _zp_fh is not None and (int(agent.blstats.time) - int(_zp_fh[2])) <= 15:
+                            _obs_zp_name = _zp_fh[0]
+                    except Exception:  # noqa: BLE001
+                        _obs_zp_name = None
+                if any(
+                    m_[3].mname in _soko_killers
+                    or m_[3].mname in _extra_41
+                    or (_obs_zp_name is not None and m_[3].mname == _obs_zp_name)
+                    or 'dragon' in m_[3].mname
+                    for _, _, m_ in targeted_monsters
+                ):
+                    priority += 12  # Beat plain melee (16) vs top Sokoban killers & observed wand-zappers when ray is safe
             if (jf_config.PRESOKO_KILLER_WAND_AND_EARLY_V1 and not in_soko and priority > 0
                     and (player_hp_ratio < 0.70 or agent.losing_fight())
                     and any(
@@ -770,7 +792,7 @@ def elbereth_action(agent, monsters):
         multiplier = np.clip(20 / agent.blstats.hitpoints, 1.0, 1.5)
         if is_monster_faster(agent, monster):
             multiplier *= 2
-        if (mon.mname in WEAK_MONSTERS if jf_config.P35_WAVE_A_V1 else mon in WEAK_MONSTERS):
+        if (mon.mname in WEAK_MONSTERS if (jf_config.P35_WAVE_A_V1 or jf_config.COMBAT_SURVIVAL_V1) else mon in WEAK_MONSTERS):
             adj_monsters_count += 0.1 * multiplier
             continue
         adj_monsters_count += 1 * multiplier
