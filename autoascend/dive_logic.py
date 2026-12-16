@@ -2704,13 +2704,8 @@ class DiveLogic:
             not (level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]) and not self.in_valley()
         if dig_ok and jf_config.COMBAT_SURVIVAL_V1:
             # NetHack 3.6.7 zap.c:2958: downward digging ray bounces off stairs/altars/thrones and drops a rock
-            # on the hero's head (975200041); also avoid digging past Sokoban below D12 unless at death's door.
+            # on the hero's head (975200041).
             if not agent._dig_down_possible():
-                dig_ok = False
-            elif (getattr(getattr(agent, 'global_logic', None), 'milestone', 99) <= 4
-                  and level.dungeon_number == Level.DUNGEONS_OF_DOOM
-                  and int(bl.depth) >= 12
-                  and int(bl.hitpoints) > max(14, int(bl.max_hitpoints) // 4)):
                 dig_ok = False
         if dig_ok and not early_only and not (boss and 'teleportation' in wands):
             order = ['digging'] + order

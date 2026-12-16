@@ -1390,7 +1390,7 @@ P33_NHSIM_GRIND_READY_MIN_T = 7000     # Minimum turn before XL7 readiness stres
 P33_NHSIM_GRIND_READY_STAG = 1500      # Or minimum turns spent at XL7 before readiness stress test can trigger
 P33_NHSIM_GRIND_READY_MAX_PD = 0.08    # Max allowed real-engine melee death probability against D6-7 ambush
 P33_NHSIM_GRIND_READY_MIN_HPF = 0.48   # Min required ending HP fraction after D6-7 ambush to certify ready
-PRE_SOKO_RAY_RETREAT_V1 = True         # Zero-churn Pre-Sokoban bolt/ray wall-cover retreat (extends SOKO_RAY_RETREAT_V3 outside Sokoban)
+PRE_SOKO_RAY_RETREAT_V1 = False        # Zero-churn Pre-Sokoban bolt/ray wall-cover retreat (extends SOKO_RAY_RETREAT_V3 outside Sokoban)
 PRESOKO_ARBITRATOR_V1 = False          # Experimental Zero-.preempt() 1-turn Pre-Sokoban Arbitrator (autoascend/presoko/)
 PRESOKO_PLAN_MODE = ''                 # Clean Strangler-Fig PreSokoMacroPlan mode: '' (off), 'parity', 'xl7_ready', 'xl7_kit', 'mines_only', 'mines_peaceful', 'xl7_ready_excal'
 P35_AUTOPSY_FIXES_V1 = False           # Pkg35 master flag: activates all 6 zero-churn surgical combat & gear autopsy fixes below
@@ -1398,9 +1398,9 @@ P35_MUMMY_WRAP_GUARD_V1 = False        # Pkg35.1: refuse un-BUC-tested 0-AC mumm
 P35_PARALYSIS_DROP_V1 = True           # Pkg35.2: never keep loose identified potion of paralysis in main pack where fire boils it (s039)
 P35_SOKO_SEARCH1_V1 = False            # Pkg35.3: never multi-turn search(5) in Sokoban rest when fast killer seen <=25t or dust Elbereth smudged (s035)
 P35_ELB_IMPAIRED_V1 = True             # Pkg35.4: veto blind/hallu/conf/stun/ignorer/grabbed dust Elbereth in fight_heur HP<30 fallback (s040, s018, s014)
-P35_EMERGENCY_WAND_STAIR_V1 = True     # Pkg35.5: crisis <=35% HP sleep/attack wand unlock over melee/worm-tooth, 1-step LAST_RESORT STAIR_UP, 4:1 hallu anti-advance (s059, s018, s031, s024, s037)
+P35_EMERGENCY_WAND_STAIR_V1 = False    # Pkg35.5: crisis <=35% HP sleep/attack wand unlock over melee/worm-tooth, 1-step LAST_RESORT STAIR_UP, 4:1 hallu anti-advance (s059, s018, s031, s024, s037)
 P35_POLY_GEAR_RECOVER_V1 = False       # Pkg35.6: expand were_refetch cross-level reach <=4 when naked/unarmed, keep pile until gear cleared, enable naked_combat_recovery (s031, s013, s064)
-P35_TE2_ZAPPER_WAND_V1 = True          # Pkg35.7: inject public observed wand-zapper (ranged_knowledge.recent) into TE2 ray simulation + crisis <=40% HP charged sleep-wand candidate (s059)
+P35_TE2_ZAPPER_WAND_V1 = False         # Pkg35.7: inject public observed wand-zapper (ranged_knowledge.recent) into TE2 ray simulation + crisis <=40% HP charged sleep-wand candidate (s059)
 P35_WAVE_A_V1 = False                  # Pkg35 Wave A: 16 pure Tier-1 ZERO-churn active-path bugfixes from the 5-auditor Pkg34 codebase audit
 SOKO41_RL_COMBAT_V1 = False            # Unified Sokoban 4:1 RL combat policy (0% Pre-Sokoban/4:4..4:2 churn; pure-NumPy .npz inference)
 SOKO41_RL_WEIGHTS_PATH = 'weights/soko41_ppo_v1.npz'  # Relative (under soko_rl/) or absolute path to pure-NumPy Soko41RL .npz weights

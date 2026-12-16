@@ -678,12 +678,10 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                     'master lich', 'demilich', 'arch-lich', 'mind flayer', 'master mind flayer',
                 )
                 _extra_41 = (
-                    'sergeant', 'lieutenant', 'captain', 'soldier', 'Elvenking', 'elf-lord',
-                    'mountain centaur', 'forest centaur', 'plains centaur',
-                    'air elemental', 'fire elemental', 'water elemental',
-                ) if jf_config.COMBAT_SURVIVAL_V1 else ()
+                    'sergeant', 'lieutenant', 'captain', 'Elvenking', 'elf-lord',
+                ) if (jf_config.COMBAT_SURVIVAL_V1 and in_soko41) else ()
                 _obs_zp_name = None
-                if jf_config.COMBAT_SURVIVAL_V1:
+                if jf_config.COMBAT_SURVIVAL_V1 and in_soko41:
                     try:
                         from ..ranged_knowledge import recent as _recent_zp_fh
                         _zp_fh = _recent_zp_fh(agent)
@@ -792,7 +790,7 @@ def elbereth_action(agent, monsters):
         multiplier = np.clip(20 / agent.blstats.hitpoints, 1.0, 1.5)
         if is_monster_faster(agent, monster):
             multiplier *= 2
-        if (mon.mname in WEAK_MONSTERS if (jf_config.P35_WAVE_A_V1 or jf_config.COMBAT_SURVIVAL_V1) else mon in WEAK_MONSTERS):
+        if (mon.mname in WEAK_MONSTERS if jf_config.P35_WAVE_A_V1 else mon in WEAK_MONSTERS):
             adj_monsters_count += 0.1 * multiplier
             continue
         adj_monsters_count += 1 * multiplier

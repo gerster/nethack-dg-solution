@@ -174,16 +174,56 @@ class TestSokoDropElimV9(unittest.TestCase):
         finally:
             jf_config.SOKO_OPUS = orig_opus
 
-    def test_no_premature_dig_down_below_d12_in_find_sokoban(self):
-        # Verify the helper logic condition: at D12 with 47/67 HP in FIND_SOKOBAN, dig is blocked!
-        lv = _FakeLevel(Level.DUNGEONS_OF_DOOM, 12)
-        bl = types.SimpleNamespace(
-            y=5, x=5, time=18000, depth=12, hitpoints=47, max_hitpoints=67, hunger_state=Hunger.NOT_HUNGRY
-        )
-        # 47 > max(14, 67 // 4 = 16) -> dig must be suppressed; at 12/67 HP (<= 16), dig allowed as last resort.
-        self.assertGreater(int(bl.hitpoints), max(14, int(bl.max_hitpoints) // 4))
-        self.assertLessEqual(12, max(14, int(bl.max_hitpoints) // 4))
-        self.assertEqual(int(Milestone.FIND_SOKOBAN), 4)
+    def test_endgame_nosol_v9_skips_cache_when_recover_tried(self):
+        from unittest.mock import patch
+        orig_opus = jf_config.SOKO_OPUS
+        orig_recover = jf_config.SOKO_RECOVER
+        orig_off = jf_config.SOKO_OFFICIAL_FLOOR
+        orig_bfs = jf_config.SOKO_BFS_FLOOR
+        jf_config.SOKO_OPUS = False
+        jf_config.SOKO_RECOVER = True
+        jf_config.SOKO_OFFICIAL_FLOOR = False
+        jf_config.SOKO_BFS_FLOOR = False
+        try:
+            lv = _FakeLevel(Level.SOKOBAN, 1)
+            lv.walkable[:, :] = False
+            lv.walkable[5, 5] = True
+            lv.walkable[5, 6] = True
+            lv.walkable[8, 8] = True
+            lv.objects[8, 8] = next(iter(G.TRAPS))
+            glyphs = np.zeros((21, 79), dtype=np.int16)
+            glyphs[5, 6] = next(iter(G.BOULDER))
+
+            bl = types.SimpleNamespace(y=5, x=5, time=1000)
+            ag = types.SimpleNamespace(
+                blstats=bl,
+                glyphs=glyphs,
+                current_level=lambda: lv,
+                bfs=lambda: np.zeros((21, 79), dtype=int),
+                log=lambda m: None,
+                _soko_terrain_refresh=lambda lv_, push_boundary=True: None,
+            )
+            gl = object.__new__(GlobalLogic)
+            gl.agent = ag
+            gl._soko_earth_work = lambda allow_start=False: False
+            gl._soko_resource_owner = lambda: None
+            gl._soko_clear_phantoms = lambda lv_: None
+            gl._soko_check_stale_holes = lambda lv_, h: None
+            gl.soko_boulders = lambda: (glyphs == next(iter(G.BOULDER)))
+            gl._soko_official_match = lambda lv_: (None, None, 0, None)
+
+            with patch('autoascend.soko_recover.solve', return_value=None):
+                # Call #1: recover_tried=True -> MUST NOT poison _endgame_nosol_v9 before full search(True) runs!
+                self.assertIsNone(gl._soko_endgame_push())
+                self.assertEqual(len(getattr(gl, '_endgame_nosol_v9', set())), 0)
+                # Call #2: recover_tried=False -> full search(True) runs and fails -> NOW cache!
+                self.assertIsNone(gl._soko_endgame_push())
+                self.assertEqual(len(getattr(gl, '_endgame_nosol_v9', set())), 1)
+        finally:
+            jf_config.SOKO_OPUS = orig_opus
+            jf_config.SOKO_RECOVER = orig_recover
+            jf_config.SOKO_OFFICIAL_FLOOR = orig_off
+            jf_config.SOKO_BFS_FLOOR = orig_bfs
 
 
 if __name__ == '__main__':

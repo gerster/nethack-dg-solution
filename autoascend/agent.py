@@ -8051,14 +8051,6 @@ class Agent:
                 twand = next((i for i in items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
                               i.object.name == 'teleportation' and not self.inventory.is_known_empty(i) and
                               i.comment != 'EMPT'), None) if tele_ok else None
-                _deep_find_soko = bool(
-                    jf_config.SOKO_DROP_ELIM_V9
-                    and getattr(getattr(self, 'global_logic', None), 'milestone', 99) <= 4
-                    and self.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM
-                    and int(self.blstats.depth) >= 12
-                )
-                if _deep_find_soko and int(self.blstats.hitpoints) > max(14, int(self.blstats.max_hitpoints) // 4):
-                    dig = None
                 if dig is not None or scroll is not None or twand is not None:
                     yield True
                     self._early_escape_turn = self.blstats.time
@@ -8066,25 +8058,16 @@ class Agent:
                         self.log('ZAPPER escape: remembered death-ray warning, without waiting for HP loss')
                     self.log(f'EARLY ESCAPE hp={self.blstats.hitpoints}/{self.blstats.max_hitpoints} dpt={dpt:.1f} '
                              f'adj={[m[3].mname for m in adj]}')
-                    if _deep_find_soko and (scroll is not None or twand is not None):
-                        used_esc = scroll or twand
-                        if scroll is not None:
-                            self.teleport_escape(scroll, scroll=True)
-                        else:
-                            self.teleport_escape(twand)
-                    elif dig is not None:
-                        used_esc = dig
+                    if dig is not None:
                         self._last_resort_dig_turn = self.blstats.time
                         self.zap(dig, '>')
                         if 'too hard to dig' in (self.message or ''):
                             self.global_logic.dive.undiggable.add(self.current_level().key())
                     elif scroll is not None:
-                        used_esc = scroll
                         self.teleport_escape(scroll, scroll=True)
                     else:
-                        used_esc = twand
                         self.teleport_escape(twand)
-                    self.log(f'EARLY ESCAPE used {used_esc.text!r}: {(self.message or "")[:90]!r} '
+                    self.log(f'EARLY ESCAPE used {(dig or scroll or twand).text!r}: {(self.message or "")[:90]!r} '
                              f'now d{self.blstats.depth} ({self.blstats.y},{self.blstats.x})')
                     return
                 elif (jf_config.PRESOKO_CRISIS_UNLEASH_V1

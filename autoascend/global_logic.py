@@ -1875,16 +1875,7 @@ class GlobalLogic:
                 tscroll = next(iter(self._known(nh.SCROLL_CLASS, ('teleportation',), top=True)), None) if tele_ok else None
                 twand = next(iter(self._known(nh.WAND_CLASS, ('teleportation',), wand=True, top=True)), None) \
                     if tele_ok else None
-                if (jf_config.SOKO_DROP_ELIM_V9
-                        and self.milestone <= Milestone.FIND_SOKOBAN
-                        and lvl_.dungeon_number == Level.DUNGEONS_OF_DOOM
-                        and int(bl.depth) >= 12):
-                    # Avoid digging past Sokoban into D13-D14 unless truly at death's door with no teleport
-                    if int(bl.hitpoints) > max(14, int(bl.max_hitpoints) // 4):
-                        dig = None
-                    esc = tscroll or twand or dig
-                else:
-                    esc = dig or tscroll or twand
+                esc = dig or tscroll or twand
                 if esc is not None:
                     yield True
                     self._iu_turn = bl.time
@@ -6051,7 +6042,10 @@ class GlobalLogic:
             if r is not None:
                 return r
         if goal is None:
-            if exit_to is None and jf_config.SOKO_DROP_ELIM_V9:
+            # CRITICAL: only memoize after search(True, 30000) has ACTUALLY run (not recover_tried)!
+            # On the first call, recover_tried=True skips search(True) and only runs the shallow greedy
+            # search(False); caching then would permanently skip the full 30k-state solver on Call #2.
+            if exit_to is None and jf_config.SOKO_DROP_ELIM_V9 and not recover_tried:
                 self.__dict__.setdefault('_endgame_nosol_v9', set()).add(
                     (lv.key(), B0, holes0, min(R0), blockers)
                 )
