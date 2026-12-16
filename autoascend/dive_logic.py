@@ -2158,13 +2158,20 @@ class DiveLogic:
         radius = jf_config.DEMON_VIGIL_RADIUS if jf_config.DEMON_FIX else 2
         all_demons = list(zip(*utils.isin(agent.glyphs, [DiveLogic.WATER_DEMON]).nonzero()))
         if jf_config.COMBAT_SURVIVAL_V1:
+            if getattr(agent.blstats, 'hunger_state', 0) >= Hunger.WEAK:
+                yield False
             pm = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
             all_demons = [p for p in all_demons if pm is None or not pm[p[0], p[1]]]
             if all_demons and int(agent.blstats.depth) <= 8:
                 if any(max(abs(p[0] - y0), abs(p[1] - x0)) <= max(radius, 5) for p in all_demons):
-                    # NetHack 3.6.7 mhitu.c: water demons summon demons 1-in-13 on melee regardless of age;
-                    # keep vigil active while any hostile water demon remains nearby on D1-D8 (975200074).
-                    self._demon_vigil_until = max(self._demon_vigil_until, turn + 50)
+                    # NetHack 3.6.7 mhitu.c: water demons summon demons 1-in-13 on melee; allow a
+                    # strictly bounded per-level vigil extension (max 150 turns total, never infinite!).
+                    vcap = self.__dict__.setdefault('_demon_vigil_cap', {})
+                    lk = level.key()
+                    if lk not in vcap:
+                        vcap[lk] = turn + 150
+                    if turn <= vcap[lk]:
+                        self._demon_vigil_until = max(self._demon_vigil_until, min(turn + 30, vcap[lk]))
         if turn > self._demon_vigil_until:
             yield False
         demons = [p for p in all_demons if max(abs(p[0] - y0), abs(p[1] - x0)) <= radius]

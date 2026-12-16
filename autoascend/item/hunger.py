@@ -38,7 +38,7 @@ def before_hunger_prayer_meal(agent):
     """
     bl = agent.blstats
     last_cure_bridge = last_lizard_food_due(agent)
-    if jf_config.PRAYER_INTEGRITY_V1:
+    if jf_config.PRAYER_MEAL_HP75_V1:
         hp_ok = (bl.hitpoints == bl.max_hitpoints) or (
             bl.hitpoints * 4 >= bl.max_hitpoints * 3 and not agent.hostile_near(1)
         )

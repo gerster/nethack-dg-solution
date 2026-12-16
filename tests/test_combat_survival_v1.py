@@ -67,9 +67,12 @@ class TestCombatSurvivalV1(unittest.TestCase):
         strat = dl.water_demon_vigil()
         self.assertTrue(strat.check_condition())
         strat.run()
-        self.assertGreaterEqual(dl._demon_vigil_until, 10550)
+        self.assertGreaterEqual(dl._demon_vigil_until, 10530)
         self.assertEqual(engr_calls, ['Elbereth', 'Elbereth'])
         self.assertEqual(inv.engraving_below_me, 'Elbereth')
+        # Must NOT extend infinitely once per-level cap (+150 turns) is exceeded!
+        bl.time = 10700
+        self.assertFalse(dl.water_demon_vigil().check_condition())
 
     def test_te2_wand_physics_death_nonliving_and_shock_alias(self):
         dmg_golem, _, _ = _wand_effect('death', frozenset(), 'stone golem')

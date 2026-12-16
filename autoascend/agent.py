@@ -2589,7 +2589,7 @@ class Agent:
                 return False
         if not self.is_safe_to_pray(jf_config.THREAT_PRAYER_GAP):
             return False
-        if jf_config.PRAYER_INTEGRITY_V1 and bl.hitpoints * 5 >= bl.max_hitpoints * 3 and \
+        if (jf_config.PRAYER_GOVERNOR_MODE == 'calm_1250') and bl.hitpoints * 5 >= bl.max_hitpoints * 3 and \
                 (self.inventory.engraving_below_me or '').lower() == 'elbereth':
             prop = getattr(self.character, 'prop', None)
             if prop is not None and not (prop.blind or prop.hallu or prop.confusion or prop.stun or prop.polymorph):
@@ -6350,6 +6350,7 @@ class Agent:
         if not boulders:
             yield False
         yield True
+        _unbox_was_stuck = getattr(self, '_unbox_evals', 0) >= 20
         self._unbox_since = (here, self.blstats.time)   # one round per 100 turns
         if jf_config.SOKO_STALL_AND_TERRAIN_FIX_V1 or jf_config.SOKO_DROP_ELIM_V9:
             self._unbox_evals = 0
@@ -6389,7 +6390,7 @@ class Agent:
             ok = [b for b in boulders if self.global_logic._soko_solvable_without(b)]
             boulders = ok + [b for b in boulders if b not in ok]
             self.log(f'UNBOX Sokoban: {len(ok)} of {len(boulders)} boulders can go without losing the level')
-        _unbox_ext = bool(jf_config.SOKO_DROP_ELIM_V9 or (soko and jf_config.SOKO_DROP_ELIM_V8))
+        _unbox_ext = bool((soko and jf_config.SOKO_DROP_ELIM_V8) or (jf_config.SOKO_DROP_ELIM_V9 and (soko or _unbox_was_stuck)))
         _unbox_pool = list(flatten_items(self.inventory.items)) if _unbox_ext else self.inventory.items
         pick = next((i for i in _unbox_pool if i.is_unambiguous() and i.status != Item.CURSED and
                      i.object.name == 'pick-axe'), None)

@@ -110,14 +110,16 @@ class TestPrayerIntegrityV1(unittest.TestCase):
             is_safe_to_pray=lambda _g: True,
             _hunger_prayer_gap=lambda: 1200,
         )
-        self.assertIs(before_hunger_prayer_meal(ag), cookie)
+        from unittest.mock import patch
+        with patch.object(jf_config, 'PRAYER_MEAL_HP75_V1', True):
+            self.assertIs(before_hunger_prayer_meal(ag), cookie)
 
-        # Must NOT bypass HP prayer when below 75% HP or adjacent hostile
-        ag.blstats.hitpoints = 20
-        self.assertIsNone(before_hunger_prayer_meal(ag))
-        ag.blstats.hitpoints = 40
-        ag.hostile_near = lambda _r=1: True
-        self.assertIsNone(before_hunger_prayer_meal(ag))
+            # Must NOT bypass HP prayer when below 75% HP or adjacent hostile
+            ag.blstats.hitpoints = 20
+            self.assertIsNone(before_hunger_prayer_meal(ag))
+            ag.blstats.hitpoints = 40
+            ag.hostile_near = lambda _r=1: True
+            self.assertIsNone(before_hunger_prayer_meal(ag))
 
     def test_threat_prayer_due_respects_elbereth_shelter_and_dive_ranged(self):
         import numpy as np
