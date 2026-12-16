@@ -1861,7 +1861,16 @@ class GlobalLogic:
                 tscroll = next(iter(self._known(nh.SCROLL_CLASS, ('teleportation',), top=True)), None) if tele_ok else None
                 twand = next(iter(self._known(nh.WAND_CLASS, ('teleportation',), wand=True, top=True)), None) \
                     if tele_ok else None
-                esc = dig or tscroll or twand
+                if (jf_config.SOKO_DROP_ELIM_V9
+                        and self.milestone <= Milestone.FIND_SOKOBAN
+                        and lvl_.dungeon_number == Level.DUNGEONS_OF_DOOM
+                        and int(bl.depth) >= 12):
+                    # Avoid digging past Sokoban into D13-D14 unless truly at death's door with no teleport
+                    if int(bl.hitpoints) > max(14, int(bl.max_hitpoints) // 4):
+                        dig = None
+                    esc = tscroll or twand or dig
+                else:
+                    esc = dig or tscroll or twand
                 if esc is not None:
                     yield True
                     self._iu_turn = bl.time
@@ -4761,8 +4770,9 @@ class GlobalLogic:
         start = self.__dict__.setdefault('_soko_sweep_start', int(bl.time))
         done = self.__dict__.setdefault('_soko_sweep_done', set())
         tries = self.__dict__.setdefault('_soko_sweep_tries', {})
-        sweep_tcap = 600 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 400
-        sweep_dcap = 16 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 8
+        cd_map = self.__dict__.setdefault('_soko_sweep_cd', {})
+        sweep_tcap = 2400 if jf_config.SOKO_DROP_ELIM_V9 else (600 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 400)
+        sweep_dcap = 32 if jf_config.SOKO_DROP_ELIM_V9 else (16 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 8)
         if int(bl.time) - start > sweep_tcap or len(done) >= sweep_dcap:
             return False
 
@@ -4810,10 +4820,29 @@ class GlobalLogic:
                         cands.append((int(bfs[y, x]), y, x))
                     elif lv.walkable[y, x]:
                         blocked_cands.append((y, x))
+        if not cands and jf_config.SOKO_DROP_ELIM_V9 and not blocked_cands:
+            # A zoo monster that looted the prize and died on a pile can bury the amulet/bag under
+            # another item glyph; inspect any reachable unvisited object pile on 4:1.
+            pile_done = self.__dict__.setdefault('_soko_sweep_pile_done', set())
+            lv_items = getattr(lv, 'items', None)
+            for y in range(H):
+                for x in range(W):
+                    if (y, x) in done or (y, x) in pile_done or bfs[y, x] < 0:
+                        continue
+                    g_here = int(agent.glyphs[y, x])
+                    has_cell_items = False
+                    if lv_items is not None:
+                        try:
+                            has_cell_items = bool(lv_items[y, x])
+                        except Exception:
+                            has_cell_items = False
+                    if ((nh.glyph_is_object(g_here) and g_here not in G.BOULDER)
+                            or has_cell_items):
+                        cands.append((int(bfs[y, x]) + 50, y, x))
         if not cands:
             if blocked_cands:
                 bwait = self.__dict__.setdefault('_soko_sweep_bwait', 0)
-                if bwait < 60:
+                if bwait < (120 if jf_config.SOKO_DROP_ELIM_V9 else 60):
                     self._soko_sweep_bwait = bwait + 1
                     if bwait == 0:
                         agent.log(f'SOKO_PRIZE_SWEEP corridor temporarily blocked for {blocked_cands[:3]}: waiting')
@@ -4821,7 +4850,15 @@ class GlobalLogic:
                     return True
             return False
         self._soko_sweep_bwait = 0
-        cands.sort()
+        if jf_config.SOKO_DROP_ELIM_V9:
+            now_t = int(bl.time)
+            ready = [c for c in cands if cd_map.get((c[1], c[2]), -1) <= now_t]
+            if ready:
+                cands = sorted(ready)
+            else:
+                cands.sort(key=lambda c: (cd_map.get((c[1], c[2]), 0), c[0]))
+        else:
+            cands.sort()
         here = (int(bl.y), int(bl.x))
         for dist, ty, tx in cands:
             if (ty, tx) == here:
@@ -4835,10 +4872,22 @@ class GlobalLogic:
                 except (AgentPanic, AssertionError) as e:
                     agent.log(f'SOKO_PRIZE_SWEEP pickup failed at {here}: {e}')
                 done.add(here)
+                if jf_config.SOKO_DROP_ELIM_V9:
+                    self.__dict__.setdefault('_soko_sweep_pile_done', set()).add(here)
                 return True
         dist, ty, tx = cands[0]
         tries[(ty, tx)] = tries.get((ty, tx), 0) + 1
-        if tries[(ty, tx)] > 25:
+        if jf_config.SOKO_DROP_ELIM_V9:
+            if tries[(ty, tx)] >= 125:
+                done.add((ty, tx))
+                self.__dict__.setdefault('_soko_sweep_pile_done', set()).add((ty, tx))
+                return True
+            if tries[(ty, tx)] % 25 == 0:
+                cd_map[(ty, tx)] = int(bl.time) + 30
+                agent.log(f'SOKO_PRIZE_SWEEP deferring temporarily blocked {(ty, tx)} (tries={tries[(ty, tx)]})')
+                agent.search()
+                return True
+        elif tries[(ty, tx)] > 25:
             done.add((ty, tx))
             return True
         if tries[(ty, tx)] == 1:
@@ -5948,6 +5997,12 @@ class GlobalLogic:
                 return False
             return None
 
+        if exit_to is None and jf_config.SOKO_DROP_ELIM_V9:
+            nosol_key = (lv.key(), B0, holes0, min(R0), blockers)
+            if nosol_key in self.__dict__.get('_endgame_nosol_v9', ()):
+                if self._soko_earth_work(allow_start=True):
+                    return True
+                return None
         if exit_to is None and jf_config.SOKO_OPUS and \
                 (lv.key(), B0, holes0) in self.__dict__.get('_endgame_nosol', ()):
             # this exact board already beat the search: don't re-run a 25 s search every waiting turn
@@ -5982,6 +6037,10 @@ class GlobalLogic:
             if r is not None:
                 return r
         if goal is None:
+            if exit_to is None and jf_config.SOKO_DROP_ELIM_V9:
+                self.__dict__.setdefault('_endgame_nosol_v9', set()).add(
+                    (lv.key(), B0, holes0, min(R0), blockers)
+                )
             if exit_to is None and self._soko_earth_work(allow_start=True):
                 return True
             agent.log(f'SOKO ENDGAME no push sequence fills a hole ({len(B0)} boulders, {len(holes0)} holes, {len(prev)} states)')
@@ -6243,8 +6302,35 @@ class GlobalLogic:
                         and lv.key() == (Level.SOKOBAN, 1)
                         and not getattr(agent, '_soko_prize_logged', False)):
                     sw = int(self.__dict__.get('_soko_41_missing_prize_steps', 0))
-                    if sw < 150:
+                    sw_cap = 500 if jf_config.SOKO_DROP_ELIM_V9 else 150
+                    if sw < sw_cap and not self._soko_over_budget():
                         self.__dict__['_soko_41_missing_prize_steps'] = sw + 1
+                        if (jf_config.SOKO_DROP_ELIM_V9
+                                and agent.blstats.hitpoints * 2 >= agent.blstats.max_hitpoints
+                                and agent.blstats.hunger_state < Hunger.WEAK):
+                            # A zoo monster may have picked up the Sokoban prize (invent.c:854-857):
+                            # hunt visible reachable hostiles on 4:1 before giving up.
+                            bfs_m = agent.bfs()
+                            hmons = []
+                            for m_ in agent.get_visible_monsters():
+                                my_, mx_ = int(m_[1]), int(m_[2])
+                                if agent.monster_tracker.peaceful_monster_mask[my_, mx_]:
+                                    continue
+                                if getattr(m_[3], 'mname', '') in ('floating eye', 'gas spore', 'acid blob'):
+                                    continue
+                                for dy_, dx_ in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                                    ay_, ax_ = my_ + dy_, mx_ + dx_
+                                    if (0 <= ay_ < bfs_m.shape[0] and 0 <= ax_ < bfs_m.shape[1]
+                                            and int(bfs_m[ay_, ax_]) >= 0):
+                                        hmons.append((int(bfs_m[ay_, ax_]), ay_, ax_))
+                                        break
+                            if hmons:
+                                hmons.sort()
+                                try:
+                                    agent.go_to(hmons[0][1], hmons[0][2])
+                                except (AgentPanic, AssertionError):
+                                    agent.search()
+                                return False
                         agent.exploration.explore1(None).run()
                         return False
                 self._soko_bh_done = True
@@ -9112,8 +9198,16 @@ class GlobalLogic:
         if jf_config.SOKO_DROP_RESCUE_V6:
             self._soko_drop_rescue_v6(reason)
         if (jf_config.SOKO_DROP_ELIM_V8
-                and lv in ((Level.SOKOBAN, 1), (Level.SOKOBAN, 2), (Level.SOKOBAN, 3))
-                and ('blocked for 300 turns' in reason or 'monster behind boulder' in reason)):
+                and lv in (
+                    ((Level.SOKOBAN, 1), (Level.SOKOBAN, 2), (Level.SOKOBAN, 3), (Level.SOKOBAN, 4))
+                    if jf_config.SOKO_DROP_ELIM_V9
+                    else ((Level.SOKOBAN, 1), (Level.SOKOBAN, 2), (Level.SOKOBAN, 3))
+                )
+                and (
+                    'blocked for 300 turns' in reason
+                    or 'monster behind boulder' in reason
+                    or (jf_config.SOKO_DROP_ELIM_V9 and 'pit walk failed' in reason)
+                )):
             last_bp = getattr(self, '_last_soko_blocked_push', None)
             if last_bp is not None and last_bp[0] == lv:
                 _, bp_ax, bp_ay, bp_bx, bp_by, _ = last_bp
@@ -9122,12 +9216,42 @@ class GlobalLogic:
                 ag_ = self.agent
                 bl_ = ag_.blstats
                 stance_bp = (int(bp_ay - 1), int(bp_ax))
+                _v9_passive = frozenset({
+                    'floating eye', 'brown pudding', 'black pudding',
+                    'blue jelly', 'spotted jelly', 'ochre jelly',
+                    'acid blob', 'gelatinous cube', 'gas spore', 'shrieker',
+                    'violet fungus', 'yellow mold', 'brown mold', 'green mold', 'red mold',
+                })
+                def _v9_active_adj(ag_c):
+                    if not jf_config.SOKO_DROP_ELIM_V9:
+                        return ag_c.hostile_near(1)
+                    bl_c = ag_c.blstats
+                    return any(
+                        max(abs(int(m[1]) - int(bl_c.y)), abs(int(m[2]) - int(bl_c.x))) <= 1
+                        and not ag_c.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                        and (m[3] is None or (getattr(m[3], 'mmove', 12) > 0 and getattr(m[3], 'mname', '') not in _v9_passive))
+                        for m in ag_c.get_visible_monsters()
+                    )
                 if (bp_key not in tried_v8
                         and bl_.hunger_state < Hunger.FAINTING
                         and not ag_.character.prop.polymorph
                         and not ag_.character.prop.blind
-                        and not ag_.hostile_near(1)):
+                        and not _v9_active_adj(ag_)):
                     tried_v8.add(bp_key)
+                    if jf_config.SOKO_DROP_ELIM_V9:
+                        # Unpack coins or thrown projectiles from bags if none in main pack
+                        if not any((i.category == nh.COIN_CLASS or i.is_thrown_projectile()) and i.count > 0 and not i.equipped
+                                   for i in ag_.inventory.items):
+                            for cand_v9 in list(flatten_items(ag_.inventory.items)):
+                                if any(x is cand_v9 for x in ag_.inventory.items) or cand_v9.shop_status == Item.UNPAID:
+                                    continue
+                                if (cand_v9.category == nh.COIN_CLASS or cand_v9.is_thrown_projectile()) and cand_v9.count > 0:
+                                    try:
+                                        ag_.inventory.move_to_inventory(cand_v9)
+                                        ag_.inventory.items.update(force=True)
+                                    except (AgentPanic, AssertionError):
+                                        pass
+                                    break
                     if (int(ag_.blstats.y), int(ag_.blstats.x)) != stance_bp:
                         try:
                             if int(ag_.bfs()[stance_bp]) >= 0:
@@ -9144,12 +9268,14 @@ class GlobalLogic:
                                          and ag_.glyphs[pin_y, pin_x] in G.INVISIBLE_MON)
                         quiet_throws = 0
                         for _step in range(100):
-                            if ag_.hostile_near(1) or ag_.blstats.hitpoints * 2 < ag_.blstats.max_hitpoints or ag_.character.prop.blind:
+                            if _v9_active_adj(ag_) or ag_.blstats.hitpoints * 2 < ag_.blstats.max_hitpoints or ag_.character.prop.blind:
                                 break
                             if (int(ag_.blstats.y), int(ag_.blstats.x)) != stance_bp:
                                 break
                             ag_.inventory.items.update(force=True)
                             coin = next((i for i in ag_.inventory.items if i.category == nh.COIN_CLASS and i.count > 0), None)
+                            if coin is None and jf_config.SOKO_DROP_ELIM_V9:
+                                coin = next((i for i in ag_.inventory.items if i.is_thrown_projectile() and i.count > 0 and not i.equipped), None)
                             if coin is None:
                                 break
                             acted_bar = True
@@ -9161,7 +9287,7 @@ class GlobalLogic:
                             if 'You kill' in m_bar or 'is killed' in m_bar:
                                 ag_.log(f'SOKO_DROP_ELIM_V8 killed pinned blocker on {lv} after {_step + 1} coins!')
                                 break
-                            if any(w in m_bar for w in ('hit', 'miss', 'hurt', 'thud')):
+                            if any(w in m_bar for w in ('hit', 'miss', 'hurt', 'thud', 'something')):
                                 quiet_throws = 0
                             else:
                                 quiet_throws += 1
@@ -9402,7 +9528,8 @@ class GlobalLogic:
                 if t_ is None and not shield_cursed:
                     t_ = next((i for i in all_inv if i.is_unambiguous() and i.object.name == 'dwarvish mattock' and i.status != Item.CURSED), None)
             if t_ is None:
-                t_ = next((i for i in all_inv if i.is_wand() and i.is_unambiguous() and i.object.name == 'striking'
+                _ok_brk_wands = ('striking', 'digging') if jf_config.SOKO_DROP_ELIM_V9 else ('striking',)
+                t_ = next((i for i in all_inv if i.is_wand() and i.is_unambiguous() and i.object.name in _ok_brk_wands
                            and not ag.inventory.is_known_empty(i) and i.comment != 'EMPT'), None)
             return t_
 
@@ -9481,8 +9608,8 @@ class GlobalLogic:
                         return i
                     return None
                 all_p1 = list(flatten_items(ag.inventory.items))
-                # Unpack 1 attack wand or thrown projectile stack from bags if none in main pack
-                _bag_fix_v6 = bool(jf_config.SOKO_DROP_ELIM_V7 or jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1)
+                # Unpack 1 attack wand, thrown projectile stack, or gold coins from bags if none in main pack
+                _bag_fix_v6 = bool(jf_config.SOKO_DROP_ELIM_V7 or jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 or jf_config.SOKO_DROP_ELIM_V9)
                 for cand_b in all_p1:
                     _in_main = any(x is cand_b for x in ag.inventory.items) if _bag_fix_v6 else (getattr(cand_b, 'container', None) is None)
                     if _in_main or cand_b.shop_status == Item.UNPAID:
@@ -9490,7 +9617,8 @@ class GlobalLogic:
                     is_aw = (cand_b.is_wand() and cand_b.is_unambiguous() and cand_b.object.name in ok_atk
                              and not ag.inventory.is_known_empty(cand_b) and cand_b.comment != 'EMPT')
                     is_pr = cand_b.is_thrown_projectile() and cand_b.count > 0
-                    if is_aw or is_pr:
+                    is_coin = bool(jf_config.SOKO_DROP_ELIM_V9 and cand_b.category == nh.COIN_CLASS and cand_b.count > 0)
+                    if is_aw or is_pr or is_coin:
                         try:
                             ag.inventory.move_to_inventory(cand_b)
                             ag.inventory.items.update(force=True)
@@ -9508,13 +9636,82 @@ class GlobalLogic:
                     (i.is_thrown_projectile() or i.category == nh.COIN_CLASS) and i.count > 0 and not i.equipped
                     for i in ag.inventory.items
                 )
+                if jf_config.SOKO_DROP_ELIM_V9 and not has_w and not has_ammo:
+                    # Scan current Sokoban level within BFS <= 20 for reachable floor gold ($) or projectiles
+                    # (e.g. 975200164 stood 1 tile away from '$' with 0 gold in pack!).
+                    _proj_n = frozenset((
+                        'dagger', 'elven dagger', 'orcish dagger', 'silver dagger',
+                        'dart', 'shuriken', 'rock', 'arrow', 'elven arrow', 'orcish arrow',
+                        'silver arrow', 'ya', 'crossbow bolt', 'spear', 'elven spear',
+                        'orcish spear', 'dwarvish spear', 'silver spear', 'javelin', 'knife',
+                    ))
+                    dis_a = ag.bfs()
+                    best_f = None
+                    now_a = int(ag.blstats.time)
+                    for fy in range(H):
+                        for fx in range(W):
+                            d_f = int(dis_a[fy, fx])
+                            if d_f < 0 or d_f > 20 or (fy, fx) in holes_s or (fy, fx) in boulders_s:
+                                continue
+                            if lv_obj.petrify_until[fy, fx] > now_a or lv_obj.forbidden[fy, fx]:
+                                continue
+                            gf = int(ag.glyphs[fy, fx])
+                            if not nh.glyph_is_object(gf):
+                                continue
+                            try:
+                                ps_f = O.possibilities_from_glyph(gf)
+                            except Exception:
+                                continue
+                            if ps_f and any(isinstance(o, O.Coin) or o.name in _proj_n for o in ps_f):
+                                if best_f is None or d_f < best_f[0]:
+                                    best_f = (d_f, fy, fx)
+                    if best_f is not None:
+                        _, fy, fx = best_f
+                        try:
+                            if (int(ag.blstats.y), int(ag.blstats.x)) != (fy, fx):
+                                ag.go_to(fy, fx)
+                            if (int(ag.blstats.y), int(ag.blstats.x)) == (fy, fx):
+                                ag.inventory.get_items_below_me()
+                                pick_a = [
+                                    i for i in (ag.inventory.items_below_me or [])
+                                    if i.shop_status != Item.UNPAID
+                                    and (i.category == nh.COIN_CLASS or i.is_thrown_projectile())
+                                ]
+                                if pick_a:
+                                    ag.log(f'SOKO_DROP_ELIM_V9 picking up floor barrage ammo {[i.text for i in pick_a[:2]]} at {(fy, fx)}')
+                                    ag.inventory.pickup(pick_a[:1])
+                                    ag.inventory.items.update(force=True)
+                        except (AgentPanic, AssertionError):
+                            pass
+                        has_ammo = any(
+                            (i.is_thrown_projectile() or i.category == nh.COIN_CLASS) and i.count > 0 and not i.equipped
+                            for i in ag.inventory.items
+                        )
                 has_junk = _v6_junk_item() is not None
                 if (has_w or has_ammo or has_junk) and _walk_to_stance():
                     threw = 0
                     quiet_bar = 0
-                    for _ in range(25):
+                    pin_y, pin_x = bby + dy_bp, bbx + dx_bp
+                    had_invis = bool(
+                        jf_config.SOKO_DROP_ELIM_V9
+                        and 0 <= pin_y < H and 0 <= pin_x < W
+                        and ag.glyphs[pin_y, pin_x] in G.INVISIBLE_MON
+                    )
+                    _v6_max_shots = 100 if jf_config.SOKO_DROP_ELIM_V9 else 25
+                    _v6_quiet_lim = (25 if had_invis else 8) if jf_config.SOKO_DROP_ELIM_V9 else 6
+                    for _ in range(_v6_max_shots):
                         bl_i = ag.blstats
-                        if (ag.hostile_near(1) or bl_i.hitpoints * 5 < bl_i.max_hitpoints * 3
+                        _adj_stop = (
+                            any(
+                                max(abs(int(m[1]) - int(bl_i.y)), abs(int(m[2]) - int(bl_i.x))) <= 1
+                                and not ag.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+                                and (m[3] is None or (getattr(m[3], 'mmove', 12) > 0 and getattr(m[3], 'mname', '') not in _PASSIVE_SESSILE))
+                                for m in ag.get_visible_monsters()
+                            )
+                            if (jf_config.SOKO_DROP_ELIM_V9 and jf_config.SOKO_DROP_ELIM_V7)
+                            else ag.hostile_near(1)
+                        )
+                        if (_adj_stop or bl_i.hitpoints * 5 < bl_i.max_hitpoints * 3
                                 or ag.character.prop.blind or bl_i.hunger_state >= Hunger.WEAK
                                 or (int(bl_i.y), int(bl_i.x)) != (sy, sx)):
                             break
@@ -9552,12 +9749,15 @@ class GlobalLogic:
                         if 'You kill' in m_bar or 'is killed' in m_bar or 'You destroy' in m_bar:
                             ag.log(f'SOKO_DROP_RESCUE_V6 barrage killed blocker on {lv} after {threw} shots!')
                             _clear_and_resume('wand_kill', (bby, bbx))
-                        if any(w in m_bar for w in ('hit', 'miss', 'hurt', 'burn', 'freez', 'shock', 'strike', 'zap')):
+                        if any(w in m_bar for w in ('hit', 'miss', 'hurt', 'burn', 'freez', 'shock', 'strike', 'zap', 'thud', 'something')):
                             quiet_bar = 0
                         else:
                             quiet_bar += 1
-                            if quiet_bar >= 6:
+                            if quiet_bar >= _v6_quiet_lim:
                                 break
+                        if jf_config.SOKO_DROP_ELIM_V9 and threw % (15 if had_invis else 20) == 0:
+                            if _probe_push():
+                                _clear_and_resume('wand_push', (bby, bbx))
                     if threw > 0 and _probe_push():
                         _clear_and_resume('wand_push', (bby, bbx))
 

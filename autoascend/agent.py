@@ -6351,7 +6351,7 @@ class Agent:
             yield False
         yield True
         self._unbox_since = (here, self.blstats.time)   # one round per 100 turns
-        if jf_config.SOKO_STALL_AND_TERRAIN_FIX_V1:
+        if jf_config.SOKO_STALL_AND_TERRAIN_FIX_V1 or jf_config.SOKO_DROP_ELIM_V9:
             self._unbox_evals = 0
         if stance != (y0, x0):
             self.go_to(*stance)
@@ -6389,7 +6389,8 @@ class Agent:
             ok = [b for b in boulders if self.global_logic._soko_solvable_without(b)]
             boulders = ok + [b for b in boulders if b not in ok]
             self.log(f'UNBOX Sokoban: {len(ok)} of {len(boulders)} boulders can go without losing the level')
-        _unbox_pool = list(flatten_items(self.inventory.items)) if (soko and jf_config.SOKO_DROP_ELIM_V8) else self.inventory.items
+        _unbox_ext = bool(jf_config.SOKO_DROP_ELIM_V9 or (soko and jf_config.SOKO_DROP_ELIM_V8))
+        _unbox_pool = list(flatten_items(self.inventory.items)) if _unbox_ext else self.inventory.items
         pick = next((i for i in _unbox_pool if i.is_unambiguous() and i.status != Item.CURSED and
                      i.object.name == 'pick-axe'), None)
         if pick is None:
@@ -6398,17 +6399,17 @@ class Agent:
         _shield_unbox = self.inventory.items.off_hand
         _mattock_ok = (
             pick is not None and pick.object.name == 'dwarvish mattock'
-            and (_shield_unbox is None or (soko and jf_config.SOKO_DROP_ELIM_V8 and _shield_unbox.status != Item.CURSED))
+            and (_shield_unbox is None or (_unbox_ext and _shield_unbox.status != Item.CURSED))
         )
         if pick is None or self.hands_welded() or (pick.object.name == 'dwarvish mattock' and not _mattock_ok):
             # (bug fix 2026-09-29) zap.c bhito(): a wand of striking at a boulder -- 'The boulder falls apart.'
             # (disc5 s76680: boxed in by 2 Sokoban boulders for ~28000 turns with no pick, then starved)
-            _ok_wands = ('striking', 'digging') if (soko and jf_config.SOKO_DROP_ELIM_V8) else ('striking',)
+            _ok_wands = ('striking', 'digging') if _unbox_ext else ('striking',)
             wand = next((i for i in _unbox_pool if i.category == nh.WAND_CLASS and i.is_unambiguous() and
                          i.object.name in _ok_wands and not self.inventory.is_known_empty(i) and
                          i.comment != 'EMPT'), None)
             if wand is not None:
-                if soko and jf_config.SOKO_DROP_ELIM_V8 and not any(x is wand for x in self.inventory.items):
+                if _unbox_ext and not any(x is wand for x in self.inventory.items):
                     try:
                         wand = self.inventory.move_to_inventory(wand)
                         self.inventory.items.update(force=True)
@@ -6437,7 +6438,7 @@ class Agent:
                 return
             self.log('UNBOX no boulder moved and no usable pick')
             return
-        if soko and jf_config.SOKO_DROP_ELIM_V8 and not any(x is pick for x in self.inventory.items):
+        if _unbox_ext and not any(x is pick for x in self.inventory.items):
             try:
                 pick = self.inventory.move_to_inventory(pick)
                 self.inventory.items.update(force=True)
@@ -6445,7 +6446,7 @@ class Agent:
                 self.log(f'UNBOX extract pick failed: {e}')
                 return
         _took_off_sh = False
-        if (soko and jf_config.SOKO_DROP_ELIM_V8 and pick.object.name == 'dwarvish mattock'
+        if (_unbox_ext and pick.object.name == 'dwarvish mattock'
                 and _shield_unbox is not None and _shield_unbox.is_armor() and _shield_unbox.equipped):
             try:
                 self.inventory.takeoff(_shield_unbox)
@@ -8049,6 +8050,14 @@ class Agent:
                 twand = next((i for i in items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
                               i.object.name == 'teleportation' and not self.inventory.is_known_empty(i) and
                               i.comment != 'EMPT'), None) if tele_ok else None
+                _deep_find_soko = bool(
+                    jf_config.SOKO_DROP_ELIM_V9
+                    and getattr(getattr(self, 'global_logic', None), 'milestone', 99) <= 4
+                    and self.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM
+                    and int(self.blstats.depth) >= 12
+                )
+                if _deep_find_soko and int(self.blstats.hitpoints) > max(14, int(self.blstats.max_hitpoints) // 4):
+                    dig = None
                 if dig is not None or scroll is not None or twand is not None:
                     yield True
                     self._early_escape_turn = self.blstats.time
@@ -8056,16 +8065,25 @@ class Agent:
                         self.log('ZAPPER escape: remembered death-ray warning, without waiting for HP loss')
                     self.log(f'EARLY ESCAPE hp={self.blstats.hitpoints}/{self.blstats.max_hitpoints} dpt={dpt:.1f} '
                              f'adj={[m[3].mname for m in adj]}')
-                    if dig is not None:
+                    if _deep_find_soko and (scroll is not None or twand is not None):
+                        used_esc = scroll or twand
+                        if scroll is not None:
+                            self.teleport_escape(scroll, scroll=True)
+                        else:
+                            self.teleport_escape(twand)
+                    elif dig is not None:
+                        used_esc = dig
                         self._last_resort_dig_turn = self.blstats.time
                         self.zap(dig, '>')
                         if 'too hard to dig' in (self.message or ''):
                             self.global_logic.dive.undiggable.add(self.current_level().key())
                     elif scroll is not None:
+                        used_esc = scroll
                         self.teleport_escape(scroll, scroll=True)
                     else:
+                        used_esc = twand
                         self.teleport_escape(twand)
-                    self.log(f'EARLY ESCAPE used {(dig or scroll or twand).text!r}: {(self.message or "")[:90]!r} '
+                    self.log(f'EARLY ESCAPE used {used_esc.text!r}: {(self.message or "")[:90]!r} '
                              f'now d{self.blstats.depth} ({self.blstats.y},{self.blstats.x})')
                     return
                 elif (jf_config.PRESOKO_CRISIS_UNLEASH_V1
