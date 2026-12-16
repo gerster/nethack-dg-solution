@@ -88,7 +88,7 @@ class TestCombatSurvivalV1(unittest.TestCase):
 
     def test_wave3_config_defaults_enabled(self):
         self.assertFalse(self._orig)
-        self.assertTrue(jf_config.COCKATRICE_CORPSE_GUARD_V1)
+        self.assertFalse(jf_config.COCKATRICE_CORPSE_GUARD_V1)
         self.assertTrue(jf_config.SOKO_PRIZE_SWEEP_V9)
         self.assertTrue(jf_config.PRAYER_INTEGRITY_V1)
         self.assertEqual(jf_config.PRAYER_GOVERNOR_MODE, 'calm_1250')

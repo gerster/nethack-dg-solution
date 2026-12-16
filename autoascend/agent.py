@@ -3234,7 +3234,7 @@ class Agent:
                     self.log('JUNK retained Mjollnir: not expendable throwable ammunition')
                     self._junk_mjollnir_logged = True
                 continue
-            if jf_config.PROTECT_EXCALIBUR_JUNK_V1 or jf_config.P35_WAVE_A_V1 or jf_config.PRAYER_INTEGRITY_V1:
+            if jf_config.PROTECT_EXCALIBUR_JUNK_V1 or jf_config.P35_WAVE_A_V1:
                 txt_j = i.text or ''
                 if ('Excalibur' in txt_j or 'Stormbringer' in txt_j
                         or 'Grayswandir' in txt_j or 'Frost Brand' in txt_j
