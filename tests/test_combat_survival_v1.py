@@ -87,16 +87,18 @@ class TestCombatSurvivalV1(unittest.TestCase):
         self.assertEqual(dmg_norm, 21.0)
 
     def test_wave3_config_defaults_enabled(self):
-        self.assertTrue(jf_config.COMBAT_SURVIVAL_V1)
+        self.assertFalse(self._orig)
         self.assertTrue(jf_config.COCKATRICE_CORPSE_GUARD_V1)
+        self.assertTrue(jf_config.SOKO_PRIZE_SWEEP_V9)
+        self.assertTrue(jf_config.PRAYER_INTEGRITY_V1)
+        self.assertEqual(jf_config.PRAYER_GOVERNOR_MODE, 'calm_1250')
         self.assertFalse(jf_config.PRE_SOKO_RAY_RETREAT_V1)
-        self.assertTrue(jf_config.ZERO_RISK_INTRINSICS_V1)
-        self.assertTrue(jf_config.P35_ELB_IMPAIRED_V1)
+        self.assertFalse(jf_config.ZERO_RISK_INTRINSICS_V1)
+        self.assertFalse(jf_config.P35_ELB_IMPAIRED_V1)
         self.assertFalse(jf_config.P35_EMERGENCY_WAND_STAIR_V1)
         self.assertFalse(jf_config.P35_TE2_ZAPPER_WAND_V1)
-        self.assertTrue(jf_config.P35_PARALYSIS_DROP_V1)
-        self.assertEqual(jf_config.GEAR_RECOVERY_MODE, 'v1')
-        self.assertEqual(jf_config.PRAYER_GOVERNOR_MODE, 'calm_1250')
+        self.assertFalse(jf_config.P35_PARALYSIS_DROP_V1)
+        self.assertEqual(jf_config.GEAR_RECOVERY_MODE, '')
 
 
 if __name__ == '__main__':

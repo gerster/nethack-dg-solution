@@ -1313,7 +1313,7 @@ SOKO_FULL_BOARD_SOLVER_V1 = True   #Pkg29: Unlock sokorecover 0.2 on table_exhau
 SOKO_ZOO_PLANNER_V2 = True         #Pkg29: Deterministic $0 NetHack 3.6.7 physics Zoo Tactical Planner on solved 4:1 (AC>=2 gated + Elbereth-safe multi-target rays + pyrolisk L-corner cover + speed/scare monster)
 PF_RESCUE_AND_TAINT_SHIELD_V1 = False  # Pre-Sokoban prayer-fail recovery (mollified reset + pf=1 XL<8 unblock + reactive faint_guard + M2_UNDEAD taint shield + last-tick juice/booze/horn nutrition rescue)
 PF_PURE_RESCUE_V1 = True               #Pkg34 (305/948, 0 errs, +1/-0 dev300): Strictly prayer_failed==True ONLY rescue (0% healthy-game divergence): no suicide Gehennom rescue dive on Soko route + mollified reset + pf=1 XL<8 unblock + reactive faint_guard + hold_loop + pf=1 bagged juice/booze/horn nutrition rescue
-ZERO_RISK_INTRINSICS_V1 = True     # Adjacent-only (max_dist=1) zero-risk non-poisonous MR_POISON & MR_FIRE corpse eating when not satiated and calm
+ZERO_RISK_INTRINSICS_V1 = False    # Adjacent-only (max_dist=1) zero-risk non-poisonous MR_POISON & MR_FIRE corpse eating when not satiated and calm
 SOKO_CURSE_UNLOCK_SAFE_V2 = True   #Pkg29: Zero-churn cursed-armor unlock using ONLY holy water / known remove-curse / known enchant-armor (zero SCROLL_MEDIUM teleport/fire, zero premature bag unpack)
 PRESOKO_CRISIS_UNLEASH_V1 = False  # Strictly imminent-death (EARLY_ESCAPE fallback & LAST_RESORT) bagged escape extraction + known gain-level quaff + scare-monster drop (0% survivor churn)
 P30_FAINT_DANGER_LIVE_V1 = False       # Pkg30 Pre-Soko: live faint-danger prayer (inside not STARVE_CLOCK path) when Fainting + adj hostile + gap>=600 (or gap>=500 & imminent 1-faint kill)
@@ -1395,9 +1395,9 @@ PRESOKO_ARBITRATOR_V1 = False          # Experimental Zero-.preempt() 1-turn Pre
 PRESOKO_PLAN_MODE = ''                 # Clean Strangler-Fig PreSokoMacroPlan mode: '' (off), 'parity', 'xl7_ready', 'xl7_kit', 'mines_only', 'mines_peaceful', 'xl7_ready_excal'
 P35_AUTOPSY_FIXES_V1 = False           # Pkg35 master flag: activates all 6 zero-churn surgical combat & gear autopsy fixes below
 P35_MUMMY_WRAP_GUARD_V1 = False        # Pkg35.1: refuse un-BUC-tested 0-AC mummy wrapping that risks permanent cursed ARM_SUIT lockout (s050, s040)
-P35_PARALYSIS_DROP_V1 = True           # Pkg35.2: never keep loose identified potion of paralysis in main pack where fire boils it (s039)
+P35_PARALYSIS_DROP_V1 = False          # Pkg35.2: never keep loose identified potion of paralysis in main pack where fire boils it (s039)
 P35_SOKO_SEARCH1_V1 = False            # Pkg35.3: never multi-turn search(5) in Sokoban rest when fast killer seen <=25t or dust Elbereth smudged (s035)
-P35_ELB_IMPAIRED_V1 = True             # Pkg35.4: veto blind/hallu/conf/stun/ignorer/grabbed dust Elbereth in fight_heur HP<30 fallback (s040, s018, s014)
+P35_ELB_IMPAIRED_V1 = False            # Pkg35.4: veto blind/hallu/conf/stun/ignorer/grabbed dust Elbereth in fight_heur HP<30 fallback (s040, s018, s014)
 P35_EMERGENCY_WAND_STAIR_V1 = False    # Pkg35.5: crisis <=35% HP sleep/attack wand unlock over melee/worm-tooth, 1-step LAST_RESORT STAIR_UP, 4:1 hallu anti-advance (s059, s018, s031, s024, s037)
 P35_POLY_GEAR_RECOVER_V1 = False       # Pkg35.6: expand were_refetch cross-level reach <=4 when naked/unarmed, keep pile until gear cleared, enable naked_combat_recovery (s031, s013, s064)
 P35_TE2_ZAPPER_WAND_V1 = False         # Pkg35.7: inject public observed wand-zapper (ranged_knowledge.recent) into TE2 ray simulation + crisis <=40% HP charged sleep-wand candidate (s059)
@@ -1414,10 +1414,11 @@ SOKO41_RL_ROUTER_THRESHOLD = None      # Optional float override for router ΔP 
 PRAYER_GOVERNOR_MODE = 'calm_1250'     # Clean Strangler-Fig PrayerGovernor mode (calm_1250 extends calm delay to Sokoban & intact Elbereth shelter)
 PRAYER_INTEGRITY_V1 = True             # Wave 1 pure zero-churn NetHack 3.6.7 prayer/luck/calendar physics (Friday-13th allmain.c:64/timeout.c:488, pray.c:1705/1739 mollification, dothrow.c:1976 mirror ban)
 PRAYER_MEAL_HP75_V1 = False            # Allow before_hunger_prayer_meal at >=75% HP when not adjacent (separate toggle for clean ablation)
-SOKO_DROP_ELIM_V9 = True               # Wave 2 Sokoban drop/stall/prize fixes: (1) 4:1 prize sweep no premature blacklist + pile/monster hunt, (2) _soko_endgame_push failed-board memoization, (3) 4:4 & pit_walk_failed + floor/bag gold/ammo + 100-shot invis barrage + wand-of-digging boulder break, (4) Main-Dungeon unbox_boulders reset & bag/mattock/digging unlock, (5) no premature dig-down below D12 in FIND_SOKOBAN
-COMBAT_SURVIVAL_V1 = True              # Wave 3 combat & survival mechanics: (1) persistent water demon vigil + dust typo rewrite, (2) wand_danger _dig_down_possible() + FIND_SOKOBAN depth>=12 guard, (3) smudged Elbereth + unseen-attack search(1)/re-engrave rest guard, (4) Sokoban 4:1 Elbereth-ignorer/centaur/elemental/observed-zapper wand boost, (5) TE2 shock/death-wand physics + WEAK_MONSTERS mon.mname bugfix
+SOKO_PRIZE_SWEEP_V9 = True             # Pure failure-path 4:1 prize sweep anti-blacklist + floor pile & monster hunt before exiting solved 4:1 without prize (975200119)
+SOKO_DROP_ELIM_V9 = False              # Extended Sokoban drop rescue (disabled by default; SOKO_PRIZE_SWEEP_V9 carries the clean 4:1 prize-exit fix)
+COMBAT_SURVIVAL_V1 = False             # Experimental combat survival bundle (disabled by default after clean600 ablation)
 ITEM_ECONOMY_MODE = 'baseline'         # Clean Strangler-Fig Bayesian Item-ID, Shop, Altar & Pack Economy Engine: '', 'parity', 'baseline', 'price_id', 'shop_buy', 'altar_buc', 'pack_deploy', 'soko_only', 'soko_pure', 'soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6', 'full'
-GEAR_RECOVERY_MODE = 'v1'              # Clean Strangler-Fig GearRecovery mode: '' (off), 'parity', 'armor_risk_fix', 'lycan_recover', 'v1'
+GEAR_RECOVERY_MODE = ''                # Clean Strangler-Fig GearRecovery mode: '' (off), 'parity', 'armor_risk_fix', 'lycan_recover', 'v1'
 UNIFIED_COMBAT_MODE = ''               # Clean Strangler-Fig UnifiedCombatController: '', 'parity', 'nnue_hybrid', 'nnue_direct', 'nnue_pure_leaf', 'nnue_all', 'nnue_all_direct'
 UNIFIED_COMBAT_NN_PATH = ''            # Relative (under combat/) or absolute .npz calibrated TacticalValueMLP (defaults to P30_MLP_PRE_PATH)
 UNIFIED_COMBAT_SOKO_NN_PATH = ''       # Optional Sokoban specialist .npz (falls back to UNIFIED_COMBAT_NN_PATH)

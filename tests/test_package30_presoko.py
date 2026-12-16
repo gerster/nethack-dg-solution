@@ -16,7 +16,7 @@ from autoascend.level import Level
 
 class TestPackage30PreSoko(unittest.TestCase):
     def test_default_flags_are_false(self):
-        self.assertTrue(jf_config.ZERO_RISK_INTRINSICS_V1)  # Promoted in Wave 3 (COMBAT_SURVIVAL_V1)
+        self.assertFalse(jf_config.ZERO_RISK_INTRINSICS_V1)
         self.assertFalse(jf_config.P30_CRITICAL_PREEMPT_V1)
         self.assertFalse(jf_config.P30_SHOP_RING_AND_DEPTH17_V1)
         self.assertFalse(jf_config.P30_CURSE_UNLOCK_WT_GUARD_V1)

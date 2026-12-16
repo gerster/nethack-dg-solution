@@ -4776,8 +4776,9 @@ class GlobalLogic:
         done = self.__dict__.setdefault('_soko_sweep_done', set())
         tries = self.__dict__.setdefault('_soko_sweep_tries', {})
         cd_map = self.__dict__.setdefault('_soko_sweep_cd', {})
-        sweep_tcap = 2400 if jf_config.SOKO_DROP_ELIM_V9 else (600 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 400)
-        sweep_dcap = 32 if jf_config.SOKO_DROP_ELIM_V9 else (16 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 8)
+        _ps_v9 = bool(jf_config.SOKO_PRIZE_SWEEP_V9 or jf_config.SOKO_DROP_ELIM_V9)
+        sweep_tcap = 2400 if _ps_v9 else (600 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 400)
+        sweep_dcap = 32 if _ps_v9 else (16 if jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 else 8)
         if int(bl.time) - start > sweep_tcap or len(done) >= sweep_dcap:
             return False
 
@@ -4825,7 +4826,7 @@ class GlobalLogic:
                         cands.append((int(bfs[y, x]), y, x))
                     elif lv.walkable[y, x]:
                         blocked_cands.append((y, x))
-        if not cands and jf_config.SOKO_DROP_ELIM_V9 and not blocked_cands:
+        if not cands and _ps_v9 and not blocked_cands:
             # A zoo monster that looted the prize and died on a pile can bury the amulet/bag under
             # another item glyph; inspect any reachable unvisited object pile on 4:1.
             pile_done = self.__dict__.setdefault('_soko_sweep_pile_done', set())
@@ -4847,7 +4848,7 @@ class GlobalLogic:
         if not cands:
             if blocked_cands:
                 bwait = self.__dict__.setdefault('_soko_sweep_bwait', 0)
-                if bwait < (120 if jf_config.SOKO_DROP_ELIM_V9 else 60):
+                if bwait < (120 if _ps_v9 else 60):
                     self._soko_sweep_bwait = bwait + 1
                     if bwait == 0:
                         agent.log(f'SOKO_PRIZE_SWEEP corridor temporarily blocked for {blocked_cands[:3]}: waiting')
@@ -4855,7 +4856,7 @@ class GlobalLogic:
                     return True
             return False
         self._soko_sweep_bwait = 0
-        if jf_config.SOKO_DROP_ELIM_V9:
+        if _ps_v9:
             now_t = int(bl.time)
             ready = [c for c in cands if cd_map.get((c[1], c[2]), -1) <= now_t]
             if ready:
@@ -4877,12 +4878,12 @@ class GlobalLogic:
                 except (AgentPanic, AssertionError) as e:
                     agent.log(f'SOKO_PRIZE_SWEEP pickup failed at {here}: {e}')
                 done.add(here)
-                if jf_config.SOKO_DROP_ELIM_V9:
+                if _ps_v9:
                     self.__dict__.setdefault('_soko_sweep_pile_done', set()).add(here)
                 return True
         dist, ty, tx = cands[0]
         tries[(ty, tx)] = tries.get((ty, tx), 0) + 1
-        if jf_config.SOKO_DROP_ELIM_V9:
+        if _ps_v9:
             if tries[(ty, tx)] >= 125:
                 done.add((ty, tx))
                 self.__dict__.setdefault('_soko_sweep_pile_done', set()).add((ty, tx))
@@ -6297,10 +6298,11 @@ class GlobalLogic:
                         and lv.key() == (Level.SOKOBAN, 1)
                         and not getattr(agent, '_soko_prize_logged', False)):
                     sw = int(self.__dict__.get('_soko_41_missing_prize_steps', 0))
-                    sw_cap = 500 if jf_config.SOKO_DROP_ELIM_V9 else 150
+                    _ps_v9_e = bool(jf_config.SOKO_PRIZE_SWEEP_V9 or jf_config.SOKO_DROP_ELIM_V9)
+                    sw_cap = 500 if _ps_v9_e else 150
                     if sw < sw_cap and not self._soko_over_budget():
                         self.__dict__['_soko_41_missing_prize_steps'] = sw + 1
-                        if (jf_config.SOKO_DROP_ELIM_V9
+                        if (_ps_v9_e
                                 and agent.blstats.hitpoints * 2 >= agent.blstats.max_hitpoints
                                 and agent.blstats.hunger_state < Hunger.WEAK):
                             # A zoo monster may have picked up the Sokoban prize (invent.c:854-857):

@@ -32,7 +32,7 @@ class TestPfRescueAndTaintShieldV1(unittest.TestCase):
 
     def test_default_flags_are_false(self):
         self.assertFalse(jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1)
-        self.assertTrue(jf_config.ZERO_RISK_INTRINSICS_V1)  # Promoted in Wave 3 (COMBAT_SURVIVAL_V1)
+        self.assertFalse(jf_config.ZERO_RISK_INTRINSICS_V1)
 
     def test_zero_risk_intrinsic_corpse_ids_exclude_poisonous_and_undead(self):
         agent = self._dummy_agent()
