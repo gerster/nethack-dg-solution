@@ -9461,11 +9461,18 @@ class GlobalLogic:
                         if ('Excalibur' in txt_ or 'Stormbringer' in txt_ or 'Mjollnir' in txt_
                                 or getattr(i, 'dmg_bonus', None) is not None):
                             continue
-                        if i.is_unambiguous() and i.object.name in (
+                        _v6_ban = (
                             'pick-axe', 'dwarvish mattock', 'unicorn horn', 'earth',
                             'scare monster', 'bag of holding', 'sack', 'oilskin sack',
                             'luckstone', 'loadstone', 'touchstone',
-                        ):
+                            # NetHack 3.6.7 dothrow.c:1974-1976: breaking a thrown mirror costs -2 Luck
+                            # (blocking prayer for 1,200 turns!); also protect fragile/valuable tools & amulets.
+                            'mirror', 'crystal ball', 'expensive camera', 'magic lamp',
+                            'magic marker', 'egg', 'amulet of reflection', 'amulet of life saving',
+                        )
+                        if i.objs and any(o.name in _v6_ban for o in i.objs):
+                            continue
+                        if 'looking glass' in txt_.lower() or 'mirror' in txt_.lower():
                             continue
                         if i.category == nh.TOOL_CLASS and i.is_container():
                             continue

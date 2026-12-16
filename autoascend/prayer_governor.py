@@ -26,6 +26,7 @@ from .level import Level
 VALID_MODES = frozenset((
     'parity',
     'calm_1200',
+    'calm_1250',
 ))
 
 PASSIVE_SESSILE_NAMES = frozenset((
@@ -35,7 +36,7 @@ PASSIVE_SESSILE_NAMES = frozenset((
 
 
 class PrayerGovernor:
-    """Single owner of Pre-Sokoban hunger-prayer gap discipline."""
+    """Single owner of hunger-prayer gap discipline."""
 
     CALM_RADIUS = 6
     WEAK_SAFE_NUTRITION = 15
@@ -78,19 +79,62 @@ class PrayerGovernor:
     def has_mobile_hostile_near(self, radius: int = CALM_RADIUS) -> bool:
         return any(True for _ in self._mobile_hostiles_within(radius))
 
-    def is_calm_for_delay(self, *, is_fainting: bool) -> bool:
-        """True iff delaying a Pre-Sokoban hunger prayer past 900/1000 is safe right now."""
+    def _is_ranged_or_gaze_threatened(self) -> bool:
+        dive = getattr(getattr(self.agent, 'global_logic', None), 'dive', None)
+        if dive is None:
+            return False
+        if callable(getattr(dive, 'shot_recently', None)) and dive.shot_recently():
+            return True
+        if callable(getattr(dive, 'pyrolisk_gaze_exposed', None)) and dive.pyrolisk_gaze_exposed():
+            return True
+        return False
+
+    def _elbereth_sheltered_calm(self, nearby) -> bool:
+        """True iff standing on intact Elbereth with unimpaired hero and only Elbereth-respecting nearby mobs."""
         agent = self.agent
-        if agent.current_level().dungeon_number == Level.SOKOBAN:
+        inv = getattr(agent, 'inventory', None)
+        engr = (getattr(inv, 'engraving_below_me', None) or '').lower()
+        if engr != 'elbereth':
+            return False
+        prop = getattr(getattr(agent, 'character', None), 'prop', None)
+        if prop is not None and (prop.blind or prop.hallu or prop.confusion or prop.stun or prop.polymorph):
+            return False
+        if self._is_ranged_or_gaze_threatened():
+            return False
+        dive = agent.global_logic.dive
+        ignores = getattr(dive, '_ignores_elbereth', None)
+        for _d, mon in nearby:
+            if callable(ignores) and ignores(mon):
+                return False
+            # Don't shelter-delay against known ranged casters/shooters or pyrolisks
+            if getattr(mon, 'mname', '') in ('pyrolisk', 'cockatrice', 'chickatrice'):
+                return False
+        return True
+
+    def is_calm_for_delay(self, *, is_fainting: bool) -> bool:
+        """True iff delaying a hunger prayer past 900/1000 is safe right now."""
+        agent = self.agent
+        in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
+        if self.mode == 'calm_1200' and in_soko:
             return False
         if agent.global_logic.dive.diving:
             return False
         bl = agent.blstats
         if bl.hitpoints * 4 < bl.max_hitpoints * 3:
             return False
+        if self.mode == 'calm_1250':
+            prop = getattr(getattr(agent, 'character', None), 'prop', None)
+            if in_soko and prop is not None and (prop.blind or prop.hallu or prop.confusion or prop.stun):
+                return False
+            if self._is_ranged_or_gaze_threatened():
+                return False
 
-        if not self.has_mobile_hostile_near(self.CALM_RADIUS):
+        nearby = list(self._mobile_hostiles_within(self.CALM_RADIUS))
+        if not nearby:
             return True
+        if self.mode == 'calm_1250' and self._elbereth_sheltered_calm(nearby):
+            if not (callable(getattr(agent, '_starvation_near', None)) and agent._starvation_near()):
+                return True
         if is_fainting:
             return False
         est = agent.uhunger_weak_estimate()
@@ -101,5 +145,9 @@ class PrayerGovernor:
         if not self.active or self.mode == 'parity':
             return int(base_gap)
         if self.mode == 'calm_1200' and self.is_calm_for_delay(is_fainting=is_fainting):
+            return max(int(base_gap), 1200)
+        if self.mode == 'calm_1250' and self.is_calm_for_delay(is_fainting=is_fainting):
+            if not is_fainting and self.agent.current_level().dungeon_number != Level.SOKOBAN and not self.has_mobile_hostile_near(self.CALM_RADIUS):
+                return max(int(base_gap), 1250)
             return max(int(base_gap), 1200)
         return int(base_gap)

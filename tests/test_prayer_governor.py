@@ -41,9 +41,35 @@ def _mon(y, x, name='hill orc', mmove=12):
 
 
 class TestPrayerGovernor(unittest.TestCase):
-    def test_default_mode_is_calm_1200(self):
+    def test_default_mode_is_calm_1250(self):
         from autoascend import jf_config
-        self.assertEqual(jf_config.PRAYER_GOVERNOR_MODE, 'calm_1200')
+        self.assertEqual(jf_config.PRAYER_GOVERNOR_MODE, 'calm_1250')
+
+    def test_calm_1250_extends_to_sokoban_and_elbereth_shelter(self):
+        gov_soko = PrayerGovernor(_make_agent(dnum=Level.SOKOBAN), mode='calm_1250')
+        self.assertEqual(gov_soko.target_gap(is_fainting=True, base_gap=900), 1200)
+        self.assertEqual(gov_soko.target_gap(is_fainting=False, base_gap=1000), 1200)
+
+        gov_pre = PrayerGovernor(_make_agent(dnum=Level.DUNGEONS_OF_DOOM), mode='calm_1250')
+        self.assertEqual(gov_pre.target_gap(is_fainting=False, base_gap=1000), 1250)
+        self.assertEqual(gov_pre.target_gap(is_fainting=True, base_gap=900), 1200)
+
+        # Elbereth shelter keeps calm against Elbereth-respecters, but NOT Elbereth-ignorers
+        orc = _mon(10, 12, 'hill orc')
+        ag_elb = _make_agent(monsters=[orc])
+        ag_elb.inventory = SimpleNamespace(engraving_below_me='Elbereth')
+        ag_elb.character = SimpleNamespace(prop=SimpleNamespace(blind=False, hallu=False, confusion=False, stun=False, polymorph=False))
+        ag_elb.global_logic.dive._ignores_elbereth = lambda m: m.mname in ('minotaur', 'elf-lord')
+        gov_elb = PrayerGovernor(ag_elb, mode='calm_1250')
+        self.assertEqual(gov_elb.target_gap(is_fainting=True, base_gap=900), 1200)
+
+        mino = _mon(10, 12, 'minotaur')
+        ag_mino = _make_agent(monsters=[mino])
+        ag_mino.inventory = SimpleNamespace(engraving_below_me='Elbereth')
+        ag_mino.character = SimpleNamespace(prop=SimpleNamespace(blind=False, hallu=False, confusion=False, stun=False, polymorph=False))
+        ag_mino.global_logic.dive._ignores_elbereth = lambda m: m.mname in ('minotaur', 'elf-lord')
+        gov_mino = PrayerGovernor(ag_mino, mode='calm_1250')
+        self.assertEqual(gov_mino.target_gap(is_fainting=True, base_gap=900), 900)
 
     def test_invalid_mode_raises(self):
         with self.assertRaises(ValueError):

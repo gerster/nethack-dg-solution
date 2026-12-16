@@ -1411,7 +1411,8 @@ SOKO41_RL_ENTRY_ROUTER_V1 = False      # Episode-level 4:1 entry router (Pkg34 v
 SOKO41_RL_ROUTER_PATH = ''             # Relative (under soko_rl/) or absolute path to pure-NumPy Soko41EntryRouter .npz
 SOKO41_RL_ROUTER_AUX_WEIGHTS_PATH = '' # Optional secondary RL policy .npz (e.g. r3) probed ONCE at 4:1 entry for critic/KL features
 SOKO41_RL_ROUTER_THRESHOLD = None      # Optional float override for router ΔP threshold (None = use threshold stored in router .npz)
-PRAYER_GOVERNOR_MODE = 'calm_1200'     # Clean Strangler-Fig PrayerGovernor mode (promoted after +11/948 full-game gate & +54/1948 4:4 entries, z=+2.66)
+PRAYER_GOVERNOR_MODE = 'calm_1250'     # Clean Strangler-Fig PrayerGovernor mode (calm_1250 extends calm delay to Sokoban & intact Elbereth shelter)
+PRAYER_INTEGRITY_V1 = True             # Wave 1 NetHack 3.6.7 prayer/luck/calendar physics (Friday-13th allmain.c:64/timeout.c:488, pray.c:1705/1739 mollification, dothrow.c:1976 mirror ban, >=75% HP ready meal)
 ITEM_ECONOMY_MODE = 'baseline'         # Clean Strangler-Fig Bayesian Item-ID, Shop, Altar & Pack Economy Engine: '', 'parity', 'baseline', 'price_id', 'shop_buy', 'altar_buc', 'pack_deploy', 'soko_only', 'soko_pure', 'soko_stack3', 'zero_churn', 'v2', 'v3', 'v4', 'v5', 'v6', 'full'
 GEAR_RECOVERY_MODE = ''                # Clean Strangler-Fig GearRecovery mode: '' (off), 'parity', 'armor_risk_fix', 'lycan_recover', 'v1'
 UNIFIED_COMBAT_MODE = ''               # Clean Strangler-Fig UnifiedCombatController: '', 'parity', 'nnue_hybrid', 'nnue_direct', 'nnue_pure_leaf', 'nnue_all', 'nnue_all_direct'

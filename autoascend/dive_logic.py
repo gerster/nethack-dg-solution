@@ -1003,6 +1003,10 @@ class DiveLogic:
                         # gnome 0 (its malign was computed while peaceful)
                         gain += 2
             loss += msg.count('gets angry!')
+            if jf_config.PRAYER_INTEGRITY_V1:
+                # NetHack 3.6.7 mon.c:2895-2908: attacking an Elbereth-respecting or peaceful monster
+                # while standing on Elbereth deducts -5 alignment ("You feel like a hypocrite.").
+                loss += 5 * msg.count('feel like a hypocrite')
             if gain or loss:
                 self._align_est = min(cap, self._align_est + gain) - loss
                 if loss:
@@ -4506,6 +4510,16 @@ class DiveLogic:
             if not getattr(self, '_grind_exit_logged', False):
                 self._grind_exit_logged = True
                 self.agent.log(f'PRE_SOKO_RESCUE_V2 exiting BE_ON_FIRST_LEVEL -> FIND_SOKOBAN on prayer_failed (xl={xl}, t={int(self.agent.blstats.time)})')
+            self._grind_exited = True
+            return True
+        if (jf_config.PRAYER_INTEGRITY_V1
+                and os.environ.get("JF_SOKO_ROUTE") == "1"
+                and getattr(self.agent, '_friday13_unluck', False)
+                and xl >= 3
+                and (self.agent.blstats.hunger_state >= Hunger.HUNGRY or int(self.agent.blstats.time) >= 1500)):
+            if not getattr(self, '_grind_exit_logged', False):
+                self._grind_exit_logged = True
+                self.agent.log(f'PRAYER_INTEGRITY_V1 exiting BE_ON_FIRST_LEVEL -> FIND_SOKOBAN on Friday 13th (xl={xl}, t={int(self.agent.blstats.time)})')
             self._grind_exited = True
             return True
         stagnant_low = False

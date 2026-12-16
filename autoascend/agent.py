@@ -135,6 +135,7 @@ class Agent:
         self._last_resort_dig_turn = -1   # LAST_RESORT_DIG: at most one zap per turn
         self._last_resort_zapped = set()  # LR_WAND_ONCE: glyphs of unknown wands the last resort already zapped
         self.prayer_failed = False
+        self._friday13_unluck = False  # NetHack 3.6.7 allmain.c:64-68 / timeout.c:488-489: Friday 13th baseluck=-1
         self._boh_cursed = False  # BAG_OF_HOLDING: the bag showed it is cursed
         self._monk_meat_meals = 0
         self._previous_glyphs = None
@@ -782,6 +783,7 @@ class Agent:
             # Keep any separately observed Luck penalty; pet guilt itself has none.
             self._public_divine_anger = False
             self.prayer_failed = False
+            self._friday13_unluck = False
             self.log('PRAYER known divine anger cleared by public sacrifice receipt')
         if jf_config.LUCK_LEDGER and self.message and getattr(self, 'blstats', None) is not None:
             for message, amount in self._BAD_LUCK_MSGS:
@@ -790,6 +792,23 @@ class Agent:
                 if message in self.message and getattr(self, '_bad_luck_seen', None) != (self.blstats.time, message):
                     self._bad_luck_seen = (self.blstats.time, message)
                     self.add_bad_luck(amount, message)
+            if jf_config.PRAYER_INTEGRITY_V1:
+                # dothrow.c:1974-1976: breaking a thrown looking glass out of LOS prints
+                # "The looking glass misses. You hear something shatter!" without "That's bad luck!".
+                m_low = self.message.lower()
+                if ('looking glass' in m_low or 'mirror' in m_low) and 'shatter' in m_low and \
+                        getattr(self, '_bad_luck_seen', None) != (self.blstats.time, 'mirror shatter'):
+                    self._bad_luck_seen = (self.blstats.time, 'mirror shatter')
+                    self.add_bad_luck(2, 'mirror shatter')
+        if jf_config.PRAYER_INTEGRITY_V1 and getattr(self, '_friday13_unluck', False):
+            sm_low = (self.single_message or self.message or '').lower()
+            # pray.c:1699,1706,1733,1740,1774 & dothrow.c:1825: public Luck-restoring receipts
+            if any(k in sm_low for k in (
+                'seems mollified', 'feeling of reconciliation', 'hopeful feeling',
+                'four-leaf clover', 'gratefully accepts',
+            )):
+                self._friday13_unluck = False
+                self.log('CALENDAR Friday-13th negative Luck cleared by public Luck-restoring receipt')
 
     def _regen_watch(self):
         """(2026-10-09, David: 'regeneration is easy to identify') allmain.c moveloop: without Regeneration a hero at XL
@@ -961,9 +980,11 @@ class Agent:
                 ('seems mollified' in (self.single_message or '') or
                  'feeling of reconciliation' in (self.single_message or '')):
             self.prayer_failed = False
-            if jf_config.P35_WAVE_A_V1 and 'seems mollified' in (self.single_message or ''):
-                # pray.c:1700-1707: 'seems mollified' already reset u.ugangr=0 and u.uluck=0!
+            if jf_config.PRAYER_INTEGRITY_V1 or (jf_config.P35_WAVE_A_V1 and 'seems mollified' in (self.single_message or '')):
+                # pray.c:1700-1706 ('seems mollified') & pray.c:1738-1740 ('feeling of reconciliation'):
+                # both explicitly guarantee u.ugangr == 0 and u.uluck >= 0 (if u.uluck < 0: u.uluck = 0).
                 self._luck_penalty_until = -1
+                self._friday13_unluck = False
             else:
                 self._luck_penalty_until = int(self.blstats.time) + 1800
             self.log(f'PRAYER recovered by sacrifice: {self.single_message[:70]!r}; prayers held until '
@@ -2349,6 +2370,15 @@ class Agent:
         if self.blstats.time < getattr(self, '_luck_penalty_until', -1) and \
                 not (certain_death and jf_config.CERTAIN_DEATH_LUCK_BYPASS):
             return False
+        if jf_config.PRAYER_INTEGRITY_V1 and getattr(self, '_friday13_unluck', False) and not certain_death:
+            # timeout.c:488-489 & you.h:362-363: Friday 13th baseluck=-1 fails every prayer
+            # unless offset by a carried non-cursed luckstone (+3) or Luck-restoring action.
+            has_luckstone = any(
+                i.is_unambiguous() and i.object.name == 'luckstone' and i.status != Item.CURSED
+                for i in flatten_items(self.inventory.items)
+            )
+            if not has_luckstone:
+                return False
         # certain_death (stoning, sliming, ...): a prayer that may fail beats dying, so the holds below
         # don't apply (an s10 dive was petrified during its dwarf-hunt hold; half the time the kill
         # hadn't cost any Luck and the prayer would have worked)
@@ -2559,6 +2589,22 @@ class Agent:
                 return False
         if not self.is_safe_to_pray(jf_config.THREAT_PRAYER_GAP):
             return False
+        if jf_config.PRAYER_INTEGRITY_V1 and bl.hitpoints * 5 >= bl.max_hitpoints * 3 and \
+                (self.inventory.engraving_below_me or '').lower() == 'elbereth':
+            prop = getattr(self.character, 'prop', None)
+            if prop is not None and not (prop.blind or prop.hallu or prop.confusion or prop.stun or prop.polymorph):
+                dive = self.global_logic.dive
+                shot = callable(getattr(dive, 'shot_recently', None)) and dive.shot_recently()
+                pyro = callable(getattr(dive, 'pyrolisk_gaze_exposed', None)) and dive.pyrolisk_gaze_exposed()
+                if not shot and not pyro:
+                    ignorer_near = any(
+                        max(abs(int(my) - bl.y), abs(int(mx) - bl.x)) <= jf_config.THREAT_RADIUS
+                        and not self.monster_tracker.peaceful_monster_mask[my, mx]
+                        and (dive._ignores_elbereth(mon) or getattr(mon, 'mname', '') in ('pyrolisk', 'cockatrice', 'chickatrice'))
+                        for _, my, mx, mon, _ in self.get_visible_monsters()
+                    )
+                    if not ignorer_near:
+                        return False
         threat = self._hunger_threat()
         if threat is None:
             return False
@@ -2958,6 +3004,7 @@ class Agent:
             outcome = 'wrong_deity'
         elif any(msg in messages for msg in self.PRAYER_SUCCESS_MESSAGES):
             self.prayer_failed = False  # pleased() only runs with the god appeased and Luck >= 0
+            self._friday13_unluck = False
             outcome = 'ok'
             if jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1:
                 self._elbereth_block = None
@@ -3187,7 +3234,7 @@ class Agent:
                     self.log('JUNK retained Mjollnir: not expendable throwable ammunition')
                     self._junk_mjollnir_logged = True
                 continue
-            if jf_config.PROTECT_EXCALIBUR_JUNK_V1 or jf_config.P35_WAVE_A_V1:
+            if jf_config.PROTECT_EXCALIBUR_JUNK_V1 or jf_config.P35_WAVE_A_V1 or jf_config.PRAYER_INTEGRITY_V1:
                 txt_j = i.text or ''
                 if ('Excalibur' in txt_j or 'Stormbringer' in txt_j
                         or 'Grayswandir' in txt_j or 'Frost Brand' in txt_j

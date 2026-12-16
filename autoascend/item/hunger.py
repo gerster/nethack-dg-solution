@@ -38,13 +38,19 @@ def before_hunger_prayer_meal(agent):
     """
     bl = agent.blstats
     last_cure_bridge = last_lizard_food_due(agent)
+    if jf_config.PRAYER_INTEGRITY_V1:
+        hp_ok = (bl.hitpoints == bl.max_hitpoints) or (
+            bl.hitpoints * 4 >= bl.max_hitpoints * 3 and not agent.hostile_near(1)
+        )
+    else:
+        hp_ok = (bl.hitpoints == bl.max_hitpoints)
     if bl.hunger_state not in (Hunger.WEAK, Hunger.FAINTING) or \
-            (bl.hitpoints != bl.max_hitpoints and not last_cure_bridge) or bl.carrying_capacity >= 4 or \
+            (not hp_ok and not last_cure_bridge) or bl.carrying_capacity >= 4 or \
             agent.character.prop.polymorph or any(agent._observation['misc']) or \
             bl.time < getattr(agent, '_eat_blocked_until', -1):
         return None
     meals = [i for i in agent.inventory.items if meal_refusal(agent, i) is None and
-             (bl.hitpoints == bl.max_hitpoints or
+             (hp_ok or
               (i.is_corpse() and MON.permonst(i.monster_id + nh.GLYPH_MON_OFF).mname == 'lizard'))]
     if not meals:
         return None

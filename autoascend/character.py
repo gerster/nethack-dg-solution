@@ -5,7 +5,7 @@ import nle.nethack as nh
 import numpy as np
 from nle.nethack import actions as A
 
-from . import objects as O
+from . import jf_config, objects as O
 
 ALL_SPELL_NAMES = [
     "force bolt",
@@ -566,6 +566,14 @@ class Character:
         self.alignment = self.name_to_alignment[alignment]
         self.race = self.name_to_race[race]
         self.gender = self.name_to_gender[gender]
+        self.friday13 = ('Friday the 13th' in text)
+        self.full_moon = ('full moon' in text.lower())
+        if jf_config.PRAYER_INTEGRITY_V1 and self.friday13 and not self.full_moon:
+            # NetHack 3.6.7 allmain.c:64-68 & timeout.c:486-489: Friday the 13th
+            # sets baseluck = -1 (unless cancelled by full moon +1 -> 0). Negative
+            # Luck never decays to 0, failing every #pray (pray.c:1823) until Luck >= 0.
+            self.agent._friday13_unluck = True
+            self.agent.log('CALENDAR Friday the 13th detected (baseluck=-1): holding non-lethal prayers until Luck restored')
 
     def parse_spellcast_view(self):
         self.known_spells = dict()
