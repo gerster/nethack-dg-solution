@@ -6002,12 +6002,6 @@ class GlobalLogic:
                 return False
             return None
 
-        if exit_to is None and jf_config.SOKO_DROP_ELIM_V9:
-            nosol_key = (lv.key(), B0, holes0, min(R0), blockers)
-            if nosol_key in self.__dict__.get('_endgame_nosol_v9', ()):
-                if self._soko_earth_work(allow_start=True):
-                    return True
-                return None
         if exit_to is None and jf_config.SOKO_OPUS and \
                 (lv.key(), B0, holes0) in self.__dict__.get('_endgame_nosol', ()):
             # this exact board already beat the search: don't re-run a 25 s search every waiting turn
@@ -6042,13 +6036,6 @@ class GlobalLogic:
             if r is not None:
                 return r
         if goal is None:
-            # CRITICAL: only memoize after search(True, 30000) has ACTUALLY run (not recover_tried)!
-            # On the first call, recover_tried=True skips search(True) and only runs the shallow greedy
-            # search(False); caching then would permanently skip the full 30k-state solver on Call #2.
-            if exit_to is None and jf_config.SOKO_DROP_ELIM_V9 and not recover_tried:
-                self.__dict__.setdefault('_endgame_nosol_v9', set()).add(
-                    (lv.key(), B0, holes0, min(R0), blockers)
-                )
             if exit_to is None and self._soko_earth_work(allow_start=True):
                 return True
             agent.log(f'SOKO ENDGAME no push sequence fills a hole ({len(B0)} boulders, {len(holes0)} holes, {len(prev)} states)')

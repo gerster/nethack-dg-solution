@@ -1,4 +1,4 @@
-"""Unit tests for Wave 2 (SOKO_DROP_ELIM_V9) Sokoban drop, prize, memoization, and escape fixes."""
+"""Unit tests for Wave 2 (SOKO_DROP_ELIM_V9) failure-path Sokoban prize & drop rescue fixes."""
 import types
 import unittest
 
@@ -6,9 +6,8 @@ import numpy as np
 import nle.nethack as nh
 
 from autoascend import jf_config
-from autoascend.global_logic import GlobalLogic, Milestone
-from autoascend.glyph import G, Hunger
-from autoascend.item import Item
+from autoascend.global_logic import GlobalLogic
+from autoascend.glyph import Hunger
 from autoascend.level import Level
 
 
@@ -92,7 +91,7 @@ class TestSokoDropElimV9(unittest.TestCase):
         logs = []
         ag = types.SimpleNamespace(
             blstats=bl,
-            glyphs=np.zeros((21, 79), dtype=int),
+            glyphs=np.zeros((21, 79), dtype=np.int16),
             inventory=_FakeInventoryMgr(),
             bfs=lambda: bfs_arr,
             go_to=lambda y, x: None,
@@ -119,111 +118,31 @@ class TestSokoDropElimV9(unittest.TestCase):
         self.assertIn((10, 50), gl._soko_sweep_done)
         self.assertEqual(len(ag.inventory.picked), 1)
 
-    def test_endgame_nosol_v9_memoizes_failed_board_without_opus(self):
-        orig_opus = jf_config.SOKO_OPUS
-        jf_config.SOKO_OPUS = False
-        try:
-            lv = _FakeLevel(Level.SOKOBAN, 1)
-            # Single boulder boxed in a corner, single hole far away -> unsolvable
-            lv.walkable[:, :] = False
-            lv.walkable[5, 5] = True
-            lv.walkable[5, 6] = True
-            lv.walkable[8, 8] = True
-            lv.objects[8, 8] = next(iter(G.TRAPS))
-            glyphs = np.zeros((21, 79), dtype=np.int16)
-            glyphs[5, 6] = next(iter(G.BOULDER))
+    def test_prize_sweep_scans_object_pile_when_no_visible_prize_glyph(self):
+        lv = _FakeLevel(Level.SOKOBAN, 1)
+        dagger = types.SimpleNamespace(text='a dagger', shop_status=0, objs=[], is_unambiguous=lambda: False)
+        lv.items[12, 42] = [dagger]
+        bl = types.SimpleNamespace(
+            y=12, x=40, time=5000, hitpoints=100, max_hitpoints=100, hunger_state=Hunger.NOT_HUNGRY
+        )
+        bfs_arr = np.full((21, 79), -1, dtype=int)
+        bfs_arr[12, 42] = 2
+        moved_to = []
+        ag = types.SimpleNamespace(
+            blstats=bl,
+            glyphs=np.zeros((21, 79), dtype=np.int16),
+            inventory=_FakeInventoryMgr(),
+            bfs=lambda: bfs_arr,
+            go_to=lambda y, x: moved_to.append((y, x)),
+            search=lambda n=1: None,
+            log=lambda m: None,
+        )
+        gl = object.__new__(GlobalLogic)
+        gl.agent = ag
+        gl._soko_over_budget = lambda: False
 
-            bl = types.SimpleNamespace(y=5, x=5, time=1000)
-            logs = []
-            ag = types.SimpleNamespace(
-                blstats=bl,
-                glyphs=glyphs,
-                current_level=lambda: lv,
-                bfs=lambda: np.zeros((21, 79), dtype=int),
-                log=lambda m: logs.append(m),
-                _soko_terrain_refresh=lambda lv_, push_boundary=True: None,
-            )
-            gl = object.__new__(GlobalLogic)
-            gl.agent = ag
-            gl._soko_earth_work = lambda allow_start=False: False
-            gl._soko_resource_owner = lambda: None
-            gl._soko_clear_phantoms = lambda lv_: None
-            gl._soko_check_stale_holes = lambda lv_, h: None
-            gl.soko_boulders = lambda: (glyphs == next(iter(G.BOULDER)))
-            gl._soko_official_match = lambda lv_: (None, None, 0, None)
-
-            orig_recover = jf_config.SOKO_RECOVER
-            orig_off = jf_config.SOKO_OFFICIAL_FLOOR
-            orig_bfs = jf_config.SOKO_BFS_FLOOR
-            jf_config.SOKO_RECOVER = False
-            jf_config.SOKO_OFFICIAL_FLOOR = False
-            jf_config.SOKO_BFS_FLOOR = False
-            try:
-                r1 = gl._soko_endgame_push()
-                self.assertIsNone(r1)
-                self.assertEqual(len(gl._endgame_nosol_v9), 1)
-                n_logs_1 = len(logs)
-                # Second call on the exact same board hits _endgame_nosol_v9 immediately without logging a fresh search!
-                r2 = gl._soko_endgame_push()
-                self.assertIsNone(r2)
-                self.assertEqual(len(logs), n_logs_1)
-            finally:
-                jf_config.SOKO_RECOVER = orig_recover
-                jf_config.SOKO_OFFICIAL_FLOOR = orig_off
-                jf_config.SOKO_BFS_FLOOR = orig_bfs
-        finally:
-            jf_config.SOKO_OPUS = orig_opus
-
-    def test_endgame_nosol_v9_skips_cache_when_recover_tried(self):
-        from unittest.mock import patch
-        orig_opus = jf_config.SOKO_OPUS
-        orig_recover = jf_config.SOKO_RECOVER
-        orig_off = jf_config.SOKO_OFFICIAL_FLOOR
-        orig_bfs = jf_config.SOKO_BFS_FLOOR
-        jf_config.SOKO_OPUS = False
-        jf_config.SOKO_RECOVER = True
-        jf_config.SOKO_OFFICIAL_FLOOR = False
-        jf_config.SOKO_BFS_FLOOR = False
-        try:
-            lv = _FakeLevel(Level.SOKOBAN, 1)
-            lv.walkable[:, :] = False
-            lv.walkable[5, 5] = True
-            lv.walkable[5, 6] = True
-            lv.walkable[8, 8] = True
-            lv.objects[8, 8] = next(iter(G.TRAPS))
-            glyphs = np.zeros((21, 79), dtype=np.int16)
-            glyphs[5, 6] = next(iter(G.BOULDER))
-
-            bl = types.SimpleNamespace(y=5, x=5, time=1000)
-            ag = types.SimpleNamespace(
-                blstats=bl,
-                glyphs=glyphs,
-                current_level=lambda: lv,
-                bfs=lambda: np.zeros((21, 79), dtype=int),
-                log=lambda m: None,
-                _soko_terrain_refresh=lambda lv_, push_boundary=True: None,
-            )
-            gl = object.__new__(GlobalLogic)
-            gl.agent = ag
-            gl._soko_earth_work = lambda allow_start=False: False
-            gl._soko_resource_owner = lambda: None
-            gl._soko_clear_phantoms = lambda lv_: None
-            gl._soko_check_stale_holes = lambda lv_, h: None
-            gl.soko_boulders = lambda: (glyphs == next(iter(G.BOULDER)))
-            gl._soko_official_match = lambda lv_: (None, None, 0, None)
-
-            with patch('autoascend.soko_recover.solve', return_value=None):
-                # Call #1: recover_tried=True -> MUST NOT poison _endgame_nosol_v9 before full search(True) runs!
-                self.assertIsNone(gl._soko_endgame_push())
-                self.assertEqual(len(getattr(gl, '_endgame_nosol_v9', set())), 0)
-                # Call #2: recover_tried=False -> full search(True) runs and fails -> NOW cache!
-                self.assertIsNone(gl._soko_endgame_push())
-                self.assertEqual(len(getattr(gl, '_endgame_nosol_v9', set())), 1)
-        finally:
-            jf_config.SOKO_OPUS = orig_opus
-            jf_config.SOKO_RECOVER = orig_recover
-            jf_config.SOKO_OFFICIAL_FLOOR = orig_off
-            jf_config.SOKO_BFS_FLOOR = orig_bfs
+        self.assertTrue(gl._soko_prize_floor_sweep(lv))
+        self.assertEqual(moved_to, [(12, 42)])
 
 
 if __name__ == '__main__':
