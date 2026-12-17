@@ -1438,6 +1438,13 @@ PRESOKO_COMBAT_RL_TACTICAL_ONLY = True # Residual tactical override mode (Pkg34 
 PRESOKO_COMBAT_RL_ALLOW_STAIRS = True  # Allow ACT_STAIRS override in tactical mode
 PRESOKO_COMBAT_RL_ALLOW_ELBERETH = True # Allow dust ACT_ELBERETH override in tactical mode
 PRESOKO_COMBAT_RL_ALLOW_BURN_ELBERETH = True # Allow permanent burned Elbereth (fire/lightning wand or athame)
+SOKO_FIXED_EARTH_ID_V1 = True          # Enable 4:4 fixed-cell scroll-of-earth inference (dat/sokoban.des:86-87,150-151) without dead native_interface_enabled gate
+SOKO_EARTH_RESCUE_FIX_V1 = True        # Failure-path 4:1/earth hole rescue fixes: (4,49) north_mode vs doorway order, 4:1 luck/gray waive, north_push_back exit, disable fake dig_wand exit (dig.c:1464-1575), fetch_44 hole-drop on 4:2/4:3 (trap.c:458-489), yield & SOKO_GO_UP guards
+FIND_SOKO_DIG_GUARD_V1 = True          # FIND_SOKOBAN repeat-dig-down guard (prefer teleport over consecutive dig-down past D12) + wand-of-digging in _soko_stall_dig
+SOKO_RAY_COVER_V4 = True               # Strictly 4:1 Sokoban (zap.c:4215-4229, mthrowu.c:1054): react to death/magic-missile/sleep rays and 'whizzes by you!' near-misses + 1-step perpendicular solid-wall cover fallback
+SOKO_41_PRIZE_ACCESS_V1 = True         # Strictly solved 4:1 Sokoban: clear passive blockers anywhere in zoo/prize area (42<=x<=50, 4<=y<=19) + never let pile_done/tcap mask newly dropped visible prize glyphs in _soko_prize_floor_sweep
+SOKO_TELEPORT_WAND_RESCUE_V1 = True    # Strictly Sokoban-only (zap.c:295-300,1995-1998, teleport.c:1228-1582, dat/sokoban.des:12): wand of teleportation works in Sokoban with 0 Luck penalty & 0% MR — unlock for _soko_drop_rescue_v6 pinned/boulder clear, 4:4 PIT_WALK & 4:1 breakthrough boulder teleport, and solved 4:1 lethal combat rescue
+SOKO_SQUEEZE_PINNED_V1 = True          # Strictly inside _soko_drop_rescue_v6() ONLY (0% pre-drop churn; hack.c:367-375, 1647-1710, 3023-3096, dat/sokoban.des:21): drop excess weight <= carrying_capacity - 850 (or empty), squeeze orthogonally onto blocking boulder, melee-clear pinned blocker inside atom_operation(allow_update=True), step back, recover all gear & resume
 
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.

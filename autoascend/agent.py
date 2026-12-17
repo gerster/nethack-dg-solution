@@ -2050,7 +2050,7 @@ class Agent:
 
             first_visit = not level.was_on[bl.y, bl.x]
             level.was_on[bl.y, bl.x] = True
-            if jf_config.SOKO_FIXED_ITEM_INFERENCE and first_visit:
+            if (jf_config.SOKO_FIXED_ITEM_INFERENCE or jf_config.SOKO_FIXED_EARTH_ID_V1) and first_visit:
                 from .soko_fixed_items import observe_first_visit
                 observe_first_visit(self, level, first_visit=True)
 
@@ -2185,7 +2185,7 @@ class Agent:
 
         first_visit = not level.was_on[self.blstats.y, self.blstats.x]
         level.was_on[self.blstats.y, self.blstats.x] = True
-        if jf_config.SOKO_FIXED_ITEM_INFERENCE and first_visit:
+        if (jf_config.SOKO_FIXED_ITEM_INFERENCE or jf_config.SOKO_FIXED_EARTH_ID_V1) and first_visit:
             from .soko_fixed_items import observe_first_visit
             observe_first_visit(self, level, first_visit=True)
 
@@ -8051,6 +8051,15 @@ class Agent:
                 twand = next((i for i in items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
                               i.object.name == 'teleportation' and not self.inventory.is_known_empty(i) and
                               i.comment != 'EMPT'), None) if tele_ok else None
+                if jf_config.FIND_SOKO_DIG_GUARD_V1 and dig is not None:
+                    gl_ = getattr(self, 'global_logic', None)
+                    ms_name = getattr(getattr(gl_, 'milestone', None), 'name', '')
+                    if ms_name == 'FIND_SOKOBAN' and self.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM:
+                        dt_dig = int(self.blstats.time) - int(getattr(self, '_last_dig_down_escape_t', -99))
+                        if (dt_dig <= 10 or int(self.blstats.depth) >= 12) and (scroll is not None or twand is not None):
+                            dig = None
+                        elif dt_dig <= 3 and int(self.blstats.depth) >= 11:
+                            dig = None
                 if dig is not None or scroll is not None or twand is not None:
                     yield True
                     self._early_escape_turn = self.blstats.time
@@ -8060,6 +8069,7 @@ class Agent:
                              f'adj={[m[3].mname for m in adj]}')
                     if dig is not None:
                         self._last_resort_dig_turn = self.blstats.time
+                        self._last_dig_down_escape_t = int(self.blstats.time)
                         self.zap(dig, '>')
                         if 'too hard to dig' in (self.message or ''):
                             self.global_logic.dive.undiggable.add(self.current_level().key())

@@ -2663,7 +2663,7 @@ class DiveLogic:
                 yield False
         level = agent.current_level()
         solved_soko_top = (
-            jf_config.L1_COMBAT_WAND_FIX_V1
+            (jf_config.L1_COMBAT_WAND_FIX_V1 or jf_config.SOKO_TELEPORT_WAND_RESCUE_V1)
             and level.key() == (Level.SOKOBAN, 1)
             and hasattr(agent, '_soko_top_solved')
             and bool(agent._soko_top_solved())

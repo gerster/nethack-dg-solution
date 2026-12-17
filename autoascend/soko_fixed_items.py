@@ -39,9 +39,9 @@ def observe_first_visit(agent, level, *, first_visit=False):
     Explicit LOOK owns a fresh floor observation; a cached pile is insufficient.
     """
     from .command_protocol import at_command_boundary
-    if (not jf_config.SOKO_FIXED_ITEM_INFERENCE or first_visit is not True
+    if (not (jf_config.SOKO_FIXED_ITEM_INFERENCE or jf_config.SOKO_FIXED_EARTH_ID_V1) or first_visit is not True
             or level.key() != (4, 4) or agent.in_atom_operation
-            or not getattr(agent.env, 'native_interface_enabled', False)
+            or (not jf_config.SOKO_FIXED_EARTH_ID_V1 and not getattr(agent.env, 'native_interface_enabled', False))
             or agent.character.prop.blind or agent.character.prop.hallu
             or not at_command_boundary(agent)):
         return None

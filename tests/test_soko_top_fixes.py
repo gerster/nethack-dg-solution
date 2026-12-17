@@ -1042,7 +1042,8 @@ class TestL1CombatWandFixV1(unittest.TestCase):
         dive2._ignores_elbereth = lambda _m: False
         dive2.in_valley = lambda: False
         with mock.patch.dict(os.environ, {'JF_WAND_SMART': '1', 'JF_WAND_BOUNCE': '0'}):
-            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False):
+            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
+                    mock.patch.object(jf_config, 'SOKO_TELEPORT_WAND_RESCUE_V1', False):
                 self.assertFalse(next(dive2.wand_danger().strategy()))
             with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
                 self.assertTrue(next(dive2.wand_danger().strategy()))
@@ -2237,9 +2238,17 @@ class TestSoko41HoleRescueV1(unittest.TestCase):
             is_wand=lambda: True,
         )
         _, gl2, lv2 = self._setup_solved_4a_with_cut_hole(hole=(15, 49), inv_items_list=[dig_w])
+        with mock.patch.object(jf_config, 'SOKO_EARTH_RESCUE_FIX_V1', False):
+            info2_legacy = gl2._soko_41_cut_hole_info(lv2)
+            self.assertIsNotNone(info2_legacy)
+            self.assertEqual(info2_legacy['exit_mode'], 'dig_wand')
+            self.assertEqual(info2_legacy['stance'], (15, 50))
+            self.assertEqual(info2_legacy['step_dir'], (0, -1))
+        # Under promoted SOKO_EARTH_RESCUE_FIX_V1 (dig.c:1464-1575: wand of digging does not break Sokoban boulders),
+        # doorway hole (15, 49) uses valid corridor_plug instead of fake dig_wand.
         info2 = gl2._soko_41_cut_hole_info(lv2)
         self.assertIsNotNone(info2)
-        self.assertEqual(info2['exit_mode'], 'dig_wand')
+        self.assertEqual(info2['exit_mode'], 'corridor_plug')
         self.assertEqual(info2['stance'], (15, 50))
         self.assertEqual(info2['step_dir'], (0, -1))
 
