@@ -1121,8 +1121,11 @@ class DiveLogic:
             return True
         if self._align_est is None:
             return False
+        margin = ALIGN_MARGIN
+        if jf_config.DWARF_GEAR_HUNT_V1 and self.carried_digging_tool() is not None and self._needs_dwarf_armor():
+            margin = max(margin, 18)
         # this kill (-13) plus every peaceful dwarf in view that turns hostile and has to be killed (-13 each)
-        return self._align_est - 13 * (1 + witnesses) >= ALIGN_MARGIN
+        return self._align_est - 13 * (1 + witnesses) >= margin
 
     def should_dive(self):
         if self.diving:
@@ -4447,6 +4450,45 @@ class DiveLogic:
                 return False
         return bool(GRIND_HUNT_XL) and not self.diving and self.agent.blstats.experience_level >= min_xl
 
+    def _needs_dwarf_armor(self):
+        """DWARF_GEAR_HUNT_V1: safe alignment-verified Pre-Sokoban dwarf armor farming.
+
+        NetHack 3.6.7 makemon.c:367-387: every dwarf spawns with 6/7 dwarvish cloak (MC2),
+        6/7 iron shoes (AC 2), 1/4 dwarvish iron helm (AC 1), 1/8 dwarvish roundshield (AC 2),
+        and 1/12 dwarvish mithril-coat (AC 6). Per uhitm.c:703 -> mon.c:3041 -> mon.c:2921,
+        attacking a peaceful dwarf sets mpeaceful=0 before damage so killing it costs zero Luck
+        (only -13 alignment). Continue safely hunting peaceful dwarves after acquiring a digging
+        tool when still lacking mithril/AC and alignment & health are high.
+        """
+        if not jf_config.DWARF_GEAR_HUNT_V1 or self.diving:
+            return False
+        agent = self.agent
+        bl = agent.blstats
+        if (bl.experience_level < 6
+                or bl.hitpoints * 5 < bl.max_hitpoints * 4
+                or bl.hunger_state >= Hunger.HUNGRY
+                or getattr(agent, 'prayer_failed', False)
+                or self._dwarves_killed >= 5):
+            return False
+        cur = agent.current_level()
+        if cur.dungeon_number != Level.DUNGEONS_OF_DOOM:
+            return False
+        from .global_logic import Milestone
+        gl = getattr(agent, 'global_logic', None)
+        if gl is not None and gl.milestone >= Milestone.SOLVE_SOKOBAN:
+            return False
+        if agent.hostile_near(5):
+            return False
+        inv_items = getattr(getattr(agent, 'inventory', None), 'items', None)
+        has_mithril = False
+        if inv_items is not None:
+            for it in flatten_items(inv_items):
+                if 'mithril-coat' in str(getattr(it, 'text', '') or '').lower():
+                    has_mithril = True
+                    break
+        ac = int(bl.armor_class)
+        return (not has_mithril and ac > -3) or ac > -1
+
     @Strategy.wrap
     def hunt_strategy(self):
         """The tour's Mines visit hunts too, and checks the piles a killed dwarf left (the dive does
@@ -4456,7 +4498,8 @@ class DiveLogic:
         if self.diving or not DWARF_HUNT or not jf_config.DWARF_HUNT_PEACEFUL or \
                 not (HUNT_IN_TOUR or self.pick_trip or self._grind_hunting()):
             yield False
-        spot = self._local_tool_spot() if self.carried_digging_tool() is None else None
+        want_armor = self._needs_dwarf_armor()
+        spot = self._local_tool_spot() if (self.carried_digging_tool() is None or want_armor) else None
         hunt = spot is None and self.should_hunt_dwarf()
         approach = spot is None and not hunt and self.should_approach_dwarf()
         if spot is None and not hunt and not approach:
@@ -4959,7 +5002,8 @@ class DiveLogic:
         if not self.diving and not self.pick_trip and not grind and \
                 (not HUNT_IN_TOUR or agent.blstats.experience_level < self._min_xl(HUNT_MIN_XL)):
             return False
-        if self.carried_digging_tool() is not None or self._fetch is not None:
+        want_armor = self._needs_dwarf_armor()
+        if (self.carried_digging_tool() is not None and not want_armor) or self._fetch is not None:
             return False
         level = agent.current_level()
         # dwarves wander the main dungeon too; never in Minetown (the Watch defends peacefuls)
@@ -4991,6 +5035,19 @@ class DiveLogic:
         key = self.agent.current_level().key()
         if self._grind_hunting() and GRIND_HUNT_DIGGERS_ONLY:
             targets = [t for t in targets if self._is_digger(key, (t[1], t[2]))]
+        if jf_config.DWARF_GEAR_HUNT_V1 and self.carried_digging_tool() is not None and self._needs_dwarf_armor():
+            # makemon.c:367-387: regular dwarf (LVL 2, -12 align) has identical armor probabilities
+            # to dwarf lord/king (-15/-18 align); never hunt dwarf kings for armor, and require
+            # XL>=7 + Excalibur for dwarf lords.
+            _g_dw = MON.from_name('dwarf')
+            _g_dl = MON.from_name('dwarf lord')
+            _bl_t = self.agent.blstats
+            _inv_t = getattr(getattr(self.agent, 'inventory', None), 'items', None)
+            _has_ex_t = _inv_t is not None and any(
+                'Excalibur' in str(getattr(i, 'text', '') or '') for i in flatten_items(_inv_t)
+            )
+            _ok_g = {_g_dw} | ({_g_dl} if (_bl_t.experience_level >= 7 and _has_ex_t) else set())
+            targets = [t for t in targets if int(self.agent.glyphs[t[1], t[2]]) in _ok_g]
         if ALIGN_BUDGET and targets:
             glyphs = self._dwarf_glyphs()
             n_peaceful = int((self.agent.monster_tracker.peaceful_monster_mask &
