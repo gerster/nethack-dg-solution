@@ -532,18 +532,35 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                      and item.object.name == 'sleep'
                      and not item.has_known_empty_charges()
                      and (player_hp_ratio <= 0.35 or agent.losing_fight()))
+        soko41_safe_surv = bool(jf_config.SOKO_41_SAFE_SURVIVAL_V2 and in_soko41)
+        soko41_sleep_safe = (
+            soko41_safe_surv and item.is_unambiguous() and item.object.name == 'sleep'
+            and not item.has_known_empty_charges()
+            and (player_hp_ratio <= 0.65 or agent.losing_fight())
+        )
+        soko41_tp_safe = (
+            soko41_safe_surv and item.is_unambiguous() and item.object.name == 'teleportation'
+            and not item.has_known_empty_charges()
+            and (player_hp_ratio <= 0.55 or agent.losing_fight())
+        )
+        soko41_sleep_death = (
+            soko41_safe_surv and not item.is_unambiguous() and item.is_wand()
+            and bool(item.objs) and {o.name for o in item.objs} == {'sleep', 'death'}
+            and not item.has_known_empty_charges()
+            and (player_hp_ratio <= 0.60 or agent.losing_fight())
+        )
         v3_sleep = ((jf_config.COMBAT_WAND_BOOST_V3 and item.is_unambiguous()
                      and item.object.name == 'sleep'
                      and not item.has_known_empty_charges()
                      and (player_hp_ratio < 0.85 or agent.losing_fight()))
-                    or p35_sleep)
+                    or p35_sleep or soko41_sleep_safe)
         soko41_tact_wand = (
             soko41_unlock and item.is_unambiguous()
             and item.object.name in ('cancellation', 'slow monster')
             and not item.has_known_empty_charges()
             and (player_hp_ratio < 0.80 or agent.losing_fight())
         )
-        if not (item.is_offensive_usable_wand() or soko_striking or v3_sleep or soko41_tact_wand) or agent.inventory.is_known_empty(item):
+        if not (item.is_offensive_usable_wand() or soko_striking or v3_sleep or soko41_tact_wand or soko41_tp_safe or soko41_sleep_death) or agent.inventory.is_known_empty(item):
             continue
         wand_name = item.object.name if item.is_unambiguous() else None
         cold_immune_self = (_v23 and wand_name == 'cold'
@@ -569,13 +586,26 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
             elif monster == 'peaceful':
                 priority -= p * 200
             elif monster == 'self':
-                if wand_name == 'sleep' and p > 0 and not sleep_immune_self:
+                if (wand_name == 'sleep' or soko41_sleep_death) and p > 0 and not sleep_immune_self:
                     unsafe_self_sleep = True
                 if not elem_immune_self:
                     priority -= p * 30
             elif monster is not None:
                 _, y, x, mon, _ = monster
                 if soko_striking and not striking_affects_species(mon):
+                    continue
+                if soko41_tp_safe:
+                    # NetHack 3.6.7 zap.c:1995: teleportation wand in Sokoban has 0% MR & 0 Luck penalty!
+                    _tp_apex_41 = (
+                        'leocrotta', 'troll', 'rock troll', 'ice troll', 'water troll', 'olog-hai',
+                        'giant mummy', 'mumak', 'black unicorn', 'gray unicorn', 'white unicorn',
+                        'winged gargoyle', 'owlbear', 'minotaur', 'ogre lord', 'pyrolisk',
+                        'cockatrice', 'chickatrice', 'master lich', 'demilich', 'arch-lich',
+                        'mind flayer', 'master mind flayer', 'ettin mummy',
+                    )
+                    if (mon.mname in _tp_apex_41 or getattr(mon, 'mlevel', 0) >= 7) and max(abs(y - agent.blstats.y), abs(x - agent.blstats.x)) <= 4:
+                        priority += p * 32
+                        targeted_monsters.add((y, x, monster))
                     continue
                 if soko41_tact_wand:
                     if wand_name == 'cancellation' and mon.mname in _CANCEL_TARGETS_41:
@@ -591,13 +621,17 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                     from .wand_safety import wand_affects_species
                     if not wand_affects_species('sleep', mon):
                         continue
+                if soko41_sleep_death:
+                    from .wand_safety import wand_affects_species as _wa_sd
+                    if not (_wa_sd('sleep', mon) or _wa_sd('death', mon)):
+                        continue
                 if getattr(mon, 'mresists', None) is None:
                     seen = agent.__dict__.setdefault('_wand_unknown_species_logged', set())
                     key = agent.current_level().key()
                     if key not in seen:
                         seen.add(key)
                         agent.log('WAND unknown species: resistance unknown; retaining damage estimate')
-                if not v3_sleep and not elemental_ray_affects_species(item, mon):
+                if not v3_sleep and not soko41_sleep_death and not elemental_ray_affects_species(item, mon):
                     seen = agent.__dict__.setdefault('_wand_resist_logged', set())
                     key = (agent.current_level().key(), item.object.name, mon.mname)
                     if key not in seen:
@@ -642,6 +676,9 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                 targeted_monsters.add((y, x, monster))
         if unsafe_self_sleep:
             continue
+        if (soko41_sleep_safe or soko41_sleep_death) and callable(getattr(agent, 'wand_ray_self_safe', None)):
+            if not agent.wand_ray_self_safe(item, 'sleep', dy, dx, monsters):
+                continue
         if (jf_config.P35_WAVE_A_V1
                 and (wand_name in ('death', 'sleep')
                      or (wand_name in ('fire', 'lightning', 'magic missile') and agent.blstats.hitpoints <= 30))
@@ -651,7 +688,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
             continue
         if soko41_tact_wand and not has_tact_target_41:
             continue
-        if v3_sleep and not has_apex_v3 and not (p35_sleep and player_hp_ratio <= 0.35):
+        if v3_sleep and not soko41_sleep_safe and not has_apex_v3 and not (p35_sleep and player_hp_ratio <= 0.35):
             continue
         if conserve_rays and wand_name in _WAND_CONSERVE_RAYS and not has_worthy_target:
             continue
@@ -697,6 +734,19 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                     for _, _, m_ in targeted_monsters
                 ):
                     priority += 12  # Beat plain melee (16) vs top Sokoban killers & observed wand-zappers when ray is safe
+            if soko41_safe_surv and priority > 0 and (player_hp_ratio <= 0.60 or agent.losing_fight()):
+                # Strictly zero-self-bounce wands ONLY (never fire/lightning/magic missile!)
+                if wand_name in ('death', 'cold', 'sleep', 'striking', 'teleportation') or soko41_sleep_death:
+                    _apex_41_safe = (
+                        'leocrotta', 'troll', 'rock troll', 'ice troll', 'water troll', 'olog-hai',
+                        'giant mummy', 'mumak', 'black unicorn', 'gray unicorn', 'white unicorn',
+                        'winged gargoyle', 'owlbear', 'minotaur', 'ogre lord', 'pyrolisk',
+                        'cockatrice', 'chickatrice', 'soldier ant', 'fire ant', 'ettin mummy',
+                        'mountain centaur', 'forest centaur', 'plains centaur',
+                        'master lich', 'demilich', 'arch-lich', 'mind flayer', 'master mind flayer',
+                    )
+                    if any(m_[3].mname in _apex_41_safe or getattr(m_[3], 'mlevel', 0) >= 7 for _, _, m_ in targeted_monsters):
+                        priority += 14
             if (jf_config.PRESOKO_KILLER_WAND_AND_EARLY_V1 and not in_soko and priority > 0
                     and (player_hp_ratio < 0.70 or agent.losing_fight())
                     and any(

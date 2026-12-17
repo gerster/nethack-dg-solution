@@ -144,6 +144,12 @@ class Inventory:
         if getattr(self.agent, '_env_arrange_fix', False) and item.equipped and \
                 item.category in (nh.AMULET_CLASS, nh.RING_CLASS, nh.TOOL_CLASS):
             return False   # worn: 'You cannot drop something you are wearing.' (itr1: an endless no-time drop loop)
+        if jf_config.SOKO_DROP_ELIM_V11 and item.category == nh.SCROLL_CLASS and \
+                item.is_unambiguous() and item.object.name == 'earth' and \
+                item.shop_status == Item.NOT_SHOP:
+            gl = getattr(self.agent, 'global_logic', None)
+            if gl is not None and getattr(gl, '_soko_hole_rescue', None) is not None:
+                return False
         return not (power.keep_scroll(item) and item in self.items.all_items)
 
     def dropped_here(self, item, pos=None):

@@ -361,8 +361,15 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
         elb = 0.0
         wand_name = ''
         if len(action) >= 4 and action[3] is not None:
-            wobj = getattr(action[3], 'object', None)
-            wand_name = getattr(wobj, 'name', '') if wobj is not None else str(action[3])
+            _w = action[3]
+            if callable(getattr(_w, 'is_unambiguous', None)):
+                if _w.is_unambiguous():
+                    wand_name = getattr(_w.object, 'name', '')
+                elif {o.name for o in getattr(_w, 'objs', ())} == {'sleep', 'death'}:
+                    wand_name = 'sleep'
+            else:
+                wobj = getattr(_w, 'object', None)
+                wand_name = getattr(wobj, 'name', '') if wobj is not None else str(_w)
         else:
             wand_name = ctx.best_wand_name
         is_ray = wand_name in ('fire', 'cold', 'lightning', 'magic missile', 'sleep', 'death', 'teleportation')
@@ -836,8 +843,17 @@ def beam_expectimax_search(
                 enc_acts.append((4, int(act[1]), int(act[2]), 0))
             elif ak == 'zap':
                 if len(act) >= 4 and act[3] is not None:
-                    wobj = getattr(act[3], 'object', None)
-                    wnm = getattr(wobj, 'name', '') if wobj is not None else str(act[3])
+                    _w = act[3]
+                    if callable(getattr(_w, 'is_unambiguous', None)):
+                        if _w.is_unambiguous():
+                            wnm = getattr(_w.object, 'name', '')
+                        elif {o.name for o in getattr(_w, 'objs', ())} == {'sleep', 'death'}:
+                            wnm = 'sleep'
+                        else:
+                            wnm = ''
+                    else:
+                        wobj = getattr(_w, 'object', None)
+                        wnm = getattr(wobj, 'name', '') if wobj is not None else str(_w)
                 else:
                     wnm = ctx.best_wand_name
                 enc_acts.append((5, int(act[1]), int(act[2]), _reg_wand(wnm)))
@@ -1171,8 +1187,9 @@ def augment_candidates_v2(agent, monsters: List[Tuple], actions: List[Tuple[floa
             from .wand_safety import wand_affects_species
             sw = sleep_wands[0]
             vis_sw = agent.get_visible_monsters()
-            existing_zaps = {(a[1][1], a[1][2], getattr(getattr(a[1][3], 'object', None), 'name', ''))
-                             for a in out if a[1][0] == 'zap' and len(a[1]) >= 4}
+            existing_zaps = {(a[1][1], a[1][2],
+                              a[1][3].object.name if (callable(getattr(a[1][3], 'is_unambiguous', None)) and a[1][3].is_unambiguous()) else '')
+                             for a in out if a[1][0] == 'zap' and len(a[1]) >= 4 and a[1][3] is not None}
             for dy, dx in _DIRS8:
                 if (dy, dx, 'sleep') in existing_zaps:
                     continue
@@ -1505,8 +1522,14 @@ def choose_action_v2(
     avail_wands_seen = set()
     for _, act in actions:
         if act[0] == 'zap' and len(act) >= 4 and act[3] is not None:
-            wobj = getattr(act[3], 'object', None)
-            wnm = getattr(wobj, 'name', '') if wobj is not None else ''
+            _w = act[3]
+            if callable(getattr(_w, 'is_unambiguous', None)):
+                wnm = getattr(_w.object, 'name', '') if _w.is_unambiguous() else (
+                    'sleep' if {o.name for o in getattr(_w, 'objs', ())} == {'sleep', 'death'} else ''
+                )
+            else:
+                wobj = getattr(_w, 'object', None)
+                wnm = getattr(wobj, 'name', '') if wobj is not None else ''
             if wnm and wnm not in avail_wands_seen:
                 avail_wands_seen.add(wnm)
                 avail_wands_list.append(wnm)

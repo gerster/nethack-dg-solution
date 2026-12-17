@@ -50,27 +50,34 @@ def _run_zoo_prep_v1(agent):
     from .item import Item, flatten_items
     agent._zoo_prep_done = True
     use_bag_fix = bool(jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 and int(getattr(agent.blstats, 'armor_class', 0)) >= 2)
+    safe_s41 = bool(jf_config.SOKO_41_SAFE_SURVIVAL_V2)
     try:
         agent.inventory.items.update(force=True)
     except (AgentPanic, AssertionError):
         return
-    # 1) Unpack weight-safe buffs/heals (and non-self-bouncing wands strictly when Soft-AC >= 2)
+    # 1) Unpack weight-safe buffs/heals (and non-self-bouncing wands strictly when Soft-AC >= 2 or SOKO_41_SAFE_SURVIVAL_V2)
     cur_ac = int(getattr(agent.blstats, 'armor_class', 0))
     soft_ac = bool(cur_ac >= 2) if use_bag_fix else True
-    want_wands = ({'death', 'cold', 'sleep', 'cancellation', 'slow monster'} if soft_ac else set()) if use_bag_fix else {'death', 'fire', 'cold', 'lightning', 'magic missile', 'striking', 'digging', 'sleep'}
-    want_pots = ({'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'} if soft_ac else {'gain level', 'full healing', 'extra healing'}) if use_bag_fix else {'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'}
-    want_scrs = ({'scare monster', 'enchant weapon', 'enchant armor', 'remove curse', 'identify'} if soft_ac else {'enchant weapon', 'enchant armor'}) if use_bag_fix else {'scare monster', 'enchant weapon', 'enchant armor', 'remove curse'}
+    if safe_s41 and not use_bag_fix:
+        # Zero-self-bounce only: NEVER unpack fire/lightning/magic missile/digging wands!
+        want_wands = {'death', 'cold', 'sleep', 'teleportation', 'striking', 'cancellation', 'slow monster'}
+        want_pots = {'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'}
+        want_scrs = {'scare monster', 'enchant weapon', 'enchant armor', 'remove curse'}
+    else:
+        want_wands = ({'death', 'cold', 'sleep', 'cancellation', 'slow monster'} if soft_ac else set()) if use_bag_fix else {'death', 'fire', 'cold', 'lightning', 'magic missile', 'striking', 'digging', 'sleep'}
+        want_pots = ({'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'} if soft_ac else {'gain level', 'full healing', 'extra healing'}) if use_bag_fix else {'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'}
+        want_scrs = ({'scare monster', 'enchant weapon', 'enchant armor', 'remove curse', 'identify'} if soft_ac else {'enchant weapon', 'enchant armor'}) if use_bag_fix else {'scare monster', 'enchant weapon', 'enchant armor', 'remove curse'}
     cur_wt = int(getattr(agent.inventory.items, 'total_weight', 0) or 0)
     cap_wt = int(getattr(getattr(agent, 'character', None), 'carrying_capacity', 850) or 850)
     unpacked = 0
     for it in list(flatten_items(agent.inventory.items)):
         if unpacked >= 5 or getattr(agent.blstats, 'carrying_capacity', 0) >= 1 or agent.hostile_near(2):
             break
-        in_bag = item_in_container(agent, it) if (use_bag_fix or jf_config.P35_WAVE_A_V1) else (getattr(it, 'container', None) is not None)
+        in_bag = item_in_container(agent, it) if (use_bag_fix or safe_s41 or jf_config.P35_WAVE_A_V1) else (getattr(it, 'container', None) is not None)
         if not in_bag or not it.is_unambiguous() or it.shop_status == Item.UNPAID:
             continue
         it_wt = int(it.weight() or 0) if callable(getattr(it, 'weight', None)) else 0
-        if (use_bag_fix or jf_config.P35_WAVE_A_V1) and cur_wt + it_wt > cap_wt - 50:
+        if (use_bag_fix or safe_s41 or jf_config.P35_WAVE_A_V1) and cur_wt + it_wt > cap_wt - 50:
             continue
         nm = it.object.name
         ok = (
@@ -114,8 +121,9 @@ def _run_zoo_prep_v1(agent):
             agent.inventory.items.update(force=True)
         except (AgentPanic, AssertionError):
             break
-    # 3) Unlock cursed armor & equip carried mithril/plate upgrade (strictly when Soft-AC >= 2)
-    if (use_bag_fix or jf_config.SOKO_CURSE_UNLOCK_SAFE_V2) and int(getattr(agent.blstats, 'armor_class', 0)) >= 2:
+    # 3) Unlock cursed armor & equip carried mithril/plate upgrade (strictly when Soft-AC >= 2, or any AC w/ gain>=3 under SOKO_41_SAFE_SURVIVAL_V2)
+    if ((safe_s41 and hasattr(agent.current_level(), 'shop'))
+            or ((use_bag_fix or jf_config.SOKO_CURSE_UNLOCK_SAFE_V2) and int(getattr(agent.blstats, 'armor_class', 0)) >= 2)):
         try_unlock_cursed_armor(agent, at_solved_41=True, min_ac_gain=3)
     if any(i.equipped and i.status == Item.CURSED for i in agent.inventory.items):
         rc = next((
@@ -127,7 +135,7 @@ def _run_zoo_prep_v1(agent):
         if rc is not None and not agent.hostile_near(2):
             try:
                 agent.log(f'SOKO_ZOO_PREP_V1 reading {rc.text!r} before zoo')
-                if use_bag_fix:
+                if use_bag_fix or safe_s41:
                     read_scroll_safe(agent, rc)
                     agent.inventory.wear_best_stuff().run()
                     agent.inventory.items.update(force=True)

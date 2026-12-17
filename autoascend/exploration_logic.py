@@ -168,6 +168,16 @@ class ExplorationLogic:
     @Strategy.wrap
     def explore_stairs(self, go_to_strategy, **kwargs):
         unexplored_stairs = self.get_unexplored_stairs(**kwargs)
+        if jf_config.SOKO_DROP_ELIM_V11 and unexplored_stairs:
+            gl = getattr(self.agent, 'global_logic', None)
+            lv = self.agent.current_level()
+            from .global_logic import Milestone
+            if (gl is not None and gl.milestone == Milestone.FIND_SOKOBAN
+                    and lv.dungeon_number == Level.DUNGEONS_OF_DOOM and lv.level_number >= 10):
+                unexplored_stairs = [
+                    (yy, xx) for (yy, xx) in unexplored_stairs
+                    if lv.objects[yy, xx] not in G.STAIR_DOWN
+                ]
         if len(unexplored_stairs) == 0:
             yield False
         yield True

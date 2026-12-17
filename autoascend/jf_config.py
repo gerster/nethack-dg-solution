@@ -1446,6 +1446,11 @@ SOKO_41_PRIZE_ACCESS_V1 = True         # Strictly solved 4:1 Sokoban: clear pass
 SOKO_TELEPORT_WAND_RESCUE_V1 = True    # Strictly Sokoban-only (zap.c:295-300,1995-1998, teleport.c:1228-1582, dat/sokoban.des:12): wand of teleportation works in Sokoban with 0 Luck penalty & 0% MR — unlock for _soko_drop_rescue_v6 pinned/boulder clear, 4:4 PIT_WALK & 4:1 breakthrough boulder teleport, and solved 4:1 lethal combat rescue
 SOKO_SQUEEZE_PINNED_V1 = True          # Strictly inside _soko_drop_rescue_v6() ONLY (0% pre-drop churn; hack.c:367-375, 1647-1710, 3023-3096, dat/sokoban.des:21): drop excess weight <= carrying_capacity - 850 (or empty), squeeze orthogonally onto blocking boulder, melee-clear pinned blocker inside atom_operation(allow_update=True), step back, recover all gear & resume
 
+# Overnight Mechanics Sprint v2 (promoted clean failure-path Sokoban drop elimination + safe 4:1 survival)
+SOKO_DROP_ELIM_V10 = True              # Strictly failure-path dnum==4: bag-aware drop/pit-walk tools, drop_rescue nutrition waive, invisible-monster barrage & cap-855 squeeze fixes, deadlock open-room earth rescue & dynamic reachable stance recompute
+SOKO_DROP_ELIM_V11 = True              # Stacks on V10 (strictly failure-path / bugfixes in Sokoban & FIND_SOKOBAN): protect earth scroll in _droppable during hole rescue, fix HOLE_RESCUE return_41/ping-pong/tries/floor-earth/blocker-clear/2nd-earth-scroll, stop premature TOUR stall in SOLVE_SOKOBAN, PIT_WALK welded-pick & guilt-luck, PRIZE_SWEEP drop-for-prize & blocker clear, FIND_SOKOBAN dlevel>=11 climb
+SOKO_41_SAFE_SURVIVAL_V2 = True        # Strictly dnum==4, dlevel==1 zero-self-bounce survival: fix broken .container bag unpack in door_reach.py for zero-self-bounce heals/buffs/non-bouncing wands, unlock cursed armor/mithril at any AC if gain>=3, and boost non-bouncing rescue wands (death/teleport/sleep/cold/striking) on 4:1 losing combat vs apex killers
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:
