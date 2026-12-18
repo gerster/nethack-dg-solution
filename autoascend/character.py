@@ -444,6 +444,50 @@ class Character:
                 self.agent.log(f'LYCAN changed into a were{m.group(1)}')
             self.is_lycanthrope = True
             self.lycanthrope_kind = m.group(1)
+            if jf_config.SHOP_SAFE_LYCAN_V1:
+                bl_w = self.agent.blstats
+                pile_w = (*self.agent.current_level().key(), bl_w.y, bl_w.x, bl_w.time)
+                piles_w = self.agent.__dict__.setdefault('_were_piles', [])
+                if not any(p[:4] == pile_w[:4] for p in piles_w):
+                    piles_w.append(pile_w)
+        if jf_config.SOKO_GEAR_AND_COCKATRICE_V1 and getattr(self.agent, 'blstats', None) is not None:
+            cur_lv_s = self.agent.current_level()
+            if cur_lv_s.dungeon_number == 4:
+                m_low_s = msg.lower()
+                t_now_s = int(self.agent.blstats.time)
+                m_cw = re.search(r'\bThe ([^.!?]+?) wields a (?:cockatrice|chickatrice) corpse\b', msg)
+                if m_cw is not None:
+                    self.agent._c_corpse_wielder = (cur_lv_s.key(), m_cw.group(1).strip(), t_now_s + 120)
+                    self.agent.log(f'COCKATRICE_WIELDER observed: {m_cw.group(1).strip()} on {cur_lv_s.key()} until t{t_now_s + 120}')
+                if ('stole your' in m_low_s or 'takes off your' in m_low_s
+                        or 'seductively' in m_low_s or 'gladly start removing' in m_low_s
+                        or ('prevents the ' in m_low_s and 'nymph from teleporting' in m_low_s)):
+                    self.agent._soko_nymph_theft = (cur_lv_s.key(), t_now_s + 150)
+                nt = getattr(self.agent, '_soko_nymph_theft', None)
+                if nt is not None and nt[0] == cur_lv_s.key() and t_now_s <= nt[1] and (
+                        ('you kill the ' in m_low_s and 'nymph' in m_low_s)
+                        or ('nymph is killed' in m_low_s)):
+                    by_s, bx_s = int(self.agent.blstats.y), int(self.agent.blstats.x)
+                    hh_s, ww_s = self.agent.glyphs.shape
+                    from .glyph import G as _G_s
+                    piles_s = self.agent.__dict__.setdefault('_were_piles', [])
+                    added_s = []
+                    for dy_s in (-1, 0, 1):
+                        for dx_s in (-1, 0, 1):
+                            ny_s, nx_s = by_s + dy_s, bx_s + dx_s
+                            if not (0 <= ny_s < hh_s and 0 <= nx_s < ww_s):
+                                continue
+                            if not cur_lv_s.walkable[ny_s, nx_s]:
+                                continue
+                            g_s = int(self.agent.glyphs[ny_s, nx_s])
+                            if nh.glyph_is_object(g_s) and g_s not in _G_s.BOULDER:
+                                pile_s = (*cur_lv_s.key(), ny_s, nx_s, t_now_s)
+                                if not any(p[:4] == pile_s[:4] for p in piles_s):
+                                    piles_s.append(pile_s)
+                                    added_s.append((ny_s, nx_s))
+                    if added_s:
+                        self.agent.log(f'SOKO nymph kill gear recovery piles queued: {added_s}')
+                    self.agent._soko_nymph_theft = None
         if 'You feel purified' in msg[max(pos, 0):]:
             self.is_lycanthrope = False
             self.lycanthrope_kind = None

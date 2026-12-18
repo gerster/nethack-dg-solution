@@ -117,11 +117,27 @@ def _threat_order_bonus(agent, mon):
         return 0
 
 
+def _is_cockatrice_corpse_wielder(agent, mon):
+    """True when public messages observed this monster species wielding a cockatrice/chickatrice
+    corpse on the current Sokoban floor (mhitu.c:2180 instant petrification on melee hit)."""
+    if not jf_config.SOKO_GEAR_AND_COCKATRICE_V1:
+        return False
+    cw = getattr(agent, '_c_corpse_wielder', None)
+    if cw is None:
+        return False
+    lv_key, mname, until_t = cw
+    if agent.current_level().key() != lv_key or int(agent.blstats.time) > until_t:
+        return False
+    return getattr(mon, 'mname', '') == mname
+
+
 def melee_monster_priority(agent, monsters, monster):
     _, y, x, mon, _ = monster
     ret = 1
     if agent.blstats.hitpoints > 8 or is_monster_faster(agent, monster):
         ret += 15
+    if _is_cockatrice_corpse_wielder(agent, mon):
+        return ret - 150
     if wielding_ranged_weapon(agent) and not is_monster_faster(agent, monster):
         ret -= 6
     if mon.mname in EXPLODING_MONSTERS:
@@ -302,6 +318,8 @@ def ranged_priority(agent, dy, dx, monsters, _ranged_set=None):
             if _spare_coaligned_unicorn(agent, mon):
                 _note_spared_projectile(agent, mon, y, x, 'target')
                 return None
+            if _is_cockatrice_corpse_wielder(agent, mon) and dis >= 2:
+                ret += 12
             _v23 = bool(jf_config.COMBAT_WAND_BOOST_V2 or jf_config.COMBAT_WAND_BOOST_V3)
             _v3_ranged = (
                 jf_config.COMBAT_WAND_BOOST_V3 and (
@@ -658,10 +676,12 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                 )
                 if jf_config.COMBAT_WAND_BOOST_V3 and (
                     getattr(mon, 'mlevel', 0) >= 6 or 'elf' in mon.mname
+                    or _is_cockatrice_corpse_wielder(agent, mon)
                     or any(w in mon.mname for w in ('leocrotta', 'mumak', 'cockatrice', 'chickatrice', 'troll', 'owlbear', 'gargoyle', 'elemental', 'soldier ant', 'fire ant', 'ogre', 'giant', 'demon'))
                 ):
                     has_apex_v3 = True
                 if (is_dangerous_monster(monster) or getattr(mon, 'mlevel', 0) >= 6
+                        or _is_cockatrice_corpse_wielder(agent, mon)
                         or mon.mname in _WAND_WORTHY_THREATS or boosted_threat):
                     has_worthy_target = True
                 if jf_config.SOKO_COMBAT_WAND_V1 and (
@@ -679,9 +699,10 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
         if (soko41_sleep_safe or soko41_sleep_death) and callable(getattr(agent, 'wand_ray_self_safe', None)):
             if not agent.wand_ray_self_safe(item, 'sleep', dy, dx, monsters):
                 continue
-        if (jf_config.P35_WAVE_A_V1
+        if ((jf_config.P35_WAVE_A_V1 or (jf_config.SOKO_RAY_COVER_ALL_FLOORS_V1 and in_soko))
                 and (wand_name in ('death', 'sleep')
-                     or (wand_name in ('fire', 'lightning', 'magic missile') and agent.blstats.hitpoints <= 30))
+                     or (wand_name in ('fire', 'lightning', 'magic missile')
+                         and agent.blstats.hitpoints <= (35 if jf_config.SOKO_RAY_COVER_ALL_FLOORS_V1 else 30)))
                 and not elem_immune_self
                 and callable(getattr(agent, 'wand_ray_self_safe', None))
                 and not agent.wand_ray_self_safe(item, wand_name, dy, dx, monsters)):
@@ -847,6 +868,19 @@ def elbereth_action(agent, monsters):
         if is_dangerous_monster(monster):
             adj_monsters_count += 2 * multiplier
 
+    if (jf_config.SOKO_GEAR_AND_COCKATRICE_V1
+            and any(adjacent((m[1], m[2]), (agent.blstats.y, agent.blstats.x))
+                    and _is_cockatrice_corpse_wielder(agent, m[3])
+                    and not dive._melee_ignores_elbereth(m[3])
+                    for m in monsters)
+            and not at_ignorer_adjacent(agent, monsters)
+            and not agent.character.prop.blind and not agent.character.prop.hallu
+            and not (int(getattr(agent.blstats, 'prop_mask', 0)) & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN))):
+        pri = 45.0
+        if step:
+            sq = _engravable_neighbour(agent, monsters)
+            return [(pri - 5, ('move', sq[0] - agent.blstats.y, sq[1] - agent.blstats.x))] if sq else []
+        return [(pri, ('elbereth',))]
     player_hp_ratio = (agent.blstats.hitpoints / agent.blstats.max_hitpoints) ** 0.5
     if (jf_config.COMBAT_ELBERETH_LOSING_V1
             and (agent.current_level().dungeon_number == Level.SOKOBAN or int(agent.blstats.experience_level) >= 5)

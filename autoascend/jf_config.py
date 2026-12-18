@@ -1452,6 +1452,17 @@ SOKO_DROP_ELIM_V11 = True              # Stacks on V10 (strictly failure-path / 
 SOKO_41_SAFE_SURVIVAL_V2 = True        # Strictly dnum==4, dlevel==1 zero-self-bounce survival: fix broken .container bag unpack in door_reach.py for zero-self-bounce heals/buffs/non-bouncing wands, unlock cursed armor/mithril at any AC if gain>=3, and boost non-bouncing rescue wands (death/teleport/sleep/cold/striking) on 4:1 losing combat vs apex killers
 DWARF_GEAR_HUNT_V1 = True              # Safe alignment-verified Pre-Sokoban dwarf armor farming (makemon.c:367-387, uhitm.c:703 -> mon.c:2921 zero Luck penalty): continue hunting peaceful dwarves after pick-axe when lacking mithril/AC (margin>=18, cap 5 kills, HP>=80%, XL>=6)
 
+# Overnight Mechanics Sprint v3 (verified +20/1200 NonBlind-1200 across clean600/dev300/fresh300, 0 errors)
+SHOP_SAFE_LYCAN_V1 = True              # Shop-safe lycanthropy gear recovery (record _were_piles on transform, fast naked rewear & dagger-wielding recovery, strictly exclude FOR_SALE/UNPAID shop items) + treat Friday-13th unluck like prayer_failed in faint_guard
+FIND_SOKO_ORACLE_FIX_V1 = True         # In go_to_sokoban, break (0,depth-1)<->(0,depth) stair ping-pong (>=3 descents within 50t with no '>' found) by exploring current floor
+EXCAL_DOORSTEP_FIX_V1 = True           # Allow dipping an already-welded cursed plain long sword directly (fountain.c:dipfountain blesses & unwelds into Excalibur) + raise Oracle 4-fountain explore budget in doorstep_excal_seek
+SOKO_RAY_COVER_ALL_FLOORS_V1 = True    # Strictly dnum==4: extend SOKO_RAY_COVER_V4 (ray/wand hits, near-misses, 1-step wall cover & blind escape) to all Sokoban floors 4:4-4:1 + enforce wand_ray_self_safe for death/sleep and low-HP fire/lightning/mm
+SOKO_GEAR_AND_COCKATRICE_V1 = True     # Strictly dnum==4: recover nymph-stolen & squeeze-dropped gear via _were_piles (with boulder-skip & AgentPanic-safe cleanup) + detect & never melee cockatrice-corpse-wielding monsters (mhitu.c:2180)
+SOKO_DROP_ELIM_V12_CLEAN = True        # Strictly dnum==4 failure-path drop fixes (0-1 BFS corridor cut-hole earth rescue, abort cap fixing 200k loops, 4:1 fetch_44 hole-drop, _soko_solvable_without guard, pick-axe breakthrough cap 3->6, Sokoban _feye_junk Excalibur protection, Sokoban-scoped UNBOX search(1), stair-path level.objects boulders)
+
+
+
+
 # (2026-10-09) flags defined below the JF_CFG block above (all of this night's) were silently not overridable:
 # disc52/54/55-57 ran with defaults. Apply the remaining overrides now -- keep this block at the very end.
 if _raw:

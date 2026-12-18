@@ -130,7 +130,8 @@ class PreSokoMacroPlan:
                 has_excal = True
             if 'mithril-coat' in txt.lower():
                 has_mith = True
-        has_pick = self.gl.dive.digging_tool() is not None
+        _pick_fn = getattr(self.gl.dive, 'carried_digging_tool', None) or self.gl.dive.digging_tool
+        has_pick = _pick_fn() is not None
         prop = getattr(getattr(self.agent, 'character', None), 'prop', None)
         hallu = bool(getattr(prop, 'hallu', False))
         return PreSokoKit(

@@ -2970,6 +2970,7 @@ class Agent:
         # record the prayer even if the step raises (a were-form prayer that cures lycanthropy raised inside
         # step, the turn was never stored, and the bot prayed again 104 turns later -- angry god, level lost)
         self.last_prayer_turn = self.blstats.time
+        self.prayer_count = int(getattr(self, 'prayer_count', 0)) + 1
         if self.blstats.hitpoints * 7 < self.blstats.max_hitpoints or self.blstats.hitpoints < 6:
             self._lowhp_pray_turn = self.blstats.time   # FOF: the fight that forced this prayer is still there
         try:
@@ -3234,15 +3235,17 @@ class Agent:
                     self.log('JUNK retained Mjollnir: not expendable throwable ammunition')
                     self._junk_mjollnir_logged = True
                 continue
-            if jf_config.PROTECT_EXCALIBUR_JUNK_V1 or jf_config.P35_WAVE_A_V1:
+            if (jf_config.PROTECT_EXCALIBUR_JUNK_V1 or jf_config.P35_WAVE_A_V1
+                    or (jf_config.SOKO_DROP_ELIM_V12_CLEAN and self.current_level().dungeon_number == Level.SOKOBAN)):
                 txt_j = i.text or ''
                 if ('Excalibur' in txt_j or 'Stormbringer' in txt_j
                         or 'Grayswandir' in txt_j or 'Frost Brand' in txt_j
                         or 'Fire Brand' in txt_j or getattr(i, 'dmg_bonus', None) is not None):
                     continue
-                best_m = self.inventory.get_best_melee_weapon()
-                if best_m is not None and i is best_m:
-                    continue
+                if jf_config.PROTECT_EXCALIBUR_JUNK_V1 or jf_config.P35_WAVE_A_V1:
+                    best_m = self.inventory.get_best_melee_weapon()
+                    if best_m is not None and i is best_m:
+                        continue
             if i.category == nh.WEAPON_CLASS and name not in ('pick-axe', 'dwarvish mattock') or \
                     name in ('rock', 'flint stone'):
                 return i
@@ -6438,6 +6441,8 @@ class Agent:
                 self.pray()
                 return
             self.log('UNBOX no boulder moved and no usable pick')
+            if jf_config.SOKO_DROP_ELIM_V12_CLEAN and self.current_level().dungeon_number == Level.SOKOBAN:
+                self.search(1)
             return
         if _unbox_ext and not any(x is pick for x in self.inventory.items):
             try:
@@ -6828,7 +6833,11 @@ class Agent:
                          and not self.inventory.is_known_empty(i) and i.comment != 'EMPT'), None)
         if pick is None and wand is None:
             return False
-        boulders = utils.isin(self.glyphs, G.BOULDER)
+        boulders = (
+            (utils.isin(self.glyphs, G.BOULDER) | utils.isin(level.objects, G.BOULDER))
+            if jf_config.SOKO_DROP_ELIM_V12_CLEAN
+            else utils.isin(self.glyphs, G.BOULDER)
+        )
         w = self._bfs_walkable | boulders
         wd = self._bfs_walkable_diagonally & ~boulders
         y0, x0 = int(self.blstats.y), int(self.blstats.x)
@@ -8693,17 +8702,26 @@ class Agent:
             yield False
         # (2026-10-09, early_deaths.md C) never walk back for the pile with a hostile next to us: the refetch looped
         # ('Monster on a next tile') while a rothe hit the bot from 20 to 9 HP (edsm1 s10350); fight first.
-        if self._mobile_hostile_adjacent(2):
+        _lycan_rec = bool(jf_config.SHOP_SAFE_LYCAN_V1)
+        _refetch_rad = 1 if (_lycan_rec and int(self.blstats.armor_class) >= 8
+                             and self.blstats.hitpoints * 2 >= self.blstats.max_hitpoints) else 2
+        if self._mobile_hostile_adjacent(_refetch_rad):
             yield False
-        key = self.current_level().key()
+        cur_lv_wr = self.current_level()
+        key = cur_lv_wr.key()
         dis = self.bfs()
-        here = [p for p in piles if (p[0], p[1]) == key and dis[p[2], p[3]] != -1]
+        here = [
+            p for p in piles
+            if (p[0], p[1]) == key and dis[p[2], p[3]] != -1
+            and not (jf_config.SOKO_GEAR_AND_COCKATRICE_V1 and key[0] == Level.SOKOBAN
+                     and (self.glyphs[p[2], p[3]] in G.BOULDER or cur_lv_wr.objects[p[2], p[3]] in G.BOULDER))
+        ]
         if not here:
             _gr_lycan = False
             if jf_config.GEAR_RECOVERY_MODE:
                 from .gear_recovery import lycan_recovery_enabled
                 _gr_lycan = lycan_recovery_enabled()
-            p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_lycan)
+            p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_lycan or _lycan_rec)
             need_gear = (
                 int(self.blstats.armor_class) >= 6
                 or self.inventory.items.main_hand is None
@@ -8739,19 +8757,36 @@ class Agent:
         dn, ln, y, x, t0 = pile
         self.log(f'WERE refetch: back to the pile at ({y}, {x}) dropped T{t0}')
         if (self.blstats.y, self.blstats.x) != (y, x):
-            self.go_to(y, x)
+            try:
+                self.go_to(y, x)
+            except (AgentPanic, AssertionError):
+                if jf_config.SOKO_GEAR_AND_COCKATRICE_V1 and dn == Level.SOKOBAN and pile in piles:
+                    piles.remove(pile)
+                    return
+                raise
             if (self.blstats.y, self.blstats.x) != (y, x):
+                if _lycan_rec or (jf_config.SOKO_GEAR_AND_COCKATRICE_V1 and dn == Level.SOKOBAN):
+                    gf = self.__dict__.setdefault('_were_goto_fails', {})
+                    gf[pile[:4]] = gf.get(pile[:4], 0) + 1
+                    if gf[pile[:4]] >= 4 and pile in piles:
+                        piles.remove(pile)
                 return
         _gr_lycan = False
         if jf_config.GEAR_RECOVERY_MODE:
             from .gear_recovery import lycan_recovery_enabled
             _gr_lycan = lycan_recovery_enabled()
-        p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_lycan)
+        p35_poly = bool(jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_lycan or _lycan_rec)
         if not jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and not p35_poly:
             piles.remove(pile)
         self.inventory.unreachable_items_until.pop((dn, ln, y, x), None)
         self.inventory.get_items_below_me()
-        items = [i for i in self.inventory.items_below_me if not i.is_corpse()]
+        if jf_config.SHOP_SAFE_LYCAN_V1:
+            items = [
+                i for i in self.inventory.items_below_me
+                if not i.is_corpse() and i.shop_status not in (Item.FOR_SALE, Item.UNPAID)
+            ]
+        else:
+            items = [i for i in self.inventory.items_below_me if not i.is_corpse()]
         self.log(f'LYCAN back to normal: picking up the {len(items)} items dropped at t{t0}')
         if items:
             self.inventory.pickup(items)
@@ -8763,14 +8798,16 @@ class Agent:
             rem_gear = [
                 i for i in self.inventory.items_below_me
                 if not i.is_corpse() and (i.is_armor() or i.is_weapon())
+                and (not jf_config.SHOP_SAFE_LYCAN_V1 or i.shop_status not in (Item.FOR_SALE, Item.UNPAID))
             ]
             if (not rem_gear or v_cnt >= 3) and pile in piles:
                 piles.remove(pile)
         elif jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and pile in piles:
             piles.remove(pile)
-        if (jf_config.LYCAN_AND_ORACLE_V1 or jf_config.LYCAN_RECOVER_ONLY_V1 or jf_config.WERE_INSTANT_REWEAR_V1) and not self.character.prop.polymorph and (not self._mobile_hostile_adjacent(1) or jf_config.P30_NAKED_RECOVERY_V1 or p35_poly):
+        _soko_gear_rec = bool(jf_config.SOKO_GEAR_AND_COCKATRICE_V1 and dn == Level.SOKOBAN)
+        if (jf_config.LYCAN_AND_ORACLE_V1 or jf_config.LYCAN_RECOVER_ONLY_V1 or jf_config.WERE_INSTANT_REWEAR_V1 or _soko_gear_rec) and not self.character.prop.polymorph and (not self._mobile_hostile_adjacent(1) or jf_config.P30_NAKED_RECOVERY_V1 or p35_poly or _soko_gear_rec):
             try:
-                if self.inventory.items.main_hand is None:
+                if self.inventory.items.main_hand is None or _soko_gear_rec:
                     best_wep = self.inventory.get_best_melee_weapon()
                     if best_wep is not None and not best_wep.equipped and best_wep.status != Item.CURSED:
                         self.inventory.wield(best_wep)
@@ -8789,9 +8826,17 @@ class Agent:
         if jf_config.GEAR_RECOVERY_MODE:
             from .gear_recovery import naked_combat_recovery_enabled
             _gr_naked = naked_combat_recovery_enabled()
-        if not (jf_config.P30_NAKED_RECOVERY_V1 or jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_naked) or self.character.prop.polymorph:
+        _lycan_rec = bool(jf_config.SHOP_SAFE_LYCAN_V1)
+        if not (jf_config.P30_NAKED_RECOVERY_V1 or jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_naked or _lycan_rec) or self.character.prop.polymorph:
             yield False
-        if self.inventory.items.main_hand is not None:
+        mh = self.inventory.items.main_hand
+        weak_mh = (
+            _lycan_rec
+            and mh is not None
+            and mh.is_unambiguous()
+            and getattr(getattr(mh, 'object', None), 'name', '') in ('knife', 'dagger', 'orcish dagger')
+        )
+        if mh is not None and not weak_mh:
             yield False
         bl = self.blstats
         if self._critically_low_hp() or self.character.prop.blind or self.character.prop.stun or self.character.prop.confusion:
@@ -8852,7 +8897,13 @@ class Agent:
                 return
             self.inventory.unreachable_items_until.pop((dn, ln, py, px), None)
             self.inventory.get_items_below_me()
-            items = [i for i in self.inventory.items_below_me if not i.is_corpse()]
+            if jf_config.SHOP_SAFE_LYCAN_V1:
+                items = [
+                    i for i in self.inventory.items_below_me
+                    if not i.is_corpse() and i.shop_status not in (Item.FOR_SALE, Item.UNPAID)
+                ]
+            else:
+                items = [i for i in self.inventory.items_below_me if not i.is_corpse()]
             if items:
                 self.inventory.pickup(items)
             if pile in piles:

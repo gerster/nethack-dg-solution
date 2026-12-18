@@ -149,6 +149,11 @@ class DirectNLEAdapter:
         self._t0 = time.monotonic()
         self.steps = 0
         self.last_obs = initial_obs
+        self.last_alive_bl = initial_obs['blstats'].copy() if initial_obs.get('blstats') is not None else None
+        self.d123_turns = 0
+        self._prev_turn = int(initial_obs['blstats'][20]) if initial_obs.get('blstats') is not None else 0
+        self._prev_dnum = int(initial_obs['blstats'][23]) if initial_obs.get('blstats') is not None else 0
+        self._prev_dlev = int(initial_obs['blstats'][24]) if initial_obs.get('blstats') is not None else 1
         self.last_info: Dict[str, Any] = {}
         self.terminated = False
         self.truncated = False
@@ -278,6 +283,17 @@ class DirectNLEAdapter:
             self._tape.append(idx)
 
         bl = obs['blstats']
+        if bl is not None and int(bl[11]) > 0:
+            self.last_alive_bl = bl.copy()
+            cur_t = int(bl[20])
+            cur_dnum = int(bl[23])
+            cur_dlev = int(bl[24])
+            if cur_t > self._prev_turn:
+                if self._prev_dnum == 0 and self._prev_dlev in (1, 2, 3):
+                    self.d123_turns += (cur_t - self._prev_turn)
+                self._prev_turn = cur_t
+            self._prev_dnum = cur_dnum
+            self._prev_dlev = cur_dlev
         depth = int(bl[12])
         if depth > self.max_depth:
             self.max_depth = depth
@@ -489,6 +505,8 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
                 pass
 
         bl_end = adapter.last_obs['blstats']
+        bl_alive = adapter.last_alive_bl
+        bl_ref = bl_alive if (bl_end is None or int(bl_end[11]) <= 0) and bl_alive is not None else bl_end
         info = adapter.last_info or {}
         end_status = str(info.get('end_status', ''))
         if adapter.finish_sokoban:
@@ -526,12 +544,23 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
             _txts = [str(getattr(i, 'text', '') or '') for i in _all_i]
             _gl = getattr(agent, 'global_logic', None)
             diag = dict(
-                end_dnum=int(bl_end[23]) if bl_end is not None else -1,
-                end_dlvl=int(bl_end[24]) if bl_end is not None else -1,
-                end_ac=int(bl_end[16]) if bl_end is not None else 99,
+                end_dnum=int(bl_ref[23]) if bl_ref is not None else -1,
+                end_dlvl=int(bl_ref[24]) if bl_ref is not None else -1,
+                end_ac=int(bl_ref[16]) if bl_ref is not None else 99,
                 end_hp=int(bl_end[10]) if bl_end is not None else 0,
-                end_hpmax=int(bl_end[11]) if bl_end is not None else 0,
-                end_hunger=int(bl_end[21]) if bl_end is not None else 0,
+                end_hpmax=int(bl_ref[11]) if bl_ref is not None else 0,
+                end_hunger=int(bl_ref[21]) if bl_ref is not None else 0,
+                end_cap=int(bl_ref[22]) if bl_ref is not None else 0,
+                death_dnum=int(bl_ref[23]) if bl_ref is not None else -1,
+                death_dlvl=int(bl_ref[24]) if bl_ref is not None else -1,
+                death_ac=int(bl_ref[16]) if bl_ref is not None else 99,
+                death_hp=int(bl_ref[10]) if bl_ref is not None else 0,
+                death_hpmax=int(bl_ref[11]) if bl_ref is not None else 0,
+                death_hunger=int(bl_ref[21]) if bl_ref is not None else 0,
+                death_xl=int(bl_ref[18]) if bl_ref is not None else 1,
+                death_cap=int(bl_ref[22]) if bl_ref is not None else 0,
+                prayer_count=int(getattr(agent, 'prayer_count', 0)),
+                d123_turns=int(adapter.d123_turns),
                 prayer_failed=bool(getattr(agent, 'prayer_failed', False)),
                 has_excal=any('Excalibur' in t for t in _txts),
                 has_mithril=any('mithril' in t.lower() for t in _txts),
@@ -561,9 +590,9 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
             truncated=bool(adapter.truncated),
             steps=int(adapter.steps),
             ff_steps=ff_steps,
-            turns=int(bl_end[20]) if bl_end is not None else 0,
+            turns=int(bl_ref[20]) if bl_ref is not None else 0,
             max_depth=int(adapter.max_depth),
-            xl=int(bl_end[18]) if bl_end is not None else 1,
+            xl=int(bl_ref[18]) if bl_ref is not None else 1,
             wall_seconds=round(wall, 3),
             ff_seconds=round(ff_seconds, 3),
             cause_of_death=cause,
@@ -764,6 +793,7 @@ def main() -> None:
     tot_steps = sum(r['steps'] for r in results)
     tot_wall = sum(r['wall_seconds'] for r in results)
     mean_ff = float(np.mean([r['ff_seconds'] for r in results])) if results else 0.0
+    pre_deaths = [r for r in results if not r['entered_soko'] and not r['finish_sokoban'] and not r['truncated']]
     summary = dict(
         tag=args.tag,
         n=n,
@@ -775,6 +805,12 @@ def main() -> None:
         conv_41=round(100.0 * wins / max(1, r41), 1),
         early_stopped_drops=drops,
         errors=errs,
+        pre_dead=len(pre_deaths),
+        pre_dead_starve=sum(1 for r in pre_deaths if int(r.get('death_hunger', 0)) >= 4),
+        pre_dead_naked=sum(1 for r in pre_deaths if int(r.get('death_ac', 0)) >= 9),
+        pre_dead_pf=sum(1 for r in pre_deaths if r.get('prayer_failed')),
+        median_d123_turns=int(np.median([int(r.get('d123_turns', 0)) for r in results])) if results else 0,
+        mean_prayers=round(float(np.mean([int(r.get('prayer_count', 0)) for r in results])), 2) if results else 0.0,
         wall_total_s=round(wall_total, 1),
         eps_per_hour=round(3600.0 * n / max(1.0, wall_total), 1),
         mean_steps_per_sec=round(tot_steps / max(0.1, tot_wall), 1),

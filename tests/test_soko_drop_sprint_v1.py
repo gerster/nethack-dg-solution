@@ -234,7 +234,8 @@ class TestSokoDropSprintV1(unittest.TestCase):
         )
 
         lr_off = LightningRetreat()
-        with mock.patch.object(jf_config, 'SOKO_RAY_COVER_V4', False):
+        with mock.patch.object(jf_config, 'SOKO_RAY_COVER_V4', False), \
+             mock.patch.object(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False):
             lr_off.observe(obs)
             self.assertIsNone(lr_off.hit)
 

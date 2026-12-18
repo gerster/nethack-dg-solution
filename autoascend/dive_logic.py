@@ -2201,7 +2201,7 @@ class DiveLogic:
             agent.engrave('Elbereth')
             if ((jf_config.COMBAT_SURVIVAL_V1 or jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1
                  or jf_config.EXCAL_XL5_V1 or jf_config.PROTECT_EXCALIBUR_JUNK_V1
-                 or (jf_config.SOKO_DOORSTEP_EXCAL_V2 and getattr(agent.global_logic, '_doorstep_excal_active', False)))
+                 or ((jf_config.SOKO_DOORSTEP_EXCAL_V2 or jf_config.EXCAL_DOORSTEP_FIX_V1) and getattr(agent.global_logic, '_doorstep_excal_active', False)))
                     and not agent.character.prop.blind and not agent.character.prop.hallu
                     and (agent.inventory.engraving_below_me or '').lower() != 'elbereth'):
                 agent.log(f'DEMON vigil: dust typo {agent.inventory.engraving_below_me!r}, rewriting Elbereth')
@@ -2371,9 +2371,17 @@ class DiveLogic:
         # CAMP_GUARD: a tool-less planned dive (the Mines camp) is guarded like the grind, idle hold included
         camp_guard = jf_config.CAMP_GUARD and self.diving and not self.rescue and not agent.prayer_failed and \
             self.digging_tool() is None
+        _no_prayer_unluck = (
+            jf_config.SHOP_SAFE_LYCAN_V1
+            and getattr(agent, '_friday13_unluck', False)
+            and not any(
+                i.is_unambiguous() and i.object.name == 'luckstone' and i.status != Item.CURSED
+                for i in flatten_items(agent.inventory.items)
+            )
+        )
         if not jf_config.FAINT_GUARD or (self.diving and not rescue_guard and not camp_guard) or \
                 bl.hunger_state < Hunger.WEAK or \
-                (agent.prayer_failed and not rescue_guard) or \
+                ((agent.prayer_failed or _no_prayer_unluck) and not rescue_guard) or \
                 agent.current_level().dungeon_number == GEHENNOM or agent.character.prop.blind or \
                 agent.edible_carried_food():
             yield False

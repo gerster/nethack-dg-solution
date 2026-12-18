@@ -112,6 +112,7 @@ class TestPackage30PreSoko(unittest.TestCase):
         )
 
         with patch.object(jf_config, 'P30_NAKED_RECOVERY_V1', False), \
+             patch.object(jf_config, 'SHOP_SAFE_LYCAN_V1', False), \
              patch.object(jf_config, 'GEAR_RECOVERY_MODE', ''):
             self.assertFalse(ag.naked_combat_recovery().check_condition())
 
