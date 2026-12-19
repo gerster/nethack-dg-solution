@@ -1872,11 +1872,8 @@ class DiveLogic:
             and (inv_.engraving_below_me or '').lower() != 'elbereth'
             and not any(self._melee_ignores_elbereth(m[3]) for m in adj_h)
             and not agent.character.prop.blind and not agent.character.prop.hallu
-            and (
-                (hp_low_typo and agent.losing_fight())
-                or (jf_config.EARLY_MECH_FIXES_V1
-                    and any(getattr(m[3], 'mname', '') == 'water demon' for m in adj_h))
-            )
+            and hp_low_typo
+            and agent.losing_fight()
         )
         if not typo_retry_window and prev is not None and prev[0] == here and bl.hitpoints < prev[1] and \
                 has_source and bl.time - prev[2] <= 3:
@@ -2163,9 +2160,7 @@ class DiveLogic:
         # at it from the Elbereth square, which erases the engraving (jf14 s11: 'Olbereth', then melee)
         radius = jf_config.DEMON_VIGIL_RADIUS if jf_config.DEMON_FIX else 2
         all_demons = list(zip(*utils.isin(agent.glyphs, [DiveLogic.WATER_DEMON]).nonzero()))
-        if jf_config.COMBAT_SURVIVAL_V1 or jf_config.EARLY_MECH_FIXES_V1:
-            if jf_config.EARLY_MECH_FIXES_V1 and getattr(getattr(agent, 'character', None), 'prop', None) is not None and agent.character.prop.hallu:
-                yield False
+        if jf_config.COMBAT_SURVIVAL_V1:
             if getattr(agent.blstats, 'hunger_state', 0) >= Hunger.WEAK:
                 yield False
             pm = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
@@ -2187,14 +2182,8 @@ class DiveLogic:
         # DEMON_FIX: the dip leaves us standing on the fountain, where 'You can't write on the fountain!':
         # the old vigil gave up there and fought -- the demon summoned three more in three turns and an
         # XL7 died at T14764 (jf16 s8). Step off to the free square farthest from the demons first.
-        _tile_blocks_engrave = (
-            level.objects[y0, x0] in (G.FOUNTAIN | G.ALTAR)
-            or (y0, x0) == getattr(agent, '_forbidden_engrave_position', None)
-        )
-        _need_step_off = _tile_blocks_engrave if jf_config.EARLY_MECH_FIXES_V1 else (
-            level.objects[y0, x0] in G.FOUNTAIN or not agent.can_engrave()
-        )
-        if jf_config.DEMON_FIX and engraving != 'elbereth' and _need_step_off:
+        if jf_config.DEMON_FIX and engraving != 'elbereth' and \
+                (level.objects[y0, x0] in G.FOUNTAIN or not agent.can_engrave()):
             spot = self._demon_step_off(all_demons)
             if spot is None:
                 yield False
@@ -2208,7 +2197,7 @@ class DiveLogic:
         if engraving != 'elbereth':
             agent.log('DEMON vigil: Elbereth against the water demon')
             agent.engrave('Elbereth')
-            if ((jf_config.COMBAT_SURVIVAL_V1 or jf_config.EARLY_MECH_FIXES_V1 or jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1
+            if ((jf_config.COMBAT_SURVIVAL_V1 or jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1
                  or jf_config.EXCAL_XL5_V1 or jf_config.PROTECT_EXCALIBUR_JUNK_V1
                  or ((jf_config.SOKO_DOORSTEP_EXCAL_V2 or jf_config.EXCAL_DOORSTEP_FIX_V1) and getattr(agent.global_logic, '_doorstep_excal_active', False)))
                     and not agent.character.prop.blind and not agent.character.prop.hallu
@@ -3328,8 +3317,7 @@ class DiveLogic:
             self._arrived = None
             agent.log(f'RETREAT crowded arrival: {[m[3].mname for m in self._near_hostiles(CROWD_RADIUS)]}')
         level = agent.current_level()
-        if (level.dungeon_number == Level.SOKOBAN or bl.depth <= 1
-                or ((jf_config.P35_WAVE_A_V1 or jf_config.EARLY_MECH_FIXES_V1) and bl.carrying_capacity >= 2)):
+        if level.dungeon_number == Level.SOKOBAN or bl.depth <= 1 or (jf_config.P35_WAVE_A_V1 and bl.carrying_capacity >= 2):
             yield False
         dis = agent.bfs()
         # fleeing across the level from a faster monster only hands it free hits: on fast HP loss
@@ -3355,19 +3343,6 @@ class DiveLogic:
                 yield False
         if not ups:
             yield False
-        if jf_config.EARLY_MECH_FIXES_V1:
-            min_up_dist = min(int(dis[p]) for p in ups)
-            engr_here = (agent.inventory.engraving_below_me or '').lower() == 'elbereth'
-            if (min_up_dist > 2 and not self.shot_recently()
-                    and (int(bl.armor_class) >= 9 or engr_here)
-                    and (engr_here or (agent.can_engrave() and not agent.elbereth_blocked()))):
-                adj_elb_respect = [
-                    m for m in self._near_hostiles(radius=1)
-                    if getattr(m[3], 'mmove', 1) > 0 and not self._melee_ignores_elbereth(m[3])
-                ]
-                if adj_elb_respect:
-                    self._retreat_commit = None
-                    yield False
         yield True
         y, x = min(ups, key=lambda p: dis[p])
         if (jf_config.RETREAT_COMMIT and bl.hitpoints < rb * bl.max_hitpoints) or commit_on:

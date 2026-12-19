@@ -1544,11 +1544,9 @@ def choose_action_v2(
     can_eng = bool(
         not agent.character.prop.blind
         and not agent.character.prop.hallu
-        and not ((jf_config.P35_WAVE_A_V1 or (jf_config.EARLY_MECH_FIXES_V1 and not in_soko)) and bool(
-            int(getattr(bl, 'prop_mask', 0)) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN)
-        ))
-        and not (jf_config.P35_WAVE_A_V1 and bool(
-            dive is not None and (dive.shot_recently() or dive.pyrolisk_gaze_exposed())
+        and not (jf_config.P35_WAVE_A_V1 and (
+            bool(int(getattr(bl, 'prop_mask', 0)) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN))
+            or bool(dive is not None and (dive.shot_recently() or dive.pyrolisk_gaze_exposed()))
         ))
         and not agent.elbereth_blocked()
         and agent.can_engrave()

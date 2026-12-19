@@ -2686,18 +2686,16 @@ class Agent:
         if not jf_config.STARVE_CLOCK:
             if (not jf_config.P35_WAVE_A_V1 or not self.prayer_failed) and self.is_safe_to_pray(self._faint_prayer_gap()):
                 return True
-            if (jf_config.P30_FAINT_DANGER_LIVE_V1 or jf_config.EARLY_MECH_FIXES_V1) and not self.prayer_failed:
+            if jf_config.P30_FAINT_DANGER_LIVE_V1 and not self.prayer_failed:
                 # Live faint-danger rescue (STARVE_CLOCK is False by default!):
                 # when already Fainting (hunger>=4) and an adjacent mobile hostile threatens
-                # lethal free hits during a rnd(10) faint, pray from gap 600/700 without weakening
-                # calm_1250 on intact Elbereth shelter (unprotected only!).
+                # lethal free hits during a rnd(10) faint, pray from gap 600 (or 500 if lethal).
                 if self.is_safe_to_pray(500):
                     dive = self.global_logic.dive
                     engr = (self.inventory.engraving_below_me or '').lower()
                     adj_dpt = 0.0
                     adj_danger = False
                     adj_ignorer = False
-                    adj_any_mobile = False
                     try:
                         import escalation as _esc
                     except Exception:  # noqa: BLE001
@@ -2709,7 +2707,6 @@ class Agent:
                             continue
                         d = max(abs(int(my) - bl.y), abs(int(mx) - bl.x))
                         if d <= 1:
-                            adj_any_mobile = True
                             dpt_m = _esc.their_dpt(mon.mname, bl.armor_class) if _esc is not None else float(getattr(mon, 'difficulty', 2)) * 2.5
                             adj_dpt += dpt_m
                             if dive._ignores_elbereth(mon):
@@ -2721,10 +2718,8 @@ class Agent:
                             if dive._ignores_elbereth(mon):
                                 adj_ignorer = True
                     unprotected = (engr != 'elbereth') or adj_ignorer or (bl.hitpoints * 2 < bl.max_hitpoints)
-                    if unprotected and (adj_danger or adj_dpt >= 4.0 or (jf_config.EARLY_MECH_FIXES_V1 and adj_any_mobile)):
-                        if self.is_safe_to_pray(700) or (
-                                (adj_dpt * 4.0 >= bl.hitpoints or (jf_config.EARLY_MECH_FIXES_V1 and bl.hitpoints * 2 < bl.max_hitpoints))
-                                and self.is_safe_to_pray(600)):
+                    if unprotected and (adj_danger or adj_dpt >= 4.0):
+                        if self.is_safe_to_pray(700) or (adj_dpt * 4.0 >= bl.hitpoints and self.is_safe_to_pray(600)):
                             self._pray_reason = f'p30-faint-danger dpt={adj_dpt:.1f} hp={bl.hitpoints}/{bl.max_hitpoints}'
                             return True
             # STARVE_DEADLINE: with long Fainting gaps (1400-1600) a cycle that began with a prayer that fixed no
@@ -3936,17 +3931,6 @@ class Agent:
             return False
         return bool(getattr(main.objs[0], 'bi', False)) or self.inventory.items.off_hand is not None
 
-    def no_free_hand(self):
-        """Exact NetHack 3.6.7 engrave.c:431-435 !freehand(): true only when main hand is cursed
-        and either two-handed or paired with a CURSED shield (uncursed shield still leaves a free hand)."""
-        main = self.inventory.items.main_hand
-        if main is None or main.status != Item.CURSED:
-            return False
-        if bool(getattr(main.objs[0], 'bi', False)):
-            return True
-        shield = self.inventory.items.off_hand
-        return shield is not None and shield.status == Item.CURSED
-
     def _weld_prayer_due(self):
         """WELD_PRAY: diving with the hands welded to a two-hander, or to a weapon beside a cursed shield -- exactly
         pray.c's TROUBLE_UNUSEABLE_HANDS (welded(uwep) && !freehand()), a major trouble the prayer fixes; a welded
@@ -3973,7 +3957,7 @@ class Agent:
             return False
         if self.character.prop.polymorph:
             return False  # TODO: only for handless monsters (which cannot write)
-        if self.no_free_hand() if jf_config.EARLY_MECH_FIXES_V1 else self.hands_welded():
+        if self.hands_welded():
             return False
         if self.character.prop.blind and os.environ.get("JF_BLIND_NO_ELBERETH") == "1":
             # (ours) engrave.c: blind, each letter garbles 1 in 11 (plus dust's 1 in 25), so only ~1/3 of
@@ -6628,13 +6612,12 @@ class Agent:
             yield False
         engr = (self.inventory.engraving_below_me or '').lower()
         unseen_impaired = False
-        if jf_config.L1_COMBAT_WAND_FIX_V1 or (
-                jf_config.EARLY_MECH_FIXES_V1 and self.current_level().dungeon_number != Level.SOKOBAN):
+        if jf_config.L1_COMBAT_WAND_FIX_V1:
             # engrave.c:1055-1057 & invent.c:3573: dust Elbereth while blind/hallu/stun/conf fails
             # 60%-99.6%, and blind verification defers ':' look so engr stays '' and loops under attack.
             pmask = int(getattr(bl, 'prop_mask', 0))
             unseen_impaired = bool(self.character.prop.blind or self.character.prop.hallu) or bool(
-                pmask & (nh.BL_MASK_BLIND | nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN)
+                pmask & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN)
             )
         if (jf_config.SOKO_41_COMBAT_FIX_V1
                 and (jf_config.P35_WAVE_A_V1 or self.current_level().key() == (Level.SOKOBAN, 1))
@@ -8720,35 +8703,14 @@ class Agent:
         # eat.c:2458 / hack.c:3131-3140 refuse meals at Overtaxed (4), not
         # merely Stressed. In a form, do not discard food below that boundary.
         polymorphed = self.character.prop.polymorph
-        combat_strained = bool(
-            jf_config.EARLY_MECH_FIXES_V1 and not polymorphed and bl.carrying_capacity >= 3
-            and self.hostile_near(4)
-            and bl.time >= getattr(self, '_combat_unload_cooldown', -1)
-        )
-        if not combat_strained and (
-                not jf_config.UNLOAD_TO_EAT or bl.carrying_capacity < (4 if polymorphed else 2)
-                or bl.hunger_state < Hunger.HUNGRY or not self.edible_carried_food()):
+        if not jf_config.UNLOAD_TO_EAT or bl.carrying_capacity < (4 if polymorphed else 2) or \
+                bl.hunger_state < Hunger.HUNGRY or not self.edible_carried_food():
             yield False
         dig = self.global_logic.dive.digging_tool()
-        if combat_strained:
-            cand = [i for i in self.inventory.items
-                    if not i.equipped and i.can_be_dropped_from_inventory()
-                    and i.category not in (nh.FOOD_CLASS, nh.COIN_CLASS, nh.POTION_CLASS)
-                    and not i.is_container() and i is not dig
-                    and i.weight() >= 30
-                    and 'looking glass' not in (getattr(i, 'text', '') or '').lower()
-                    and 'mirror' not in (getattr(i, 'text', '') or '').lower()]
-        else:
-            cand = [i for i in self.inventory.items
-                    if not i.equipped and i.can_be_dropped_from_inventory() and i.category not in (nh.FOOD_CLASS, nh.COIN_CLASS)
-                    and not i.is_container() and i is not dig]
-        if not cand and combat_strained:
-            # Strained in combat with only food/coins/containers: drop heaviest corpse (>=30 wt, never rations).
-            cand = [i for i in self.inventory.items
-                    if not i.equipped and i.can_be_dropped_from_inventory()
-                    and i.category == nh.FOOD_CLASS and i.weight() >= 30
-                    and 'corpse' in (getattr(i, 'text', '') or '').lower()]
-        if not cand and not combat_strained:
+        cand = [i for i in self.inventory.items
+                if not i.equipped and i.can_be_dropped_from_inventory() and i.category not in (nh.FOOD_CLASS, nh.COIN_CLASS)
+                and not i.is_container() and i is not dig]
+        if not cand:
             # xx10456: a were form whose pack is already only gold + food (3 food rations, pears...) is still Overloaded:
             # drop the gold, then the heaviest food, keeping the lightest edible item to eat
             top_items_set = set(self.inventory.items) if jf_config.P35_WAVE_A_V1 else None
@@ -8765,17 +8727,12 @@ class Agent:
             yield False
         yield True
         cand.sort(key=lambda i: -i.weight())
-        self.log(f'UNLOAD_TO_EAT capacity {bl.carrying_capacity} small_form={polymorphed} combat_strained={combat_strained}: '
+        self.log(f'UNLOAD_TO_EAT capacity {bl.carrying_capacity} small_form={polymorphed}: '
                  f'dropping {cand[0].text!r} ({cand[0].weight()})')
         self.inventory.drop([cand[0]], smart=False)
-        if combat_strained:
-            self._combat_unload_until = bl.time + 30
-            if int(self.blstats.carrying_capacity) >= 3:
-                # Dropping didn't relieve Strained (e.g. cursed loadstone); back off to avoid emptying pack.
-                self._combat_unload_cooldown = bl.time + 40
-        if polymorphed or combat_strained:
-            # Recover surplus items with the existing were-pile mechanism once
-            # safe/normal again, rather than permanently abandoning them.
+        if polymorphed:
+            # Recover surplus food with the existing were-pile mechanism once
+            # normal again, rather than permanently abandoning the reserve.
             pile = (*self.current_level().key(), bl.y, bl.x, bl.time)
             piles = self.__dict__.setdefault('_were_piles', [])
             if not any(p[:4] == pile[:4] for p in piles):
@@ -8924,40 +8881,6 @@ class Agent:
         if not (jf_config.P30_NAKED_RECOVERY_V1 or jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_naked or _lycan_rec) or self.character.prop.polymorph:
             yield False
         mh = self.inventory.items.main_hand
-        bl = self.blstats
-        if (jf_config.EARLY_MECH_FIXES_V1
-                and int(bl.armor_class) >= 9
-                and not getattr(self.character.prop, 'blind', False)
-                and not getattr(self.character.prop, 'hallu', False)
-                and not getattr(self.character.prop, 'stun', False)
-                and not getattr(self.character.prop, 'confusion', False)
-                and (getattr(self.inventory, 'engraving_below_me', None) or '').lower() == 'elbereth'
-                and int(bl.time) != getattr(self, '_naked_rewear_t', -1)):
-            dive_nr = getattr(getattr(self, 'global_logic', None), 'dive', None)
-            shot_nr = callable(getattr(dive_nr, 'shot_recently', None)) and dive_nr.shot_recently()
-            if not shot_nr:
-                adj_mob_nr = False
-                adj_ign_nr = False
-                ignores_fn = getattr(dive_nr, '_ignores_elbereth', None)
-                for _, my, mx, mon, _ in self.get_visible_monsters():
-                    if self.monster_tracker.peaceful_monster_mask[my, mx]:
-                        continue
-                    if max(abs(int(my) - bl.y), abs(int(mx) - bl.x)) <= 1:
-                        adj_mob_nr = True
-                        if callable(ignores_fn) and ignores_fn(mon):
-                            adj_ign_nr = True
-                            break
-                if not adj_ign_nr and (not adj_mob_nr or bl.hitpoints >= 8):
-                    cand_arm = self._pick_naked_elbereth_armor(adj_mob_nr)
-                    if cand_arm is not None:
-                        yield True
-                        self._naked_rewear_t = int(bl.time)
-                        self.log(f'EARLY_MECH naked Elbereth rewear: {cand_arm.text!r} (AC={bl.armor_class}, HP={bl.hitpoints}/{bl.max_hitpoints})')
-                        try:
-                            self.inventory.wear(cand_arm, smart=False)
-                        except (AgentPanic, AssertionError):
-                            pass
-                        return
         weak_mh = (
             _lycan_rec
             and mh is not None
@@ -8966,6 +8889,7 @@ class Agent:
         )
         if mh is not None and not weak_mh:
             yield False
+        bl = self.blstats
         if self._critically_low_hp() or self.character.prop.blind or self.character.prop.stun or self.character.prop.confusion:
             yield False
         piles = getattr(self, '_were_piles', [])
@@ -9009,12 +8933,10 @@ class Agent:
                 continue
             if max(abs(int(my) - bl.y), abs(int(mx) - bl.x)) <= 1:
                 adj_dpt += _esc.their_dpt(mon.mname, bl.armor_class) if _esc is not None else float(getattr(mon, 'difficulty', 2)) * 2.5
+        if adj_dpt > 0 and bl.hitpoints <= 2.0 * adj_dpt:
+            yield False
         pile = min(here, key=lambda p: dis[p[2], p[3]])
         dn, ln, py, px, t0 = pile
-        pile_dist = int(dis[py, px])
-        _hp_mult = (pile_dist + 2.5) if (jf_config.EARLY_MECH_FIXES_V1 and pile_dist >= 1) else 2.0
-        if adj_dpt > 0 and bl.hitpoints <= _hp_mult * adj_dpt:
-            yield False
         if bl.time - getattr(self, '_p30_pile_try_t', -999) < 2:
             yield False
         yield True
@@ -9043,53 +8965,10 @@ class Agent:
         except (AgentPanic, AssertionError):
             pass
 
-    def _pick_naked_elbereth_armor(self, adj_mob: bool):
-        """Return highest-priority unworn carried armor for an empty slot while naked on intact Elbereth."""
-        items_obj = self.inventory.items
-        best = self.inventory.get_best_armorset(items_obj)
-        if not isinstance(best, (list, tuple)):
-            return None
-        carried = {id(x) for x in items_obj}
-        mh = items_obj.main_hand
-        bl = self.blstats
-        mh_cursed = mh is not None and mh.status == Item.CURSED
-        mh_bi = mh is not None and bool(getattr(mh.objs[0], 'bi', False))
-        slot_order = [
-            (O.ARM_SHIELD, 'off_hand'),
-            (O.ARM_HELM, 'helm'),
-            (O.ARM_BOOTS, 'boots'),
-            (O.ARM_CLOAK, 'cloak'),
-            (O.ARM_GLOVES, 'gloves'),
-            (O.ARM_SUIT, 'suit'),
-        ]
-        for slot, attr in slot_order:
-            if slot >= len(best):
-                continue
-            if getattr(items_obj, attr, None) is not None:
-                continue
-            cand = best[slot]
-            if (cand is None or id(cand) not in carried or cand.equipped
-                    or cand.status == Item.CURSED
-                    or cand.shop_status in (Item.FOR_SALE, Item.UNPAID)):
-                continue
-            if slot == O.ARM_SHIELD and mh_bi:
-                continue
-            if slot == O.ARM_GLOVES and mh_cursed:
-                continue
-            if slot == O.ARM_SUIT:
-                if getattr(items_obj, 'cloak', None) is not None:
-                    continue
-                if mh_cursed and mh_bi:
-                    continue
-                if adj_mob and bl.hitpoints * 3 < bl.max_hitpoints:
-                    continue
-            return cand
-        return None
-
     _TIN_SMELL = re.compile(r'It smells like (?:the )?([A-Za-z -]+?)\.')
     _BAD_TIN_WORDS = ('cockatrice', 'chickatrice', 'Medusa', 'green slime', 'were', 'little dog', 'large dog',
                       'dogs', 'kitten', 'housecat', 'large cat', 'chameleon', 'doppelganger', 'sandestin',
-                      'genetic engineer', 'yellow mold', 'violet fung')
+                      'genetic engineer')
     _CANNIBAL_WORDS = {Character.HUMAN: ('human',),
                        Character.DWARF: ('dwar',), Character.ELF: ('elf', 'elves', 'Woodland-el', 'Green-el',
                                                                     'Grey-el', 'Elvenking'),
@@ -9113,6 +8992,8 @@ class Agent:
             return False
         what = m.group(1)
         if any(w in what for w in self._BAD_TIN_WORDS):
+            return True
+        if jf_config.EARLY_MECH_FIXES_V1 and any(w in what for w in ('yellow mold', 'violet fung')):
             return True
         # a lycanthrope's own were family is cannibalism in a tin as well (eat.c maybe_cannibal)
         if jf_config.LYCAN_FIXES and \

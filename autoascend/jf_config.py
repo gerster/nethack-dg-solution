@@ -1465,8 +1465,8 @@ SOKO_DROP_ELIM_V13 = True              # Strictly dnum==4 failure-path drop wipe
 TRACK_A_SAFETY_V1 = True               # Surgical shop/gear safety: shop-safe wand targeting (fight_heur/wand_danger/combat_items), shop trial-ring removal, succubus/nymph strip pile recording, <25% HP same-floor were_refetch guard & deduplicated empty-pile prune
 SOKO_DOORSTEP_EXCAL_V3 = True          # Zero-churn on Has-Excal games: fix Oracle premature exhaustion when 1 known fountain dries up (s174) + allow trap-walk/explore to reach blocked '<' stair back to Oracle at Sokoban doorstep (s008, s014)
 
-# Early-Level Mechanical Bugfix Wave 1 (7 zero-churn source-verified fixes targeting 148/417 early mechanical deaths)
-EARLY_MECH_FIXES_V1 = True             # (1) Hallu D2<->D3 ping-pong, yellow-mold/violet-fungus tins & 0-dmg sleep defense; (2) freehand() can_engrave + water_demon_vigil step-off/typo/refresh/no-redip; (3) naked Elbereth armor rewear & safe pile-walk distance; (4) post-HP-prayer/unprotected faint-danger prayer (gap>=600, calm_1250 intact); (5) persistent shop/temple trial-ring Conflict removal; (6) Friday-13th Luck-decay window (timeout.c:488-505); (7) Pre-Soko slow-wand/dig-past-Soko & pit-pickup unreachable loop fix
+# Early-Level Mechanical Bugfixes (7 zero-churn source-verified fixes)
+EARLY_MECH_FIXES_V1 = True             # (1) Ban yellow-mold/violet-fungus tins & stop hallu D2<->D3 ping-pong / leaving Elbereth; (2) remove identified non-cursed levitation ring on safe floor (depth<=15); (3) persistent shop/temple potential-conflict ring removal via peaceful_monster_mask; (4) fountain DEMON_NO_REDIP & visible water-demon dip block; (5) pit-pickup unreachable_items_until + Pre-Soko slow-wand / dig-past-Soko guards; (6) hard lethal passive-splash melee veto (acid blob/molds); (7) Friday-13th Luck-decay window (timeout.c:488-505) & poly_hp_is_buffer down to max(6, maxhp//10)
 
 
 
