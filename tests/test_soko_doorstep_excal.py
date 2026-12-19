@@ -80,8 +80,8 @@ class TestSokoDoorstepExcal(unittest.TestCase):
         gl.agent.exploration.get_path_to_level = lambda dn, dl: None
         gl.agent.blstats.time = 15020
         self.assertTrue(gl._doorstep_excal_active_now())
-        # Sustained >80t blocked stairs DOES abort cleanly
-        gl.agent.blstats.time = 15110
+        # Sustained >140t (V3) / >80t (V1) blocked stairs DOES abort cleanly
+        gl.agent.blstats.time = 15170
         self.assertFalse(gl._doorstep_excal_active_now())
         self.assertTrue(gl._doorstep_excal_done)
 

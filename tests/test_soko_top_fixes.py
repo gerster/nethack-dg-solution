@@ -507,15 +507,18 @@ class TestSokoSolveRecoveryV2(unittest.TestCase):
         gl._soko_last_push_t = 5000  # >2000 turns since last push (all holes already filled!)
         orig = jf_config.SOKO_SOLVE_RECOVERY_V2
         orig_wc = jf_config.SOKO_WAND_CONSERVE_V1
+        orig_v13 = jf_config.SOKO_DROP_ELIM_V13
         try:
             jf_config.SOKO_SOLVE_RECOVERY_V2 = False
             jf_config.SOKO_WAND_CONSERVE_V1 = False
+            jf_config.SOKO_DROP_ELIM_V13 = False
             self.assertTrue(gl._soko_budget_expired(1000))
             jf_config.SOKO_SOLVE_RECOVERY_V2 = True
             self.assertFalse(gl._soko_budget_expired(1000))
         finally:
             jf_config.SOKO_SOLVE_RECOVERY_V2 = orig
             jf_config.SOKO_WAND_CONSERVE_V1 = orig_wc
+            jf_config.SOKO_DROP_ELIM_V13 = orig_v13
 
     def test_soko_junk_throw_item_filters_good_gear_and_picks_junk(self):
         from types import SimpleNamespace
@@ -1401,7 +1404,8 @@ class TestSokoWandConserveV1(unittest.TestCase):
         ag._soko_top_solved = lambda: True
         ag.blstats.time = 25000
         with mock.patch.dict(os.environ, {'JF_SOKO_IDLE_BUDGET': '0', 'JF_SOKO_SOLVE_TURNS': '8000'}), \
-             mock.patch.object(jf_config, 'SOKO_41_NO_BUDGET_QUIT_V1', False):
+             mock.patch.object(jf_config, 'SOKO_41_NO_BUDGET_QUIT_V1', False), \
+             mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V13', False):
             with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', False):
                 self.assertTrue(gl._soko_budget_expired(12500))  # 12500 > 12000 -> aborts!
             with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True):
@@ -1599,7 +1603,8 @@ class TestSokoPitWalkBreakAndStagLuckV1(unittest.TestCase):
 
         # OFF: returns None (would drop all of Sokoban)
         with mock.patch.object(jf_config, 'SOKO_PIT_WALK_BREAK_V1', False), \
-             mock.patch.object(jf_config, 'SOKO_DROP_RESCUE_V6', False):
+             mock.patch.object(jf_config, 'SOKO_DROP_RESCUE_V6', False), \
+             mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V13', False):
             self.assertIsNone(gl._soko_pit_walk_step())
 
         # ON: breaks blocking boulder, increments _pw_breaks, sets _luck_penalty_until

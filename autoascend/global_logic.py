@@ -525,6 +525,10 @@ class GlobalLogic:
         3000-7000 turns failing to walk back out past their own boulders). Out after 2000 turns without a push
         (and the normal budget spent), or at 25000 total."""
         t = self.agent.blstats.time
+        if jf_config.SOKO_DROP_ELIM_V13 and self.agent.current_level().key() == (Level.SOKOBAN, 1):
+            if callable(getattr(self.agent, '_soko_top_solved', None)) and self.agent._soko_top_solved():
+                return False
+            return t - since > 60000
         if jf_config.SOKO_41_NO_BUDGET_QUIT_V1 and getattr(self.agent.current_level(), 'dungeon_number', None) == Level.SOKOBAN:
             return t - since > 30000
         cap = int(os.environ.get("JF_SOKO_SOLVE_TURNS", 8000))
@@ -1726,7 +1730,7 @@ class GlobalLogic:
                      i.glyphs[0] == trial), None)
         if ring is None:
             yield False
-        if jf_config.P30_SHOP_RING_AND_DEPTH17_V1 and ring.status != Item.CURSED:
+        if (jf_config.P30_SHOP_RING_AND_DEPTH17_V1 or jf_config.TRACK_A_SAFETY_V1) and ring.status != Item.CURSED:
             lv = agent.current_level()
             by, bx = int(agent.blstats.y), int(agent.blstats.x)
             near_shop = False
@@ -2021,6 +2025,17 @@ class GlobalLogic:
                 wands = [w for w in wands
                          if wand_affects_species(w.object.name, threat[3])
                          and (w.object.name != 'striking' or safe_str)]
+        if jf_config.TRACK_A_SAFETY_V1 and wands:
+            from .combat.wand_safety import wand_ray_endangers_shop
+            _vis_ci = agent.get_visible_monsters()
+            wands = [
+                w for w in wands
+                if not wand_ray_endangers_shop(
+                    agent,
+                    w.object.name if w.is_unambiguous() else 'sleep',
+                    dy, dx, item=w, monsters=_vis_ci,
+                )
+            ]
         if not wands or agent.current_level().shop[bl.y, bl.x]:
             yield False
         # Healing/escape/speed above retain priority. Only defer an offensive
@@ -4341,7 +4356,11 @@ class GlobalLogic:
         if self._doorstep_excal_next_target(require_path=True) is None:
             if self._doorstep_excal_next_target(require_path=False) is None:
                 self._doorstep_excal_done = True
-            return False
+                return False
+            if not (jf_config.SOKO_DOORSTEP_EXCAL_V3
+                    and bl.hitpoints >= 0.7 * bl.max_hitpoints
+                    and not agent.hostile_near(4)):
+                return False
         self._doorstep_excal_active = True
         self._doorstep_excal_start_t = int(bl.time)
         self._doorstep_excal_unsafe_since = None
@@ -4372,7 +4391,7 @@ class GlobalLogic:
             if self._doorstep_excal_next_target(require_path=True) is None:
                 if self.__dict__.get('_doorstep_excal_nopath_since') is None:
                     self._doorstep_excal_nopath_since = now_t
-                elif now_t - int(self._doorstep_excal_nopath_since) >= 80:
+                elif now_t - int(self._doorstep_excal_nopath_since) >= (140 if jf_config.SOKO_DOORSTEP_EXCAL_V3 else 80):
                     done_reason = 'nopath_cap'
             else:
                 self._doorstep_excal_nopath_since = None
@@ -4404,6 +4423,33 @@ class GlobalLogic:
             yield False
         nxt = self._doorstep_excal_next_target(require_path=True)
         if nxt is None:
+            if jf_config.SOKO_DOORSTEP_EXCAL_V3:
+                nxt_nr = self._doorstep_excal_next_target(require_path=False)
+                if nxt_nr is not None:
+                    tgt_nr, _ = nxt_nr
+                    yield True
+                    saved_tr = agent._allow_walking_through_traps_turn
+                    agent._allow_walking_through_traps_turn = agent._last_turn
+                    agent.last_bfs_step = -1
+                    p_tr = agent.exploration.get_path_to_level(*tgt_nr)
+                    if p_tr:
+                        agent.log(f'EXCAL_DOORSTEP taking trap-gated stair path to {tgt_nr}')
+                        agent.exploration.follow_level_path_strategy(p_tr, agent.exploration.go_to_strategy).run()
+                        return
+                    agent._allow_walking_through_traps_turn = saved_tr
+                    agent.last_bfs_step = -1
+                    cur_nr = agent.current_level()
+                    t0_nr = int(agent.blstats.time)
+                    agent.log(f'EXCAL_DOORSTEP exploring {cur_nr.key()} to reach stairs to {tgt_nr} (<=50t)')
+                    agent.exploration.explore1(None, trap_search_offset=1, kick_doors=True).repeat().until(
+                        agent,
+                        lambda: agent.current_level().key() != cur_nr.key()
+                        or int(agent.blstats.time) - t0_nr >= 50
+                        or agent.hostile_near(4)
+                        or agent.blstats.hunger_state >= Hunger.WEAK
+                        or agent.exploration.get_path_to_level(*tgt_nr) is not None,
+                    ).run()
+                    return
             yield False
         target, is_oracle = nxt
         cur = agent.current_level()
@@ -4477,11 +4523,23 @@ class GlobalLogic:
             self._doorstep_excal_active = False
             self._doorstep_excal_done = True
             agent.log(f'EXCAL_DOORSTEP acquired Excalibur at T={agent.blstats.time}!')
-        elif (dips_on.get(target, 0) >= 18
-              or (agent.current_level().key() == target
-                  and not utils.isin(agent.current_level().objects, G.FOUNTAIN).any()
-                  and not is_oracle)):
-            exhausted.add(target)
+        else:
+            _entry_k_ex = self.__dict__.get('_doorstep_excal_entry_key', agent.current_level().key())
+            _entry_d_ex = int(_entry_k_ex[1]) if _entry_k_ex[0] == Level.DUNGEONS_OF_DOOM else int(agent.blstats.depth)
+            _orc_k_ex = self.oracle_level or ((Level.DUNGEONS_OF_DOOM, _entry_d_ex - 1) if _entry_d_ex >= 6 else None)
+            _orc_exh_lim = 600 if jf_config.EXCAL_DOORSTEP_FIX_V1 else 350
+            _keep_orc_open = bool(
+                jf_config.SOKO_DOORSTEP_EXCAL_V3
+                and jf_config.SOKO_DOORSTEP_EXCAL_ORACLE
+                and target == _orc_k_ex
+                and explore_t.get(target, 0) < _orc_exh_lim
+            )
+            if (dips_on.get(target, 0) >= 18
+                    or (agent.current_level().key() == target
+                        and not utils.isin(agent.current_level().objects, G.FOUNTAIN).any()
+                        and not is_oracle
+                        and not _keep_orc_open)):
+                exhausted.add(target)
 
     def can_sacrify(self, item):
         if not item.is_corpse() or item.comment == 'old':
@@ -9782,6 +9840,8 @@ class GlobalLogic:
             self._pw_pea_wait = 0
             self._pw_pea_retreats = 0
             self._pw_retreat_until = -1
+            self._pw_push_tries = 0
+            self._pw_sq_tries = 0
             self.agent.log(f'SOKO PIT_WALK instead of dropping the entry level ({reason}): walking through the pits to <')
             raise AgentPanic('sokoban pit walk')
         if jf_config.NEON_FALLBACK_MONITOR_V1 and self._neon_monitor().consult_soko_drop(reason):
@@ -10206,8 +10266,28 @@ class GlobalLogic:
         tried_dl = self.__dict__.setdefault('_soko_v6_dl_tried', set())
         dl_key = (lv, frozenset(boulders_s))
         if dl_key not in tried_dl and can_spare and len(boulders_s) > len(holes_s):
+            if jf_config.SOKO_DROP_ELIM_V13 and getattr(lv_obj, 'soko_blocks', None):
+                # Prune stale/reachable soko_blocks before testing deadlock solvability
+                _dis_dl0 = ag.bfs()
+                _mons_dl0 = ag.monster_tracker.monster_mask
+                for _sb in list(lv_obj.soko_blocks):
+                    _sby, _sbx = _sb
+                    if (not (0 <= _sby < H and 0 <= _sbx < W)
+                            or not _mons_dl0[_sb]
+                            or int(_dis_dl0[_sb]) >= 0
+                            or any(0 <= _sby + ddy < H and 0 <= _sbx + ddx < W and int(_dis_dl0[_sby + ddy, _sbx + ddx]) >= 0
+                                   for ddy in (-1, 0, 1) for ddx in (-1, 0, 1) if (ddy or ddx))):
+                        lv_obj.soko_blocks.discard(_sb)
             tool = _find_break_tool()
-            if tool is not None:
+            tp_dl_wand = None
+            if tool is None and jf_config.SOKO_DROP_ELIM_V13 and jf_config.SOKO_TELEPORT_WAND_RESCUE_V1:
+                ag.inventory.items.update(force=True)
+                tp_dl_wand = next((
+                    i for i in flatten_items(ag.inventory.items)
+                    if i.is_wand() and i.is_unambiguous() and i.object.name == 'teleportation'
+                    and i.status != Item.CURSED and not ag.inventory.is_known_empty(i) and i.comment != 'EMPT'
+                ), None)
+            if tool is not None or tp_dl_wand is not None:
                 tried_dl.add(dl_key)
                 dis = ag.bfs()
                 cands_dl = []
@@ -10228,9 +10308,10 @@ class GlobalLogic:
                     if time.monotonic() - t_dl > 8.0:
                         break
                     if self._soko_solvable_without((bby, bbx), max_sec=2.0):
-                        if (not any(x is tool for x in ag.inventory.items)) if (jf_config.SOKO_DROP_ELIM_V7 or jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 or jf_config.SOKO_DROP_ELIM_V10) else (getattr(tool, 'container', None) is not None):
+                        use_item = tool if tool is not None else tp_dl_wand
+                        if (not any(x is use_item for x in ag.inventory.items)) if (jf_config.SOKO_DROP_ELIM_V7 or jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 or jf_config.SOKO_DROP_ELIM_V10) else (getattr(use_item, 'container', None) is not None):
                             try:
-                                ag.inventory.move_to_inventory(tool)
+                                ag.inventory.move_to_inventory(use_item)
                                 ag.inventory.items.update(force=True)
                             except (AgentPanic, AssertionError):
                                 pass
@@ -10240,10 +10321,25 @@ class GlobalLogic:
                         except (AgentPanic, AssertionError):
                             pass
                         if (int(ag.blstats.y), int(ag.blstats.x)) == (sy, sx):
-                            tag_v6 = self.__dict__.get('_bh_tags', {}).get(lv, 'v6')
-                            r_brk = self._soko_dig_break(sx, sy + 1, bbx, bby + 1, tag_v6, last_resort=True, drop_rescue=True)
-                            if r_brk is not None:
-                                _clear_and_resume('deadlock_pick_break', (bby, bbx))
+                            if tool is not None:
+                                tag_v6 = self.__dict__.get('_bh_tags', {}).get(lv, 'v6')
+                                r_brk = self._soko_dig_break(sx, sy + 1, bbx, bby + 1, tag_v6, last_resort=True, drop_rescue=True)
+                                if r_brk is not None:
+                                    _clear_and_resume('deadlock_pick_break', (bby, bbx))
+                            elif tp_dl_wand is not None:
+                                d_tp = ag.calc_direction(sy, sx, bby, bbx)
+                                ag.log(f'SOKO_DROP_ELIM_V13 zapping {tp_dl_wand.text!r} at deadlocked boulder {(bby, bbx)} (0 Luck)')
+                                try:
+                                    ag.zap(tp_dl_wand, d_tp)
+                                    ag.update_state(allow_update=True, allow_callbacks=False)
+                                except (AgentPanic, AssertionError):
+                                    pass
+                                if 'Nothing happens' in (ag.message or '') or 'You wrest' in (ag.message or ''):
+                                    ag.inventory.mark_empty(tp_dl_wand)
+                                if ag.glyphs[bby, bbx] not in G.BOULDER:
+                                    if lv_obj.objects[bby, bbx] in G.BOULDER:
+                                        lv_obj.objects[bby, bbx] = SS.S_room
+                                    _clear_and_resume('deadlock_tp_wand', (bby, bbx))
                         break
 
     def _soko_squeeze_pinned_clear(self, sy, sx, bby, bbx, pin_y, pin_x, d_bp):
@@ -10387,7 +10483,8 @@ class GlobalLogic:
                 try:
                     ok_to = ag.inventory.takeoff(a_it)
                     _sync_state()
-                    if not ok_to:
+                    # Inventory.takeoff() returns None on success and False ONLY when cursed!
+                    if (ok_to is False) if jf_config.SOKO_DROP_ELIM_V13 else (not ok_to):
                         break
                 except (AgentPanic, AssertionError):
                     break
@@ -10750,15 +10847,18 @@ class GlobalLogic:
             agent.log(f'SOKO PIT_WALK at the up stairs after {bl.time - self._pw_start} turns: going up')
             agent.direction('<')
             return True
-        if bl.time - self._pw_start > 800 or self._pw_stuck > 40:
+        _pw_max_t = 2000 if jf_config.SOKO_DROP_ELIM_V13 else 800
+        if bl.time - self._pw_start > _pw_max_t or self._pw_stuck > 40:
             agent.log(f'SOKO PIT_WALK gives up ({bl.time - self._pw_start} turns, stuck {self._pw_stuck})')
             return None
         walls = utils.isin(lv.objects, G.WALL) | utils.isin(agent.glyphs, G.WALL) | \
-            utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS) | \
-            utils.isin(lv.objects, G.DOOR_CLOSED)
+            utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS)
+        if not jf_config.SOKO_DROP_ELIM_V13:
+            walls = walls | utils.isin(lv.objects, G.DOOR_CLOSED)
         boulders = utils.isin(agent.glyphs, G.BOULDER) | utils.isin(lv.objects, G.BOULDER)
         passable = ~walls & ~boulders & (lv.walkable | utils.isin(lv.objects, G.TRAPS) |
-                                          utils.isin(lv.objects, G.STAIR_UP) | (lv.objects == -1))
+                                          utils.isin(lv.objects, G.STAIR_UP) | (lv.objects == -1) |
+                                          (utils.isin(lv.objects, G.DOOR_CLOSED) if jf_config.SOKO_DROP_ELIM_V13 else False))
         from collections import deque
         prev = {here: None}
         q = deque([here])
@@ -10787,11 +10887,33 @@ class GlobalLogic:
                 res = self._soko_pit_walk_break_step(ups, walls, here)
                 if res is not None:
                     return res
+            if jf_config.SOKO_DROP_ELIM_V13:
+                res_p = self._soko_pit_walk_push_step(ups, walls, boulders, here, prev)
+                if res_p is not None:
+                    return res_p
+                res_sq = self._soko_pit_walk_squeeze_unblock(ups, walls, boulders, here, prev)
+                if res_sq is not None:
+                    return res_sq
             agent.log(f'SOKO PIT_WALK no path to {sorted(ups)}')
             return None
         c = goal
         while prev[c] != here:
             c = prev[c]
+        if jf_config.SOKO_DROP_ELIM_V13 and (lv.objects[c] in G.DOOR_CLOSED or agent.glyphs[c] in G.DOOR_CLOSED):
+            d_cd = agent.calc_direction(here[0], here[1], c[0], c[1])
+            try:
+                agent.open_door(d_cd)
+            except (AgentPanic, AssertionError):
+                pass
+            if lv.objects[c] in G.DOOR_CLOSED or agent.glyphs[c] in G.DOOR_CLOSED:
+                try:
+                    with agent.atom_operation():
+                        agent.step(A.Command.KICK)
+                        agent.direction(d_cd)
+                except (AgentPanic, AssertionError):
+                    pass
+            self._pw_stuck = 0 if (lv.objects[c] not in G.DOOR_CLOSED and agent.glyphs[c] not in G.DOOR_CLOSED) else self._pw_stuck + 1
+            return False
         if jf_config.SOKO_FEYE_RANGED_AND_ITEMUSE_V1:
             peaceful = getattr(agent.monster_tracker, 'peaceful_monster_mask', None)
             if jf_config.SOKO_STEP_BUDGET_AND_STALL_V1 and int(bl.time) < getattr(self, '_pw_retreat_until', -1):
@@ -10877,6 +10999,394 @@ class GlobalLogic:
         self._pw_stuck = 0 if (int(agent.blstats.y), int(agent.blstats.x)) != here else self._pw_stuck + 1
         return False
 
+    def _soko_pit_walk_can_reach_ups(self, start, ups, walls, boulders_grid):
+        """4-way + legal Sokoban 8-way BFS test from `start` to any square in `ups`."""
+        from collections import deque
+        lv = self.agent.current_level()
+        passable = (~walls & ~boulders_grid & (
+            lv.walkable | utils.isin(lv.objects, G.TRAPS)
+            | utils.isin(lv.objects, G.STAIR_UP) | utils.isin(lv.objects, G.DOOR_CLOSED)
+            | (lv.objects == -1)
+        ))
+        doors = utils.isin(lv.objects, G.DOORS) | getattr(lv, 'intact_doors', np.zeros_like(passable))
+        HH, WW = passable.shape
+        if not (0 <= start[0] < HH and 0 <= start[1] < WW) or not passable[start]:
+            return False
+        seen = {start}
+        q = deque([start])
+        while q:
+            c = q.popleft()
+            if c in ups:
+                return True
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+                n = (c[0] + dy, c[1] + dx)
+                if n in seen or not (0 <= n[0] < HH and 0 <= n[1] < WW) or not passable[n]:
+                    continue
+                if dy and dx:
+                    c1 = (c[0] + dy, c[1])
+                    c2 = (c[0], c[1] + dx)
+                    b1 = not (0 <= c1[0] < HH and 0 <= c1[1] < WW) or not passable[c1]
+                    b2 = not (0 <= c2[0] < HH and 0 <= c2[1] < WW) or not passable[c2]
+                    if doors[c] or doors[n] or (b1 and b2):
+                        continue
+                seen.add(n)
+                q.append(n)
+        return False
+
+    def _soko_pit_walk_push_step(self, ups, walls, boulders, here, reach_prev):
+        """SOKO_DROP_ELIM_V13: 0-tool, 0-Luck 1-boulder push unblock during 4:4 PIT_WALK.
+        If pushing a reachable boulder 1 tile orthogonally (including into a pit) opens a
+        boulder-free path to `<`, walk to its push stance and push it."""
+        agent = self.agent
+        lv = agent.current_level()
+        if getattr(self, '_pw_push_tries', 0) >= 6:
+            return None
+        HH, WW = boulders.shape
+        traps = utils.isin(lv.objects, G.TRAPS)
+        closed_d = utils.isin(lv.objects, G.DOOR_CLOSED) | utils.isin(agent.glyphs, G.DOOR_CLOSED)
+        mons = getattr(getattr(agent, 'monster_tracker', None), 'monster_mask', None)
+        if mons is None:
+            mons = np.zeros_like(boulders, dtype=bool)
+        cands = []
+        for s_pos in reach_prev:
+            sy, sx = s_pos
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                by, bx = sy + dy, sx + dx
+                ny, nx = by + dy, bx + dx
+                if not (0 <= by < HH and 0 <= bx < WW and boulders[by, bx]):
+                    continue
+                if not (0 <= ny < HH and 0 <= nx < WW):
+                    continue
+                if walls[ny, nx] or boulders[ny, nx] or closed_d[ny, nx] or mons[ny, nx]:
+                    continue
+                if not (lv.walkable[ny, nx] or traps[ny, nx]):
+                    continue
+                b_next = boulders.copy()
+                b_next[by, bx] = False
+                if not traps[ny, nx]:
+                    b_next[ny, nx] = True
+                opens = self._soko_pit_walk_can_reach_ups((by, bx), ups, walls, b_next)
+                if not opens and not traps[ny, nx]:
+                    # Also allow 2-step straight push (e.g. pushing a boulder out of a 1-wide choke into a room)
+                    n2y, n2x = ny + dy, nx + dx
+                    if (0 <= n2y < HH and 0 <= n2x < WW and not walls[n2y, n2x]
+                            and not boulders[n2y, n2x] and not closed_d[n2y, n2x]
+                            and not mons[n2y, n2x] and (lv.walkable[n2y, n2x] or traps[n2y, n2x])):
+                        b_next2 = boulders.copy()
+                        b_next2[by, bx] = False
+                        if not traps[n2y, n2x]:
+                            b_next2[n2y, n2x] = True
+                        opens = self._soko_pit_walk_can_reach_ups((ny, nx), ups, walls, b_next2)
+                if opens:
+                    # Distance from hero to stance s_pos
+                    d_steps = 0
+                    cur_p = s_pos
+                    while cur_p != here and reach_prev.get(cur_p) is not None:
+                        cur_p = reach_prev[cur_p]
+                        d_steps += 1
+                    cands.append((d_steps, s_pos, (by, bx)))
+        if not cands:
+            return None
+        cands.sort()
+        _, stance, bpos = cands[0]
+        if here != stance:
+            c = stance
+            while reach_prev[c] != here:
+                c = reach_prev[c]
+            if agent.monster_tracker.monster_mask[c]:
+                agent.search()
+                return False
+            agent.direction(agent.calc_direction(here[0], here[1], c[0], c[1]))
+            self._pw_stuck = 0 if (int(agent.blstats.y), int(agent.blstats.x)) != here else self._pw_stuck + 1
+            return False
+        self._pw_push_tries = getattr(self, '_pw_push_tries', 0) + 1
+        agent.log(f'SOKO PIT_WALK 1-push unblock: pushing boulder {bpos} from {stance}')
+        agent.direction(agent.calc_direction(here[0], here[1], bpos[0], bpos[1]))
+        moved = (int(agent.blstats.y), int(agent.blstats.x)) != here
+        self._pw_stuck = 0 if moved else self._pw_stuck + 1
+        return False
+
+    def _soko_pit_walk_squeeze_unblock(self, ups, walls, boulders, here, reach_prev):
+        """SOKO_DROP_ELIM_V13 (NetHack 3.6.7 hack.c:368, 105-378): 0-tool Squeeze-Push-Unblock
+        when 4:4 PIT_WALK is sealed by a boulder wall and no pick-axe/striking/1-push exists (s979000144).
+        Drops excess weight at stance S, squeezes orthogonally onto neck boulder B, pushes
+        perpendicular neighbor boulder(s) aside, pushes B out of the neck, steps back to S,
+        and recovers 100% of dropped gear in a guaranteed finally block."""
+        from collections import Counter
+        ag = self.agent
+        lv = ag.current_level()
+        bl = ag.blstats
+        if getattr(self, '_pw_sq_tries', 0) >= 3:
+            return None
+        if (bl.hitpoints < max(35, int(bl.max_hitpoints * 0.55))
+                or bl.hunger_state >= Hunger.WEAK
+                or ag.character.prop.blind
+                or ag.character.prop.hallu
+                or ag.character.prop.polymorph
+                or (int(getattr(bl, 'prop_mask', 0)) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN))):
+            return None
+        HH, WW = boulders.shape
+        traps = utils.isin(lv.objects, G.TRAPS)
+        closed_d = utils.isin(lv.objects, G.DOOR_CLOSED) | utils.isin(ag.glyphs, G.DOOR_CLOSED)
+        mons = getattr(getattr(ag, 'monster_tracker', None), 'monster_mask', None)
+        if mons is None:
+            mons = np.zeros_like(boulders, dtype=bool)
+
+        def _is_floor_like(p):
+            y_, x_ = p
+            return (0 <= y_ < HH and 0 <= x_ < WW and not walls[y_, x_]
+                    and not closed_d[y_, x_] and (lv.walkable[y_, x_] or traps[y_, x_]))
+
+        plan = None
+        for s_pos in reach_prev:
+            sy, sx = s_pos
+            if traps[sy, sx]:
+                continue
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                B = (sy + dy, sx + dx)
+                if not (0 <= B[0] < HH and 0 <= B[1] < WW and boulders[B]):
+                    continue
+                # Perpendicular axis for sliding B out of the choke
+                pdy, pdx = (0, 1) if dy != 0 else (1, 0)
+                L = (B[0] - pdy, B[1] - pdx)
+                R = (B[0] + pdy, B[1] + pdx)
+                L2 = (L[0] - pdy, L[1] - pdx)
+                R2 = (R[0] + pdy, R[1] + pdx)
+                if not (_is_floor_like(L) and _is_floor_like(R)):
+                    continue
+                if mons[L] or mons[R]:
+                    continue
+                L_has_b = bool(boulders[L])
+                R_has_b = bool(boulders[R])
+                L_push_ok = (not L_has_b) or (_is_floor_like(L2) and not boulders[L2] and not mons[L2])
+                R_push_ok = (not R_has_b) or (_is_floor_like(R2) and not boulders[R2] and not mons[R2])
+                if not (L_push_ok and R_push_ok):
+                    continue
+                # Try both final placements of B (into R or into L)
+                for push_B_into_R in (True, False):
+                    b_after = boulders.copy()
+                    b_after[B] = False
+                    if L_has_b and (not push_B_into_R or R_has_b or True):
+                        # Only push a side boulder if needed (pushing both if both exist)
+                        pass
+                    # Exact step plan:
+                    # - Case A: push B into R (need R empty & L empty so hero can stand on L and push B->R)
+                    # - Case B: push B into L (need L empty & R empty so hero can stand on R and push B->L)
+                    if push_B_into_R:
+                        if R_has_b:
+                            b_after[R] = False
+                            if not traps[R2]:
+                                b_after[R2] = True
+                        if L_has_b:
+                            b_after[L] = False
+                            if not traps[L2]:
+                                b_after[L2] = True
+                        if not traps[R]:
+                            b_after[R] = True
+                    else:
+                        if L_has_b:
+                            b_after[L] = False
+                            if not traps[L2]:
+                                b_after[L2] = True
+                        if R_has_b:
+                            b_after[R] = False
+                            if not traps[R2]:
+                                b_after[R2] = True
+                        if not traps[L]:
+                            b_after[L] = True
+                    if self._soko_pit_walk_can_reach_ups(s_pos, ups, walls, b_after):
+                        d_steps = 0
+                        cur_p = s_pos
+                        while cur_p != here and reach_prev.get(cur_p) is not None:
+                            cur_p = reach_prev[cur_p]
+                            d_steps += 1
+                        cand = (d_steps, s_pos, B, L, R, L_has_b, R_has_b, push_B_into_R)
+                        if plan is None or cand[0] < plan[0]:
+                            plan = cand
+        if plan is None:
+            return None
+        _, stance, B, L, R, L_has_b, R_has_b, push_B_into_R = plan
+        if here != stance:
+            c = stance
+            while reach_prev[c] != here:
+                c = reach_prev[c]
+            if ag.monster_tracker.monster_mask[c]:
+                ag.search()
+                return False
+            ag.direction(ag.calc_direction(here[0], here[1], c[0], c[1]))
+            self._pw_stuck = 0 if (int(ag.blstats.y), int(ag.blstats.x)) != here else self._pw_stuck + 1
+            return False
+
+        # Pre-check weight budget (hack.c:368: !invent || inv_weight() <= -850)
+        ag.inventory.items.update(force=True)
+        cap = int(ag.character.carrying_capacity)
+        budget = cap - 855
+        fixed_items = []
+        for it in ag.inventory.items:
+            if it.equipped and it.status == Item.CURSED:
+                fixed_items.append(it)
+            elif it.equipped and it.category in (nh.RING_CLASS, nh.AMULET_CLASS):
+                fixed_items.append(it)
+            elif not it.equipped and not it.can_be_dropped_from_inventory():
+                fixed_items.append(it)
+        if budget < 0 and (fixed_items or ag.hands_welded()):
+            return None
+        if budget >= 0 and sum(int(i.weight()) for i in fixed_items) > budget:
+            return None
+
+        self._pw_sq_tries = getattr(self, '_pw_sq_tries', 0) + 1
+        sy, sx = stance
+        by, bx = B
+        try:
+            ag.inventory.get_items_below_me()
+        except (AgentPanic, AssertionError):
+            return None
+        pre_below = Counter(i.text for i in (ag.inventory.items_below_me or ()))
+        dropped_texts = set()
+        did_drop = False
+
+        def _sync_pw():
+            ag.update_state(allow_update=True, allow_callbacks=False)
+            ag.inventory.items.update(force=True)
+
+        def _drop_unequipped_pw():
+            nonlocal did_drop
+            _sync_pw()
+            to_d = [
+                i for i in ag.inventory.items
+                if not i.equipped and i.can_be_dropped_from_inventory()
+                and not (budget >= 0 and i.category == nh.COIN_CLASS and int(i.weight()) == 0)
+            ]
+            if to_d:
+                for it_d in to_d:
+                    dropped_texts.add(it_d.text)
+                ag.inventory.drop(to_d, smart=False)
+                did_drop = True
+                _sync_pw()
+
+        def _strip_for_squeeze_pw():
+            _sync_pw()
+            for sl_n in ('cloak', 'suit', 'shirt', 'off_hand', 'boots', 'helm', 'gloves'):
+                _sync_pw()
+                a_it = getattr(ag.inventory.items, sl_n, None)
+                if a_it is None or not a_it.equipped or a_it.status == Item.CURSED:
+                    continue
+                if sl_n == 'gloves' and ag.hands_welded():
+                    continue
+                try:
+                    ok_to = ag.inventory.takeoff(a_it)
+                    _sync_pw()
+                    if ok_to is False:
+                        break
+                except (AgentPanic, AssertionError):
+                    break
+            mw = ag.inventory.items.main_hand
+            if mw is not None and mw.status != Item.CURSED and not ag.hands_welded():
+                try:
+                    with ag.atom_operation():
+                        ag.step(A.Command.WIELD)
+                        if 'What do you want to wield?' in (ag.single_message or ''):
+                            ag.type_text('-')
+                except (AgentPanic, AssertionError):
+                    pass
+                _sync_pw()
+            _drop_unequipped_pw()
+
+        def _step_to(dst):
+            cur_y, cur_x = int(ag.blstats.y), int(ag.blstats.x)
+            ag.direction(ag.calc_direction(cur_y, cur_x, dst[0], dst[1]))
+            _sync_pw()
+            return (int(ag.blstats.y), int(ag.blstats.x)) == dst
+
+        unblocked = False
+        try:
+            with ag.atom_operation(allow_update=True):
+                ag.log(
+                    f'SOKO PIT_WALK squeeze-unblock: S={stance} B={B} L={L}({int(L_has_b)}) '
+                    f'R={R}({int(R_has_b)}) into_R={int(push_B_into_R)} cap={cap}'
+                )
+                _strip_for_squeeze_pw()
+                if (int(ag.blstats.y), int(ag.blstats.x)) != stance:
+                    return False
+                if not _step_to(B):
+                    return False
+                ag._luck_penalty_until = max(
+                    getattr(ag, '_luck_penalty_until', -1),
+                    (int(ag.blstats.time) // 600 + 1) * 600 + 2,
+                )
+                # Push target side clear first, then stand on opposite side and push B into target side
+                tgt, opp, tgt_has_b, opp_has_b = (R, L, R_has_b, L_has_b) if push_B_into_R else (L, R, L_has_b, R_has_b)
+                if tgt_has_b:
+                    if not _step_to(tgt):
+                        return False
+                    # Step back onto boulder B to reach opp
+                    if not _step_to(B):
+                        return False
+                # Move to opp (pushing opp boulder aside if present)
+                if not _step_to(opp):
+                    return False
+                # Push B into tgt -> B becomes empty and hero lands on B!
+                if _step_to(B):
+                    unblocked = True
+                    if lv.objects[B] in G.BOULDER:
+                        lv.objects[B] = SS.S_room
+                # Return to stance S to recover all dropped gear
+                if (int(ag.blstats.y), int(ag.blstats.x)) != stance:
+                    if abs(int(ag.blstats.y) - sy) + abs(int(ag.blstats.x) - sx) == 1:
+                        _step_to(stance)
+        except (AgentPanic, AssertionError) as exc:
+            ag.log(f'SOKO PIT_WALK squeeze-unblock interrupted: {exc}')
+        finally:
+            try:
+                with ag.atom_operation(allow_update=True):
+                    _sync_pw()
+                    # Step back to stance S if 1 or 2 orthogonal steps away
+                    for _ in range(3):
+                        cy_, cx_ = int(ag.blstats.y), int(ag.blstats.x)
+                        if (cy_, cx_) == stance:
+                            break
+                        if abs(cy_ - sy) + abs(cx_ - sx) == 1:
+                            _step_to(stance)
+                        elif (cy_, cx_) in (L, R):
+                            _step_to(B)
+                        else:
+                            break
+                    if (int(ag.blstats.y), int(ag.blstats.x)) == stance and did_drop:
+                        ag.inventory.get_items_below_me()
+                        rem = Counter(pre_below)
+                        pick_back = []
+                        for it_b in (ag.inventory.items_below_me or ()):
+                            if it_b.is_corpse():
+                                continue
+                            if rem.get(it_b.text, 0) > 0:
+                                rem[it_b.text] -= 1
+                                continue
+                            pick_back.append(it_b)
+                        if pick_back:
+                            try:
+                                ag.inventory.pickup(pick_back)
+                            except (AgentPanic, AssertionError):
+                                pass
+                        _sync_pw()
+                        try:
+                            ag.wield_best_melee_weapon()
+                        except (AgentPanic, AssertionError):
+                            pass
+                        try:
+                            ag.inventory.wear_best_stuff().run()
+                        except (AgentPanic, AssertionError):
+                            pass
+                    elif did_drop:
+                        # Record pile so SOKO_GEAR_AND_COCKATRICE_V1 / were_refetch recovers it safely
+                        pile_sq = (*lv.key(), sy, sx, int(ag.blstats.time))
+                        piles_sq = ag.__dict__.setdefault('_were_piles', [])
+                        if not any(p[:4] == pile_sq[:4] for p in piles_sq):
+                            piles_sq.append(pile_sq)
+            except (AgentPanic, AssertionError):
+                pass
+        self._pw_stuck = 0 if unblocked else self._pw_stuck + 1
+        return False
+
     def _soko_pit_walk_break_step(self, ups, walls, here):
         """SOKO_PIT_WALK_BREAK_V1: when 4:4 PIT_WALK has no boulder-free path to < (which would
         otherwise drop all of Sokoban), run a 4-way 0-1 BFS allowing <=2 boulder breaks with an
@@ -10888,8 +11398,9 @@ class GlobalLogic:
         pw_breaks = getattr(self, '_pw_breaks', 0)
         pw_dig_tries = getattr(self, '_pw_dig_tries', 0)
         h_lim = Hunger.FAINTING if jf_config.SOKO_DROP_RESCUE_V6 else Hunger.WEAK
-        max_pw_breaks = 3 if jf_config.SOKO_DROP_ELIM_V10 else 2
-        if pw_breaks >= max_pw_breaks or pw_dig_tries >= 8 or bl.hunger_state >= h_lim:
+        max_pw_breaks = 5 if jf_config.SOKO_DROP_ELIM_V13 else (3 if jf_config.SOKO_DROP_ELIM_V10 else 2)
+        max_pw_tries = 18 if jf_config.SOKO_DROP_ELIM_V13 else 8
+        if pw_breaks >= max_pw_breaks or pw_dig_tries >= max_pw_tries or bl.hunger_state >= h_lim:
             return None
         pick = self._bt_pick()
         strike = self._bt_strike() if (pick is None and (jf_config.SOKO_STEP_BUDGET_AND_STALL_V1 or jf_config.SOKO_DROP_RESCUE_V6)) else None

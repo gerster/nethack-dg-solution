@@ -134,3 +134,65 @@ def wand_affects_species(wand_name, mon):
             return False
         return True
     return True
+
+
+_SHOP_HAZARD_WANDS = frozenset({
+    'striking', 'fire', 'cold', 'lightning', 'magic missile',
+    'death', 'sleep', 'digging', 'teleportation', 'polymorph',
+})
+
+
+def wand_ray_endangers_shop(agent, wand_name, dy, dx, *, item=None, monsters=None):
+    """True when zapping `wand_name` in direction (dy, dx) risks shattering shop goods
+    or hitting a peaceful shopkeeper (NetHack 3.6.7 shk.c / zap.c:1950-2002).
+
+    Returns False in Sokoban, when no shop is known on the level, or when the
+    shopkeeper is already angry.
+    """
+    if wand_name not in _SHOP_HAZARD_WANDS:
+        return False
+    if (dy, dx) == (0, 0) or dy not in (-1, 0, 1) or dx not in (-1, 0, 1):
+        return False
+    level = agent.current_level()
+    if level.dungeon_number == Level.SOKOBAN or getattr(level, 'angry_shk', False):
+        return False
+    shop = getattr(level, 'shop', None)
+    shop_int = getattr(level, 'shop_interior', None)
+    has_shop = bool((shop is not None and shop.any()) or (shop_int is not None and shop_int.any()))
+    if not has_shop:
+        return False
+    bl = agent.blstats
+    by, bx = int(bl.y), int(bl.x)
+    H, W = level.objects.shape
+    if 0 <= by < H and 0 <= bx < W and ((shop is not None and shop[by, bx]) or (shop_int is not None and shop_int[by, bx])):
+        return True
+    # Trace ray path (up to 13 tiles; also use simulate_wand_path for bouncing ray wands).
+    pm = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
+    if item is not None and callable(getattr(item, 'is_ray_wand', None)) and item.is_ray_wand():
+        try:
+            from .fight_heur import simulate_wand_path
+            vis = monsters if monsters is not None else agent.get_visible_monsters()
+            for ry, rx, hit_obj, p in simulate_wand_path(agent, item, vis, dy, dx):
+                if p <= 0:
+                    continue
+                if 0 <= ry < H and 0 <= rx < W:
+                    if (shop_int is not None and shop_int[ry, rx]) or (shop is not None and shop[ry, rx]):
+                        return True
+                    if hit_obj == 'peaceful' or (pm is not None and pm[ry, rx]):
+                        return True
+            return False
+        except Exception:  # noqa: BLE001
+            pass
+    y, x = by, bx
+    for _ in range(13):
+        y, x = y + dy, x + dx
+        if not (0 <= y < H and 0 <= x < W):
+            break
+        if (shop_int is not None and shop_int[y, x]) or (shop is not None and shop[y, x]):
+            return True
+        if pm is not None and pm[y, x]:
+            return True
+        rem = level.objects[y, x]
+        if rem in G.WALL or rem in G.STONE:
+            break
+    return False

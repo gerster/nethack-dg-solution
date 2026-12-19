@@ -8707,6 +8707,10 @@ class Agent:
                              and self.blstats.hitpoints * 2 >= self.blstats.max_hitpoints) else 2
         if self._mobile_hostile_adjacent(_refetch_rad):
             yield False
+        if (jf_config.TRACK_A_SAFETY_V1
+                and self.blstats.hitpoints * 4 < self.blstats.max_hitpoints
+                and self.hostile_near(4)):
+            yield False
         cur_lv_wr = self.current_level()
         key = cur_lv_wr.key()
         dis = self.bfs()
@@ -8790,6 +8794,9 @@ class Agent:
         self.log(f'LYCAN back to normal: picking up the {len(items)} items dropped at t{t0}')
         if items:
             self.inventory.pickup(items)
+        elif jf_config.TRACK_A_SAFETY_V1:
+            # Empty tile (looted or second empty morph): drop all duplicate records for this tile
+            piles[:] = [p for p in piles if p[:4] != pile[:4]]
         if p35_poly:
             visits = self.__dict__.setdefault('_were_pile_visits', {})
             v_cnt = visits.get(pile[:4], 0) + 1

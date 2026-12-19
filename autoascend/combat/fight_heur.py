@@ -713,6 +713,10 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
             continue
         if conserve_rays and wand_name in _WAND_CONSERVE_RAYS and not has_worthy_target:
             continue
+        if (jf_config.TRACK_A_SAFETY_V1 and not in_soko):
+            from .wand_safety import wand_ray_endangers_shop
+            if wand_ray_endangers_shop(agent, wand_name, dy, dx, item=item, monsters=monsters):
+                continue
         if (jf_config.SOKO_COMBAT_WAND_V1 and wand_name == 'death'
                 and player_hp_ratio >= 0.50 and not agent.losing_fight()
                 and not has_death_worthy_target):
