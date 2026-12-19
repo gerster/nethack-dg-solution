@@ -540,6 +540,8 @@ class Character:
         if not self.prop.polymorph or self.hp_before_poly is None:
             return False
         hp, maxhp = self.hp_before_poly
+        if jf_config.EARLY_MECH_FIXES_V1:
+            return hp >= max(6, maxhp // 10)
         return hp >= max(12, maxhp / 3)
 
     @property

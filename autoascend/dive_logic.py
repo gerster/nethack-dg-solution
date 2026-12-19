@@ -3328,7 +3328,8 @@ class DiveLogic:
             self._arrived = None
             agent.log(f'RETREAT crowded arrival: {[m[3].mname for m in self._near_hostiles(CROWD_RADIUS)]}')
         level = agent.current_level()
-        if level.dungeon_number == Level.SOKOBAN or bl.depth <= 1 or (jf_config.P35_WAVE_A_V1 and bl.carrying_capacity >= 2):
+        if (level.dungeon_number == Level.SOKOBAN or bl.depth <= 1
+                or ((jf_config.P35_WAVE_A_V1 or jf_config.EARLY_MECH_FIXES_V1) and bl.carrying_capacity >= 2)):
             yield False
         dis = agent.bfs()
         # fleeing across the level from a faster monster only hands it free hits: on fast HP loss
@@ -3354,6 +3355,19 @@ class DiveLogic:
                 yield False
         if not ups:
             yield False
+        if jf_config.EARLY_MECH_FIXES_V1:
+            min_up_dist = min(int(dis[p]) for p in ups)
+            engr_here = (agent.inventory.engraving_below_me or '').lower() == 'elbereth'
+            if (min_up_dist > 2 and not self.shot_recently()
+                    and (int(bl.armor_class) >= 9 or engr_here)
+                    and (engr_here or (agent.can_engrave() and not agent.elbereth_blocked()))):
+                adj_elb_respect = [
+                    m for m in self._near_hostiles(radius=1)
+                    if getattr(m[3], 'mmove', 1) > 0 and not self._melee_ignores_elbereth(m[3])
+                ]
+                if adj_elb_respect:
+                    self._retreat_commit = None
+                    yield False
         yield True
         y, x = min(ups, key=lambda p: dis[p])
         if (jf_config.RETREAT_COMMIT and bl.hitpoints < rb * bl.max_hitpoints) or commit_on:

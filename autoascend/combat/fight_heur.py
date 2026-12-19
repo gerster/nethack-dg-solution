@@ -11,7 +11,8 @@ from ..item import Item
 from ..level import Level
 from ..utils import adjacent
 from .monster_utils import is_monster_faster, is_dangerous_monster, \
-    ONLY_RANGED_SLOW_MONSTERS, EXPLODING_MONSTERS, WEAK_MONSTERS, consider_melee_only_ranged_if_hp_full
+    ONLY_RANGED_SLOW_MONSTERS, EXPLODING_MONSTERS, WEAK_MONSTERS, PASSIVE_MELEE_WORST, \
+    consider_melee_only_ranged_if_hp_full
 from .movement_priority import draw_monster_priority_positive, draw_monster_priority_negative
 from .utils import wielding_ranged_weapon, line_dis_from, inside
 from .wand_safety import safe_striking_path, striking_affects_species, elemental_ray_affects_species
@@ -905,6 +906,19 @@ def elbereth_action(agent, monsters):
             return [(pri - 5, ('move', sq[0] - agent.blstats.y, sq[1] - agent.blstats.x))] if sq else []
         return [(pri, ('elbereth',))]
     if agent.blstats.hitpoints < 30 and adj_monsters_count > 0:
+        if jf_config.EARLY_MECH_FIXES_V1 and agent.current_level().dungeon_number != Level.SOKOBAN:
+            pmask = int(getattr(agent.blstats, 'prop_mask', 0))
+            recent_m = (agent.message or '').lower()
+            grabbed = (
+                'cannot escape from' in recent_m
+                or 'being crushed' in recent_m
+                or 'holds you' in recent_m
+            )
+            if (agent.character.prop.blind
+                    or agent.character.prop.hallu
+                    or (pmask & (nh.BL_MASK_BLIND | nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN))
+                    or grabbed):
+                return []
         if jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_ELB_IMPAIRED_V1:
             pmask = int(getattr(agent.blstats, 'prop_mask', 0))
             recent_m = (agent.message or '').lower()
@@ -1003,6 +1017,12 @@ def get_available_actions(agent, monsters):
                     agent._spore_self_veto_note = signature
                     agent.log(f'SPORE_SELF_BLAST veto at {(int(y), int(x))} hp={int(agent.blstats.hitpoints)}')
                 continue  # A score penalty can still win when cornered or forced to attack.
+            if jf_config.EARLY_MECH_FIXES_V1:
+                # uhitm.c passive(): acid blob 1d8, red mold 4d4, green mold 2d4, yellow mold stun.
+                # Hard-veto strictly lethal passive splash so TE2 cannot override a -100 score (s979000150).
+                _pw = PASSIVE_MELEE_WORST.get(mon.mname)
+                if _pw is not None and agent.blstats.hitpoints <= _pw:
+                    continue
             priority = melee_monster_priority(agent, monsters, monster)
             priority += elbereth_attack_penalty(agent, monsters, monster)
             if focus_ignorer(agent, mon):
@@ -1119,6 +1139,15 @@ def decide_what_to_pickup(agent):
         here_fn = getattr(agent.inventory, '_here', None)
         if unreach and callable(here_fn) and unreach.get(here_fn(), -1) > agent.blstats.time:
             return []
+        bl = agent.blstats
+        if int(getattr(bl, 'carrying_capacity', 0)) >= 3 or bl.time < getattr(agent, '_combat_unload_until', -1):
+            return []
+        adj_fn = getattr(agent, '_mobile_hostile_adjacent', None)
+        if callable(adj_fn) and adj_fn(radius=1):
+            losing_fn = getattr(agent, 'losing_fight', None)
+            if (bl.hitpoints <= max(12, int(0.20 * max(1, bl.max_hitpoints)))
+                    or (callable(losing_fn) and losing_fn())):
+                return []
     # Do not undo food-access unloading by collecting the dropped ammunition.
     # Strained (3) is the last eating-capable band; Overtaxed (4) blocks eating
     # (eat.c:2458, hack.c:3131-3140). At this boundary, use carried food before

@@ -211,6 +211,249 @@ class TestEarlyMechFixesV1(unittest.TestCase):
         self.assertIs(removed[0][0], ring)
         self.assertIn((0, 9), gl._priest_levels)
 
+    def test_9_w2_blind_confused_elbereth_blocked_in_fight_heur(self):
+        from autoascend.combat.fight_heur import elbereth_action
+        ag = SimpleNamespace(
+            blstats=SimpleNamespace(y=10, x=10, hitpoints=12, max_hitpoints=60, prop_mask=nh.BL_MASK_CONF, experience_level=6),
+            character=SimpleNamespace(prop=SimpleNamespace(blind=False, hallu=False, polymorph=False)),
+            current_level=lambda: SimpleNamespace(dungeon_number=Level.DUNGEONS_OF_DOOM, key=lambda: (0, 3), objects=np.zeros((21, 79), dtype=np.int16)),
+            global_logic=SimpleNamespace(dive=SimpleNamespace(
+                _melee_ignores_elbereth=lambda _m: False,
+                shot_recently=lambda: False,
+                pyrolisk_gaze_exposed=lambda: False,
+            )),
+            inventory=SimpleNamespace(engraving_below_me='', items=SimpleNamespace(main_hand=None, off_hand=None)),
+            elbereth_blocked=lambda: False,
+            can_engrave=lambda: True,
+            hands_welded=lambda: False,
+            losing_fight=lambda: True,
+            _forbidden_engrave_position=None,
+            message='',
+        )
+        mon = SimpleNamespace(mname='giant ant', difficulty=2, mmove=18)
+        monsters = [(1, 10, 11, mon, 0)]
+        # Confused -> MUST NOT engrave dust Elbereth (s979000181)
+        self.assertEqual(elbereth_action(ag, monsters), [])
+        # Blind -> MUST NOT engrave dust Elbereth (s979000168, s979000185)
+        ag.blstats.prop_mask = 0
+        ag.character.prop.blind = True
+        self.assertEqual(elbereth_action(ag, monsters), [])
+        # Healthy (clear mind & sight) -> normal Elbereth action still works
+        ag.character.prop.blind = False
+        acts = elbereth_action(ag, monsters)
+        self.assertTrue(any(a[1][0] == 'elbereth' for a in acts))
+
+    def test_10_w2_decide_what_to_pickup_blocked_at_critical_hp_or_strained(self):
+        ag = object.__new__(Agent)
+        ag.blstats = SimpleNamespace(time=13358, hitpoints=3, max_hitpoints=69, carrying_capacity=0, hunger_state=Hunger.NOT_HUNGRY)
+        ag.inventory = SimpleNamespace(
+            _here=lambda: (0, 3, 12, 16),
+            unreachable_items_until={},
+            items_below_me=[SimpleNamespace(is_thrown_projectile=lambda: True, shop_status=Item.NOT_SHOP)],
+        )
+        ag._mobile_hostile_adjacent = lambda radius=1: True
+        ag.losing_fight = lambda: True
+        # 3/69 HP with adjacent killer -> MUST NOT pickup (s979000043, s979000141)
+        self.assertEqual(decide_what_to_pickup(ag), [])
+        # Strained (cap=3) even at full HP -> MUST NOT pickup
+        ag.blstats.hitpoints = 69
+        ag.blstats.carrying_capacity = 3
+        ag.losing_fight = lambda: False
+        self.assertEqual(decide_what_to_pickup(ag), [])
+
+    def test_11_w2_conflict_ring_off_removes_identified_levitation_ring_on_safe_floor(self):
+        import contextlib
+        objs = np.zeros((21, 79), dtype=np.int16)
+        objs[13, 6] = next(iter(G.G.STAIR_DOWN))
+        lv = SimpleNamespace(
+            dungeon_number=Level.DUNGEONS_OF_DOOM,
+            key=lambda: (0, 1),
+            objects=objs,
+            shop=np.zeros((21, 79), dtype=bool),
+            altars=set(),
+        )
+        lev = SimpleNamespace(
+            category=nh.RING_CLASS,
+            equipped=True,
+            status=Item.UNCURSED,
+            is_unambiguous=lambda: True,
+            object=SimpleNamespace(name='levitation'),
+            objs=[SimpleNamespace(name='levitation')],
+            glyphs=[2222],
+            text='an uncursed ring of levitation (on right hand)',
+        )
+        ag = SimpleNamespace(
+            env=SimpleNamespace(debug_log=lambda *a, **kw: contextlib.nullcontext()),
+            current_level=lambda: lv,
+            blstats=SimpleNamespace(y=13, x=6, depth=1, time=17042),
+            character=SimpleNamespace(prop=SimpleNamespace(polymorph=False, hallu=False)),
+            inventory=SimpleNamespace(items=[lev]),
+            monster_tracker=SimpleNamespace(peaceful_monster_mask=np.zeros((21, 79), dtype=bool)),
+            glyphs=np.zeros((21, 79), dtype=np.int16),
+            message='',
+        )
+        gl = object.__new__(GlobalLogic)
+        gl.agent = ag
+        gl._ring_trial = None
+        gl._ring_rejected = set()
+        gl._ring_access_blocked = lambda _r: False
+        removed = []
+        gl._remove_ring = lambda r, reason: (removed.append((r, reason)) or True)
+        strat = gl.conflict_ring_off()
+        self.assertTrue(strat.check_condition())
+        strat.run()
+        self.assertEqual(len(removed), 1)
+        self.assertIs(removed[0][0], lev)
+        self.assertIn(2222, gl._ring_rejected)
+        # Unsafe tile (e.g. pit trap) -> MUST NOT remove levitation ring!
+        objs[13, 6] = next(iter(G.G.TRAPS))
+        self.assertFalse(gl.conflict_ring_off().check_condition())
+
+    def test_12_w2_poly_hp_is_buffer_protects_were_forms_down_to_6hp(self):
+        from autoascend.character import Character
+        ch = object.__new__(Character)
+        ch.prop = SimpleNamespace(polymorph=True)
+        # s979000334: human HP 7/61 waiting -> MUST still treat wererat HP as buffer!
+        ch.hp_before_poly = (7, 61)
+        self.assertTrue(ch.poly_hp_is_buffer())
+        # Dangerously low human HP (3/61) -> NOT a safe buffer against multi-attack
+        ch.hp_before_poly = (3, 61)
+        self.assertFalse(ch.poly_hp_is_buffer())
+
+    def test_13_w2_retreat_upstairs_blocked_when_strained_or_naked_with_distant_stairs(self):
+        import contextlib
+        objs = np.zeros((21, 79), dtype=np.int16)
+        objs[10, 20] = next(iter(G.G.STAIR_UP))
+        lv = SimpleNamespace(
+            dungeon_number=Level.DUNGEONS_OF_DOOM,
+            key=lambda: (0, 3),
+            objects=objs,
+        )
+        dis = np.full((21, 79), -1, dtype=int)
+        dis[10, 20] = 8  # stairs 8 tiles away
+        rothe = SimpleNamespace(mname='rothe', mmove=9, difficulty=3)
+        ag = SimpleNamespace(
+            env=SimpleNamespace(debug_log=lambda *a, **kw: contextlib.nullcontext()),
+            current_level=lambda: lv,
+            blstats=SimpleNamespace(y=10, x=12, depth=3, hitpoints=10, max_hitpoints=65, armor_class=10, carrying_capacity=0, time=5745),
+            character=SimpleNamespace(prop=SimpleNamespace(polymorph=False)),
+            inventory=SimpleNamespace(engraving_below_me=''),
+            bfs=lambda: dis,
+            can_engrave=lambda: True,
+            elbereth_blocked=lambda: False,
+            losing_fight=lambda: True,
+            log=lambda _m: None,
+        )
+        dl = object.__new__(DiveLogic)
+        dl.agent = ag
+        dl.castle = SimpleNamespace(castle_key=None)
+        dl._retreat_blocked_until = -1
+        dl._retreat_commit = None
+        dl._arrived = None
+        dl._arrival_square = None
+        dl._avoid_stairs_until = {}
+        dl._crowd_retreats = {}
+        dl._near_hostiles = lambda radius=3: [(1, 10, 13, rothe, 0)]
+        dl._dig_escape_action = lambda: None
+        dl._fast_hp_loss = lambda: False
+        dl._melee_ignores_elbereth = lambda _m: False
+        dl.shot_recently = lambda: False
+        # Naked (AC 10) with adjacent rothe and stairs 8 tiles away -> MUST NOT retreat past rothe!
+        self.assertFalse(dl.retreat_upstairs().check_condition())
+        # Stairs 1 tile away -> retreat IS allowed!
+        dis[10, 20] = 1
+        self.assertTrue(dl.retreat_upstairs().check_condition())
+        # Strained (cap=2) even 1 tile away -> MUST NOT retreat!
+        ag.blstats.carrying_capacity = 2
+        self.assertFalse(dl.retreat_upstairs().check_condition())
+
+    def test_14_w2_unload_to_eat_drops_heavy_item_when_combat_strained_not_hungry(self):
+        import contextlib
+        orb = SimpleNamespace(
+            text='a glass orb', equipped=False, category=nh.TOOL_CLASS,
+            can_be_dropped_from_inventory=lambda: True, is_container=lambda: False,
+            weight=lambda: 150,
+        )
+        dropped = []
+        ag = object.__new__(Agent)
+        ag.env = SimpleNamespace(debug_log=lambda *a, **kw: contextlib.nullcontext())
+        ag.blstats = SimpleNamespace(y=17, x=37, time=15540, carrying_capacity=3, hunger_state=Hunger.NOT_HUNGRY)
+        ag.character = SimpleNamespace(prop=SimpleNamespace(polymorph=False))
+        ag.global_logic = SimpleNamespace(dive=SimpleNamespace(digging_tool=lambda: None))
+        ag.inventory = SimpleNamespace(items=[orb], drop=lambda xs, smart=False: dropped.extend(xs))
+        ag.current_level = lambda: SimpleNamespace(key=lambda: (0, 2))
+        ag.hostile_near = lambda r=4: True
+        ag.edible_carried_food = lambda: []
+        ag.log = lambda _m: None
+        strat = ag.unload_to_eat()
+        self.assertTrue(strat.check_condition())
+        strat.run()
+        self.assertEqual(dropped, [orb])
+        self.assertEqual(ag._combat_unload_until, 15570)
+        self.assertTrue(any(p[:4] == (0, 2, 17, 37) for p in ag._were_piles))
+        # Fragile mirror (looking glass) or lightweight item MUST NOT be dropped in combat_strained
+        mirror = SimpleNamespace(
+            text='a looking glass', equipped=False, category=nh.TOOL_CLASS,
+            can_be_dropped_from_inventory=lambda: True, is_container=lambda: False,
+            weight=lambda: 13,
+        )
+        ag._combat_unload_cooldown = -1
+        ag.inventory = SimpleNamespace(items=[mirror], drop=lambda xs, smart=False: dropped.extend(xs))
+        self.assertFalse(ag.unload_to_eat().check_condition())
+
+    def test_15_w2_passive_melee_hard_veto_blocks_lethal_acid_blob_attack(self):
+        from autoascend.combat.fight_heur import get_available_actions
+        blob = SimpleNamespace(mname='acid blob', mlet='b', difficulty=1, mmove=3)
+
+        class EmptyItems(list):
+            main_hand = None
+            off_hand = None
+            gloves = None
+            boots = None
+
+        ag = SimpleNamespace(
+            blstats=SimpleNamespace(y=16, x=22, hitpoints=6, max_hitpoints=63, time=17590, carrying_capacity=0, hunger_state=Hunger.NOT_HUNGRY, experience_level=7, prop_mask=0),
+            character=SimpleNamespace(prop=SimpleNamespace(blind=False, hallu=False, polymorph=False), role=0),
+            current_level=lambda: SimpleNamespace(
+                dungeon_number=Level.DUNGEONS_OF_DOOM, key=lambda: (0, 3),
+                walkable=np.ones((21, 79), dtype=bool), objects=np.zeros((21, 79), dtype=np.int16),
+            ),
+            global_logic=SimpleNamespace(dive=SimpleNamespace(
+                _melee_ignores_elbereth=lambda _m: False,
+                shot_recently=lambda: False,
+                pyrolisk_gaze_exposed=lambda: False,
+                pet_seen={},
+            )),
+            inventory=SimpleNamespace(
+                items=EmptyItems(),
+                items_below_me=[],
+                engraving_below_me='',
+                get_best_ranged_set=lambda *a, **kw: (None, None),
+                _here=lambda: (0, 3, 16, 22),
+                unreachable_items_until={},
+            ),
+            monster_tracker=SimpleNamespace(
+                monster_mask=np.zeros((21, 79), dtype=bool),
+                peaceful_monster_mask=np.zeros((21, 79), dtype=bool),
+            ),
+            glyphs=np.zeros((21, 79), dtype=np.int16),
+            elbereth_blocked=lambda: True,
+            can_engrave=lambda: False,
+            hands_welded=lambda: False,
+            losing_fight=lambda: True,
+            _mobile_hostile_adjacent=lambda radius=1: False,
+            _forbidden_engrave_position=None,
+            message='',
+            log=lambda _m: None,
+        )
+        # 6 HP <= 8 worst acid blob splash -> melee MUST be hard-vetoed (not even in actions!)
+        acts = get_available_actions(ag, [(1, 17, 23, blob, 0)])
+        self.assertFalse(any(a[1][0] in ('melee', 'kick') for a in acts))
+        # 30 HP > 8 -> melee action IS present (zero churn above lethal splash!)
+        ag.blstats.hitpoints = 30
+        acts2 = get_available_actions(ag, [(1, 17, 23, blob, 0)])
+        self.assertTrue(any(a[1][0] in ('melee', 'kick') for a in acts2))
+
 
 if __name__ == '__main__':
     unittest.main()

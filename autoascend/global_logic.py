@@ -1724,15 +1724,48 @@ class GlobalLogic:
         Mark it conflict and take it off at once (wear_good_rings never runs with a monster in view)."""
         agent = self.agent
         if jf_config.EARLY_MECH_FIXES_V1:
+            lv = agent.current_level()
+            by, bx = int(agent.blstats.y), int(agent.blstats.x)
+            _prop_cr = getattr(getattr(agent, 'character', None), 'prop', None)
+            # Remove identified non-cursed ring of levitation on safe solid floor in early branches
+            # (fixes s979000004 200k-step infinite STAIRS '>' loop while floating above down stairs).
+            if (not getattr(_prop_cr, 'polymorph', False)
+                    and getattr(lv, 'dungeon_number', None) in (Level.DUNGEONS_OF_DOOM, Level.SOKOBAN, Level.GNOMISH_MINES)
+                    and int(getattr(agent.blstats, 'depth', 0)) <= 15):
+                _objs_lv = getattr(lv, 'objects', None)
+                _safe_land = (
+                    _objs_lv is not None
+                    and 0 <= by < _objs_lv.shape[0] and 0 <= bx < _objs_lv.shape[1]
+                    and int(_objs_lv[by, bx]) in (G.FLOOR | G.STAIR_UP | G.STAIR_DOWN | G.DOORS | G.ALTAR | G.FOUNTAIN)
+                )
+                if _safe_land:
+                    lev_ring = next((
+                        i for i in agent.inventory.items
+                        if i.category == nh.RING_CLASS and i.equipped and i.status != Item.CURSED
+                        and (
+                            (callable(getattr(i, 'is_unambiguous', None)) and i.is_unambiguous()
+                             and getattr(getattr(i, 'object', None), 'name', '') == 'levitation')
+                            or 'ring of levitation' in (getattr(i, 'text', '') or '').lower()
+                        )
+                        and not self._ring_access_blocked(i)
+                    ), None)
+                    if lev_ring is not None:
+                        yield True
+                        removed = self._remove_ring(lev_ring, 'EARLY_MECH levitation ring off on safe floor')
+                        if removed:
+                            if getattr(lev_ring, 'glyphs', None):
+                                self._ring_rejected.add(lev_ring.glyphs[0])
+                                if getattr(self, '_ring_trial', None) == lev_ring.glyphs[0]:
+                                    self._ring_trial = None
+                        else:
+                            self._record_ring_access_failure(lev_ring, agent.message or '')
+                        return
             # Remove ANY worn non-cursed unidentified ring that could be Conflict before
             # entering a shop/real temple (seen priest) or approaching peaceful NPCs
             # (fixes s979000536 wearing trial Conflict for 1865t & s975200212 at D:9 temple,
             # with ZERO churn on empty non-temple altars!).
-            lv = agent.current_level()
-            by, bx = int(agent.blstats.y), int(agent.blstats.x)
             pm_cr = agent.monster_tracker.peaceful_monster_mask
             priest_lvls = self.__dict__.setdefault('_priest_levels', {})
-            _prop_cr = getattr(getattr(agent, 'character', None), 'prop', None)
             _not_hallu = not getattr(_prop_cr, 'hallu', False)
             # Note: agent.get_visible_monsters() returns [] when only peacefuls are visible;
             # scan peaceful_monster_mask directly to see peaceful priests/shopkeepers/watch/Oracle!

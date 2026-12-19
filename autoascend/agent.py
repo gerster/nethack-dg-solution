@@ -6628,12 +6628,13 @@ class Agent:
             yield False
         engr = (self.inventory.engraving_below_me or '').lower()
         unseen_impaired = False
-        if jf_config.L1_COMBAT_WAND_FIX_V1:
+        if jf_config.L1_COMBAT_WAND_FIX_V1 or (
+                jf_config.EARLY_MECH_FIXES_V1 and self.current_level().dungeon_number != Level.SOKOBAN):
             # engrave.c:1055-1057 & invent.c:3573: dust Elbereth while blind/hallu/stun/conf fails
             # 60%-99.6%, and blind verification defers ':' look so engr stays '' and loops under attack.
             pmask = int(getattr(bl, 'prop_mask', 0))
             unseen_impaired = bool(self.character.prop.blind or self.character.prop.hallu) or bool(
-                pmask & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN)
+                pmask & (nh.BL_MASK_BLIND | nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN)
             )
         if (jf_config.SOKO_41_COMBAT_FIX_V1
                 and (jf_config.P35_WAVE_A_V1 or self.current_level().key() == (Level.SOKOBAN, 1))
@@ -8719,14 +8720,35 @@ class Agent:
         # eat.c:2458 / hack.c:3131-3140 refuse meals at Overtaxed (4), not
         # merely Stressed. In a form, do not discard food below that boundary.
         polymorphed = self.character.prop.polymorph
-        if not jf_config.UNLOAD_TO_EAT or bl.carrying_capacity < (4 if polymorphed else 2) or \
-                bl.hunger_state < Hunger.HUNGRY or not self.edible_carried_food():
+        combat_strained = bool(
+            jf_config.EARLY_MECH_FIXES_V1 and not polymorphed and bl.carrying_capacity >= 3
+            and self.hostile_near(4)
+            and bl.time >= getattr(self, '_combat_unload_cooldown', -1)
+        )
+        if not combat_strained and (
+                not jf_config.UNLOAD_TO_EAT or bl.carrying_capacity < (4 if polymorphed else 2)
+                or bl.hunger_state < Hunger.HUNGRY or not self.edible_carried_food()):
             yield False
         dig = self.global_logic.dive.digging_tool()
-        cand = [i for i in self.inventory.items
-                if not i.equipped and i.can_be_dropped_from_inventory() and i.category not in (nh.FOOD_CLASS, nh.COIN_CLASS)
-                and not i.is_container() and i is not dig]
-        if not cand:
+        if combat_strained:
+            cand = [i for i in self.inventory.items
+                    if not i.equipped and i.can_be_dropped_from_inventory()
+                    and i.category not in (nh.FOOD_CLASS, nh.COIN_CLASS, nh.POTION_CLASS)
+                    and not i.is_container() and i is not dig
+                    and i.weight() >= 30
+                    and 'looking glass' not in (getattr(i, 'text', '') or '').lower()
+                    and 'mirror' not in (getattr(i, 'text', '') or '').lower()]
+        else:
+            cand = [i for i in self.inventory.items
+                    if not i.equipped and i.can_be_dropped_from_inventory() and i.category not in (nh.FOOD_CLASS, nh.COIN_CLASS)
+                    and not i.is_container() and i is not dig]
+        if not cand and combat_strained:
+            # Strained in combat with only food/coins/containers: drop heaviest corpse (>=30 wt, never rations).
+            cand = [i for i in self.inventory.items
+                    if not i.equipped and i.can_be_dropped_from_inventory()
+                    and i.category == nh.FOOD_CLASS and i.weight() >= 30
+                    and 'corpse' in (getattr(i, 'text', '') or '').lower()]
+        if not cand and not combat_strained:
             # xx10456: a were form whose pack is already only gold + food (3 food rations, pears...) is still Overloaded:
             # drop the gold, then the heaviest food, keeping the lightest edible item to eat
             top_items_set = set(self.inventory.items) if jf_config.P35_WAVE_A_V1 else None
@@ -8743,12 +8765,17 @@ class Agent:
             yield False
         yield True
         cand.sort(key=lambda i: -i.weight())
-        self.log(f'UNLOAD_TO_EAT capacity {bl.carrying_capacity} small_form={polymorphed}: '
+        self.log(f'UNLOAD_TO_EAT capacity {bl.carrying_capacity} small_form={polymorphed} combat_strained={combat_strained}: '
                  f'dropping {cand[0].text!r} ({cand[0].weight()})')
         self.inventory.drop([cand[0]], smart=False)
-        if polymorphed:
-            # Recover surplus food with the existing were-pile mechanism once
-            # normal again, rather than permanently abandoning the reserve.
+        if combat_strained:
+            self._combat_unload_until = bl.time + 30
+            if int(self.blstats.carrying_capacity) >= 3:
+                # Dropping didn't relieve Strained (e.g. cursed loadstone); back off to avoid emptying pack.
+                self._combat_unload_cooldown = bl.time + 40
+        if polymorphed or combat_strained:
+            # Recover surplus items with the existing were-pile mechanism once
+            # safe/normal again, rather than permanently abandoning them.
             pile = (*self.current_level().key(), bl.y, bl.x, bl.time)
             piles = self.__dict__.setdefault('_were_piles', [])
             if not any(p[:4] == pile[:4] for p in piles):
