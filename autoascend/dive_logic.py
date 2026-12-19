@@ -1122,7 +1122,7 @@ class DiveLogic:
         if self._align_est is None:
             return False
         margin = ALIGN_MARGIN
-        if (jf_config.DWARF_GEAR_HUNT_V1 or jf_config.DWARF_GEAR_HUNT_V2) and self.carried_digging_tool() is not None and self._needs_dwarf_armor():
+        if jf_config.DWARF_GEAR_HUNT_V1 and self.carried_digging_tool() is not None and self._needs_dwarf_armor():
             margin = max(margin, 18)
         # this kill (-13) plus every peaceful dwarf in view that turns hostile and has to be killed (-13 each)
         return self._align_est - 13 * (1 + witnesses) >= margin
@@ -4477,16 +4477,15 @@ class DiveLogic:
         (only -13 alignment). Continue safely hunting peaceful dwarves after acquiring a digging
         tool when still lacking mithril/AC and alignment & health are high.
         """
-        if not (jf_config.DWARF_GEAR_HUNT_V1 or jf_config.DWARF_GEAR_HUNT_V2) or self.diving:
+        if not jf_config.DWARF_GEAR_HUNT_V1 or self.diving:
             return False
-        v2 = bool(jf_config.DWARF_GEAR_HUNT_V2)
         agent = self.agent
         bl = agent.blstats
         if (bl.experience_level < 6
                 or bl.hitpoints * 5 < bl.max_hitpoints * 4
                 or bl.hunger_state >= Hunger.HUNGRY
                 or getattr(agent, 'prayer_failed', False)
-                or self._dwarves_killed >= (8 if v2 else 5)):
+                or self._dwarves_killed >= 5):
             return False
         cur = agent.current_level()
         if cur.dungeon_number != Level.DUNGEONS_OF_DOOM:
@@ -4505,8 +4504,6 @@ class DiveLogic:
                     has_mithril = True
                     break
         ac = int(bl.armor_class)
-        if v2:
-            return (not has_mithril and ac > -5) or ac > -3
         return (not has_mithril and ac > -3) or ac > -1
 
     @Strategy.wrap
@@ -5055,7 +5052,7 @@ class DiveLogic:
         key = self.agent.current_level().key()
         if self._grind_hunting() and GRIND_HUNT_DIGGERS_ONLY:
             targets = [t for t in targets if self._is_digger(key, (t[1], t[2]))]
-        if (jf_config.DWARF_GEAR_HUNT_V1 or jf_config.DWARF_GEAR_HUNT_V2) and self.carried_digging_tool() is not None and self._needs_dwarf_armor():
+        if jf_config.DWARF_GEAR_HUNT_V1 and self.carried_digging_tool() is not None and self._needs_dwarf_armor():
             # makemon.c:367-387: regular dwarf (LVL 2, -12 align) has identical armor probabilities
             # to dwarf lord/king (-15/-18 align); never hunt dwarf kings for armor, and require
             # XL>=7 + Excalibur for dwarf lords.

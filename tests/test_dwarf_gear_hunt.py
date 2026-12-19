@@ -73,20 +73,17 @@ class TestDwarfGearHuntV1(unittest.TestCase):
         self.assertTrue(jf_config.DWARF_GEAR_HUNT_V1)
 
     def test_needs_dwarf_armor_ac_and_mithril_thresholds(self):
-        with patch.object(jf_config, 'DWARF_GEAR_HUNT_V1', True), \
-             patch.object(jf_config, 'DWARF_GEAR_HUNT_V2', False):
+        with patch.object(jf_config, 'DWARF_GEAR_HUNT_V1', True):
             self.assertTrue(_make_stub_dive(ac=2, inv_texts=())._needs_dwarf_armor())
             self.assertTrue(_make_stub_dive(ac=-2, inv_texts=())._needs_dwarf_armor())
             self.assertFalse(_make_stub_dive(ac=-3, inv_texts=())._needs_dwarf_armor())
             self.assertTrue(_make_stub_dive(ac=0, inv_texts=('an uncursed dwarvish mithril-coat',))._needs_dwarf_armor())
             self.assertFalse(_make_stub_dive(ac=-1, inv_texts=('an uncursed dwarvish mithril-coat',))._needs_dwarf_armor())
-        with patch.object(jf_config, 'DWARF_GEAR_HUNT_V1', False), \
-             patch.object(jf_config, 'DWARF_GEAR_HUNT_V2', False):
+        with patch.object(jf_config, 'DWARF_GEAR_HUNT_V1', False):
             self.assertFalse(_make_stub_dive(ac=2, inv_texts=())._needs_dwarf_armor())
 
     def test_needs_dwarf_armor_safety_gates(self):
-        with patch.object(jf_config, 'DWARF_GEAR_HUNT_V1', True), \
-             patch.object(jf_config, 'DWARF_GEAR_HUNT_V2', False):
+        with patch.object(jf_config, 'DWARF_GEAR_HUNT_V1', True):
             self.assertFalse(_make_stub_dive(xl=5)._needs_dwarf_armor())
             self.assertFalse(_make_stub_dive(hp=55, hpmax=70)._needs_dwarf_armor())
             self.assertFalse(_make_stub_dive(hunger=Hunger.HUNGRY)._needs_dwarf_armor())

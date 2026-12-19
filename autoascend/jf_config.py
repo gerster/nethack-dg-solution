@@ -1460,11 +1460,10 @@ SOKO_RAY_COVER_ALL_FLOORS_V1 = True    # Strictly dnum==4: extend SOKO_RAY_COVER
 SOKO_GEAR_AND_COCKATRICE_V1 = True     # Strictly dnum==4: recover nymph-stolen & squeeze-dropped gear via _were_piles (with boulder-skip & AgentPanic-safe cleanup) + detect & never melee cockatrice-corpse-wielding monsters (mhitu.c:2180)
 SOKO_DROP_ELIM_V12_CLEAN = True        # Strictly dnum==4 failure-path drop fixes (0-1 BFS corridor cut-hole earth rescue, abort cap fixing 200k loops, 4:1 fetch_44 hole-drop, _soko_solvable_without guard, pick-axe breakthrough cap 3->6, Sokoban _feye_junk Excalibur protection, Sokoban-scoped UNBOX search(1), stair-path level.objects boulders)
 
-# Track A Mechanics Sprint (verified winners on clean600: 231 -> 237/600 = 39.50%, +6/+1.00pp, 4:4 +11, Mithril +12, Shk 5->1, 0 errors)
+# Track A Mechanics Sprint (verified clean 3-flag stack on clean600: 231 -> 235/600 = 39.17%, +4/+0.67pp, 4:4 +4, 4:1 +3, Shk 5->1, 0 errors)
 SOKO_DROP_ELIM_V13 = True              # Strictly dnum==4 failure-path drop wipeout: fix takeoff() None-return bug in SOKO_SQUEEZE_PINNED_V1, 4:1 60k/solved budget fix, Phase 3 deadlock teleportation wand, pit_walk closed-door/break-first/push/squeeze-unblock & higher break caps
 TRACK_A_SAFETY_V1 = True               # Surgical shop/gear safety: shop-safe wand targeting (fight_heur/wand_danger/combat_items), shop trial-ring removal, succubus/nymph strip pile recording, <25% HP same-floor were_refetch guard & deduplicated empty-pile prune
 SOKO_DOORSTEP_EXCAL_V3 = True          # Zero-churn on Has-Excal games: fix Oracle premature exhaustion when 1 known fountain dries up (s174) + allow trap-walk/explore to reach blocked '<' stair back to Oracle at Sokoban doorstep (s008, s014)
-DWARF_GEAR_HUNT_V2 = True              # Expand proven DWARF_GEAR_HUNT_V1 (+1.08pp) strictly in Dungeons of Doom (never Sokoban): raise safe dwarf armor kill cap 5->8 and target AC <= -5 w/o mithril or <= -3 w/ mithril (AC <= -4 wins 85.6% vs 47.3% at AC 0..2)
 
 
 

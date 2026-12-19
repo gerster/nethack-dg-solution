@@ -43,7 +43,6 @@ class TestTrackAMechanics(unittest.TestCase):
         self.assertTrue(jf_config.SOKO_DROP_ELIM_V13)
         self.assertTrue(jf_config.TRACK_A_SAFETY_V1)
         self.assertTrue(jf_config.SOKO_DOORSTEP_EXCAL_V3)
-        self.assertTrue(jf_config.DWARF_GEAR_HUNT_V2)
 
     def test_soko_drop_elim_v13_budget_41(self):
         gl = object.__new__(GlobalLogic)
@@ -161,37 +160,6 @@ class TestTrackAMechanics(unittest.TestCase):
         self.assertFalse(wand_ray_endangers_shop(ag, 'striking', 0, -1))
         lv.angry_shk = True
         self.assertFalse(wand_ray_endangers_shop(ag, 'striking', 0, 1))
-
-    def test_dwarf_gear_hunt_v2_cap_ac_and_doom_only(self):
-        lv_doom = _make_fake_level(Level.DUNGEONS_OF_DOOM, 3)
-        lv_soko3 = _make_fake_level(Level.SOKOBAN, 3)
-        ag = SimpleNamespace(
-            blstats=SimpleNamespace(
-                experience_level=8, hitpoints=85, max_hitpoints=90,
-                hunger_state=Hunger.NOT_HUNGRY, armor_class=-3,
-            ),
-            prayer_failed=False,
-            current_level=lambda: lv_doom,
-            global_logic=SimpleNamespace(milestone=Milestone.FIND_SOKOBAN),
-            hostile_near=lambda r: False,
-            inventory=SimpleNamespace(items=[]),
-        )
-        dl = object.__new__(DiveLogic)
-        dl.agent = ag
-        dl.diving = False
-        dl._dwarves_killed = 7
-
-        with mock.patch.object(jf_config, 'DWARF_GEAR_HUNT_V1', True), \
-             mock.patch.object(jf_config, 'DWARF_GEAR_HUNT_V2', False):
-            self.assertFalse(dl._needs_dwarf_armor())
-
-        with mock.patch.object(jf_config, 'DWARF_GEAR_HUNT_V1', True), \
-             mock.patch.object(jf_config, 'DWARF_GEAR_HUNT_V2', True):
-            # V2 hunts up to 8 kills and targets AC <= -5 without mithril in Dungeons of Doom
-            self.assertTrue(dl._needs_dwarf_armor())
-            # Never hunts inside Sokoban
-            ag.current_level = lambda: lv_soko3
-            self.assertFalse(dl._needs_dwarf_armor())
 
 
 if __name__ == '__main__':
