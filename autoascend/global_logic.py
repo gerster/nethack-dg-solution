@@ -1723,6 +1723,62 @@ class GlobalLogic:
         disc137 s33630, XL 1: put on 'a black onyx ring' (trial), the kitten bit it from 18 HP to death while it searched.
         Mark it conflict and take it off at once (wear_good_rings never runs with a monster in view)."""
         agent = self.agent
+        if jf_config.EARLY_MECH_FIXES_V1:
+            # Remove ANY worn non-cursed unidentified ring that could be Conflict before
+            # entering a shop/real temple (seen priest) or approaching peaceful NPCs
+            # (fixes s979000536 wearing trial Conflict for 1865t & s975200212 at D:9 temple,
+            # with ZERO churn on empty non-temple altars!).
+            lv = agent.current_level()
+            by, bx = int(agent.blstats.y), int(agent.blstats.x)
+            pm_cr = agent.monster_tracker.peaceful_monster_mask
+            priest_lvls = self.__dict__.setdefault('_priest_levels', {})
+            _prop_cr = getattr(getattr(agent, 'character', None), 'prop', None)
+            _not_hallu = not getattr(_prop_cr, 'hallu', False)
+            # Note: agent.get_visible_monsters() returns [] when only peacefuls are visible;
+            # scan peaceful_monster_mask directly to see peaceful priests/shopkeepers/watch/Oracle!
+            peaceful_npcs = []
+            if _not_hallu and pm_cr is not None and pm_cr.any():
+                for my, mx in zip(*pm_cr.nonzero()):
+                    g_id = int(agent.glyphs[my, mx])
+                    if not MON.is_monster(g_id):
+                        continue
+                    mname = (MON.permonst(g_id).mname or '').lower()
+                    if 'priest' in mname:
+                        priest_lvls[lv.key()] = (int(my), int(mx))
+                    if (g_id in G.SHOPKEEPER or 'shopkeeper' in mname or 'priest' in mname
+                            or 'watchman' in mname or 'watch captain' in mname or 'oracle' in mname):
+                        peaceful_npcs.append((int(my), int(mx)))
+            cand_ring = next((
+                i for i in agent.inventory.items
+                if i.category == nh.RING_CLASS and i.equipped and i.status != Item.CURSED
+                and not (callable(getattr(i, 'is_unambiguous', None)) and i.is_unambiguous())
+                and any(getattr(o, 'name', '') == 'conflict' for o in (getattr(i, 'objs', None) or ()))
+            ), None)
+            if cand_ring is not None:
+                near_peaceful_zone = False
+                shop_mask = getattr(lv, 'shop', None)
+                if shop_mask is not None and shop_mask.any():
+                    y0, y1 = max(0, by - 2), min(shop_mask.shape[0], by + 3)
+                    x0, x1 = max(0, bx - 2), min(shop_mask.shape[1], bx + 3)
+                    if shop_mask[y0:y1, x0:x1].any():
+                        near_peaceful_zone = True
+                if not near_peaceful_zone and lv.key() in priest_lvls:
+                    py_p, px_p = priest_lvls[lv.key()]
+                    if max(abs(py_p - by), abs(px_p - bx)) <= 6 or any(
+                        max(abs(int(ay) - by), abs(int(ax) - bx)) <= 5 for ay, ax in (getattr(lv, 'altars', None) or ())
+                    ):
+                        near_peaceful_zone = True
+                if not near_peaceful_zone:
+                    for my, mx in peaceful_npcs:
+                        if max(abs(my - by), abs(mx - bx)) <= 5:
+                            near_peaceful_zone = True
+                            break
+                if near_peaceful_zone:
+                    yield True
+                    self._remove_ring(cand_ring, 'EARLY_MECH shop/temple guard: removing unidentified potential-conflict ring')
+                    if getattr(self, '_ring_trial', None) == cand_ring.glyphs[0]:
+                        self._ring_trial = None
+                    return
         trial = getattr(self, '_ring_trial', None)
         if trial is None or agent.blstats.time - getattr(self, '_ring_trial_t', -999) > 300:
             yield False
@@ -2991,8 +3047,22 @@ class GlobalLogic:
             for y, x in zip(*utils.isin(agent.glyphs, G.PETS).nonzero()))
         # ... and not below 31 HP: a ring of polymorph's system shock is rnd(30) (polyself.c)
         low_hp = jf_config.QUAFF_MIN_HP and agent.blstats.hitpoints <= jf_config.QUAFF_MIN_HP
+        _near_shop_temple = False
+        if jf_config.EARLY_MECH_FIXES_V1:
+            _lv_r = agent.current_level()
+            _ry, _rx = int(agent.blstats.y), int(agent.blstats.x)
+            _sm_r = getattr(_lv_r, 'shop', None)
+            if _sm_r is not None and _sm_r.any():
+                _near_shop_temple = bool(_sm_r[max(0, _ry - 3):min(_sm_r.shape[0], _ry + 4),
+                                               max(0, _rx - 3):min(_sm_r.shape[1], _rx + 4)].any())
+            if not _near_shop_temple and _lv_r.key() in getattr(self, '_priest_levels', {}):
+                _py_r, _px_r = self._priest_levels[_lv_r.key()]
+                _near_shop_temple = (
+                    max(abs(_py_r - _ry), abs(_px_r - _rx)) <= 6
+                    or any(max(abs(int(ay) - _ry), abs(int(ax) - _rx)) <= 5 for ay, ax in (getattr(_lv_r, 'altars', None) or ()))
+                )
         if not cands and jf_config.UNKNOWN_RING_WEAR and self._ring_trial is None and len(worn) < 2 and not pet_near and \
-                not low_hp and \
+                not low_hp and not _near_shop_temple and \
                 (not jf_config.TRIAL_RING_TIMEOUT or agent.blstats.hunger_state <= Hunger.NOT_HUNGRY) and \
                 agent.current_level().dungeon_number != Level.SOKOBAN:
             # objects.c price 200: free action, levitation, regeneration, searching, slow digestion, teleportation -- no
@@ -4711,8 +4781,19 @@ class GlobalLogic:
         # DEMON_NO_REDIP: not while a released water demon is about -- when it fled out of the vigil's reach the
         # bot walked back to the fountain and dipped twice more next to it, then fought it (DEMON_FIX replay of
         # jf16 s8: killed by the demon 480 turns after the release)
-        if jf_config.DEMON_NO_REDIP and bl.time <= self.dive._demon_vigil_until:
+        if (jf_config.DEMON_NO_REDIP or jf_config.EARLY_MECH_FIXES_V1) and bl.time <= self.dive._demon_vigil_until:
             return False
+        if jf_config.EARLY_MECH_FIXES_V1:
+            prop_d = getattr(getattr(self.agent, 'character', None), 'prop', None)
+            if not (prop_d is not None and getattr(prop_d, 'hallu', False)):
+                mt_d = getattr(self.agent, 'monster_tracker', None)
+                pm_d = getattr(mt_d, 'peaceful_monster_mask', None)
+                get_vm = getattr(self.agent, 'get_visible_monsters', None)
+                if callable(get_vm) and any(
+                    getattr(m, 'mname', '') == 'water demon' and (pm_d is None or not pm_d[my, mx])
+                    for _, my, mx, m, _ in get_vm()
+                ):
+                    return False
         if jf_config.EXCAL_XL5_V1 and not jf_config.SAFE_DIPS:
             if bl.experience_level >= 7:
                 ok_dip = bl.hunger_state < Hunger.WEAK and bl.hitpoints >= 0.7 * bl.max_hitpoints

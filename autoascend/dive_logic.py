@@ -1872,8 +1872,11 @@ class DiveLogic:
             and (inv_.engraving_below_me or '').lower() != 'elbereth'
             and not any(self._melee_ignores_elbereth(m[3]) for m in adj_h)
             and not agent.character.prop.blind and not agent.character.prop.hallu
-            and hp_low_typo
-            and agent.losing_fight()
+            and (
+                (hp_low_typo and agent.losing_fight())
+                or (jf_config.EARLY_MECH_FIXES_V1
+                    and any(getattr(m[3], 'mname', '') == 'water demon' for m in adj_h))
+            )
         )
         if not typo_retry_window and prev is not None and prev[0] == here and bl.hitpoints < prev[1] and \
                 has_source and bl.time - prev[2] <= 3:
@@ -2160,7 +2163,9 @@ class DiveLogic:
         # at it from the Elbereth square, which erases the engraving (jf14 s11: 'Olbereth', then melee)
         radius = jf_config.DEMON_VIGIL_RADIUS if jf_config.DEMON_FIX else 2
         all_demons = list(zip(*utils.isin(agent.glyphs, [DiveLogic.WATER_DEMON]).nonzero()))
-        if jf_config.COMBAT_SURVIVAL_V1:
+        if jf_config.COMBAT_SURVIVAL_V1 or jf_config.EARLY_MECH_FIXES_V1:
+            if jf_config.EARLY_MECH_FIXES_V1 and getattr(getattr(agent, 'character', None), 'prop', None) is not None and agent.character.prop.hallu:
+                yield False
             if getattr(agent.blstats, 'hunger_state', 0) >= Hunger.WEAK:
                 yield False
             pm = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
@@ -2182,8 +2187,14 @@ class DiveLogic:
         # DEMON_FIX: the dip leaves us standing on the fountain, where 'You can't write on the fountain!':
         # the old vigil gave up there and fought -- the demon summoned three more in three turns and an
         # XL7 died at T14764 (jf16 s8). Step off to the free square farthest from the demons first.
-        if jf_config.DEMON_FIX and engraving != 'elbereth' and \
-                (level.objects[y0, x0] in G.FOUNTAIN or not agent.can_engrave()):
+        _tile_blocks_engrave = (
+            level.objects[y0, x0] in (G.FOUNTAIN | G.ALTAR)
+            or (y0, x0) == getattr(agent, '_forbidden_engrave_position', None)
+        )
+        _need_step_off = _tile_blocks_engrave if jf_config.EARLY_MECH_FIXES_V1 else (
+            level.objects[y0, x0] in G.FOUNTAIN or not agent.can_engrave()
+        )
+        if jf_config.DEMON_FIX and engraving != 'elbereth' and _need_step_off:
             spot = self._demon_step_off(all_demons)
             if spot is None:
                 yield False
@@ -2197,7 +2208,7 @@ class DiveLogic:
         if engraving != 'elbereth':
             agent.log('DEMON vigil: Elbereth against the water demon')
             agent.engrave('Elbereth')
-            if ((jf_config.COMBAT_SURVIVAL_V1 or jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1
+            if ((jf_config.COMBAT_SURVIVAL_V1 or jf_config.EARLY_MECH_FIXES_V1 or jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1
                  or jf_config.EXCAL_XL5_V1 or jf_config.PROTECT_EXCALIBUR_JUNK_V1
                  or ((jf_config.SOKO_DOORSTEP_EXCAL_V2 or jf_config.EXCAL_DOORSTEP_FIX_V1) and getattr(agent.global_logic, '_doorstep_excal_active', False)))
                     and not agent.character.prop.blind and not agent.character.prop.hallu
@@ -2244,8 +2255,21 @@ class DiveLogic:
         maybe_town = level.key() == agent.global_logic.minetown_level or \
             (level.dungeon_number == Level.GNOMISH_MINES and level.level_number in (3, 4) and town_features) or \
             level.shop.any() or bool(level.altars)
-        if not agent.character.prop.hallu or not maybe_town:
+        if not agent.character.prop.hallu:
+            if jf_config.EARLY_MECH_FIXES_V1 and getattr(self, '_hallu_left_levels', None):
+                self._hallu_left_levels.clear()
             yield False
+        if not maybe_town:
+            yield False
+        if jf_config.EARLY_MECH_FIXES_V1 and level.dungeon_number == Level.DUNGEONS_OF_DOOM:
+            by_h, bx_h = int(agent.blstats.y), int(agent.blstats.x)
+            sh_int = getattr(level, 'shop_interior', None)
+            in_shop_h = bool(level.shop[by_h, bx_h] or (sh_int is not None and sh_int[by_h, bx_h]))
+            inv_h = getattr(agent, 'inventory', None)
+            if not in_shop_h and (getattr(inv_h, 'engraving_below_me', None) or '').lower() == 'elbereth':
+                yield False
+            if level.key() in getattr(self, '_hallu_left_levels', ()):
+                yield False
         if (jf_config.SOKO_BUGFIX_QUARTET_V1
                 and level.dungeon_number != Level.GNOMISH_MINES
                 and (agent.blstats.hitpoints * 3 < agent.blstats.max_hitpoints or agent.blstats.hitpoints < 20)):
@@ -2256,7 +2280,8 @@ class DiveLogic:
                 getattr(self, '_surface_shop_exit_logged', None) != agent.blstats.time:
             self._surface_shop_exit_logged = agent.blstats.time
             agent.log('HALLU shop escape: exclude surface exit; retain normal survival control')
-        _hallu_arr = getattr(self, '_hallu_arrival_stair', None) if jf_config.P35_WAVE_A_V1 else None
+        _hallu_arr = getattr(self, '_hallu_arrival_stair', None) if (jf_config.P35_WAVE_A_V1 or jf_config.EARLY_MECH_FIXES_V1) else None
+        _hallu_arr_cd = 120 if jf_config.EARLY_MECH_FIXES_V1 else 20
         stairs = [(dis[y, x], y, x) for y, x in zip(*utils.isin(level.objects, G.STAIR_UP, G.STAIR_DOWN).nonzero())
                   if dis[y, x] != -1 and (not jf_config.SHARED_STAIR_RETREAT_STATE or
                       self.planned_stair_available(level, y, x)) and not (
@@ -2264,7 +2289,7 @@ class DiveLogic:
                       level.objects[y, x] in G.STAIR_UP) and not (
                       _hallu_arr is not None and _hallu_arr[0] == level.key()
                       and (_hallu_arr[1], _hallu_arr[2]) == (int(y), int(x))
-                      and int(agent.blstats.time) - _hallu_arr[3] <= 20)]
+                      and int(agent.blstats.time) - _hallu_arr[3] <= _hallu_arr_cd)]
         # do.c:1124-1136: the surface upstairs exits the dungeon, rather
         # than escaping a shop. Declining its prompt leaves us here; selecting
         # it again starved the scheduler of actual turns in disc194.
@@ -2291,8 +2316,11 @@ class DiveLogic:
             agent.go_to(y, x)
             return
         agent.log('HALLU leaving Minetown')
+        _left_key = level.key()
         agent.move('<' if level.objects[y, x] in G.STAIR_UP else '>')
-        if jf_config.P35_WAVE_A_V1:
+        if jf_config.P35_WAVE_A_V1 or jf_config.EARLY_MECH_FIXES_V1:
+            if agent.current_level().key() != _left_key:
+                self.__dict__.setdefault('_hallu_left_levels', set()).add(_left_key)
             self._hallu_arrival_stair = (
                 agent.current_level().key(),
                 int(agent.blstats.y),
@@ -2372,6 +2400,8 @@ class DiveLogic:
         _no_prayer_unluck = (
             jf_config.SHOP_SAFE_LYCAN_V1
             and getattr(agent, '_friday13_unluck', False)
+            and not (jf_config.EARLY_MECH_FIXES_V1
+                     and int(bl.time) < getattr(agent, '_friday13_luck_safe_until', -1))
             and not any(
                 i.is_unambiguous() and i.object.name == 'luckstone' and i.status != Item.CURSED
                 for i in flatten_items(agent.inventory.items)
@@ -2718,17 +2748,37 @@ class DiveLogic:
                     order = [w for w in order if w != 'slow monster']
             if not order:
                 yield False
+        elif jf_config.EARLY_MECH_FIXES_V1 and 'slow monster' in order:
+            # Outside Sokoban: also avoid wasting a lethal turn on slow-monster when surrounded
+            # by 2+ hostiles or when Elbereth can stop every adjacent monster (979000099).
+            can_eng = (hasattr(agent.inventory.items, 'main_hand') and agent.can_engrave()
+                       and not self.shot_recently() and not agent.elbereth_blocked())
+            if len(adj) >= 2 or (total > 0 and bl.hitpoints / total < 2.5 and can_eng
+                                 and not any(self._ignores_elbereth(m[3]) for m in adj)):
+                order = [w for w in order if w != 'slow monster']
         # (ours) a wand of digging zapped down is the one escape that works even when held (owlbear): a hole to the
         # next level, instantly. Not in Sokoban (its floors can't be dug) or a shop (the shopkeeper grabs the pack).
         dig_ok = 'digging' in wands and level.dungeon_number != Level.SOKOBAN and \
             not (level.shop[bl.y, bl.x] or level.shop_interior[bl.y, bl.x]) and not self.in_valley()
-        if dig_ok and jf_config.COMBAT_SURVIVAL_V1:
+        if dig_ok and (jf_config.COMBAT_SURVIVAL_V1 or jf_config.EARLY_MECH_FIXES_V1):
             # NetHack 3.6.7 zap.c:2958: downward digging ray bounces off stairs/altars/thrones and drops a rock
             # on the hero's head (975200041).
             if not agent._dig_down_possible():
                 dig_ok = False
+        if dig_ok and jf_config.EARLY_MECH_FIXES_V1:
+            ms_w = getattr(getattr(agent, 'global_logic', None), 'milestone', None)
+            if (getattr(ms_w, 'name', '') == 'FIND_SOKOBAN'
+                    and level.dungeon_number == Level.DUNGEONS_OF_DOOM
+                    and int(bl.depth) >= 11
+                    and bl.hitpoints * 3 >= bl.max_hitpoints):
+                dig_ok = False
         if dig_ok and not early_only and not (boss and 'teleportation' in wands):
-            order = ['digging'] + order
+            _has_atk_wand = any(w in ('cold', 'fire', 'lightning', 'striking', 'magic missile') for w in order)
+            if (jf_config.EARLY_MECH_FIXES_V1 and len(adj) == 1 and not boss
+                    and _has_atk_wand and bl.hitpoints * 3 >= bl.max_hitpoints):
+                order = order + ['digging']
+            else:
+                order = ['digging'] + order
         if not order:
             yield False
         if order[0] != 'digging':

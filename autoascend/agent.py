@@ -783,7 +783,16 @@ class Agent:
             # Keep any separately observed Luck penalty; pet guilt itself has none.
             self._public_divine_anger = False
             self.prayer_failed = False
-            self._friday13_unluck = False
+            if jf_config.EARLY_MECH_FIXES_V1 and getattr(self, '_friday13_unluck', False):
+                # timeout.c:488-505: Friday 13th baseluck=-1 persists all game; u.uluck=0
+                # decays back to -1 at the very next (t % 600 == 0) tick without a luckstone.
+                t_f13 = int(self.blstats.time)
+                self._friday13_luck_safe_until = max(
+                    getattr(self, '_friday13_luck_safe_until', -1),
+                    ((t_f13 // 600) + 1) * 600,
+                )
+            else:
+                self._friday13_unluck = False
             self.log('PRAYER known divine anger cleared by public sacrifice receipt')
         if jf_config.LUCK_LEDGER and self.message and getattr(self, 'blstats', None) is not None:
             for message, amount in self._BAD_LUCK_MSGS:
@@ -807,8 +816,20 @@ class Agent:
                 'seems mollified', 'feeling of reconciliation', 'hopeful feeling',
                 'four-leaf clover', 'gratefully accepts',
             )):
-                self._friday13_unluck = False
-                self.log('CALENDAR Friday-13th negative Luck cleared by public Luck-restoring receipt')
+                if jf_config.EARLY_MECH_FIXES_V1 and getattr(self, 'blstats', None) is not None:
+                    t_f13 = int(self.blstats.time)
+                    if getattr(self, '_friday13_receipt_t', -1) != t_f13:
+                        self._friday13_receipt_t = t_f13
+                        cur_until = getattr(self, '_friday13_luck_safe_until', -1)
+                        # +1 Luck offsets baseluck=-1 until next t % 600 == 0 decay (timeout.c:488-505)
+                        if cur_until > t_f13 and any(k in sm_low for k in ('hopeful feeling', 'four-leaf clover', 'gratefully accepts')):
+                            self._friday13_luck_safe_until = cur_until + 600
+                        else:
+                            self._friday13_luck_safe_until = max(cur_until, ((t_f13 // 600) + 1) * 600)
+                        self.log(f'CALENDAR Friday-13th Luck restored until t{self._friday13_luck_safe_until} (timeout.c:492)')
+                else:
+                    self._friday13_unluck = False
+                    self.log('CALENDAR Friday-13th negative Luck cleared by public Luck-restoring receipt')
 
     def _regen_watch(self):
         """(2026-10-09, David: 'regeneration is easy to identify') allmain.c moveloop: without Regeneration a hero at XL
@@ -984,7 +1005,14 @@ class Agent:
                 # pray.c:1700-1706 ('seems mollified') & pray.c:1738-1740 ('feeling of reconciliation'):
                 # both explicitly guarantee u.ugangr == 0 and u.uluck >= 0 (if u.uluck < 0: u.uluck = 0).
                 self._luck_penalty_until = -1
-                self._friday13_unluck = False
+                if jf_config.EARLY_MECH_FIXES_V1 and getattr(self, '_friday13_unluck', False):
+                    t_f13 = int(self.blstats.time)
+                    self._friday13_luck_safe_until = max(
+                        getattr(self, '_friday13_luck_safe_until', -1),
+                        ((t_f13 // 600) + 1) * 600,
+                    )
+                else:
+                    self._friday13_unluck = False
             else:
                 self._luck_penalty_until = int(self.blstats.time) + 1800
             self.log(f'PRAYER recovered by sacrifice: {self.single_message[:70]!r}; prayers held until '
@@ -2371,14 +2399,17 @@ class Agent:
                 not (certain_death and jf_config.CERTAIN_DEATH_LUCK_BYPASS):
             return False
         if jf_config.PRAYER_INTEGRITY_V1 and getattr(self, '_friday13_unluck', False) and not certain_death:
-            # timeout.c:488-489 & you.h:362-363: Friday 13th baseluck=-1 fails every prayer
-            # unless offset by a carried non-cursed luckstone (+3) or Luck-restoring action.
-            has_luckstone = any(
-                i.is_unambiguous() and i.object.name == 'luckstone' and i.status != Item.CURSED
-                for i in flatten_items(self.inventory.items)
-            )
-            if not has_luckstone:
-                return False
+            # timeout.c:488-505 & you.h:362-363: Friday 13th baseluck=-1 fails every prayer
+            # unless offset by a carried non-cursed luckstone (+3) or active Luck-restored window.
+            if jf_config.EARLY_MECH_FIXES_V1 and int(self.blstats.time) < getattr(self, '_friday13_luck_safe_until', -1):
+                pass
+            else:
+                has_luckstone = any(
+                    i.is_unambiguous() and i.object.name == 'luckstone' and i.status != Item.CURSED
+                    for i in flatten_items(self.inventory.items)
+                )
+                if not has_luckstone:
+                    return False
         # certain_death (stoning, sliming, ...): a prayer that may fail beats dying, so the holds below
         # don't apply (an s10 dive was petrified during its dwarf-hunt hold; half the time the kill
         # hadn't cost any Luck and the prayer would have worked)
@@ -2655,16 +2686,18 @@ class Agent:
         if not jf_config.STARVE_CLOCK:
             if (not jf_config.P35_WAVE_A_V1 or not self.prayer_failed) and self.is_safe_to_pray(self._faint_prayer_gap()):
                 return True
-            if jf_config.P30_FAINT_DANGER_LIVE_V1 and not self.prayer_failed:
+            if (jf_config.P30_FAINT_DANGER_LIVE_V1 or jf_config.EARLY_MECH_FIXES_V1) and not self.prayer_failed:
                 # Live faint-danger rescue (STARVE_CLOCK is False by default!):
                 # when already Fainting (hunger>=4) and an adjacent mobile hostile threatens
-                # lethal free hits during a rnd(10) faint, pray from gap 600 (or 500 if lethal).
+                # lethal free hits during a rnd(10) faint, pray from gap 600/700 without weakening
+                # calm_1250 on intact Elbereth shelter (unprotected only!).
                 if self.is_safe_to_pray(500):
                     dive = self.global_logic.dive
                     engr = (self.inventory.engraving_below_me or '').lower()
                     adj_dpt = 0.0
                     adj_danger = False
                     adj_ignorer = False
+                    adj_any_mobile = False
                     try:
                         import escalation as _esc
                     except Exception:  # noqa: BLE001
@@ -2676,6 +2709,7 @@ class Agent:
                             continue
                         d = max(abs(int(my) - bl.y), abs(int(mx) - bl.x))
                         if d <= 1:
+                            adj_any_mobile = True
                             dpt_m = _esc.their_dpt(mon.mname, bl.armor_class) if _esc is not None else float(getattr(mon, 'difficulty', 2)) * 2.5
                             adj_dpt += dpt_m
                             if dive._ignores_elbereth(mon):
@@ -2687,8 +2721,10 @@ class Agent:
                             if dive._ignores_elbereth(mon):
                                 adj_ignorer = True
                     unprotected = (engr != 'elbereth') or adj_ignorer or (bl.hitpoints * 2 < bl.max_hitpoints)
-                    if unprotected and (adj_danger or adj_dpt >= 4.0):
-                        if self.is_safe_to_pray(700) or (adj_dpt * 4.0 >= bl.hitpoints and self.is_safe_to_pray(600)):
+                    if unprotected and (adj_danger or adj_dpt >= 4.0 or (jf_config.EARLY_MECH_FIXES_V1 and adj_any_mobile)):
+                        if self.is_safe_to_pray(700) or (
+                                (adj_dpt * 4.0 >= bl.hitpoints or (jf_config.EARLY_MECH_FIXES_V1 and bl.hitpoints * 2 < bl.max_hitpoints))
+                                and self.is_safe_to_pray(600)):
                             self._pray_reason = f'p30-faint-danger dpt={adj_dpt:.1f} hp={bl.hitpoints}/{bl.max_hitpoints}'
                             return True
             # STARVE_DEADLINE: with long Fainting gaps (1400-1600) a cycle that began with a prayer that fixed no
@@ -3005,7 +3041,14 @@ class Agent:
             outcome = 'wrong_deity'
         elif any(msg in messages for msg in self.PRAYER_SUCCESS_MESSAGES):
             self.prayer_failed = False  # pleased() only runs with the god appeased and Luck >= 0
-            self._friday13_unluck = False
+            if jf_config.EARLY_MECH_FIXES_V1 and getattr(self, '_friday13_unluck', False):
+                t_f13 = int(self.blstats.time)
+                self._friday13_luck_safe_until = max(
+                    getattr(self, '_friday13_luck_safe_until', -1),
+                    ((t_f13 // 600) + 1) * 600,
+                )
+            else:
+                self._friday13_unluck = False
             outcome = 'ok'
             if jf_config.SOKO_NORTH_HOLE_AND_PRAY_ELB_V1:
                 self._elbereth_block = None
@@ -3893,6 +3936,17 @@ class Agent:
             return False
         return bool(getattr(main.objs[0], 'bi', False)) or self.inventory.items.off_hand is not None
 
+    def no_free_hand(self):
+        """Exact NetHack 3.6.7 engrave.c:431-435 !freehand(): true only when main hand is cursed
+        and either two-handed or paired with a CURSED shield (uncursed shield still leaves a free hand)."""
+        main = self.inventory.items.main_hand
+        if main is None or main.status != Item.CURSED:
+            return False
+        if bool(getattr(main.objs[0], 'bi', False)):
+            return True
+        shield = self.inventory.items.off_hand
+        return shield is not None and shield.status == Item.CURSED
+
     def _weld_prayer_due(self):
         """WELD_PRAY: diving with the hands welded to a two-hander, or to a weapon beside a cursed shield -- exactly
         pray.c's TROUBLE_UNUSEABLE_HANDS (welded(uwep) && !freehand()), a major trouble the prayer fixes; a welded
@@ -3919,7 +3973,7 @@ class Agent:
             return False
         if self.character.prop.polymorph:
             return False  # TODO: only for handless monsters (which cannot write)
-        if self.hands_welded():
+        if self.no_free_hand() if jf_config.EARLY_MECH_FIXES_V1 else self.hands_welded():
             return False
         if self.character.prop.blind and os.environ.get("JF_BLIND_NO_ELBERETH") == "1":
             # (ours) engrave.c: blind, each letter garbles 1 in 11 (plus dust's 1 in 25), so only ~1/3 of
@@ -8069,6 +8123,12 @@ class Agent:
                             dig = None
                         elif dt_dig <= 3 and int(self.blstats.depth) >= 11:
                             dig = None
+                        elif (jf_config.EARLY_MECH_FIXES_V1
+                              and int(self.blstats.depth) >= 11
+                              and not fainting
+                              and self.blstats.hitpoints * 3 >= self.blstats.max_hitpoints
+                              and self.blstats.hitpoints >= 2.0 * dpt):
+                            dig = None
                 if dig is not None or scroll is not None or twand is not None:
                     yield True
                     self._early_escape_turn = self.blstats.time
@@ -8837,6 +8897,40 @@ class Agent:
         if not (jf_config.P30_NAKED_RECOVERY_V1 or jf_config.P35_AUTOPSY_FIXES_V1 or jf_config.P35_POLY_GEAR_RECOVER_V1 or _gr_naked or _lycan_rec) or self.character.prop.polymorph:
             yield False
         mh = self.inventory.items.main_hand
+        bl = self.blstats
+        if (jf_config.EARLY_MECH_FIXES_V1
+                and int(bl.armor_class) >= 9
+                and not getattr(self.character.prop, 'blind', False)
+                and not getattr(self.character.prop, 'hallu', False)
+                and not getattr(self.character.prop, 'stun', False)
+                and not getattr(self.character.prop, 'confusion', False)
+                and (getattr(self.inventory, 'engraving_below_me', None) or '').lower() == 'elbereth'
+                and int(bl.time) != getattr(self, '_naked_rewear_t', -1)):
+            dive_nr = getattr(getattr(self, 'global_logic', None), 'dive', None)
+            shot_nr = callable(getattr(dive_nr, 'shot_recently', None)) and dive_nr.shot_recently()
+            if not shot_nr:
+                adj_mob_nr = False
+                adj_ign_nr = False
+                ignores_fn = getattr(dive_nr, '_ignores_elbereth', None)
+                for _, my, mx, mon, _ in self.get_visible_monsters():
+                    if self.monster_tracker.peaceful_monster_mask[my, mx]:
+                        continue
+                    if max(abs(int(my) - bl.y), abs(int(mx) - bl.x)) <= 1:
+                        adj_mob_nr = True
+                        if callable(ignores_fn) and ignores_fn(mon):
+                            adj_ign_nr = True
+                            break
+                if not adj_ign_nr and (not adj_mob_nr or bl.hitpoints >= 8):
+                    cand_arm = self._pick_naked_elbereth_armor(adj_mob_nr)
+                    if cand_arm is not None:
+                        yield True
+                        self._naked_rewear_t = int(bl.time)
+                        self.log(f'EARLY_MECH naked Elbereth rewear: {cand_arm.text!r} (AC={bl.armor_class}, HP={bl.hitpoints}/{bl.max_hitpoints})')
+                        try:
+                            self.inventory.wear(cand_arm, smart=False)
+                        except (AgentPanic, AssertionError):
+                            pass
+                        return
         weak_mh = (
             _lycan_rec
             and mh is not None
@@ -8845,7 +8939,6 @@ class Agent:
         )
         if mh is not None and not weak_mh:
             yield False
-        bl = self.blstats
         if self._critically_low_hp() or self.character.prop.blind or self.character.prop.stun or self.character.prop.confusion:
             yield False
         piles = getattr(self, '_were_piles', [])
@@ -8889,10 +8982,12 @@ class Agent:
                 continue
             if max(abs(int(my) - bl.y), abs(int(mx) - bl.x)) <= 1:
                 adj_dpt += _esc.their_dpt(mon.mname, bl.armor_class) if _esc is not None else float(getattr(mon, 'difficulty', 2)) * 2.5
-        if adj_dpt > 0 and bl.hitpoints <= 2.0 * adj_dpt:
-            yield False
         pile = min(here, key=lambda p: dis[p[2], p[3]])
         dn, ln, py, px, t0 = pile
+        pile_dist = int(dis[py, px])
+        _hp_mult = (pile_dist + 2.5) if (jf_config.EARLY_MECH_FIXES_V1 and pile_dist >= 1) else 2.0
+        if adj_dpt > 0 and bl.hitpoints <= _hp_mult * adj_dpt:
+            yield False
         if bl.time - getattr(self, '_p30_pile_try_t', -999) < 2:
             yield False
         yield True
@@ -8921,10 +9016,53 @@ class Agent:
         except (AgentPanic, AssertionError):
             pass
 
+    def _pick_naked_elbereth_armor(self, adj_mob: bool):
+        """Return highest-priority unworn carried armor for an empty slot while naked on intact Elbereth."""
+        items_obj = self.inventory.items
+        best = self.inventory.get_best_armorset(items_obj)
+        if not isinstance(best, (list, tuple)):
+            return None
+        carried = {id(x) for x in items_obj}
+        mh = items_obj.main_hand
+        bl = self.blstats
+        mh_cursed = mh is not None and mh.status == Item.CURSED
+        mh_bi = mh is not None and bool(getattr(mh.objs[0], 'bi', False))
+        slot_order = [
+            (O.ARM_SHIELD, 'off_hand'),
+            (O.ARM_HELM, 'helm'),
+            (O.ARM_BOOTS, 'boots'),
+            (O.ARM_CLOAK, 'cloak'),
+            (O.ARM_GLOVES, 'gloves'),
+            (O.ARM_SUIT, 'suit'),
+        ]
+        for slot, attr in slot_order:
+            if slot >= len(best):
+                continue
+            if getattr(items_obj, attr, None) is not None:
+                continue
+            cand = best[slot]
+            if (cand is None or id(cand) not in carried or cand.equipped
+                    or cand.status == Item.CURSED
+                    or cand.shop_status in (Item.FOR_SALE, Item.UNPAID)):
+                continue
+            if slot == O.ARM_SHIELD and mh_bi:
+                continue
+            if slot == O.ARM_GLOVES and mh_cursed:
+                continue
+            if slot == O.ARM_SUIT:
+                if getattr(items_obj, 'cloak', None) is not None:
+                    continue
+                if mh_cursed and mh_bi:
+                    continue
+                if adj_mob and bl.hitpoints * 3 < bl.max_hitpoints:
+                    continue
+            return cand
+        return None
+
     _TIN_SMELL = re.compile(r'It smells like (?:the )?([A-Za-z -]+?)\.')
     _BAD_TIN_WORDS = ('cockatrice', 'chickatrice', 'Medusa', 'green slime', 'were', 'little dog', 'large dog',
                       'dogs', 'kitten', 'housecat', 'large cat', 'chameleon', 'doppelganger', 'sandestin',
-                      'genetic engineer')
+                      'genetic engineer', 'yellow mold', 'violet fung')
     _CANNIBAL_WORDS = {Character.HUMAN: ('human',),
                        Character.DWARF: ('dwar',), Character.ELF: ('elf', 'elves', 'Woodland-el', 'Green-el',
                                                                     'Grey-el', 'Elvenking'),

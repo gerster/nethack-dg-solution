@@ -1114,6 +1114,11 @@ def bait_action(agent, monsters):
 
 
 def decide_what_to_pickup(agent):
+    if jf_config.EARLY_MECH_FIXES_V1:
+        unreach = getattr(agent.inventory, 'unreachable_items_until', None)
+        here_fn = getattr(agent.inventory, '_here', None)
+        if unreach and callable(here_fn) and unreach.get(here_fn(), -1) > agent.blstats.time:
+            return []
     # Do not undo food-access unloading by collecting the dropped ammunition.
     # Strained (3) is the last eating-capable band; Overtaxed (4) blocks eating
     # (eat.c:2458, hack.c:3131-3140). At this boundary, use carried food before

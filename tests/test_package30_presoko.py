@@ -54,7 +54,8 @@ class TestPackage30PreSoko(unittest.TestCase):
 
         # Baseline (flag False): waits for gap 900 -> False at gap 650
         with patch.object(jf_config, 'STARVE_CLOCK', False), \
-             patch.object(jf_config, 'P30_FAINT_DANGER_LIVE_V1', False):
+             patch.object(jf_config, 'P30_FAINT_DANGER_LIVE_V1', False), \
+             patch.object(jf_config, 'EARLY_MECH_FIXES_V1', False):
             self.assertFalse(ag.fainting_prayer_due())
 
         # Enabled (flag True): fires inside the live `not STARVE_CLOCK` path!
@@ -87,7 +88,8 @@ class TestPackage30PreSoko(unittest.TestCase):
         gl.agent = ag
 
         with patch.object(jf_config, 'P30_SHOP_RING_AND_DEPTH17_V1', False), \
-             patch.object(jf_config, 'TRACK_A_SAFETY_V1', False):
+             patch.object(jf_config, 'TRACK_A_SAFETY_V1', False), \
+             patch.object(jf_config, 'EARLY_MECH_FIXES_V1', False):
             self.assertFalse(gl.conflict_ring_off().check_condition())
 
         with patch.object(jf_config, 'P30_SHOP_RING_AND_DEPTH17_V1', True):

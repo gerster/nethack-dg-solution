@@ -1722,7 +1722,9 @@ class Inventory:
                         return
                 else:
                     g[0], g[1] = self.agent.blstats.time, 0
-            if jf_config.CONTAINER_LOOP_FIX and self._here() in self.multi_container_squares:
+            if jf_config.EARLY_MECH_FIXES_V1 and self.unreachable_items_until.get(self._here(), -1) > self.agent.blstats.time:
+                below = []
+            elif jf_config.CONTAINER_LOOP_FIX and self._here() in self.multi_container_squares:
                 # containers here are left alone (their contents aren't ours to plan with)
                 below = list(self.items_below_me)
             else:
