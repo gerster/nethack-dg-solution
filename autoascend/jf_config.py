@@ -1498,6 +1498,9 @@ MINES_SKIP_REQUIRE_EXCAL = False       # If True, also require Excalibur to skip
 MINES_SEARCH_TURNS_FAST = 900          # Bounded turn cap in FIND_GNOMISH_MINES before giving up to FIND_SOKOBAN
 MINES_DEEP_AC_GATE = 99                # If < 99, bail Mines instead of descending to M3-M4 when AC > gate and no Excal
 
+# Nutrition Accounting Fix (7x tighter agent.nutrition(): mean |err| 12.0 -> 1.7, max 1->2 err +212 -> 4)
+FOOD_NUTRITION_ACCOUNTING_V1 = True    # Fix post-eat() meal double-crediting, resumed rotten-corpse over-credit, melee -1 drain (uhitm.c), dwarf cram=700 (eat.c:320), tins/potions/vomiting, message-level anchors, faint-measure sync, & 'Continue eating?' -> 'n'
+
 
 
 

@@ -1271,7 +1271,8 @@ class Agent:
             # hadn't recorded them, explored them as unknown stairs and said 'y': score 0.018 at T875)
             # (ours) JF_EAT_SATIATED: eat.c lesshungry(): a meal begun Satiated chokes at 2000 nutrition; at 1500 the game
             # asks this -- stopping is always safe (the corpse stays, partly eaten)
-            if getattr(self, '_env_eat_satiated', False) and 'Continue eating?' in self.single_message:
+            if (getattr(self, '_env_eat_satiated', False)
+                    or jf_config.FOOD_NUTRITION_ACCOUNTING_V1) and 'Continue eating?' in self.single_message:
                 self.log('EAT stopping at "Continue eating?" (nearly full)')
                 self.type_text('n')
                 return
@@ -3160,6 +3161,14 @@ class Agent:
                    self.glyphs[y, x] in G.SWALLOW
             self._note_attack(target=(y, x))
             self.direction(y, x)
+            if jf_config.FOOD_NUTRITION_ACCOUNTING_V1 and '_nut' in self.__dict__:
+                # NetHack 3.6.7 uhitm.c: initiating a melee swing drains 1 extra nutrition
+                # (unless a peaceful attack prompt was declined).
+                m = self.message or ''
+                if 'Really attack' not in m and any(
+                        k in m for k in ('You hit', 'You miss', 'You kill', 'You destroy',
+                                         'You strike', 'You barely miss', 'You swing', 'You attack')):
+                    self._nut['est'] -= 1.0
         return True
 
     _FEYE_TOOLS = ('blindfold', 'towel')
@@ -7309,6 +7318,9 @@ class Agent:
                 val = O.from_name(what, nh.FOOD_CLASS).nutrition
             except Exception:
                 val = None
+            if (jf_config.FOOD_NUTRITION_ACCOUNTING_V1 and what == 'cram ration'
+                    and getattr(getattr(self, 'character', None), 'race', None) == Character.DWARF):
+                val = 700
         if val is None:
             return None
         return val / 2 if partly else val
@@ -7329,27 +7341,76 @@ class Agent:
             st['est'] -= (t - st['t']) * self._nutrition_rate()
             st['t'] = t
         msg = self.message or ''
+        acc_v1 = jf_config.FOOD_NUTRITION_ACCOUNTING_V1
         meal = getattr(self, '_nutrition_food_transaction', None)
         if meal is not None and 'Blecch!  Rotten' in msg:
             meal['rotten'] = True
+        if acc_v1 and 'Blecch!  Rotten' in msg:
+            st['rotten_meal_t'] = t
         if 'tastes' in msg or 'You resume your meal' in msg or 'This food really hits the spot' in msg:
             if st['eating_since'] is None:
                 st['eating_since'] = t
         for m in self._NUT_FINISH.finditer(msg):
-            v = self._food_nutrition(m.group(1))
+            what = m.group(1)
+            v = self._food_nutrition(what)
             if meal is not None and meal['credited']:
                 continue
-            if v is not None and meal is not None and meal['full'] and meal['rotten']:
-                # eat.c:1668-1688 quarters a rotten corpse's oeaten;
-                # eat.c:2674-2684 halves ordinary rotten food. Only a full
-                # meal with a public rotten receipt has a known starting value.
-                v = v / 2 if meal['noncorpse'] else int(v) // 4
-                self.log(f'NUT observed rotten full meal: credit={v:g}')
+            if acc_v1 and meal is None:
+                # Fix atom_operation / post-eat() double-crediting: when eat() returns while
+                # self.message still holds the exact same finish line, meal is already None
+                # and the old code credited +200/+800 a second time (s975200037, s979000020).
+                last_cf = st.get('last_credited_finish')
+                if last_cf is not None and last_cf[1] == what and last_cf[2] == msg and t - last_cf[0] <= 20:
+                    continue
             if v is not None:
+                rotten_resumed = (
+                    acc_v1 and 'You resume your meal' in msg
+                    and st.get('rotten_meal_t') is not None
+                    and 0 <= t - st['rotten_meal_t'] <= 60
+                )
+                if meal is not None and meal['full'] and meal['rotten']:
+                    # eat.c:1668-1688 quarters a rotten corpse's oeaten;
+                    # eat.c:2674-2684 halves ordinary rotten food. Only a full
+                    # meal with a public rotten receipt has a known starting value.
+                    v = v / 2 if meal['noncorpse'] else int(v) // 4
+                    self.log(f'NUT observed rotten full meal: credit={v:g}')
+                elif rotten_resumed:
+                    is_corp = what.strip().endswith(' corpse')
+                    v = int(v) // 4 if is_corp else v / 2
+                    st['rotten_meal_t'] = None
+                    self.log(f'NUT observed rotten resumed meal: credit={v:g}')
                 st['est'] += v
                 if meal is not None:
                     meal['credited'] = True
+                if acc_v1:
+                    st['last_credited_finish'] = (t, what, msg)
+                    if not rotten_resumed and 'Blecch!  Rotten' not in msg:
+                        st['rotten_meal_t'] = None
             st['eating_since'] = None
+        if acc_v1:
+            # Tins, potions, and vomiting (NetHack 3.6.7 eat.c / potion.c)
+            if ('It contains spinach.' in msg and 'You stop opening' not in msg
+                    and st.get('last_tin_msg') != (t, msg)):
+                st['est'] += 600.0
+                st['last_tin_msg'] = (t, msg)
+                st['grace_until'] = max(st.get('grace_until', -1), t + 15)
+            elif ('You consume ' in msg and 'It contains spinach.' not in msg
+                    and st.get('last_tin_msg') != (t, msg)):
+                st['est'] += 100.0
+                st['last_tin_msg'] = (t, msg)
+                st['grace_until'] = max(st.get('grace_until', -1), t + 15)
+            if st.get('last_pot_msg') != (t, msg):
+                if 'This tastes like fruit juice.' in msg or 'That was a refreshing drink.' in msg:
+                    st['est'] += 50.0
+                    st['last_pot_msg'] = (t, msg)
+                    st['grace_until'] = max(st.get('grace_until', -1), t + 15)
+                elif 'Ooph!  This tastes like liquid fire!' in msg or 'This tastes like booze.' in msg:
+                    st['est'] += 40.0
+                    st['last_pot_msg'] = (t, msg)
+                    st['grace_until'] = max(st.get('grace_until', -1), t + 15)
+            if 'You vomit' in msg and st.get('last_vomit_msg') != (t, msg):
+                st['est'] -= 20.0
+                st['last_vomit_msg'] = (t, msg)
         if 'You stop eating' in msg:
             st['eating_since'] = None      # partial meal: the next status change re-anchors
         if 'stomach feels content' in msg:
@@ -7363,11 +7424,27 @@ class Agent:
         if 'You finish eating' in msg or 'stomach feels content' in msg:
             st['grace_until'] = t + 15
         in_grace = st['eating_since'] is not None or t <= st.get('grace_until', -1)
+        if acc_v1 and not in_grace:
+            # Message-level exact anchors: blstats.hunger_state can lag 1 turn behind the message
+            if 'You are beginning to feel hungry.' in msg and st.get('last_msg_anchor') != (t, 2):
+                st['est'] = min(st['est'], 150.0)
+                st['last_msg_anchor'] = (t, 2)
+            elif 'You are beginning to feel weak.' in msg and st.get('last_msg_anchor') != (t, 3):
+                st['est'] = min(st['est'], 50.0)
+                st['last_msg_anchor'] = (t, 3)
+            elif 'You faint from lack of food.' in msg and st.get('last_msg_anchor') != (t, 4):
+                st['est'] = min(st['est'], 0.0)
+                st['last_msg_anchor'] = (t, 4)
         if hs != st['hs']:
             old = st['hs']
             if hs > old and not in_grace:   # hungrier by burning: exactly at the new state's top
                 self.log(f'NUT anchor {old}->{hs}: est {st["est"]:.0f} vs {hi} (err {st["est"] - hi:+.0f})')
-                st['est'] = float(hi)
+                if acc_v1 and hs == 4:
+                    # On Weak->Fainting the hero faints ~10t immediately, so est is already < 0;
+                    # never clamp upward to 0.0.
+                    st['est'] = min(st['est'], 0.0)
+                else:
+                    st['est'] = float(hi)
             st['hs'] = hs
         if st['est'] < lo:
             st['est'] = float(lo)

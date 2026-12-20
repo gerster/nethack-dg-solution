@@ -720,6 +720,27 @@ class DiveLogic:
 
     # ------------------------------------------------------------------ state
 
+    def _apply_faint_measure(self, turn, uncertain):
+        agent = self.agent
+        # moves per turn: a Valkyrie is intrinsically Fast from XL 7 (16 speed on average, 4/3), not before
+        # (counting 4/3 at XL 1-6 read hunger 1.3x too low and fired deadline prayers ~800 turns early)
+        speed = 4 / 3 if agent.blstats.experience_level >= 7 else 1
+        moves = (turn - self._faint_start) * speed
+        if not uncertain:
+            measured_uhunger = (10 - moves) * 10
+            agent._faint_measure = (turn, measured_uhunger)
+            if jf_config.FOOD_NUTRITION_ACCOUNTING_V1 and '_nut' in agent.__dict__:
+                agent._nut['est'] = float(measured_uhunger)
+                agent._nut['t'] = turn
+        elif agent._fainting_since == turn:
+            # the spell's first faint: eat.c faints at once on the Weak->Fainting transition, at uhunger ~0
+            # (a Weak hold's 3-turn search made its start uncertain; without a value the unmeasured-spell
+            # rule prayed at the start of every such spell)
+            agent._faint_measure = (turn, 0.0)
+            if jf_config.FOOD_NUTRITION_ACCOUNTING_V1 and '_nut' in agent.__dict__:
+                agent._nut['est'] = min(agent._nut['est'], 0.0)
+        self._faint_start = None
+
     def update(self):
         agent = self.agent
         level = agent.current_level()
@@ -789,18 +810,7 @@ class DiveLogic:
                 elif 'You stop ' in msg:
                     uncertain = True
         if 'You regain consciousness' in msg and self._faint_start is not None:
-            # moves per turn: a Valkyrie is intrinsically Fast from XL 7 (16 speed on average, 4/3), not before
-            # (counting 4/3 at XL 1-6 read hunger 1.3x too low and fired deadline prayers ~800 turns early)
-            speed = 4 / 3 if agent.blstats.experience_level >= 7 else 1
-            moves = (turn - self._faint_start) * speed
-            if not uncertain:
-                agent._faint_measure = (turn, (10 - moves) * 10)
-            elif agent._fainting_since == turn:
-                # the spell's first faint: eat.c faints at once on the Weak->Fainting transition, at uhunger ~0
-                # (a Weak hold's 3-turn search made its start uncertain; without a value the unmeasured-spell
-                # rule prayed at the start of every such spell)
-                agent._faint_measure = (turn, 0.0)
-            self._faint_start = None
+            self._apply_faint_measure(turn, uncertain)
         self._last_update_turn = turn
         if turn // 500 != self._status_logged:
             # a heartbeat for stall diagnoses (a jf8 game idled 4850 turns on Dlvl 2 after its grind)
