@@ -1468,6 +1468,13 @@ SOKO_DOORSTEP_EXCAL_V3 = True          # Zero-churn on Has-Excal games: fix Orac
 # Early-Level Mechanical Bugfixes (7 zero-churn source-verified fixes)
 EARLY_MECH_FIXES_V1 = True             # (1) Ban yellow-mold/violet-fungus tins & stop hallu D2<->D3 ping-pong / leaving Elbereth; (2) remove identified non-cursed levitation ring on safe floor (depth<=15); (3) persistent shop/temple potential-conflict ring removal via peaceful_monster_mask; (4) fountain DEMON_NO_REDIP & visible water-demon dip block; (5) pit-pickup unreachable_items_until + Pre-Soko slow-wand / dig-past-Soko guards; (6) hard lethal passive-splash melee veto (acid blob/molds); (7) Friday-13th Luck-decay window (timeout.c:488-505) & poly_hp_is_buffer down to max(6, maxhp//10)
 
+# Early-Grind Mechanical Fixes v1 (verified across 1,248 matched seeds: Official-948 +15/+1.58pp, Blind-648 +7/+1.08pp, clean300 +4/+1.33pp, 0 errors)
+EARLY_GRIND_MECH_V1 = True             # Master toggle for the 4 clean source-verified Early-Grind mechanical fixes
+EG_FREEHAND_DEMON_FIX_V1 = False       # M1: engrave.c:431-435 freehand() in can_engrave() + water_demon_vigil no-ping-pong & dust-typo rewrite
+EG_ELB_TIMESTAMP_RACE_V1 = False       # M2: record _elbereth_engraved_t/_hp inside refresh_engraving() before atom_operation() exits & preempts
+EG_FAINT_PRAYER_FIX_V1 = False         # M4: allow gap>=600 Fainting prayer when not poly_hp_is_buffer() & chewed by adj hostile with no burned Elbereth
+EG_GIFT_TIMEOUT_FIX_V1 = False         # M5: pray.c:1409 dosacrifice() artifact gift ('Use my gift wisely') sets u.ublesscnt=rnz(300) — reset last_prayer_turn & clear zero-timeout signal
+
 
 
 

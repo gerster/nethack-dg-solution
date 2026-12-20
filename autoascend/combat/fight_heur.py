@@ -938,7 +938,12 @@ _NO_ENGRAVE = frozenset.union(G.STAIR_UP, G.STAIR_DOWN, G.ALTAR, G.FOUNTAIN, G.S
 def _engrave_step_needed(agent):
     """(bundle 6, borrow audit: BotHack mainbot.clj:1094-1105) ELB_STEP_ENGRAVE: this square can't take an engraving
     (the game refused here, or stairs/altar/fountain/sink) -- the Elbereth rule returned nothing and the bot fought on."""
-    if not (jf_config.ELB_STEP_ENGRAVE or jf_config.ELB_STEP_BLOCKED_V1) or agent.character.prop.polymorph or agent.hands_welded():
+    if jf_config.EARLY_GRIND_MECH_V1 or jf_config.EG_FREEHAND_DEMON_FIX_V1:
+        free_fn = getattr(agent, 'has_free_hand', None)
+        no_hand = (not free_fn()) if callable(free_fn) else agent.hands_welded()
+    else:
+        no_hand = agent.hands_welded()
+    if not (jf_config.ELB_STEP_ENGRAVE or jf_config.ELB_STEP_BLOCKED_V1) or agent.character.prop.polymorph or no_hand:
         return False
     if jf_config.ELB_STEP_BLOCKED_V1 and agent.elbereth_blocked():
         return True

@@ -1102,6 +1102,14 @@ class Agent:
                 self._prayer_timeout_zero_turn = self.blstats.time
                 self._luck_penalty_until = -1
                 self.log('PRAYER timeout is 0 (sacrifice message): prayer safe')
+        if (jf_config.EARLY_GRIND_MECH_V1 or jf_config.EG_GIFT_TIMEOUT_FIX_V1) and self.message and \
+                'Use my gift wisely' in self.message and getattr(self, 'blstats', None) is not None:
+            # NetHack 3.6.7 pray.c:1409 (dosacrifice): granting an artifact gift sets u.ublesscnt = rnz(300).
+            # Reset last_prayer_turn and clear any stale zero-timeout signal so the next prayer doesn't smite us.
+            if self.last_prayer_turn != self.blstats.time:
+                self.last_prayer_turn = self.blstats.time
+                self._prayer_timeout_zero_turn = None
+                self.log(f'PRAYER timeout reset by sacrifice gift (pray.c:1409) at t={self.blstats.time}')
         if getattr(self, '_env_log_events', False):
             self._log_events()
         elif jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 and self.message and hasattr(self, 'blstats'):
@@ -2722,6 +2730,44 @@ class Agent:
                         if self.is_safe_to_pray(700) or (adj_dpt * 4.0 >= bl.hitpoints and self.is_safe_to_pray(600)):
                             self._pray_reason = f'p30-faint-danger dpt={adj_dpt:.1f} hp={bl.hitpoints}/{bl.max_hitpoints}'
                             return True
+            if ((jf_config.EARLY_GRIND_MECH_V1 or jf_config.EG_FAINT_PRAYER_FIX_V1)
+                    and not self.prayer_failed
+                    and not (callable(getattr(getattr(self, 'character', None), 'poly_hp_is_buffer', None))
+                             and self.character.poly_hp_is_buffer())):
+                # Zero-churn post-HP-prayer fainting rescue (hun>=4, gap 600..899):
+                # When fainting with no food, no burned Elbereth, and an adjacent mobile hostile
+                # is actively chewing the hero (e.g. bat/goblin/rat after HP prayer left us hungry),
+                # praying at gap>=600 (~90-94% safe) beats certain death over 10-25 turn faints.
+                if self.is_safe_to_pray(600):
+                    burned_here = getattr(self, '_burned_elbereth', None) == (
+                        self.current_level().key(), bl.y, bl.x
+                    )
+                    if not burned_here:
+                        try:
+                            import escalation as _esc
+                        except Exception:  # noqa: BLE001
+                            _esc = None
+                        adj_dpt = 0.0
+                        adj_mobile = False
+                        for _, my, mx, mon, _ in self.get_visible_monsters():
+                            if self.monster_tracker.peaceful_monster_mask[my, mx]:
+                                continue
+                            if mon.mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS or getattr(mon, 'mmove', 12) <= 3:
+                                continue
+                            if max(abs(int(my) - bl.y), abs(int(mx) - bl.x)) <= 1:
+                                adj_mobile = True
+                                adj_dpt += (
+                                    _esc.their_dpt(mon.mname, bl.armor_class)
+                                    if _esc is not None
+                                    else float(getattr(mon, 'difficulty', 2)) * 2.5
+                                )
+                        if adj_mobile and (
+                                adj_dpt * 5.0 >= bl.hitpoints
+                                or bl.hitpoints * 100 < bl.max_hitpoints * 55):
+                            self._pray_reason = (
+                                f'eg-faint-chew dpt={adj_dpt:.1f} hp={bl.hitpoints}/{bl.max_hitpoints}'
+                            )
+                            return True
             # STARVE_DEADLINE: with long Fainting gaps (1400-1600) a cycle that began with a prayer that fixed no
             # hunger (an HP prayer while Not Hungry) could starve first: eat.c kills below -(100 + 10 * Con)
             if jf_config.STARVE_DEADLINE and not self.prayer_failed and self._starvation_near():
@@ -3950,6 +3996,18 @@ class Agent:
             return False
         return self.is_safe_to_pray(jf_config.WELD_PRAY_GAP)
 
+    def has_free_hand(self):
+        """NetHack 3.6.7 engrave.c:431-435 freehand():
+        (!uwep || !welded(uwep) || (!bimanual(uwep) && (!uarms || !uarms->cursed))).
+        Conservative on unknown shield BUC: require shield absent or known UNCURSED/BLESSED."""
+        main = self.inventory.items.main_hand
+        if main is None or main.status != Item.CURSED:
+            return True
+        if bool(getattr(main.objs[0], 'bi', False)):
+            return False
+        shield = self.inventory.items.off_hand
+        return shield is None or shield.status in (Item.UNCURSED, Item.BLESSED)
+
     def can_engrave(self):
         # engrave.c:574-577: any implement on an altar invokes altar_wrath
         # instead of writing; no protective engraving is made.
@@ -3957,7 +4015,10 @@ class Agent:
             return False
         if self.character.prop.polymorph:
             return False  # TODO: only for handless monsters (which cannot write)
-        if self.hands_welded():
+        if jf_config.EARLY_GRIND_MECH_V1 or jf_config.EG_FREEHAND_DEMON_FIX_V1:
+            if not self.has_free_hand():
+                return False
+        elif self.hands_welded():
             return False
         if self.character.prop.blind and os.environ.get("JF_BLIND_NO_ELBERETH") == "1":
             # (ours) engrave.c: blind, each letter garbles 1 in 11 (plus dust's 1 in 25), so only ~1/3 of
@@ -4138,6 +4199,12 @@ class Agent:
                 self.log('ELBERETH blind verification deferred: return control without floor LOOK')
             else:
                 self.inventory.get_items_below_me()
+                if (jf_config.EARLY_GRIND_MECH_V1 or jf_config.EG_ELB_TIMESTAMP_RACE_V1) and \
+                        text == 'Elbereth' and (self.inventory.engraving_below_me or '').lower() == 'elbereth':
+                    # Record timestamp INSIDE atom_operation() BEFORE __exit__ calls update_state()
+                    # and preempts into combat_item_use/last_resort (fixes stale _elbereth_engraved_t race).
+                    self._elbereth_engraved_t = int(self.blstats.time)
+                    self._elbereth_engraved_hp = int(self.blstats.hitpoints)
         wand = self._elbereth_wand() if text == 'Elbereth' else None
         if wand is not None:
             letter = self.inventory.items.get_letter(wand)

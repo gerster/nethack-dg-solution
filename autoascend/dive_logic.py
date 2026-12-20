@@ -1627,6 +1627,15 @@ class DiveLogic:
     # NetHack 3.6.7 mhitu.c:2286-2309: pyrolisk fiery gaze checks couldsee() with no Elbereth check.
     _RANGED_HIT_GAZE = re.compile(r"You are hit by |\bhits you[!.]|\battacks you with a fiery gaze!")
 
+    # Pure-melee monster classes in NetHack 3.6.7 (monst.c): animals/beasts that cannot wield/throw weapons
+    # or zap wands (ranged/breath/spit species in these classes are already in RANGED_MONSTERS / _GAZE_MONSTERS).
+    _PURE_MELEE_CLASSES = frozenset((
+        MON.S_ANT, MON.S_BAT, MON.S_BLOB, MON.S_DOG, MON.S_FELINE,
+        MON.S_JELLY, MON.S_PIERCER, MON.S_PUDDING, MON.S_QUADRUPED,
+        MON.S_RODENT, MON.S_RUSTMONST, MON.S_SNAKE, MON.S_SPIDER,
+        MON.S_TRAPPER, MON.S_WORM, MON.S_WORM_TAIL, MON.S_XAN, MON.S_XORN,
+    ))
+
     def shot_recently(self):
         """RANGED_ON_ELB: a missile, wand or ray hit us within RANGED_BREAK_TURNS. Elbereth stops only melee
         (monmove.c: a scared monster doesn't melee, but m_move then 'shoot on same turn'), so a hold that
@@ -2061,7 +2070,13 @@ class DiveLogic:
         if burned_here and agent.character.prop.blind:
             engraving = 'elbereth'   # can't read it blind (engrave.c: sensed only by touch), but we burned it
         if agent.elbereth_blocked() or (engraving != 'elbereth' and not agent.can_engrave()):
-            if jf_config.ELB_STEP_BLOCKED_V1 and not agent.character.prop.polymorph and not agent.hands_welded():
+            _free_elb = (
+                agent.has_free_hand()
+                if ((jf_config.EARLY_GRIND_MECH_V1 or jf_config.EG_FREEHAND_DEMON_FIX_V1)
+                    and callable(getattr(agent, 'has_free_hand', None)))
+                else not agent.hands_welded()
+            )
+            if jf_config.ELB_STEP_BLOCKED_V1 and not agent.character.prop.polymorph and _free_elb:
                 from .combat.fight_heur import _engravable_neighbour
                 sq = _engravable_neighbour(agent, near)
                 if sq is not None and not self._elbereth_rest_damage_blocked(near):
@@ -2182,6 +2197,15 @@ class DiveLogic:
         # DEMON_FIX: the dip leaves us standing on the fountain, where 'You can't write on the fountain!':
         # the old vigil gave up there and fought -- the demon summoned three more in three turns and an
         # XL7 died at T14764 (jf16 s8). Step off to the free square farthest from the demons first.
+        if jf_config.EARLY_GRIND_MECH_V1 or jf_config.EG_FREEHAND_DEMON_FIX_V1:
+            # Never step off in a ping-pong loop when hero-state (polymorph or !freehand()) prevents engraving on every square.
+            free_fn = getattr(agent, 'has_free_hand', None)
+            hero_can_write = (not getattr(agent.character.prop, 'polymorph', False)) and (
+                free_fn() if callable(free_fn)
+                else not (callable(getattr(agent, 'hands_welded', None)) and agent.hands_welded())
+            )
+            if not hero_can_write and engraving != 'elbereth':
+                yield False
         if jf_config.DEMON_FIX and engraving != 'elbereth' and \
                 (level.objects[y0, x0] in G.FOUNTAIN or not agent.can_engrave()):
             spot = self._demon_step_off(all_demons)
@@ -2199,6 +2223,7 @@ class DiveLogic:
             agent.engrave('Elbereth')
             if ((jf_config.COMBAT_SURVIVAL_V1 or jf_config.COMBAT_ELBERETH_LOSING_V1 or jf_config.D4_HEAVY_PRE_ELBERETH_V1
                  or jf_config.EXCAL_XL5_V1 or jf_config.PROTECT_EXCALIBUR_JUNK_V1
+                 or jf_config.EARLY_GRIND_MECH_V1 or jf_config.EG_FREEHAND_DEMON_FIX_V1
                  or ((jf_config.SOKO_DOORSTEP_EXCAL_V2 or jf_config.EXCAL_DOORSTEP_FIX_V1) and getattr(agent.global_logic, '_doorstep_excal_active', False)))
                     and not agent.character.prop.blind and not agent.character.prop.hallu
                     and (agent.inventory.engraving_below_me or '').lower() != 'elbereth'):
