@@ -33,8 +33,13 @@ class ExplorationLogic:
         # stuck on the level for long: in normal exploration the fallback comes and goes (a guard run walked a
         # Mines level 1 rolling boulder trap after 400 turns there, for 31 squares it never needed)
         dive = agent.global_logic.dive
-        if not dive.diving or level.dungeon_number == Level.SOKOBAN or \
-                dive.turns_on_level() < jf_config.TRAP_RESORT_MIN_TURNS or \
+        mines_trap_ok = (
+            agent.global_logic._mines_prog_active()
+            and level.dungeon_number == Level.GNOMISH_MINES
+            and dive.turns_on_level() >= 100
+        )
+        if (not dive.diving and not mines_trap_ok) or level.dungeon_number == Level.SOKOBAN or \
+                (not mines_trap_ok and dive.turns_on_level() < jf_config.TRAP_RESORT_MIN_TURNS) or \
                 not utils.isin(level.objects, G.TRAPS).any():
             return False
         if agent._last_turn - agent._allow_walking_through_traps_turn <= 50:
@@ -55,7 +60,8 @@ class ExplorationLogic:
         # (bug fix 2026-09-29) at most 3 tries per level: disc1 s61868 walked into the same trap for ~15000 turns chasing
         # the same 5 unexplored squares every 100 turns
         tries = self.__dict__.setdefault('_trap_resort_tries', {})
-        if tries.get(level.key(), 0) >= 3:
+        max_tries = 10 if (agent.global_logic._mines_prog_active() and level.dungeon_number == Level.GNOMISH_MINES) else 3
+        if tries.get(level.key(), 0) >= max_tries:
             return False
         tries[level.key()] = tries.get(level.key(), 0) + 1
         self._trap_resort_turn[level.key()] = agent.blstats.time
@@ -178,6 +184,28 @@ class ExplorationLogic:
                     (yy, xx) for (yy, xx) in unexplored_stairs
                     if lv.objects[yy, xx] not in G.STAIR_DOWN
                 ]
+        if jf_config.MINETOWN_EARLY_PROG_V1 and unexplored_stairs:
+            gl = getattr(self.agent, 'global_logic', None)
+            lv = self.agent.current_level()
+            from .global_logic import Milestone
+            if gl is not None and gl._mines_prog_active():
+                mp = gl._get_mines_prog()
+                if mp.block_down_stairs():
+                    unexplored_stairs = [
+                        (yy, xx) for (yy, xx) in unexplored_stairs
+                        if lv.objects[yy, xx] not in G.STAIR_DOWN
+                    ]
+                # Never climb unexplored Sokoban '<' stair while XL/Excalibur prep is still active!
+                if (gl.milestone == Milestone.FIND_SOKOBAN
+                        and lv.dungeon_number == Level.DUNGEONS_OF_DOOM
+                        and lv.level_number >= 5
+                        and (mp.needs_presoko_xl_prep() or gl._doorstep_excal_active_now())):
+                    above_k = (Level.DUNGEONS_OF_DOOM, lv.level_number - 1)
+                    unexplored_stairs = [
+                        (yy, xx) for (yy, xx) in unexplored_stairs
+                        if not (lv.objects[yy, xx] in G.STAIR_UP
+                                and (lv.stair_destination.get((yy, xx)) or (None,))[0] != above_k)
+                    ]
         if len(unexplored_stairs) == 0:
             yield False
         yield True
@@ -477,7 +505,10 @@ class ExplorationLogic:
             level = self.agent.current_level()
 
             stone = ~level.seen & utils.isin(self.agent.glyphs, G.STONE)
-            doors = utils.isin(self.agent.glyphs, G.DOOR_CLOSED) & (level.door_open_count < door_open_count)
+            if jf_config.MINETOWN_EARLY_PROG_V1 and kick_doors and level.dungeon_number == Level.GNOMISH_MINES:
+                doors = utils.isin(self.agent.glyphs, G.DOOR_CLOSED)
+            else:
+                doors = utils.isin(self.agent.glyphs, G.DOOR_CLOSED) & (level.door_open_count < door_open_count)
             if not stone.any() and not doors.any():
                 return stone
 

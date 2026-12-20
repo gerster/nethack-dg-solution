@@ -4783,11 +4783,27 @@ class Agent:
         bl = self.blstats
         n = getattr(self, '_protection_bought', 0)
         need = 400 * bl.experience_level
-        if not jf_config.BUY_PROTECTION or n >= 8 or bl.gold < need or self.character.prop.polymorph or \
+        _mp_bp = bool(
+            jf_config.MINES_COMPETENCY_V1
+            or (jf_config.MINETOWN_EARLY_PROG_V1 and getattr(self, 'global_logic', None) is not None
+                and self.global_logic._mines_prog_active())
+        )
+        if not (jf_config.BUY_PROTECTION or _mp_bp) or n >= 8 or bl.gold < need or self.character.prop.polymorph or \
                 self.hostile_near(6) or self.blstats.time < getattr(self, '_protection_wait', -1):
             yield False
-        pri = [m for m in self.get_visible_monsters() if getattr(m[3], 'mname', '') in ('aligned priest', 'high priest')
-               and self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
+        pri = []
+        if _mp_bp:
+            pm_bp = self.monster_tracker.peaceful_monster_mask
+            if pm_bp is not None and pm_bp.any():
+                for py_, px_ in zip(*pm_bp.nonzero()):
+                    g_id = int(self.glyphs[py_, px_])
+                    if MON.is_monster(g_id):
+                        pm_obj = MON.permonst(g_id)
+                        if getattr(pm_obj, 'mname', '') in ('aligned priest', 'high priest'):
+                            pri.append((g_id, int(py_), int(px_), pm_obj))
+        else:
+            pri = [m for m in self.get_visible_monsters() if getattr(m[3], 'mname', '') in ('aligned priest', 'high priest')
+                   and self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
         if not pri:
             yield False
         dis = self.bfs()

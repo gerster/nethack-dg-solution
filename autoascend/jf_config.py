@@ -1475,6 +1475,29 @@ EG_ELB_TIMESTAMP_RACE_V1 = False       # M2: record _elbereth_engraved_t/_hp ins
 EG_FAINT_PRAYER_FIX_V1 = False         # M4: allow gap>=600 Fainting prayer when not poly_hp_is_buffer() & chewed by adj hostile with no burned Elbereth
 EG_GIFT_TIMEOUT_FIX_V1 = False         # M5: pray.c:1409 dosacrifice() artifact gift ('Use my gift wisely') sets u.ublesscnt=rnz(300) — reset last_prayer_turn & clear zero-timeout signal
 
+# Mines & Minetown Competency v1 (source-verified zero-churn standalone competency + opt-in Minetown routing engine)
+MINES_COMPETENCY_V1 = True             # Standalone zero-churn Mines/Minetown/Magic-Lamp competency: dark-Mines lamp lighting (apply.c:1352-1403, skipping brief M1 stair-tests), fixed peaceful-priest scan in buy_protection(), co-aligned altar holy water (pray.c:1931) + holy-water dipping (potion.c:1245) + blessed magic lamp wish (apply.c:1484-1499)
+
+# Minetown Early Progression v1 (Strangler-Fig replacement for 13,000-turn D1-D3 camping grind)
+MINETOWN_EARLY_PROG_V1 = False         # Master switch: natural D1-D4 -> Lit Mines -> Minetown/Orcish Town -> Excalibur/XL -> Sokoban
+MINES_ROUTE_MODE = 'full_excal'        # Routing mode: 'full_excal', 'cap_hybrid', 'pf_and_weak'
+MINES_LAMP_V1 = False                  # Standalone lamp/lantern lighting in dark Mines (apply.c:1352-1403)
+MINES_VISIT_TURNS = 850                # Turn budget on regular Minetown floor (explore, shop, priest, altar)
+MINES_ORCISH_TURNS = 350               # Tighter loot budget on Orcish Town (minetn-1)
+MINES_TOTAL_BUDGET = 2600              # Hard total Mines turn cap before climbing back out
+MINES_M12_SWEEP_TURNS = 240            # Bounded sweep cap on Mines 1-2
+MINES_M3_CHECK_TURNS = 240             # Bounded open-area check on Mines 3 before descending to Mines 4
+MINES_PRE_SOKO_MIN_XL = 7              # Minimum XL before entering Sokoban 4:4 (unless prayer_failed)
+MINES_ENTER_XL = 5                     # Natural D1-D3 ramp target XL before entering Gnomish Mines
+MINES_ENTER_CAP_TURNS = 5200           # Hard turn cap on D1-D3 ramp before entering Gnomish Mines
+MINES_WAIT_EXCAL_ON_D13 = True         # At XL>=5 on D1-D3, dip any known D1-D3 fountain for Excalibur before descending into Mines
+MINES_PF_RESCUE = True                 # On prayer_failed, route to Minetown (food shops + altar sacrifice) instead of bailing immediately
+MINES_SKIP_IF_STRONG = False           # Skip Mines if already AC <= MINES_SKIP_AC (and not prayer_failed)
+MINES_SKIP_AC = 1                      # AC threshold for MINES_SKIP_IF_STRONG (skip Mines when AC <= MINES_SKIP_AC)
+MINES_SKIP_REQUIRE_EXCAL = False       # If True, also require Excalibur to skip Mines
+MINES_SEARCH_TURNS_FAST = 900          # Bounded turn cap in FIND_GNOMISH_MINES before giving up to FIND_SOKOBAN
+MINES_DEEP_AC_GATE = 99                # If < 99, bail Mines instead of descending to M3-M4 when AC > gate and no Excal
+
 
 
 

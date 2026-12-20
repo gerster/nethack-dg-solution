@@ -3356,7 +3356,7 @@ class Inventory:
             base_cur = 0 if cur_ac is None else cur_ac
             ac_gain = base_cur - item.get_ac()
             if cur_ac is None:
-                v2_empty = bool(jf_config.SHOP_GEAR_BUY_V2 and ac_gain >= 1 and getattr(item.object, 'mgc', 1) == 0)
+                v2_empty = bool((jf_config.SHOP_GEAR_BUY_V2 or jf_config.MINETOWN_EARLY_PROG_V1) and ac_gain >= 1 and getattr(item.object, 'mgc', 1) == 0)
                 if not (ac_gain >= 2 or (hard_helm and not worn_hard_helm) or (ac_gain >= 1 and not risky) or v2_empty):
                     return None
             else:
@@ -3382,6 +3382,12 @@ class Inventory:
             max_p, sc, lim = self._SHOP_GEAR_TOOLS[name]
             if owned_counts.get((cat, name), 0) < lim:
                 return (sc, min(budget, max_p), f'tool({name})')
+        elif jf_config.MINETOWN_EARLY_PROG_V1 and cat == nh.TOOL_CLASS and name in ('oil lamp', 'brass lantern'):
+            from ..mines_progression import is_lamp_item
+            has_any_lamp = any(is_lamp_item(i) and i.shop_status == Item.NOT_SHOP and i.status != Item.CURSED
+                               for i in flatten_items(self.items))
+            if not has_any_lamp:
+                return (80.0, min(budget, 50), f'tool({name})')
         return None
 
     def _shop_gear_owned_counts(self):
@@ -3396,7 +3402,8 @@ class Inventory:
         agent = self.agent
         bl = agent.blstats
         level = agent.current_level()
-        if (not (jf_config.SHOP_GEAR_BUY_V1 or jf_config.SHOP_GEAR_BUY_V2) or bl.gold < 40
+        _mp_act = bool(jf_config.MINETOWN_EARLY_PROG_V1 and getattr(agent, 'global_logic', None) is not None and agent.global_logic._mines_prog_active())
+        if (not (jf_config.SHOP_GEAR_BUY_V1 or jf_config.SHOP_GEAR_BUY_V2 or _mp_act) or bl.gold < 40
                 or level.dungeon_number == Level.SOKOBAN
                 or not level.shop_interior.any()
                 or bl.hunger_state >= Hunger.WEAK
@@ -3409,7 +3416,7 @@ class Inventory:
                     & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_LEV))
                 or (agent.character.teleportitis and not agent.character.teleport_control)
                 or getattr(agent, '_shop_debt', False)
-                or agent._carries_digging_tool()
+                or (agent._carries_digging_tool() and not _mp_act)
                 or self._food_shop_busy()
                 or any(i.shop_status == Item.UNPAID for i in flatten_items(self.items))):
             return False
@@ -3425,21 +3432,43 @@ class Inventory:
             if shop_buy_enabled(self.agent):
                 econ = _get_econ_ctrl(self.agent)
                 plan = econ.select_shop_purchase() if econ is not None else None
-                if plan is None:
+                if plan is not None:
+                    yield True
+                    econ.execute_shop_purchase(plan)
+                    return
+                # Under MINETOWN_EARLY_PROG_V1, fall through to Pass-2 inspection in Minetown shops
+                # so Izchak's unpriced 'lamp' (oil vs magic lamp) & unpriced armor/tools get inspected!
+                _gl_mp = getattr(self.agent, 'global_logic', None)
+                _in_mt_shop = (
+                    jf_config.MINETOWN_EARLY_PROG_V1
+                    and _gl_mp is not None
+                    and self.agent.current_level().key() == _gl_mp.minetown_level
+                    and bool(self.agent.current_level().shop_interior[self.agent.blstats.y, self.agent.blstats.x])
+                )
+                if not _in_mt_shop:
                     yield False
                     return
-                yield True
-                econ.execute_shop_purchase(plan)
-                return
         if not self._shop_gear_safe():
             yield False
             return
         agent = self.agent
         bl = agent.blstats
         level = agent.current_level()
-        food_reserve = 0 if self.carried_nutrition() >= 1000 else 80
+        if jf_config.MINETOWN_EARLY_PROG_V1 and jf_config.SHOP_DROPDIG and agent._carries_digging_tool():
+            if self._dig_stash is None:
+                spot = self._dig_stash_spot()
+                if spot is not None:
+                    yield True
+                    self._drop_dig_tools(*spot)
+                    return
+            yield False
+            return
+        if jf_config.MINETOWN_EARLY_PROG_V1:
+            food_reserve = 0 if self.carried_nutrition() >= 450 else 35
+        else:
+            food_reserve = 0 if self.carried_nutrition() >= 1000 else 80
         budget = int(bl.gold) - food_reserve
-        if budget < 30:
+        if budget < (20 if jf_config.MINETOWN_EARLY_PROG_V1 else 30):
             yield False
             return
         dis = agent.bfs()
@@ -3470,9 +3499,9 @@ class Inventory:
                 if best_buy is None or score > best_buy[0]:
                     best_buy = (score, y, x, item.object.name, item.category, unit, reason)
 
-        # Pass 2: if no priced buy yet and budget >= 80, inspect one visible unambiguous armor upgrade square
+        # Pass 2: if no priced buy yet and budget >= 80 (35 under MINETOWN_EARLY_PROG_V1), inspect one visible upgrade square
         inspect_target = None
-        if best_buy is None and budget >= 80:
+        if best_buy is None and budget >= (35 if jf_config.MINETOWN_EARLY_PROG_V1 else 80):
             looked = level.__dict__.setdefault('shop_gear_looked', set())
             if len(looked) < 10:
                 best_insp = None
@@ -3486,7 +3515,12 @@ class Inventory:
                         continue
                     cat = ord(nh.objclass(nh.glyph_to_obj(glyph)).oc_class)
                     objs = self.item_manager.possible_objects_from_glyph(glyph)
+                    _v2_or_mp = bool(jf_config.SHOP_GEAR_BUY_V2 or jf_config.MINETOWN_EARLY_PROG_V1)
                     if len(objs) != 1:
+                        if (jf_config.MINETOWN_EARLY_PROG_V1 and cat == nh.TOOL_CLASS
+                                and {o.name for o in objs} == {'oil lamp', 'magic lamp'}):
+                            if best_insp is None or dis[y, x] < best_insp[0]:
+                                best_insp = (int(dis[y, x]), y, x)
                         continue
                     obj = objs[0]
                     if cat == nh.ARMOR_CLASS:
@@ -3497,10 +3531,10 @@ class Inventory:
                         obj_ac = int(getattr(obj, 'ac', 0))
                         hard_helm = (slot == O.ARM_HELM and O.IRON <= obj.metal <= O.MITHRIL)
                         cur_val = 0 if cur_ac is None else cur_ac
-                        need_gain = 1 if (jf_config.SHOP_GEAR_BUY_V2 and cur_ac is None) else 2
+                        need_gain = 1 if (_v2_or_mp and cur_ac is None) else 2
                         if cur_val - obj_ac < need_gain and not hard_helm:
                             continue
-                    elif jf_config.SHOP_GEAR_BUY_V2:
+                    elif _v2_or_mp:
                         oname = obj.name
                         want = (
                             (cat == nh.SCROLL_CLASS and oname in self._SHOP_GEAR_SCROLLS
@@ -3511,6 +3545,8 @@ class Inventory:
                                 and owned_counts.get((cat, oname), 0) < self._SHOP_GEAR_WANDS[oname][2])
                             or (cat == nh.TOOL_CLASS and oname in self._SHOP_GEAR_TOOLS
                                 and owned_counts.get((cat, oname), 0) < self._SHOP_GEAR_TOOLS[oname][2])
+                            or (jf_config.MINETOWN_EARLY_PROG_V1 and cat == nh.TOOL_CLASS
+                                and oname in ('oil lamp', 'brass lantern'))
                         )
                         if not want:
                             continue
@@ -3567,7 +3603,8 @@ class Inventory:
             return
         target = matches[0]
         unit = math.ceil(target.price / max(1, int(target.count or 1)))
-        cur_budget = int(agent.blstats.gold) - (0 if self.carried_nutrition() >= 1000 else 80)
+        _res_buy = (0 if self.carried_nutrition() >= 450 else 35) if jf_config.MINETOWN_EARLY_PROG_V1 else (0 if self.carried_nutrition() >= 1000 else 80)
+        cur_budget = int(agent.blstats.gold) - _res_buy
         if unit <= 0 or unit > cur_budget:
             blocked[key] = (2, agent.blstats.time + 500)
             return
@@ -3814,6 +3851,8 @@ class Inventory:
             if in_shop and jf_config.SELL_PRICE_ID and not (jf_config.SELL_AFTER_SOKO and soko_pending) else []
         )
         sell_gold = False
+        sell_gold_key = 'sold'
+        sell_gold_target = 60
         if not candidates and jf_config.SELL_FOR_FOOD and bl.gold < 60 and self.carried_nutrition() < 800 and \
                 (walk_in_food_sell or int(level.shop_type[bl.y, bl.x]) in (1, 6)) and \
                 (level.key(), 'sold') not in self._sell_tested:
@@ -3821,6 +3860,23 @@ class Inventory:
             # spare item (a general store / deli buys it) to afford food; never what we wear or wield, never missiles
             candidates = self._spare_for_gold()
             sell_gold = bool(candidates)
+        elif (not candidates and jf_config.MINETOWN_EARLY_PROG_V1 and in_shop
+                and gl is not None and level.key() == gl.minetown_level
+                and bl.gold < 650
+                and (level.key(), 'sold_mt') not in self._sell_tested):
+            st_cur = int(level.shop_type[bl.y, bl.x])
+            # shk.c: general store (1) buys weapons/armor; armor shop (2) buys armor; weapon shop (5) buys weapons
+            if st_cur in (1, 2, 5):
+                spares = self._spare_for_gold()
+                if st_cur == 2:
+                    spares = [i for i in spares if i.category == nh.ARMOR_CLASS]
+                elif st_cur == 5:
+                    spares = [i for i in spares if i.category == nh.WEAPON_CLASS]
+                if spares:
+                    candidates = spares
+                    sell_gold = True
+                    sell_gold_key = 'sold_mt'
+                    sell_gold_target = 650
         if not candidates:
             yield False
             return
@@ -3850,17 +3906,17 @@ class Inventory:
             g0 = bl.gold
             prompts = self._sell_test(item, accept=True)
             self.items.update(force=True)
-            agent.log(f'SHOP sold {item.text!r} for food money: gold {g0} -> {agent.blstats.gold} (offer {prompts[:1]})')
+            agent.log(f'SHOP sold {item.text!r} ({sell_gold_key}): gold {g0} -> {agent.blstats.gold} (offer {prompts[:1]})')
             if agent.blstats.gold <= g0:
                 # no sale (no offer, or credit only): take it back
                 self.get_items_below_me()
                 mine = [i for i in self.items_below_me if i.shop_status == Item.NOT_SHOP]
                 if mine:
                     self.pickup(mine)
-                self._sell_tested.add((level.key(), 'sold'))
+                self._sell_tested.add((level.key(), sell_gold_key))
                 return
-            if agent.blstats.gold >= 60 or not self._spare_for_gold():
-                self._sell_tested.add((level.key(), 'sold'))
+            if agent.blstats.gold >= sell_gold_target or not self._spare_for_gold():
+                self._sell_tested.add((level.key(), sell_gold_key))
             return
         if econ_sell_plan is not None:
             econ_ctrl, (econ_item, econ_tkey, econ_inst_key) = econ_sell_plan
@@ -4117,6 +4173,8 @@ class Inventory:
         )
         dis = agent.bfs()
         best = None
+        _gl_ds = getattr(agent, 'global_logic', None)
+        _is_mt_ds = bool(jf_config.MINETOWN_EARLY_PROG_V1 and _gl_ds is not None and level.key() == _gl_ds.minetown_level)
         if has_refused:
             for (dy, dx), (iy, ix) in level.refused_doors.items():
                 sy, sx = dy + iy, dx + ix
@@ -4124,7 +4182,7 @@ class Inventory:
                 if not (0 <= oy < dis.shape[0] and 0 <= ox < dis.shape[1]) or dis[oy, ox] == -1 or \
                         level.shop_interior[oy, ox]:
                     continue
-                if int(level.shop_type[sy, sx]) not in self._FOOD_SHOPS:
+                if not _is_mt_ds and int(level.shop_type[sy, sx]) not in self._FOOD_SHOPS:
                     continue
                 if best is None or dis[oy, ox] < best[0]:
                     best = (dis[oy, ox], int(oy), int(ox))
@@ -4205,7 +4263,7 @@ class Inventory:
         inside = bool(level.shop_interior[bl.y, bl.x])
         if inside:
             self._dig_stash_entered = True
-        elif getattr(self, '_dig_stash_entered', False) or bl.time - t0 > 10:
+        elif getattr(self, '_dig_stash_entered', False) or bl.time - t0 > (30 if jf_config.MINETOWN_EARLY_PROG_V1 else 10):
             # (bug fix 2026-09-29) not in the shop 10 turns after the drop: the dive took over (smoke0: 5 of 7 stashes
             # were left behind within ~30 turns, then re-dropped on the way back) -- fetch at once
             return True

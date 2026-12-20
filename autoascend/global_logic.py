@@ -310,6 +310,15 @@ class ItemPriority(ItemPriorityBase):
                 add_item(item)
                 break
 
+        if ((jf_config.MINES_LAMP_V1 or self.agent.global_logic._mines_prog_active())
+                and self.agent.global_logic.milestone <= Milestone.SOLVE_SOKOBAN):
+            from .mines_progression import is_lamp_item, lamp_priority_key
+            lamps = [i for i in items if is_lamp_item(i) and i.status != Item.CURSED
+                     and i.shop_status == Item.NOT_SHOP]
+            if lamps:
+                lamps.sort(key=lamp_priority_key, reverse=True)
+                add_item(lamps[0], count=1)
+
         # power (KEEP_POTIONS): in 23 of 90 base games potion types were dropped for good, mostly for daggers
         # and the dive's pick-axe/mattock (the pack is full: plate mail 450 + tool 100-120). Each unknown potion
         # is levitation 4.6% of the time, the likeliest Castle passage. While diving (digging, few fights):
@@ -519,6 +528,17 @@ class GlobalLogic:
         self.food_excursion = FoodExcursion(self)
         self._ring_rejected = set()   # per game (the class-level set leaked rejections between games in a worker)
 
+    def _get_mines_prog(self):
+        ctrl = self.__dict__.get('_mines_prog_ctrl')
+        if ctrl is None:
+            from .mines_progression import MinesProgressionController
+            ctrl = MinesProgressionController(self)
+            self._mines_prog_ctrl = ctrl
+        return ctrl
+
+    def _mines_prog_active(self) -> bool:
+        return bool(jf_config.MINETOWN_EARLY_PROG_V1 and self._get_mines_prog().is_mines_trip_active())
+
     def _soko_budget_expired(self, since):
         """(ours) JF_SOKO_IDLE_BUDGET: the solve budget counts idle turns only -- while boulders still move, keep
         solving (w4s 216 games: 16 hit the 8000-turn budget mid-solve, several on the top level, then spent
@@ -615,8 +635,12 @@ class GlobalLogic:
                     utils.isin(self.agent.glyphs, G.SHOPKEEPER).any():
                 if self.minetown_level is None:
                     self.minetown_level = self.agent.current_level().key()
+                elif jf_config.MINETOWN_EARLY_PROG_V1:
+                    self.minetown_level = self.agent.current_level().key()
                 else:
                     assert self.minetown_level == self.agent.current_level().key()
+            if jf_config.MINETOWN_EARLY_PROG_V1:
+                self._get_mines_prog().on_step_update()
 
 
     def _stop_after_soko(self):
@@ -1784,11 +1808,18 @@ class GlobalLogic:
             cand_ring = next((
                 i for i in agent.inventory.items
                 if i.category == nh.RING_CLASS and i.equipped and i.status != Item.CURSED
-                and not (callable(getattr(i, 'is_unambiguous', None)) and i.is_unambiguous())
+                and (
+                    (not (callable(getattr(i, 'is_unambiguous', None)) and i.is_unambiguous()))
+                    or (jf_config.MINETOWN_EARLY_PROG_V1
+                        and lv.dungeon_number == Level.GNOMISH_MINES and lv.level_number in (3, 4))
+                )
                 and any(getattr(o, 'name', '') == 'conflict' for o in (getattr(i, 'objs', None) or ()))
             ), None)
             if cand_ring is not None:
-                near_peaceful_zone = False
+                near_peaceful_zone = bool(
+                    jf_config.MINETOWN_EARLY_PROG_V1
+                    and lv.dungeon_number == Level.GNOMISH_MINES and lv.level_number in (3, 4)
+                )
                 shop_mask = getattr(lv, 'shop', None)
                 if shop_mask is not None and shop_mask.any():
                     y0, y1 = max(0, by - 2), min(shop_mask.shape[0], by + 3)
@@ -3080,7 +3111,11 @@ class GlobalLogic:
             for y, x in zip(*utils.isin(agent.glyphs, G.PETS).nonzero()))
         # ... and not below 31 HP: a ring of polymorph's system shock is rnd(30) (polyself.c)
         low_hp = jf_config.QUAFF_MIN_HP and agent.blstats.hitpoints <= jf_config.QUAFF_MIN_HP
-        _near_shop_temple = False
+        _near_shop_temple = bool(
+            jf_config.MINETOWN_EARLY_PROG_V1
+            and agent.current_level().dungeon_number == Level.GNOMISH_MINES
+            and agent.current_level().level_number in (3, 4)
+        )
         if jf_config.EARLY_MECH_FIXES_V1:
             _lv_r = agent.current_level()
             _ry, _rx = int(agent.blstats.y), int(agent.blstats.x)
@@ -3255,7 +3290,8 @@ class GlobalLogic:
                 jf_config.P35_WAVE_A_V1 and jf_config.PRE_SOKO_RESCUE_V2 and getattr(self.dive, '_grind_exited', False)) or (
                 getattr(jf_config, 'P33_NHSIM_GRIND_READY_V1', False) and getattr(self.dive, '_nhsim_grind_ready', False)) or (
                 jf_config.PRESOKO_MACRO_RL_V1 and getattr(getattr(agent, '_presoko_rl_ctrl', None), 'soko_advance_latched', False)) or (
-                _plan is not None and _plan.has_exited_grind()):
+                _plan is not None and _plan.has_exited_grind()) or (
+                self._mines_prog_active()):
             return False
         level = agent.current_level()
         overshot = os.environ.get("JF_SOKO_OVERSHOOT") == "1" and \
@@ -3505,6 +3541,17 @@ class GlobalLogic:
                 and not self.__dict__.get('_doorstep_excal_done', False)
                 and self._try_start_doorstep_excal(level)):
             yield False           # Detour for Excalibur before climbing into 4:4 (0% churn on Has-Excal games)
+        if jf_config.MINETOWN_EARLY_PROG_V1 and why.startswith('taking the Sokoban stairs'):
+            mp = self._get_mines_prog()
+            mp.note_soko_doorstep()
+            if mp.needs_presoko_xl_prep():
+                yield False       # Gain safe XL on D5-D8 before entering Sokoban 4:4
+        if (jf_config.MINETOWN_EARLY_PROG_V1 and direction == '>'
+                and level.dungeon_number == Level.DUNGEONS_OF_DOOM and level.level_number in (4, 5)):
+            mp = self._get_mines_prog()
+            mp.note_d5_hold()
+            if mp.needs_d5_xl_prep():
+                yield False       # Gain XL 6 on D4-D5 before plunging into D6-D9 hazards
         yield True
         y, x = min(target, key=lambda p: dis[p])
         if (agent.blstats.y, agent.blstats.x) != (y, x):
@@ -4192,6 +4239,7 @@ class GlobalLogic:
         excal_v23 = bool(
             jf_config.EXCAL_GUARANTEED_V2
             or jf_config.EXCAL_GUARANTEED_V3
+            or self._mines_prog_active()
             or _plan_excal
         )
         doorstep_v2 = bool(jf_config.SOKO_DOORSTEP_EXCAL_V2 and self.__dict__.get('_doorstep_excal_active', False))
@@ -4215,7 +4263,7 @@ class GlobalLogic:
                     unwielded_for_dip = True
                     rl_pick_unwield = True
         if (not welded_cursed_ls) and (not rl_pick_unwield) and (os.environ.get("JF_DIP_UNWIELDED") == "1" or jf_config.EXCAL_XL5_V1 or jf_config.EXCAL_REWIELD_V1 or excal_v23 or doorstep_v2) and candidate.equipped and \
-                (self.dive.digging_tool() is not None or jf_config.EXCAL_XL5_V1 or jf_config.EXCAL_REWIELD_V1 or jf_config.EXCAL_GUARANTEED_V3 or doorstep_v2):
+                (self.dive.digging_tool() is not None or jf_config.EXCAL_XL5_V1 or jf_config.EXCAL_REWIELD_V1 or jf_config.EXCAL_GUARANTEED_V3 or self._mines_prog_active() or doorstep_v2):
             # (ours) fountain.c dipfountain needs no wielded sword; a silent curse (case 16) on an unwielded sword
             # welds nothing, so the pick-axe stays usable: hold the pick (or spare 1H weapon / bare hands) while dipping
             dt = self.dive.digging_tool()
@@ -4311,6 +4359,8 @@ class GlobalLogic:
         if jf_config.PRESOKO_PLAN_MODE and cur.dungeon_number == Level.GNOMISH_MINES:
             if self._get_presoko_plan().active_mines_target() is not None:
                 yield False
+        if jf_config.MINETOWN_EARLY_PROG_V1 and cur.dungeon_number == Level.GNOMISH_MINES and self.milestone == Milestone.FIND_MINETOWN:
+            yield False
         swords = [i for i in flatten_items(agent.inventory.items)
                   if i.is_unambiguous() and i.object == O.from_name('long sword')]
         if not swords or any(i.dmg_bonus is not None for i in swords):
@@ -4444,15 +4494,16 @@ class GlobalLogic:
     def _try_start_doorstep_excal(self, level):
         agent = self.agent
         bl = agent.blstats
+        min_xl = self._get_mines_prog().doorstep_min_xl() if jf_config.MINETOWN_EARLY_PROG_V1 else 7
         if (agent.character.alignment != Character.LAWFUL
-                or bl.experience_level < 7
+                or bl.experience_level < min_xl
                 or agent.character.prop.polymorph
                 or getattr(agent, 'prayer_failed', False)
                 or bl.hunger_state >= Hunger.WEAK
                 or not self._excalibur_swords()):
             return False
         if jf_config.P35_WAVE_A_V1 and not self._safe_to_dip():
-            if jf_config.NO_DIP_WITH_TOOL and self.dive.digging_tool() is not None and not jf_config.SOKO_DOORSTEP_EXCAL_V2:
+            if jf_config.NO_DIP_WITH_TOOL and self.dive.digging_tool() is not None and not jf_config.SOKO_DOORSTEP_EXCAL_V2 and not self._mines_prog_active():
                 self._doorstep_excal_done = True
             return False
         self._doorstep_excal_entry_key = level.key()
@@ -4482,7 +4533,7 @@ class GlobalLogic:
         if not self._excalibur_swords():
             done_reason = 'got_or_no_sword'
         elif (agent.character.alignment != Character.LAWFUL
-              or bl.experience_level < 7
+              or bl.experience_level < (self._get_mines_prog().doorstep_min_xl() if jf_config.MINETOWN_EARLY_PROG_V1 else 7)
               or getattr(agent, 'prayer_failed', False)
               or bl.hunger_state >= Hunger.WEAK):
             done_reason = 'status_abort'
@@ -4808,6 +4859,9 @@ class GlobalLogic:
             elif jf_config.EXCAL_GUARANTEED_V2 or jf_config.EXCAL_GUARANTEED_V3:
                 if (bl.experience_level < 7 or bl.hitpoints < 0.85 * bl.max_hitpoints
                         or bl.hunger_state >= Hunger.HUNGRY or self.agent.hostile_near(6)):
+                    return False
+            elif self._mines_prog_active():
+                if not self._get_mines_prog().allow_excal_dip_with_tool():
                     return False
             else:
                 return False
@@ -12222,21 +12276,24 @@ class GlobalLogic:
                 self.agent._presoko_last_layer = f'router:{router_plan.name}'
             elif self.milestone == Milestone.BE_ON_FIRST_LEVEL:
                 self.dive.pick_trip = False
-                condition = self.dive.first_level_done
-                # explore_stairs_condition = lambda: self.agent.inventory.items.total_nutrition() == 0 and \
-                #                                    self.agent.blstats.hunger_state >= Hunger.NOT_HUNGRY
-                # GRIND_DEEP_XL: from that XL the grind goes on on Dlvl GRIND_DEEP_LEVEL -- on Dlvl 1 XL 6->8 takes
-                # a median 11,500 turns (7 of the grind's ~11 hunger prayers): spawns there are too weak
-                deep = bool(jf_config.GRIND_DEEP_XL) and \
-                    self.agent.blstats.experience_level >= jf_config.GRIND_DEEP_XL
-                level = (Level.DUNGEONS_OF_DOOM, jf_config.GRIND_DEEP_LEVEL if deep else 1)
-                if jf_config.GRIND_DEEP_XL and not deep:
-                    restart = lambda: self.agent.blstats.experience_level >= jf_config.GRIND_DEEP_XL
-                grind_level = self._grind_level()
-                if grind_level is not None:
-                    # GRIND_LEVELS: the grind's level follows XL, see _grind_level
-                    level = (Level.DUNGEONS_OF_DOOM, grind_level)
-                    restart = lambda lv=grind_level: self._grind_level() != lv
+                if jf_config.MINETOWN_EARLY_PROG_V1 and jf_config.MINES_ROUTE_MODE != 'main_plus_rescue':
+                    condition, level, restart = self._get_mines_prog().first_level_plan()
+                else:
+                    condition = self.dive.first_level_done
+                    # explore_stairs_condition = lambda: self.agent.inventory.items.total_nutrition() == 0 and \
+                    #                                    self.agent.blstats.hunger_state >= Hunger.NOT_HUNGRY
+                    # GRIND_DEEP_XL: from that XL the grind goes on on Dlvl GRIND_DEEP_LEVEL -- on Dlvl 1 XL 6->8 takes
+                    # a median 11,500 turns (7 of the grind's ~11 hunger prayers): spawns there are too weak
+                    deep = bool(jf_config.GRIND_DEEP_XL) and \
+                        self.agent.blstats.experience_level >= jf_config.GRIND_DEEP_XL
+                    level = (Level.DUNGEONS_OF_DOOM, jf_config.GRIND_DEEP_LEVEL if deep else 1)
+                    if jf_config.GRIND_DEEP_XL and not deep:
+                        restart = lambda: self.agent.blstats.experience_level >= jf_config.GRIND_DEEP_XL
+                    grind_level = self._grind_level()
+                    if grind_level is not None:
+                        # GRIND_LEVELS: the grind's level follows XL, see _grind_level
+                        level = (Level.DUNGEONS_OF_DOOM, grind_level)
+                        restart = lambda lv=grind_level: self._grind_level() != lv
 
             elif self.milestone == Milestone.FIND_SOKOBAN:
                 since_s = self._soko_search_budget_start()
@@ -12267,8 +12324,10 @@ class GlobalLogic:
                 # the branch hides behind unexplored rock on some Dlvl 2-4s: a jf9 game stood searching at
                 # one Dlvl 4 spot for 1000+ turns, hunger-praying until a prayer failed (35 of 118 games
                 # that left Dlvl 1 never reached the Mines; 14 of 83 that did needed 4000+ turns)
-                condition = lambda: self.agent.current_level().dungeon_number == Level.GNOMISH_MINES or \
-                    (jf_config.MINES_SEARCH_TURNS and self.agent.blstats.time - since > jf_config.MINES_SEARCH_TURNS)
+                _ms_cap = (int(jf_config.MINES_SEARCH_TURNS_FAST) if jf_config.MINETOWN_EARLY_PROG_V1
+                           else jf_config.MINES_SEARCH_TURNS)
+                condition = lambda mcap=_ms_cap: self.agent.current_level().dungeon_number == Level.GNOMISH_MINES or \
+                    (mcap and self.agent.blstats.time - since > mcap)
                 level = (Level.GNOMISH_MINES, 1)
 
             # elif self.milestone == Milestone.FIND_LIGHT_GNOMISH_MINES:
@@ -12281,8 +12340,14 @@ class GlobalLogic:
             #     level = (Level.GNOMISH_MINES, self.agent.current_level().level_number)
 
             elif self.milestone == Milestone.FIND_MINETOWN:
-                condition = lambda: self.minetown_level is not None
-                level = (Level.GNOMISH_MINES, 4)  # TODO
+                if jf_config.MINETOWN_EARLY_PROG_V1:
+                    _mp = self._get_mines_prog()
+                    condition = _mp.minetown_visit_complete
+                    level = _mp.find_minetown_target_level()
+                    restart = lambda lv=level, c=_mp: c.find_minetown_target_level() != lv
+                else:
+                    condition = lambda: self.minetown_level is not None
+                    level = (Level.GNOMISH_MINES, 4)  # TODO
 
             elif self.milestone == Milestone.SOLVE_SOKOBAN:
                 # TODO: fix the condition, monster can destroy doors
@@ -12388,7 +12453,8 @@ class GlobalLogic:
                     # last one (GO_DOWN) is the dive
                     skip = Milestone.FIND_MINES_END if self.milestone in (Milestone.FIND_SOKOBAN,
                                                                            Milestone.SOLVE_SOKOBAN) \
-                        else Milestone(int(self.milestone) + 1)
+                        else (Milestone.FIND_SOKOBAN if (jf_config.MINETOWN_EARLY_PROG_V1 and self.milestone == Milestone.FIND_GNOMISH_MINES)
+                              else Milestone(int(self.milestone) + 1))
                     self._last_tour_stall_ms = f"{self.milestone.name}@{self.agent.current_level().key()}"
                     self.agent.log(f'TOUR stalled {jf_config.TOUR_STALL_TURNS} turns at {self._stall_anchor[:2]} '
                                    f'in {self.milestone.name}: on to {skip.name}')
@@ -12414,12 +12480,16 @@ class GlobalLogic:
                 was = self.milestone
                 self.milestone = Milestone(int(self.milestone) + 1)
                 self._stop_after_soko()
-                if os.environ.get("JF_SOKO_FIRST") == "1" and was == Milestone.BE_ON_FIRST_LEVEL:
+                if ((os.environ.get("JF_SOKO_FIRST") == "1" and not jf_config.MINETOWN_EARLY_PROG_V1)
+                        or (jf_config.MINETOWN_EARLY_PROG_V1 and self._get_mines_prog().should_skip_mines_entirely())) \
+                        and was == Milestone.BE_ON_FIRST_LEVEL:
                     # (ours) Sokoban first: its entrance is on the way down the main dungeon; the Mines -> Minetown ->
                     # back out -> Oracle trip killed or stalled ~half the games at XL8-10. Mines' End (via Minetown)
                     # comes after Sokoban, with its loot and reflection.
                     self.milestone = Milestone.FIND_SOKOBAN
                     self.agent.log('TOUR Sokoban first')
+                elif jf_config.MINETOWN_EARLY_PROG_V1 and was == Milestone.BE_ON_FIRST_LEVEL:
+                    self._get_mines_prog().mines_trip_started = True
                 if jf_config.SKIP_SOKOBAN and self.milestone in (Milestone.FIND_SOKOBAN, Milestone.SOLVE_SOKOBAN) \
                         and self.agent.character.race in (Character.DWARF, Character.GNOME):
                     self.milestone = Milestone.FIND_MINES_END
@@ -12441,7 +12511,8 @@ class GlobalLogic:
             def exploration_strategy(level, **kwargs):
                 return (
                     Strategy(lambda: self.agent.exploration.explore1(level, trap_search_offset=1,
-                        kick_doors=self.agent.current_level().dungeon_number != Level.GNOMISH_MINES, **kwargs).strategy())
+                        kick_doors=(self.agent.current_level().dungeon_number != Level.GNOMISH_MINES
+                                    or (jf_config.MINETOWN_EARLY_PROG_V1 and self._get_mines_prog().may_kick_doors_in_mines())), **kwargs).strategy())
                     .preempt(self.agent, [
                         self.identify_items_on_altar().every(100),
                         self.identify_items_on_altar().condition(
@@ -12485,6 +12556,10 @@ class GlobalLogic:
                 spent 4,000 turns at XL 7 on Dlvl 3 before climbing to Dlvl 2), or out of the Mines a
                 random unexplored '>' took us into (seed 3 died on Mines 1)."""
                 _plan_hb = self._get_presoko_plan() if jf_config.PRESOKO_PLAN_MODE else None
+                if jf_config.MINETOWN_EARLY_PROG_V1:
+                    _mp_hb = self._get_mines_prog().homebound_override(lv)
+                    if _mp_hb is not None:
+                        return _mp_hb
                 _xl7_hb = bool(
                     jf_config.P30_GRIND_XL7_EXIT_V1
                     or (_plan_hb is not None and _plan_hb.allows_xl7_exit())
@@ -12492,6 +12567,7 @@ class GlobalLogic:
                 _min_xl_hb = min(int(os.environ.get("JF_SOKO_MIN_XL", 0)), 7) if _xl7_hb else int(os.environ.get("JF_SOKO_MIN_XL", 0))
                 if os.environ.get("JF_SOKO_FIND") == "1" and self.milestone == Milestone.FIND_SOKOBAN and (
                         self.agent.blstats.experience_level >= _min_xl_hb
+                        or self._mines_prog_active()
                         or (_plan_hb is not None and _plan_hb.has_exited_grind())
                         or ((jf_config.PF_RESCUE_AND_TAINT_SHIELD_V1 or jf_config.PF_PURE_RESCUE_V1) and getattr(self.agent, 'prayer_failed', False))
                         or (jf_config.P35_WAVE_A_V1 and jf_config.PRE_SOKO_RESCUE_V2 and getattr(self.dive, '_grind_exited', False))
@@ -13046,8 +13122,10 @@ class GlobalLogic:
                 *([self.identify_items_on_altar().condition(
                     lambda: _econ_altar_en(self.agent) and bool(self.agent.current_level().altars) and not self.agent.hostile_near()
                 ).every(_econ_altar_every)] if _econ_has_altar_mode else []),
+                self._get_mines_prog().manage_lamp().condition(lambda: self._get_mines_prog().lamp_active_now()).every(3),
+                self._get_mines_prog().use_magic_lamp_and_holy_water().condition(lambda: self._get_mines_prog().magic_lamp_active_now()).every(5),
                 self.agent.inventory.buy_food().condition(lambda: not self._calm_policy_manages()).every(3),
-                self.agent.inventory.buy_shop_gear().condition(lambda: jf_config.SHOP_GEAR_BUY_V1 or jf_config.SHOP_GEAR_BUY_V2 or _econ_buy_en(self.agent)).every(3),
+                self.agent.inventory.buy_shop_gear().condition(lambda: jf_config.SHOP_GEAR_BUY_V1 or jf_config.SHOP_GEAR_BUY_V2 or self._mines_prog_active() or _econ_buy_en(self.agent)).every(3),
                 # power (SELL_PRICE_ID): offer unknown potions/rings/boots to a shopkeeper for their price group
                 self.agent.inventory.inspect_shop_prices().condition(lambda: jf_config.SHOP_REMOTE_PRICE_ID).every(1 if _econ_fast else 3),
                 self.agent.inventory.buy_identify().condition(lambda: jf_config.SHOP_BUY_IDENTIFY).every(3),
@@ -13096,7 +13174,7 @@ class GlobalLogic:
                 self.recover_amulet_trial(),
                 self.restore_known_preparation_equipment(),
                 self.assessed_inventory_work(),
-                self.excal_seek().every(50),
+                self.excal_seek().every(15 if (jf_config.MINETOWN_EARLY_PROG_V1 and jf_config.MINES_ROUTE_MODE != 'main_plus_rescue') else 50),
                 self.doorstep_excal_seek().every(2),
                 self.excal_seek().condition(
                     lambda: jf_config.EXCAL_GUARANTEED_V3 and self.oracle_level is not None

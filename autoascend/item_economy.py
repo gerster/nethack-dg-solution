@@ -405,6 +405,8 @@ class HeroEconomyState:
     max_unknown_voi_estimate: float = 0.0
     worn_armor_over_enchant_limit: bool = False
     wielded_weapon_modifier: Optional[int] = None
+    has_lamp: bool = False
+    in_mines: bool = False
 
     @property
     def any_cursed_worn(self) -> bool:
@@ -452,6 +454,7 @@ def build_hero_economy_state(agent: Any) -> HeroEconomyState:
     has_unihorn = False
     has_boh = False
     has_blind = False
+    has_lamp = False
     has_refl = False
     has_mr = False
     has_sd = False
@@ -468,6 +471,10 @@ def build_hero_economy_state(agent: Any) -> HeroEconomyState:
         if 'Excalibur' in txt:
             has_excal = True
         if not it.is_unambiguous():
+            if (it.category == nh.TOOL_CLASS and it.status != Item.CURSED
+                    and 'cursed' not in txt.replace('uncursed', '')
+                    and it.objs and {o.name for o in it.objs}.issubset({'oil lamp', 'magic lamp', 'brass lantern'})):
+                has_lamp = True
             if it.category in (nh.SCROLL_CLASS, nh.POTION_CLASS, nh.RING_CLASS,
                                nh.WAND_CLASS, nh.AMULET_CLASS, nh.TOOL_CLASS, nh.ARMOR_CLASS):
                 unknown_pack_n += 1
@@ -483,6 +490,8 @@ def build_hero_economy_state(agent: Any) -> HeroEconomyState:
                 has_boh = True
             elif nm in ('blindfold', 'towel') and non_cursed:
                 has_blind = True
+            elif nm in ('oil lamp', 'brass lantern', 'magic lamp') and non_cursed:
+                has_lamp = True
         elif it.category == nh.AMULET_CLASS and it.equipped:
             if nm == 'amulet of reflection':
                 has_refl = True
@@ -591,6 +600,8 @@ def build_hero_economy_state(agent: Any) -> HeroEconomyState:
         unknown_pack_count=unknown_pack_n,
         worn_armor_over_enchant_limit=over_enchant,
         wielded_weapon_modifier=wep_mod,
+        has_lamp=has_lamp,
+        in_mines=(lv.dungeon_number == Level.GNOMISH_MINES),
     )
 
 
@@ -878,6 +889,13 @@ class TargetKitStrategy:
                 return 130.0 if (not state.has_bag_of_holding and owned == 0) else 20.0
             if nm == 'skeleton key' or nm == 'lock pick':
                 return 0.0 if for_buying else (40.0 if owned == 0 else 5.0)
+            if (jf_config.MINETOWN_EARLY_PROG_V1
+                    and (jf_config.MINES_ROUTE_MODE != 'main_plus_rescue' or state.in_mines)
+                    and not state.has_lamp):
+                if nm == 'brass lantern':
+                    return 95.0
+                if nm == 'oil lamp':
+                    return 65.0
             return 5.0
 
         return 0.0
