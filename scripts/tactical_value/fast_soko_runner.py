@@ -37,6 +37,11 @@ os.environ.setdefault('KMP_BLOCKTIME', '0')
 
 import numpy as np
 
+_RUNNER_DIR = str(Path(__file__).resolve().parent)
+if _RUNNER_DIR not in sys.path:
+    sys.path.insert(0, _RUNNER_DIR)
+from entry_quality import extract_entry_snapshot, format_guardrail_bar, summarize_entry_44
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NETHACK_ROOT = Path(os.environ.get('NETHACK_ROOT', str(REPO_ROOT.parent)))
 
@@ -163,6 +168,7 @@ class DirectNLEAdapter:
         self.wall_stopped = False
         self.entered_soko = False
         self.reached_41 = False
+        self.soko_entry_44: Optional[Dict[str, Any]] = None
         self.max_depth = int(initial_obs['blstats'][12])
         self.agent_ref = None
         self.native_interface_enabled = False
@@ -303,6 +309,11 @@ class DirectNLEAdapter:
             self.entered_soko = True
             if int(bl[24]) == 1:
                 self.reached_41 = True
+
+        if self.entered_soko and self.soko_entry_44 is None and bl is not None and int(bl[11]) > 0:
+            self.soko_entry_44 = extract_entry_snapshot(
+                self.agent_ref, bl, d123_turns=self.d123_turns
+            )
 
         if self._stop_at_44 and self.entered_soko:
             self.stopped_at_44 = True
@@ -539,9 +550,7 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
         pid = os.getpid()
         diag = {}
         try:
-            from autoascend.item import flatten_items as _flat_it
-            _all_i = list(_flat_it(agent.inventory.items))
-            _txts = [str(getattr(i, 'text', '') or '') for i in _all_i]
+            _end_snap = extract_entry_snapshot(agent, bl_ref, d123_turns=adapter.d123_turns)
             _gl = getattr(agent, 'global_logic', None)
             diag = dict(
                 end_dnum=int(bl_ref[23]) if bl_ref is not None else -1,
@@ -551,6 +560,8 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
                 end_hpmax=int(bl_ref[11]) if bl_ref is not None else 0,
                 end_hunger=int(bl_ref[21]) if bl_ref is not None else 0,
                 end_cap=int(bl_ref[22]) if bl_ref is not None else 0,
+                end_str=int(_end_snap['str']),
+                end_str_pct=int(_end_snap['str_pct']),
                 death_dnum=int(bl_ref[23]) if bl_ref is not None else -1,
                 death_dlvl=int(bl_ref[24]) if bl_ref is not None else -1,
                 death_ac=int(bl_ref[16]) if bl_ref is not None else 99,
@@ -559,22 +570,34 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
                 death_hunger=int(bl_ref[21]) if bl_ref is not None else 0,
                 death_xl=int(bl_ref[18]) if bl_ref is not None else 1,
                 death_cap=int(bl_ref[22]) if bl_ref is not None else 0,
-                prayer_count=int(getattr(agent, 'prayer_count', 0)),
+                prayer_count=int(_end_snap['prayer_count']),
                 d123_turns=int(adapter.d123_turns),
-                prayer_failed=bool(getattr(agent, 'prayer_failed', False)),
-                has_excal=any('Excalibur' in t for t in _txts),
-                has_mithril=any('mithril' in t.lower() for t in _txts),
-                has_pick=any('pick-axe' in t or 'mattock' in t for t in _txts),
+                prayer_failed=bool(_end_snap['prayer_failed']),
+                prayer_gap=int(_end_snap['prayer_gap']),
+                est_nutrition=_end_snap['est_nutrition'],
+                carried_food_nut=int(_end_snap['carried_food_nut']),
+                food_runway_nut=float(_end_snap['food_runway_nut']),
+                carried_tins=int(_end_snap['carried_tins']),
+                has_excal=bool(_end_snap['has_excal']),
+                has_mithril=bool(_end_snap['has_mithril']),
+                has_pick=bool(_end_snap['has_pick']),
+                has_unihorn=bool(_end_snap['has_unihorn']),
+                has_elb_burner=bool(_end_snap['has_elb_burner']),
+                weapon_eroded=int(_end_snap['weapon_eroded']),
+                wielded_enchant=_end_snap['wielded_enchant'],
+                has_poison_res=bool(_end_snap['has_poison_res']),
                 presoko_option=getattr(agent, '_presoko_last_option', None),
                 presoko_layer=getattr(agent, '_presoko_last_layer', None),
-                heal_pots=sum(int(getattr(i, 'count', 1) or 1) for i in _all_i if getattr(i, 'is_unambiguous', lambda: False)() and getattr(getattr(i, 'object', None), 'name', '') in ('healing', 'extra healing', 'full healing')),
-                atk_wands=sum(1 for i in _all_i if getattr(i, 'is_unambiguous', lambda: False)() and getattr(getattr(i, 'object', None), 'name', '') in ('death', 'fire', 'cold', 'lightning', 'magic missile', 'striking', 'sleep')),
+                heal_pots=int(_end_snap['heal_pots']),
+                atk_wands=int(_end_snap['atk_wands']),
                 soko_drop_reason=getattr(_gl, '_last_soko_drop_reason', None) if _gl is not None else None,
                 soko_bh_done=bool(getattr(_gl, '_soko_bh_done', False)) if _gl is not None else False,
                 soko_budget_hit=bool(getattr(_gl, '_soko_budget_hit', False)) if _gl is not None else False,
                 soko_tour_stall=getattr(_gl, '_last_tour_stall_ms', None) if _gl is not None else None,
                 prize_walked_n=len(getattr(_gl, '_bh_prize_walked', ())) if _gl is not None else 0,
                 prayer_fail_info=getattr(agent, '_prayer_fail_info', None),
+                soko_entry_44=adapter.soko_entry_44,
+                eswr_p=float(adapter.soko_entry_44['p_win_44']) if isinstance(adapter.soko_entry_44, dict) else 0.0,
             )
         except Exception:
             pass
@@ -816,15 +839,8 @@ def main() -> None:
         mean_steps_per_sec=round(tot_steps / max(0.1, tot_wall), 1),
         mean_ff_s=round(mean_ff, 3),
     )
-    if args.stop_at_44 and enter > 0:
-        arr = [r for r in results if r['entered_soko']]
-        summary['arr44_median_turn'] = int(np.median([r['turns'] for r in arr]))
-        summary['arr44_median_xl'] = float(np.median([r['xl'] for r in arr]))
-        summary['arr44_median_ac'] = float(np.median([r.get('end_ac', 10) for r in arr]))
-        summary['arr44_excal_pct'] = round(100.0 * sum(1 for r in arr if r.get('has_excal')) / enter, 1)
-        summary['arr44_mithril_pct'] = round(100.0 * sum(1 for r in arr if r.get('has_mithril')) / enter, 1)
-        summary['arr44_pick_pct'] = round(100.0 * sum(1 for r in arr if r.get('has_pick')) / enter, 1)
-        summary['arr44_pf_pct'] = round(100.0 * sum(1 for r in arr if r.get('prayer_failed')) / enter, 1)
+    if enter > 0:
+        summary.update(summarize_entry_44(results))
     if args.log_soko41_bc_dir:
         from collections import Counter as _Counter
         bc_rows = [r['bc_summary'] for r in results if r.get('bc_summary')]
@@ -852,6 +868,8 @@ def main() -> None:
         )
     (out_dir / 'fast_summary.json').write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
+    if enter > 0:
+        print(format_guardrail_bar(summary), flush=True)
 
 
 if __name__ == '__main__':
