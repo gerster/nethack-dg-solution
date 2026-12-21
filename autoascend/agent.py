@@ -2769,6 +2769,63 @@ class Agent:
                                 f'eg-faint-chew dpt={adj_dpt:.1f} hp={bl.hitpoints}/{bl.max_hitpoints}'
                             )
                             return True
+            if jf_config.EARLY_FAINT_CHEW_RESCUE_V1 and not self.prayer_failed:
+                # NetHack 3.6.7 eat.c:newuhs: a faint lasts 10 - uhunger/10 (10-25+) helpless turns;
+                # pray.c:218 TROUBLE_STARVING outranks HP/polymorph trouble. After an earlier non-feeding
+                # HP prayer, praying at gap>=500 (~87% safe) when hurt & adjacent to a mobile hostile,
+                # or gap>=700 (~92% safe) when mobile hostiles within d<=2 threaten a lethal 10-25 turn
+                # faint without burned Elbereth, avoids certain death from fainting paralysis.
+                _cur_lk = None
+                try:
+                    _cur_lk = self.current_level().key()
+                except AttributeError:
+                    _cur_lk = None
+                burned_here = _cur_lk is not None and getattr(self, '_burned_elbereth', None) == (
+                    _cur_lk, bl.y, bl.x
+                )
+                if not burned_here and self.is_safe_to_pray(500):
+                    try:
+                        import escalation as _esc
+                    except Exception:  # noqa: BLE001
+                        _esc = None
+                    adj_dpt = 0.0
+                    near2_dpt = 0.0
+                    adj_mobile = False
+                    near2_mobile = False
+                    for _, my, mx, mon, _ in self.get_visible_monsters():
+                        if self.monster_tracker.peaceful_monster_mask[my, mx]:
+                            continue
+                        if mon.mname in combat.monster_utils.ONLY_RANGED_SLOW_MONSTERS or getattr(mon, 'mmove', 12) <= 3:
+                            continue
+                        d = max(abs(int(my) - bl.y), abs(int(mx) - bl.x))
+                        if d <= 2:
+                            dpt_m = (
+                                _esc.their_dpt(mon.mname, bl.armor_class)
+                                if _esc is not None
+                                else float(getattr(mon, 'difficulty', 2)) * 2.5
+                            )
+                            near2_mobile = True
+                            near2_dpt += dpt_m
+                            if d <= 1:
+                                adj_mobile = True
+                                adj_dpt += dpt_m
+                    # Already hurt & chewed at d<=1: pray from gap>=500
+                    if adj_mobile and (
+                            bl.hitpoints * 100 < bl.max_hitpoints * 55
+                            or adj_dpt * 6.0 >= bl.hitpoints):
+                        self._pray_reason = (
+                            f'faint-chew-500 dpt={adj_dpt:.1f} hp={bl.hitpoints}/{bl.max_hitpoints}'
+                        )
+                        return True
+                    # Unprotected faint next to d<=2 hostiles that can kill in a 12-turn faint: pray from gap>=700
+                    engr_ok = (self.inventory.engraving_below_me or '').lower() == 'elbereth'
+                    if self.is_safe_to_pray(700) and near2_mobile and (
+                            not engr_ok or adj_mobile) and (
+                            near2_dpt * 12.0 >= bl.hitpoints or (adj_mobile and adj_dpt >= 3.0)):
+                        self._pray_reason = (
+                            f'faint-chew-700 d2_dpt={near2_dpt:.1f} hp={bl.hitpoints}/{bl.max_hitpoints}'
+                        )
+                        return True
             # STARVE_DEADLINE: with long Fainting gaps (1400-1600) a cycle that began with a prayer that fixed no
             # hunger (an HP prayer while Not Hungry) could starve first: eat.c kills below -(100 + 10 * Con)
             if jf_config.STARVE_DEADLINE and not self.prayer_failed and self._starvation_near():
@@ -4181,6 +4238,18 @@ class Agent:
                                   != (self.current_level().key(), int(bl.y), int(bl.x)))
                     if not impaired and all_respect and engravable:
                         cap = 5
+                if jf_config.EARLY_WATER_DEMON_FIX_V1 and adj and ret and cap < 6:
+                    if any(getattr(m[3], 'mname', '') in ('water demon', 'Juiblex', 'Yeenoghu')
+                           for m in adj_mons):
+                        impaired = (self.character.prop.blind or self.character.prop.hallu
+                                    or bool(getattr(bl, 'prop_mask', 0) & (nh.BL_MASK_CONF | nh.BL_MASK_STUN)))
+                        dive = self.global_logic.dive
+                        all_respect = not any(dive._melee_ignores_elbereth(m[3]) for m in adj_mons)
+                        engravable = (self._forbidden_engrave_position != (bl.y, bl.x)
+                                      and getattr(self, '_last_engrave_material_refusal', None)
+                                      != (self.current_level().key(), int(bl.y), int(bl.x)))
+                        if not impaired and all_respect and engravable:
+                            cap = 6
                 if adj and len(fails) >= cap:
                     self._elbereth_block = (key, bl.time + 20)
                     self.log(f'ELBERETH failed {len(fails)}x here under attack: no more engraving here for 20 turns')

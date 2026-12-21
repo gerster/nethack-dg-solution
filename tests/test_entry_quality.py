@@ -35,8 +35,8 @@ def _make_bl(
     dlvl=4,
 ):
     bl = np.zeros(27, dtype=np.int64)
-    bl[2] = str_pct
-    bl[3] = strength
+    bl[2] = strength
+    bl[3] = str_pct
     bl[10] = hp
     bl[11] = hpmax
     bl[16] = ac

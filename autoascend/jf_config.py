@@ -1478,9 +1478,9 @@ EG_GIFT_TIMEOUT_FIX_V1 = False         # M5: pray.c:1409 dosacrifice() artifact 
 # Mines & Minetown Competency v1 (source-verified zero-churn standalone competency + opt-in Minetown routing engine)
 MINES_COMPETENCY_V1 = True             # Standalone zero-churn Mines/Minetown/Magic-Lamp competency: dark-Mines lamp lighting (apply.c:1352-1403, skipping brief M1 stair-tests), fixed peaceful-priest scan in buy_protection(), co-aligned altar holy water (pray.c:1931) + holy-water dipping (potion.c:1245) + blessed magic lamp wish (apply.c:1484-1499)
 
-# Minetown Early Progression v1 (Strangler-Fig replacement for 13,000-turn D1-D3 camping grind)
-MINETOWN_EARLY_PROG_V1 = False         # Master switch: natural D1-D4 -> Lit Mines -> Minetown/Orcish Town -> Excalibur/XL -> Sokoban
-MINES_ROUTE_MODE = 'full_excal'        # Routing mode: 'full_excal', 'cap_hybrid', 'pf_and_weak'
+# Minetown Early Progression v1 (PF-only rescue in main_plus_rescue mode with MINES_SKIP_AC=99 -> 0% non-PF churn)
+MINETOWN_EARLY_PROG_V1 = True          # Master switch: enabled in main_plus_rescue + MINES_SKIP_AC=99 (PF-only Minetown rescue)
+MINES_ROUTE_MODE = 'main_plus_rescue'  # Routing mode: 'main_plus_rescue' (exact main D1-D3 grind; Mines only on PF/weak AC)
 MINES_LAMP_V1 = False                  # Standalone lamp/lantern lighting in dark Mines (apply.c:1352-1403)
 MINES_VISIT_TURNS = 850                # Turn budget on regular Minetown floor (explore, shop, priest, altar)
 MINES_ORCISH_TURNS = 350               # Tighter loot budget on Orcish Town (minetn-1)
@@ -1493,13 +1493,18 @@ MINES_ENTER_CAP_TURNS = 5200           # Hard turn cap on D1-D3 ramp before ente
 MINES_WAIT_EXCAL_ON_D13 = True         # At XL>=5 on D1-D3, dip any known D1-D3 fountain for Excalibur before descending into Mines
 MINES_PF_RESCUE = True                 # On prayer_failed, route to Minetown (food shops + altar sacrifice) instead of bailing immediately
 MINES_SKIP_IF_STRONG = False           # Skip Mines if already AC <= MINES_SKIP_AC (and not prayer_failed)
-MINES_SKIP_AC = 1                      # AC threshold for MINES_SKIP_IF_STRONG (skip Mines when AC <= MINES_SKIP_AC)
+MINES_SKIP_AC = 99                     # AC threshold for MINES_SKIP_IF_STRONG (99 = skip Mines on all non-PF games -> PF-only rescue)
 MINES_SKIP_REQUIRE_EXCAL = False       # If True, also require Excalibur to skip Mines
 MINES_SEARCH_TURNS_FAST = 900          # Bounded turn cap in FIND_GNOMISH_MINES before giving up to FIND_SOKOBAN
 MINES_DEEP_AC_GATE = 99                # If < 99, bail Mines instead of descending to M3-M4 when AC > gate and no Excal
 
 # Nutrition Accounting Fix (7x tighter agent.nutrition(): mean |err| 12.0 -> 1.7, max 1->2 err +212 -> 4)
 FOOD_NUTRITION_ACCOUNTING_V1 = True    # Fix post-eat() meal double-crediting, resumed rotten-corpse over-credit, melee -1 drain (uhitm.c), dwarf cram=700 (eat.c:320), tins/potions/vomiting, message-level anchors, faint-measure sync, & 'Continue eating?' -> 'n'
+
+# Early-Sokoban Verified Mechanics Stack (NonBlind-600: s44 408->421 [+2.17pp], ESWR +1.19pp z=+1.96, 0 errors)
+EARLY_FAINT_CHEW_RESCUE_V1 = True      # eat.c:newuhs + pray.c:218: post-HP-prayer Fainting rescue at gap>=500 (hurt & adj mobile) / gap>=700 (lethal d<=2 mobile faint without burned Elbereth)
+EARLY_WATER_DEMON_FIX_V1 = True        # monmove.c:175 + mhitu.c:msummon: track unleashed/visible water demons & summoned demon princes per floor, never re-dip or lock out dust Elbereth after 2 typos, never throw daggers/darts at water demons, and evacuate infested D:1-D:3 grind floors
+EARLY_EXCAL_PICK_SAFE_V1 = True        # fountain.c:dipfountain: allow safe unwielded Excalibur dipping when carrying a digging tool (XL>=7, HP>=80%, hunger<HUNGRY, no hostile within 6), wielding only KNOWN non-cursed pick/spare/bare hands and immediately re-wielding best_wep in finally
 
 
 

@@ -1810,15 +1810,17 @@ class GlobalLogic:
                 if i.category == nh.RING_CLASS and i.equipped and i.status != Item.CURSED
                 and (
                     (not (callable(getattr(i, 'is_unambiguous', None)) and i.is_unambiguous()))
-                    or (jf_config.MINETOWN_EARLY_PROG_V1
-                        and lv.dungeon_number == Level.GNOMISH_MINES and lv.level_number in (3, 4))
+                    or (self._mines_prog_active()
+                        and getattr(lv, 'dungeon_number', None) == Level.GNOMISH_MINES
+                        and getattr(lv, 'level_number', None) in (3, 4))
                 )
                 and any(getattr(o, 'name', '') == 'conflict' for o in (getattr(i, 'objs', None) or ()))
             ), None)
             if cand_ring is not None:
                 near_peaceful_zone = bool(
-                    jf_config.MINETOWN_EARLY_PROG_V1
-                    and lv.dungeon_number == Level.GNOMISH_MINES and lv.level_number in (3, 4)
+                    self._mines_prog_active()
+                    and getattr(lv, 'dungeon_number', None) == Level.GNOMISH_MINES
+                    and getattr(lv, 'level_number', None) in (3, 4)
                 )
                 shop_mask = getattr(lv, 'shop', None)
                 if shop_mask is not None and shop_mask.any():
@@ -3541,12 +3543,12 @@ class GlobalLogic:
                 and not self.__dict__.get('_doorstep_excal_done', False)
                 and self._try_start_doorstep_excal(level)):
             yield False           # Detour for Excalibur before climbing into 4:4 (0% churn on Has-Excal games)
-        if jf_config.MINETOWN_EARLY_PROG_V1 and why.startswith('taking the Sokoban stairs'):
+        if self._mines_prog_active() and why.startswith('taking the Sokoban stairs'):
             mp = self._get_mines_prog()
             mp.note_soko_doorstep()
             if mp.needs_presoko_xl_prep():
                 yield False       # Gain safe XL on D5-D8 before entering Sokoban 4:4
-        if (jf_config.MINETOWN_EARLY_PROG_V1 and direction == '>'
+        if (self._mines_prog_active() and direction == '>'
                 and level.dungeon_number == Level.DUNGEONS_OF_DOOM and level.level_number in (4, 5)):
             mp = self._get_mines_prog()
             mp.note_d5_hold()
@@ -4239,6 +4241,7 @@ class GlobalLogic:
         excal_v23 = bool(
             jf_config.EXCAL_GUARANTEED_V2
             or jf_config.EXCAL_GUARANTEED_V3
+            or jf_config.EARLY_EXCAL_PICK_SAFE_V1
             or self._mines_prog_active()
             or _plan_excal
         )
@@ -4268,7 +4271,7 @@ class GlobalLogic:
             # welds nothing, so the pick-axe stays usable: hold the pick (or spare 1H weapon / bare hands) while dipping
             dt = self.dive.digging_tool()
             wielded_alt = False
-            if dt is not None and getattr(dt.object, 'name', '') == 'pick-axe':
+            if dt is not None and getattr(dt.object, 'name', '') == 'pick-axe' and (not (doorstep_v2 or excal_v23) or dt.status in (Item.UNCURSED, Item.BLESSED)):
                 wielded_alt = bool(self.agent.inventory.wield(dt))
             elif dt is not None and not (excal_v23 or doorstep_v2):
                 wielded_alt = bool(self.agent.inventory.wield(dt))
@@ -4300,7 +4303,7 @@ class GlobalLogic:
                         "You don't have anything to dip " in self.agent.message:
                     raise AgentPanic('no fountain here')
         finally:
-            if unwielded_for_dip and (jf_config.EXCAL_REWIELD_V1 or excal_v23 or rl_pick_unwield):
+            if unwielded_for_dip and (jf_config.EXCAL_REWIELD_V1 or excal_v23 or rl_pick_unwield or doorstep_v2):
                 try:
                     self.agent.inventory.items.update(force=True)
                     best_wep = self.agent.inventory.get_best_melee_weapon()
@@ -4430,7 +4433,8 @@ class GlobalLogic:
             return  # Shared travel/investigation never authorizes a dip.
         # fountain.c dipfountain: Excalibur 1 time in 6 per dip at XL 5+, so keep dipping (up to 8) while it is safe
         for n in range(8):
-            if agent.current_level().key() != target or agent.hostile_near(6):
+            if agent.current_level().key() != target or agent.hostile_near(6) or (
+                    jf_config.EARLY_WATER_DEMON_FIX_V1 and not self._safe_to_dip()):
                 break
             r = self.dip_for_excalibur().condition(self._safe_to_dip).run(return_condition=True)
             agent.log(f'EXCAL_SEEK at {target}: dip {n + 1} {"tried" if r else "not possible"} -> '
@@ -4494,7 +4498,7 @@ class GlobalLogic:
     def _try_start_doorstep_excal(self, level):
         agent = self.agent
         bl = agent.blstats
-        min_xl = self._get_mines_prog().doorstep_min_xl() if jf_config.MINETOWN_EARLY_PROG_V1 else 7
+        min_xl = self._get_mines_prog().doorstep_min_xl() if self._mines_prog_active() else 7
         if (agent.character.alignment != Character.LAWFUL
                 or bl.experience_level < min_xl
                 or agent.character.prop.polymorph
@@ -4503,7 +4507,7 @@ class GlobalLogic:
                 or not self._excalibur_swords()):
             return False
         if jf_config.P35_WAVE_A_V1 and not self._safe_to_dip():
-            if jf_config.NO_DIP_WITH_TOOL and self.dive.digging_tool() is not None and not jf_config.SOKO_DOORSTEP_EXCAL_V2 and not self._mines_prog_active():
+            if jf_config.NO_DIP_WITH_TOOL and self.dive.digging_tool() is not None and not jf_config.SOKO_DOORSTEP_EXCAL_V2 and not jf_config.EARLY_EXCAL_PICK_SAFE_V1 and not self._mines_prog_active():
                 self._doorstep_excal_done = True
             return False
         self._doorstep_excal_entry_key = level.key()
@@ -4533,7 +4537,7 @@ class GlobalLogic:
         if not self._excalibur_swords():
             done_reason = 'got_or_no_sword'
         elif (agent.character.alignment != Character.LAWFUL
-              or bl.experience_level < (self._get_mines_prog().doorstep_min_xl() if jf_config.MINETOWN_EARLY_PROG_V1 else 7)
+              or bl.experience_level < (self._get_mines_prog().doorstep_min_xl() if self._mines_prog_active() else 7)
               or getattr(agent, 'prayer_failed', False)
               or bl.hunger_state >= Hunger.WEAK):
             done_reason = 'status_abort'
@@ -4856,9 +4860,12 @@ class GlobalLogic:
                 if (bl.experience_level < 7 or bl.hitpoints < 0.75 * bl.max_hitpoints
                         or bl.hunger_state >= Hunger.WEAK or self.agent.hands_welded()):
                     return False
-            elif jf_config.EXCAL_GUARANTEED_V2 or jf_config.EXCAL_GUARANTEED_V3:
-                if (bl.experience_level < 7 or bl.hitpoints < 0.85 * bl.max_hitpoints
-                        or bl.hunger_state >= Hunger.HUNGRY or self.agent.hostile_near(6)):
+            elif jf_config.EXCAL_GUARANTEED_V2 or jf_config.EXCAL_GUARANTEED_V3 or jf_config.EARLY_EXCAL_PICK_SAFE_V1:
+                _hn = getattr(self.agent, 'hostile_near', None)
+                if (bl.experience_level < 7 or bl.hitpoints < 0.80 * bl.max_hitpoints
+                        or bl.hunger_state >= Hunger.HUNGRY
+                        or (callable(_hn) and _hn(6))
+                        or self.agent.hands_welded()):
                     return False
             elif self._mines_prog_active():
                 if not self._get_mines_prog().allow_excal_dip_with_tool():
@@ -4868,6 +4875,9 @@ class GlobalLogic:
         # DEMON_NO_REDIP: not while a released water demon is about -- when it fled out of the vigil's reach the
         # bot walked back to the fountain and dipped twice more next to it, then fought it (DEMON_FIX replay of
         # jf16 s8: killed by the demon 480 turns after the release)
+        if jf_config.EARLY_WATER_DEMON_FIX_V1 and callable(getattr(self.agent, 'current_level', None)):
+            if self.agent.current_level().key() in getattr(self.dive, '_water_demon_levels', ()):
+                return False
         if (jf_config.DEMON_NO_REDIP or jf_config.EARLY_MECH_FIXES_V1) and bl.time <= self.dive._demon_vigil_until:
             return False
         if jf_config.EARLY_MECH_FIXES_V1:
@@ -4966,6 +4976,14 @@ class GlobalLogic:
             # sticky: an XL gain doesn't send the grind back up to the slow level (hunt4: back to Dlvl 1 at XL 4)
             if xl < 5:   # from XL 5 the table's levels apply (Dlvl 3 at XL 7 tested worse)
                 lv = max(lv, getattr(self, '_grind_floor', 1))
+        if jf_config.EARLY_WATER_DEMON_FIX_V1:
+            wd_lvls = getattr(self.dive, '_water_demon_levels', ())
+            if wd_lvls and (Level.DUNGEONS_OF_DOOM, lv) in wd_lvls:
+                prefs = (2, 1, 3) if xl >= 5 else (1, 2, 3)
+                for cand_d in prefs:
+                    if (Level.DUNGEONS_OF_DOOM, cand_d) not in wd_lvls:
+                        lv = cand_d
+                        break
         return lv
 
     _MB_TOOLS = ('blindfold', 'towel')
@@ -12556,7 +12574,7 @@ class GlobalLogic:
                 spent 4,000 turns at XL 7 on Dlvl 3 before climbing to Dlvl 2), or out of the Mines a
                 random unexplored '>' took us into (seed 3 died on Mines 1)."""
                 _plan_hb = self._get_presoko_plan() if jf_config.PRESOKO_PLAN_MODE else None
-                if jf_config.MINETOWN_EARLY_PROG_V1:
+                if self._mines_prog_active():
                     _mp_hb = self._get_mines_prog().homebound_override(lv)
                     if _mp_hb is not None:
                         return _mp_hb

@@ -1066,6 +1066,13 @@ def get_available_actions(agent, monsters):
                     ranged_pr = ranged_priority(agent, dy, dx, monsters, _ranged_set=ranged_set)
                     if ranged_pr is not None:
                         pri, y, x, monster = ranged_pr
+                        if (jf_config.EARLY_WATER_DEMON_FIX_V1
+                                and getattr(monster[3], 'mname', '') == 'water demon'
+                                and agent.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM
+                                and int(agent.blstats.depth) <= 8):
+                            ranged_pr = None
+                    if ranged_pr is not None:
+                        pri, y, x, monster = ranged_pr
                         pri += elbereth_attack_penalty(agent, monsters, monster)
                         if all(monster[3].mname in ONLY_RANGED_SLOW_MONSTERS for monster in monsters):
                             pri += 10

@@ -274,7 +274,9 @@ class TestHandoffUnlockV1(unittest.TestCase):
             is_safe_to_pray=lambda _g: True,
         )
         prev_v2 = jf_config.SOKO_DOORSTEP_EXCAL_V2
+        prev_ep = jf_config.EARLY_EXCAL_PICK_SAFE_V1
         jf_config.SOKO_DOORSTEP_EXCAL_V2 = True
+        jf_config.EARLY_EXCAL_PICK_SAFE_V1 = False
         try:
             # Outside doorstep detour: NO_DIP_WITH_TOOL still blocks (0% D1-D10 churn!)
             gl._doorstep_excal_active = False
@@ -284,6 +286,7 @@ class TestHandoffUnlockV1(unittest.TestCase):
             self.assertTrue(gl._safe_to_dip())
         finally:
             jf_config.SOKO_DOORSTEP_EXCAL_V2 = prev_v2
+            jf_config.EARLY_EXCAL_PICK_SAFE_V1 = prev_ep
 
 
 if __name__ == '__main__':

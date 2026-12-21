@@ -124,11 +124,13 @@ class TestEarlyGrindMechV1(unittest.TestCase):
         with patch.object(jf_config, 'STARVE_CLOCK', False), \
                 patch.object(jf_config, 'P30_FAINT_DANGER_LIVE_V1', False), \
                 patch.object(jf_config, 'EG_FAINT_PRAYER_FIX_V1', False), \
+                patch.object(jf_config, 'EARLY_FAINT_CHEW_RESCUE_V1', False), \
                 patch.object(jf_config, 'EARLY_GRIND_MECH_V1', False):
             self.assertFalse(ag.fainting_prayer_due())
 
         with patch.object(jf_config, 'STARVE_CLOCK', False), \
                 patch.object(jf_config, 'P30_FAINT_DANGER_LIVE_V1', False), \
+                patch.object(jf_config, 'EARLY_FAINT_CHEW_RESCUE_V1', False), \
                 patch.object(jf_config, 'EG_FAINT_PRAYER_FIX_V1', True):
             self.assertTrue(ag.fainting_prayer_due())
             # Polymorphed with healthy human HP buffer -> does NOT fire on fake were-form HP

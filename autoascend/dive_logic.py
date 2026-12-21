@@ -795,6 +795,26 @@ class DiveLogic:
         # faint length -> hunger: the faint began after the last awake observation and ends with 'You
         # regain consciousness' (often both messages arrive together after the faint)
         msg = agent.message
+        if jf_config.EARLY_WATER_DEMON_FIX_V1:
+            wd_lvls = self.__dict__.setdefault('_water_demon_levels', set())
+            recent_txt = ' '.join((agent._message_history[-3:] if getattr(agent, '_message_history', None) else []) + [msg or ''])
+            if 'You unleash a water demon' in recent_txt:
+                wd_lvls.add(key)
+                self._demon_vigil_until = max(
+                    self._demon_vigil_until,
+                    turn + (jf_config.DEMON_VIGIL_TURNS if jf_config.DEMON_FIX else 400),
+                )
+            if level.dungeon_number == Level.DUNGEONS_OF_DOOM and not agent.character.prop.hallu:
+                pm_wd = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
+                y0_u, x0_u = int(agent.blstats.y), int(agent.blstats.x)
+                for _, my_u, mx_u, mon_u, _ in agent.get_visible_monsters():
+                    if pm_wd is not None and pm_wd[my_u, mx_u]:
+                        continue
+                    mn_u = getattr(mon_u, 'mname', '')
+                    if mn_u in ('water demon', 'Juiblex', 'Yeenoghu'):
+                        wd_lvls.add(key)
+                        if max(abs(int(my_u) - y0_u), abs(int(mx_u) - x0_u)) <= 5:
+                            self._demon_vigil_until = max(self._demon_vigil_until, turn + 120)
         uncertain = False
         if 'You faint from lack of food' in msg and self._faint_start is None:
             self._faint_start = self._last_update_turn
@@ -1894,6 +1914,16 @@ class DiveLogic:
             and hp_low_typo
             and agent.losing_fight()
         )
+        if (not typo_retry_window
+                and jf_config.EARLY_WATER_DEMON_FIX_V1
+                and bool(adj_h)
+                and inv_ is not None
+                and (inv_.engraving_below_me or '').lower() != 'elbereth'
+                and not any(self._melee_ignores_elbereth(m[3]) for m in adj_h)
+                and not agent.character.prop.blind and not agent.character.prop.hallu
+                and any(getattr(m[3], 'mname', '') in ('water demon', 'Juiblex', 'Yeenoghu')
+                        for m in adj_h)):
+            typo_retry_window = True
         if not typo_retry_window and prev is not None and prev[0] == here and bl.hitpoints < prev[1] and \
                 has_source and bl.time - prev[2] <= 3:
             hits = [t for t in self.__dict__.setdefault('_rest_hits', []) if bl.time - t <= 10] + [bl.time]
@@ -2185,6 +2215,14 @@ class DiveLogic:
         # at it from the Elbereth square, which erases the engraving (jf14 s11: 'Olbereth', then melee)
         radius = jf_config.DEMON_VIGIL_RADIUS if jf_config.DEMON_FIX else 2
         all_demons = list(zip(*utils.isin(agent.glyphs, [DiveLogic.WATER_DEMON]).nonzero()))
+        if jf_config.EARLY_WATER_DEMON_FIX_V1 and not agent.character.prop.hallu and callable(getattr(agent, 'get_visible_monsters', None)):
+            pm_e = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
+            all_demons = [
+                (int(my_d), int(mx_d))
+                for _, my_d, mx_d, mon_d, _ in agent.get_visible_monsters()
+                if (pm_e is None or not pm_e[my_d, mx_d])
+                and getattr(mon_d, 'mname', '') in ('water demon', 'Juiblex', 'Yeenoghu')
+            ]
         if jf_config.COMBAT_SURVIVAL_V1:
             if getattr(agent.blstats, 'hunger_state', 0) >= Hunger.WEAK:
                 yield False
@@ -2196,8 +2234,14 @@ class DiveLogic:
                     lk = level.key()
                     if lk not in vcap:
                         vcap[lk] = turn + 150
-                    if turn <= vcap[lk]:
-                        self._demon_vigil_until = max(self._demon_vigil_until, min(turn + 30, vcap[lk]))
+                    if turn <= vcap[lk] or (
+                        jf_config.EARLY_WATER_DEMON_FIX_V1
+                        and any(max(abs(p[0] - y0), abs(p[1] - x0)) <= 2 for p in all_demons)
+                    ):
+                        self._demon_vigil_until = max(
+                            self._demon_vigil_until,
+                            turn + 30 if jf_config.EARLY_WATER_DEMON_FIX_V1 else min(turn + 30, vcap[lk]),
+                        )
         if turn > self._demon_vigil_until:
             yield False
         demons = [p for p in all_demons if max(abs(p[0] - y0), abs(p[1] - x0)) <= radius]

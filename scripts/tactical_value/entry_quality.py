@@ -104,8 +104,8 @@ def extract_entry_snapshot(
     hp = int(bl_ref[10]) if bl_ref is not None else 0
     hpmax = int(bl_ref[11]) if bl_ref is not None else 1
     hp_frac = round(max(0.0, min(1.0, float(hp) / max(1.0, float(hpmax)))), 4)
-    strength = int(bl_ref[3]) if bl_ref is not None else 0
-    str_pct = int(bl_ref[2]) if bl_ref is not None else 0
+    strength = int(bl_ref[2]) if bl_ref is not None else 0     # NLE_BL_STR25 (3..25)
+    str_pct = int(bl_ref[3]) if bl_ref is not None else 0      # NLE_BL_STR125 (3..125)
     hunger = int(bl_ref[21]) if bl_ref is not None else 0
     cap = int(bl_ref[22]) if bl_ref is not None else 0
 
@@ -185,10 +185,21 @@ def extract_entry_snapshot(
             oname = getattr(obj, 'name', '') if obj is not None else ''
             cnt = int(getattr(it, 'count', 1) or 1)
 
+            is_empty_wand = False
+            if _wand_cls is None or getattr(it, 'category', None) == _wand_cls:
+                try:
+                    is_empty_wand = bool(
+                        (inv is not None and callable(getattr(inv, 'is_known_empty', None)) and inv.is_known_empty(it))
+                        or getattr(it, 'comment', '') == 'EMPT'
+                        or (callable(getattr(it, 'has_known_empty_charges', None)) and it.has_known_empty_charges())
+                    )
+                except Exception:
+                    is_empty_wand = False
+
             if oname in ('healing', 'extra healing', 'full healing'):
                 heal_pots += cnt
             elif oname in ('death', 'fire', 'cold', 'lightning', 'magic missile', 'striking', 'sleep'):
-                if _wand_cls is None or getattr(it, 'category', None) == _wand_cls:
+                if (_wand_cls is None or getattr(it, 'category', None) == _wand_cls) and not is_empty_wand:
                     atk_wands += 1
             elif oname == 'tin':
                 carried_tins += cnt
@@ -203,7 +214,7 @@ def extract_entry_snapshot(
             if oname == 'athame' or 'athame' in txt.lower():
                 has_elb_burner = True
             elif oname in ('fire', 'lightning', 'digging'):
-                if _wand_cls is None or getattr(it, 'category', None) == _wand_cls:
+                if (_wand_cls is None or getattr(it, 'category', None) == _wand_cls) and not is_empty_wand:
                     has_elb_burner = True
 
             if _WIELDED_RE.search(txt):

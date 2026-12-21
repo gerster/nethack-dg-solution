@@ -14,10 +14,13 @@ from autoascend.level import Level
 class TestCombatSurvivalV1(unittest.TestCase):
     def setUp(self):
         self._orig = jf_config.COMBAT_SURVIVAL_V1
+        self._orig_wd = jf_config.EARLY_WATER_DEMON_FIX_V1
         jf_config.COMBAT_SURVIVAL_V1 = True
+        jf_config.EARLY_WATER_DEMON_FIX_V1 = False
 
     def tearDown(self):
         jf_config.COMBAT_SURVIVAL_V1 = self._orig
+        jf_config.EARLY_WATER_DEMON_FIX_V1 = self._orig_wd
 
     def test_water_demon_vigil_persists_beyond_150_turns_and_rewrites_dust_typo(self):
         if DiveLogic.WATER_DEMON is None:

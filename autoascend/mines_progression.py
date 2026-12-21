@@ -120,7 +120,7 @@ class MinesProgressionController:
         if mode != 'main_plus_rescue':
             return True
         from .global_logic import Milestone
-        if self.gl.milestone in (Milestone.FIND_GNOMISH_MINES, Milestone.FIND_MINETOWN):
+        if getattr(self.gl, 'milestone', None) in (Milestone.FIND_GNOMISH_MINES, Milestone.FIND_MINETOWN):
             self.mines_trip_started = True
         return bool(self.mines_trip_started)
 

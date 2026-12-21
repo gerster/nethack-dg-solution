@@ -4174,7 +4174,13 @@ class Inventory:
         dis = agent.bfs()
         best = None
         _gl_ds = getattr(agent, 'global_logic', None)
-        _is_mt_ds = bool(jf_config.MINETOWN_EARLY_PROG_V1 and _gl_ds is not None and level.key() == _gl_ds.minetown_level)
+        _is_mt_ds = bool(
+            jf_config.MINETOWN_EARLY_PROG_V1
+            and _gl_ds is not None
+            and callable(getattr(_gl_ds, '_mines_prog_active', None))
+            and _gl_ds._mines_prog_active()
+            and level.key() == getattr(_gl_ds, 'minetown_level', None)
+        )
         if has_refused:
             for (dy, dx), (iy, ix) in level.refused_doors.items():
                 sy, sx = dy + iy, dx + ix
@@ -4261,9 +4267,14 @@ class Inventory:
         # fetch as soon as we've been in the shop and walked out again (sdd0: 4 of 7 stashes were left behind --
         # the tour walked to the stairs while blocked or unaffordable food kept the browse timer running)
         inside = bool(level.shop_interior[bl.y, bl.x])
+        _mp_stash = bool(
+            jf_config.MINETOWN_EARLY_PROG_V1
+            and getattr(agent, 'global_logic', None) is not None
+            and agent.global_logic._mines_prog_active()
+        )
         if inside:
             self._dig_stash_entered = True
-        elif getattr(self, '_dig_stash_entered', False) or bl.time - t0 > (30 if jf_config.MINETOWN_EARLY_PROG_V1 else 10):
+        elif getattr(self, '_dig_stash_entered', False) or bl.time - t0 > (30 if _mp_stash else 10):
             # (bug fix 2026-09-29) not in the shop 10 turns after the drop: the dive took over (smoke0: 5 of 7 stashes
             # were left behind within ~30 turns, then re-dropped on the way back) -- fetch at once
             return True
