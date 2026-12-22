@@ -485,6 +485,11 @@ class MinesProgressionController:
             return False
         bl = self.agent.blstats
         skip_ac = int(jf_config.MINES_SKIP_AC)
+        # Never detour a non-PF hero into Gnomish Mines/Minetown without Excalibur:
+        # un-Excalibured Mines visits suffer heavy Mines combat mortality, whereas Excalibur
+        # heroes safely farm dwarvish mithril/pick-axes/Minetown Priest Protection & shops.
+        if mode == 'main_plus_rescue' and not self._has_excalibur():
+            return True
         ac_ok = int(bl.armor_class) <= skip_ac or self._has_mithril_coat()
         return ac_ok
 

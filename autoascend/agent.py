@@ -3480,10 +3480,16 @@ class Agent(PrayerHungerMixin, SurvivalMixin, AgentCombatMixin):
             yield False
         yield True
         m = pri[0]
-        self._protection_wait = self.blstats.time + 30
         if not utils.adjacent((bl.y, bl.x), (m[1], m[2])):
-            self.go_to(m[1], m[2], stop_one_before=True)
+            pos0 = (int(bl.y), int(bl.x))
+            try:
+                self.go_to(m[1], m[2], stop_one_before=True)
+            except (AgentPanic, AssertionError):
+                pass
+            if (int(self.blstats.y), int(self.blstats.x)) == pos0:
+                self._protection_wait = self.blstats.time + 30
             return
+        self._protection_wait = self.blstats.time + 30
         self._offer_amount = need
         ac0 = bl.armor_class
         with self.atom_operation():
@@ -3493,6 +3499,8 @@ class Agent(PrayerHungerMixin, SurvivalMixin, AgentCombatMixin):
         self._offer_amount = None
         if 'rewarded for thy devotion' in msg:
             self._protection_bought = n + 1
+            if self.blstats.gold >= 400 * self.blstats.experience_level:
+                self._protection_wait = self.blstats.time + 2
         self.log(f'PROTECTION offered {need} (gold was {bl.gold}, AC {ac0} -> {self.blstats.armor_class}): {msg[:90]!r}')
 
 

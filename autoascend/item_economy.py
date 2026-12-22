@@ -559,7 +559,8 @@ def build_hero_economy_state(agent: Any) -> HeroEconomyState:
     has_poison_res = bool('poison resistance' in known_intr or getattr(prop, 'poison_resistance', False) or has_pr_gear)
     has_fire_res = bool('fire resistance' in known_intr or getattr(prop, 'fire_resistance', False) or has_fr_gear)
     has_telepathy = bool(
-        getattr(agent.character, 'telepathy', False)
+        getattr(agent.character, 'telepathic', False)
+        or getattr(agent.character, 'telepathy', False)
         or getattr(prop, 'telepathy', False)
         or has_esp_gear
     )

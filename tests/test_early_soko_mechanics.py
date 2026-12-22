@@ -25,7 +25,7 @@ from entry_quality import extract_entry_snapshot
 class TestEarlySokoMechanics(unittest.TestCase):
     def test_defaults_enabled_cleanly(self):
         self.assertEqual(jf_config.MINES_ROUTE_MODE, 'main_plus_rescue')
-        self.assertEqual(jf_config.MINES_SKIP_AC, 99)
+        self.assertEqual(jf_config.MINES_SKIP_AC, -2)
 
     def test_faint_chew_rescue_500_and_700(self):
         agent = object.__new__(Agent)
