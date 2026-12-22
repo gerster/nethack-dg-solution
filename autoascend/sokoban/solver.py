@@ -221,6 +221,7 @@ class SokobanSolverMixin:
                 dis = agent.bfs()
                 reach = [q for q in ups if dis[q] >= 0]
                 if reach:
+                    self.__dict__.get('_go_up_unreach_t0', {}).pop(lv.key(), None)
                     yield True
                     q = min(reach, key=lambda c: dis[c])
                     if getattr(self, '_go_up_logged', None) != lv.key():
@@ -251,9 +252,52 @@ class SokobanSolverMixin:
                                         pass
                         agent.search()
                     return
-                elif ups and getattr(self, '_go_up_unreach', None) != (lv.key(), agent.blstats.time // 500):
-                    self._go_up_unreach = (lv.key(), agent.blstats.time // 500)
-                    agent.log(f'SOKO_GO_UP up stairs {ups} unreachable by BFS from {(agent.blstats.y, agent.blstats.x)}')
+                elif ups:
+                    un_t0 = self.__dict__.setdefault('_go_up_unreach_t0', {})
+                    now_u = int(agent.blstats.time)
+                    first_u = un_t0.setdefault(lv.key(), now_u)
+                    if getattr(self, '_go_up_unreach', None) != (lv.key(), now_u // 500):
+                        self._go_up_unreach = (lv.key(), now_u // 500)
+                        agent.log(f'SOKO_GO_UP up stairs {ups} unreachable by BFS from {(agent.blstats.y, agent.blstats.x)}')
+                    if getattr(self, '_soko_pit_walk_from_goup', None) == lv.key() and getattr(self, '_soko_pit_walk', None) == lv.key():
+                        yield True
+                        r_pw = self._soko_pit_walk_step()
+                        if r_pw is None:
+                            self._soko_pit_walk = None
+                            self._soko_pit_walk_from_goup = None
+                            self._soko_drop('pit walk failed')
+                        return
+                    if now_u - first_u >= 400:
+                        if now_u - int(self.__dict__.setdefault('_go_up_clear_t', {}).get(lv.key(), -9999)) >= 25:
+                            self._go_up_clear_t[lv.key()] = now_u
+                            yield True
+                            acted_u = (
+                                self._soko_clear_path_blocker(ups[0])
+                                or agent._soko_clear_monster_toward_stairs(lv, ups)
+                                or agent._soko_break_boulder_toward_stairs(lv, ups)
+                            )
+                            if acted_u:
+                                un_t0[lv.key()] = now_u
+                                return
+                            if (lv.key() == (Level.SOKOBAN, 4) and now_u - first_u >= 600
+                                    and self.__dict__.setdefault('_pit_walk_tries', {}).get(lv.key(), 0) < 2):
+                                # Solved-by-boulder-count 4:4 can still have a pit blocking '<' (s979000149):
+                                # launch SOKO_PIT_WALK only after 600+ unreachable turns & blocker attempts.
+                                self._pit_walk_tries[lv.key()] = self._pit_walk_tries.get(lv.key(), 0) + 1
+                                self._soko_pit_walk = lv.key()
+                                self._soko_pit_walk_from_goup = lv.key()
+                                self._pw_start = now_u
+                                self._pw_stuck = 0
+                                self._pw_breaks = 0
+                                self._pw_dig_tries = 0
+                                self._pw_pea_wait = 0
+                                self._pw_pea_retreats = 0
+                                self._pw_retreat_until = -1
+                                self._pw_push_tries = 0
+                                self._pw_sq_tries = 0
+                                un_t0[lv.key()] = now_u
+                                agent.log(f'SOKO_GO_UP launching SOKO_PIT_WALK on solved 4:4 after {now_u - first_u}t unreachable < {ups}')
+                            return
                 if getattr(self, '_soko_breakthrough', None) == lv.key():
                     yield True
                     r_bt = self._soko_breakthrough_step()

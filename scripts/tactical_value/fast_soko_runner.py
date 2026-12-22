@@ -301,6 +301,8 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
             os.environ.pop(k, None)
         else:
             os.environ[k] = str(v)
+    if os.environ.get('JF_LOG_DIR'):
+        os.environ['JF_EPISODE'] = f"s{int(task['seed'])}"
 
     cfg = dict(DEFAULT_CFG)
     cfg.update(task.get('cfg_extra') or {})
@@ -581,6 +583,7 @@ def main() -> None:
     ap.add_argument('--checkpoint-stage', choices=('4_4', '4_1'), default='4_4')
     ap.add_argument('--order-from-arena', default='', help='Optional arena.json to schedule slowest seeds first (LPT)')
     ap.add_argument('--seeds-file', default='', help='Optional JSON or newline file of explicit integer seeds')
+    ap.add_argument('--log-dir', default='', help='Optional directory for per-seed JF_LOG_DIR bot_s<seed>.log traces')
     args = ap.parse_args()
 
     out_dir = NETHACK_ROOT / 'bench' / args.tag
@@ -596,6 +599,7 @@ def main() -> None:
         extra_env['JF_TACTICAL_LOG_V2'] = None
     extra_env['JF_TACTICAL_EXPLORE_P'] = str(args.tactical_explore_p) if args.tactical_explore_p > 0 else None
     extra_env['JF_MACRO_EXPLORE_P'] = str(args.macro_explore_p) if args.macro_explore_p > 0 else None
+    extra_env['JF_LOG_DIR'] = args.log_dir if args.log_dir else None
 
     tasks: List[Dict[str, Any]] = []
     if args.replay_checkpoints_dir:

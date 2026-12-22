@@ -262,21 +262,42 @@ class SokobanRescueMixin:
             return False
         if bl.hunger_state >= Hunger.WEAK:
             return False
-        # Let combat clear nearby monsters before reading earth on the target level.
+        # Let combat clear nearby reachable monsters before reading earth on the target level.
+        # For cut-hole plugs (e.g. 4:1 zoo doorway (15,49)/(16,49)), zoo monsters on the far side
+        # of the cut hole are unreachable (bfs < 0) and must NOT veto plugging the hole (fixes
+        # 1,200-try ping-pong aborts on s979000015, s979000016, s979000164, s979000182).
         tgt_lv = tuple(job.get('target_lv', (Level.SOKOBAN, 1)))
         if job['phase'] == 'plug' and lv.key() == tgt_lv:
-            if agent.hostile_near(3):
-                return False
-            sy, sx = job['stance']
-            if (int(bl.y), int(bl.x)) == (sy, sx):
-                h, w = agent.glyphs.shape
-                for yy in range(max(0, sy - 3), min(h, sy + 4)):
-                    for xx in range(max(0, sx - 3), min(w, sx + 4)):
-                        if (yy, xx) == (sy, sx):
-                            continue
-                        g = int(agent.glyphs[yy, xx])
-                        if nh.glyph_is_monster(g) or g in G.INVISIBLE_MON:
-                            return False
+            if job.get('mode') == 'open_room':
+                if agent.hostile_near(3):
+                    return False
+                sy, sx = job['stance']
+                if (int(bl.y), int(bl.x)) == (sy, sx):
+                    h, w = agent.glyphs.shape
+                    for yy in range(max(0, sy - 3), min(h, sy + 4)):
+                        for xx in range(max(0, sx - 3), min(w, sx + 4)):
+                            if (yy, xx) == (sy, sx):
+                                continue
+                            g = int(agent.glyphs[yy, xx])
+                            if nh.glyph_is_monster(g) or g in G.INVISIBLE_MON:
+                                return False
+            else:
+                if agent.hostile_near(1):
+                    return False
+                dis_hr = agent.bfs()
+                y0_hr, x0_hr = int(bl.y), int(bl.x)
+                for m_hr in agent.get_visible_monsters():
+                    my_hr, mx_hr = int(m_hr[1]), int(m_hr[2])
+                    if agent.monster_tracker.peaceful_monster_mask[my_hr, mx_hr]:
+                        continue
+                    if max(abs(my_hr - y0_hr), abs(mx_hr - x0_hr)) <= 3 and int(dis_hr[my_hr, mx_hr]) >= 0:
+                        return False
+                sy, sx = job['stance']
+                if (y0_hr, x0_hr) == (sy, sx):
+                    hole_hr = tuple(job['hole'])
+                    g_h = int(agent.glyphs[hole_hr])
+                    if nh.glyph_is_monster(g_h) or g_h in G.INVISIBLE_MON:
+                        return False
         return True
 
 
@@ -308,6 +329,19 @@ class SokobanRescueMixin:
                 if not reach:
                     job['unreach'] = job.get('unreach', 0) + 1
                     if job['unreach'] >= 3:
+                        if job['unreach'] % 8 == 3:
+                            # Clear stale monster-blocker cooldowns and out-of-view sessile memories on
+                            # empty tiles so 100-turn cooldowns or drifted gelatinous cubes / floating eyes
+                            # do not stall fetch_44 on 1-wide 4:3 corridors (s979000204, s979000234).
+                            mm_u = agent.monster_tracker.monster_mask
+                            fb_u = getattr(lv, 'forbidden_until', None)
+                            if fb_u is not None:
+                                fb_u[(fb_u > int(bl.time)) & ~mm_u] = 0
+                            ses_u = getattr(lv, 'sessile', None)
+                            if ses_u:
+                                for sq_s in list(ses_u.keys()):
+                                    if not mm_u[sq_s]:
+                                        ses_u.pop(sq_s, None)
                         if (agent._soko_break_boulder_toward_stairs(lv, downs)
                                 or agent._soko_clear_monster_toward_stairs(lv, downs)
                                 or (self._soko_clear_path_blocker(downs[0]))):
@@ -343,7 +377,7 @@ class SokobanRescueMixin:
                             except (AgentPanic, AssertionError):
                                 agent.search()
                             return
-                    if job['unreach'] > 25:
+                    if job['unreach'] > 120:
                         _abort(f'down stairs unreachable on {lv.key()}')
                         return
                     agent.search()
@@ -635,6 +669,16 @@ class SokobanRescueMixin:
             return
         scroll = self._soko_41_earth_scroll()
         if scroll is None:
+            if len(job.get('checked_cells', [])) < 2 and job.get('scroll_retries', 0) < 2:
+                job['scroll_retries'] = job.get('scroll_retries', 0) + 1
+                job['phase'] = 'fetch_44'
+                job['tries'] = 0
+                job['unreach'] = 0
+                agent.log(
+                    f'SOKO_41_HOLE_RESCUE_V1 scroll of earth missing before plug; '
+                    f'fetching 2nd scroll from 4:4 (retry {job["scroll_retries"]}/2)'
+                )
+                return
             _abort('scroll of earth missing before plug')
             return
         if not any(x is scroll for x in agent.inventory.items):
@@ -647,15 +691,48 @@ class SokobanRescueMixin:
             agent.search(5)
             return
         if (int(bl.y), int(bl.x)) != stance:
-            try:
-                agent.go_to(*stance)
-            except (AgentPanic, AssertionError):
-                job['unreach'] = job.get('unreach', 0) + 1
-                if job['unreach'] % 5 == 1:
-                    if self._soko_clear_path_blocker(stance):
-                        return
-                agent.search()
-            return
+            # If a boulder sits on stance (e.g. from an earlier cursed scroll of earth), break it first.
+            if (agent.glyphs[stance] in G.BOULDER or self.soko_boulders()[stance]):
+                if agent._soko_break_boulder_toward_stairs(lv, [stance]):
+                    return
+            # Atomic 1-step entry + immediate read when standing 1 orthogonal tile away from stance:
+            # prevents outer fight2/soko_zoo_commander from yanking hero back north of the zoo doorway
+            # before reading the scroll of earth (fixes s979000015, s979000016, s979000164).
+            y0_p, x0_p = int(bl.y), int(bl.x)
+            if (abs(y0_p - stance[0]) + abs(x0_p - stance[1]) == 1
+                    and lv.walkable[stance]
+                    and lv.objects[stance] not in (G.WALL | G.BARS | G.DOOR_CLOSED | G.TRAPS)
+                    and agent.glyphs[stance] not in G.BOULDER
+                    and not agent.monster_tracker.monster_mask[stance]
+                    and not agent.hostile_near(1)):
+                try:
+                    with agent.atom_operation(allow_update=True):
+                        agent.direction(agent.calc_direction(y0_p, x0_p, stance[0], stance[1]))
+                        agent.update_state(allow_update=True, allow_callbacks=False)
+                except (AgentPanic, AssertionError):
+                    agent.search()
+                    return
+                if (int(agent.blstats.y), int(agent.blstats.x)) != stance:
+                    return
+                if agent.hostile_near(1) or agent.blstats.hitpoints < max(45, int(0.55 * agent.blstats.max_hitpoints)):
+                    return
+                agent.inventory.items.update(force=True)
+                scroll = self._soko_41_earth_scroll()
+                if scroll is None or not any(x is scroll for x in agent.inventory.items):
+                    return
+                bl = agent.blstats
+            else:
+                try:
+                    agent.go_to(*stance)
+                except (AgentPanic, AssertionError):
+                    job['unreach'] = job.get('unreach', 0) + 1
+                    if job['unreach'] % 5 == 1:
+                        if (agent._soko_break_boulder_toward_stairs(lv, [stance])
+                                or agent._soko_clear_monster_toward_stairs(lv, [stance])
+                                or self._soko_clear_path_blocker(stance)):
+                            return
+                    agent.search()
+                return
         letter = agent.inventory.items.get_letter(scroll)
         agent.log(f'SOKO_41_HOLE_RESCUE_V1 reading {scroll.text!r} at {stance} to plug {hole} '
                   f'(exit_mode={job["exit_mode"]})')
@@ -687,17 +764,55 @@ class SokobanRescueMixin:
             agent.log(f'SOKO_41_HOLE_RESCUE_V1 plugged cut hole {hole}; stepping into zoo side')
             self._soko_hole_rescue = None
         else:
-            # Cursed scroll dropped 1 boulder underfoot at stance; step opposite step_dir so solver can push it in.
+            # Cursed scroll dropped 1 boulder underfoot at stance (read.c:1683):
+            # step opposite step_dir and push that boulder directly into hole (fixes s979000007).
+            # If backed against a wall (e.g. (16,50) vs wall (16,51) in s979000237), fetch 2nd 4:4 scroll.
+            dy, dx = job['step_dir']
+            by, bx = (stance[0] - dy, stance[1] - dx)
+            pushed_plug = False
             try:
-                dy, dx = job['step_dir']
-                by, bx = (stance[0] - dy, stance[1] - dx)
-                if 1 <= by < lv.objects.shape[0] and 1 <= bx < lv.objects.shape[1] and lv.objects[by, bx] not in G.WALL:
+                if (1 <= by < lv.objects.shape[0] and 1 <= bx < lv.objects.shape[1]
+                        and lv.objects[by, bx] not in (G.WALL | G.BARS | G.DOOR_CLOSED | G.TRAPS)
+                        and not agent.monster_tracker.monster_mask[by, bx]):
                     agent.direction(agent.calc_direction(stance[0], stance[1], by, bx))
+                    if (int(agent.blstats.y), int(agent.blstats.x)) == (by, bx):
+                        agent.direction(agent.calc_direction(by, bx, stance[0], stance[1]))
+                        agent._soko_terrain_refresh(lv, push_boundary=True)
+                        if lv.objects[hole] not in self._SOKO_FILLABLE and hole not in getattr(lv, 'soko_holes', ()):
+                            pushed_plug = True
             except (AgentPanic, AssertionError):
                 pass
-            agent.log(f'SOKO_41_HOLE_RESCUE_V1 hole {hole} still open after read (cursed earth); handing to solver')
-            self._soko_hole_rescue = None
-            self._soko_hole_rescue_failed = True
+            if pushed_plug:
+                lv._soko_41_earth_exit_mode = job['exit_mode']
+                agent.log(f'SOKO_41_HOLE_RESCUE_V1 plugged cut hole {hole} via cursed-earth 1-push!')
+                self._soko_hole_rescue = None
+            elif len(job.get('checked_cells', [])) < 2 and job.get('scroll_retries', 0) < 2:
+                # Step off underfoot boulder to any adjacent free non-hole tile and fetch 2nd scroll from 4:4.
+                cy_c, cx_c = int(agent.blstats.y), int(agent.blstats.x)
+                if (cy_c, cx_c) == stance:
+                    for ndy, ndx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        ey, ex = stance[0] + ndy, stance[1] + ndx
+                        if ((ey, ex) != hole and 0 <= ey < lv.objects.shape[0] and 0 <= ex < lv.objects.shape[1]
+                                and lv.walkable[ey, ex]
+                                and lv.objects[ey, ex] not in (G.WALL | G.BARS | G.TRAPS | G.DOOR_CLOSED)
+                                and not agent.monster_tracker.monster_mask[ey, ex]):
+                            try:
+                                agent.direction(agent.calc_direction(cy_c, cx_c, ey, ex))
+                                break
+                            except (AgentPanic, AssertionError):
+                                pass
+                job['scroll_retries'] = job.get('scroll_retries', 0) + 1
+                job['phase'] = 'fetch_44'
+                job['tries'] = 0
+                job['unreach'] = 0
+                agent.log(
+                    f'SOKO_41_HOLE_RESCUE_V1 hole {hole} still open after cursed earth; '
+                    f'fetching 2nd scroll from 4:4 ({job["scroll_retries"]}/2)'
+                )
+            else:
+                agent.log(f'SOKO_41_HOLE_RESCUE_V1 hole {hole} still open after read (cursed earth); handing to solver')
+                self._soko_hole_rescue = None
+                self._soko_hole_rescue_failed = True
 
 
     def _soko_41_exit_after_earth(self, exit_to):
@@ -3865,6 +3980,40 @@ class SokobanRescueMixin:
                                 return False
                             except (AgentPanic, AssertionError):
                                 pass
+                if not is_peaceful and self._bt_mwait_n >= 3:
+                    # Actively clear hostile monster blocking breakthrough step (fixes 6,000-turn
+                    # floating-eye/passive deadlock on s979000047).
+                    if agent._is_floating_eye_at(ny, nx):
+                        if agent._feye_safe_attack(ny, nx):
+                            self._bt_mwait_n = 0
+                            return False
+                        if self._soko_clear_path_blocker((ny, nx)):
+                            self._bt_mwait_n = 0
+                            return False
+                    else:
+                        g_bt = int(agent.glyphs[ny, nx])
+                        pm_bt = MON.permonst(g_bt) if MON.is_monster(g_bt) else None
+                        nm_bt = getattr(pm_bt, 'mname', '') if pm_bt is not None else ''
+                        from ..combat.fight_heur import _is_cockatrice_corpse_wielder
+                        unsafe_melee = (
+                            nm_bt in ('cockatrice', 'chickatrice', 'floating eye')
+                            or (nm_bt == 'gas spore' and bl.hitpoints <= 40)
+                            or (pm_bt is not None and _is_cockatrice_corpse_wielder(agent, pm_bt))
+                        )
+                        if not unsafe_melee and bl.hitpoints * 2 >= bl.max_hitpoints and lv.objects[ny, nx] not in G.TRAPS:
+                            try:
+                                with agent.atom_operation():
+                                    agent.step(A.Command.FIGHT)
+                                    agent.direction(agent.calc_direction(int(bl.y), int(bl.x), ny, nx))
+                                    if 'Really attack' in (agent.single_message or ''):
+                                        agent.type_text('n')
+                                self._bt_mwait_n = 0
+                                return False
+                            except (AgentPanic, AssertionError):
+                                pass
+                        elif self._bt_mwait_n >= 6 and self._soko_clear_path_blocker((ny, nx)):
+                            self._bt_mwait_n = 0
+                            return False
                 agent.search()
                 return False
             self._bt_mwait_n = 0

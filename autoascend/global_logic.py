@@ -896,7 +896,13 @@ class GlobalLogic(SokobanNavMixin, SokobanSolverMixin, SokobanRescueMixin):
                 if dig is not None:
                     if self.milestone == Milestone.FIND_SOKOBAN and lvl_.dungeon_number == Level.DUNGEONS_OF_DOOM:
                         dt_dig = int(bl.time) - int(getattr(agent, '_last_dig_down_escape_t', -99))
-                        if (dt_dig <= 10 or int(bl.depth) >= 12) and (tscroll is not None or twand is not None):
+                        if int(bl.depth) >= 13:
+                            dig = None
+                        elif (self.oracle_level is not None
+                                and int(bl.depth) >= int(self.oracle_level[1]) + 2
+                                and frac >= 0.50):
+                            dig = None
+                        elif (dt_dig <= 10 or int(bl.depth) >= 12) and (tscroll is not None or twand is not None):
                             dig = None
                         elif dt_dig <= 3 and int(bl.depth) >= 11:
                             dig = None

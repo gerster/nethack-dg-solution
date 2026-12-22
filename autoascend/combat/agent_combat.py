@@ -1398,11 +1398,20 @@ class AgentCombatMixin:
         boulders = (
             utils.isin(self.glyphs, G.BOULDER) | utils.isin(level.objects, G.BOULDER)
         )
+        if getattr(self, '_bfs_walkable', None) is None:
+            self.bfs()
         w = self._bfs_walkable | boulders
         wd = self._bfs_walkable_diagonally & ~boulders
         y0, x0 = int(self.blstats.y), int(self.blstats.x)
         dis2 = utils.bfs(y0, x0, walkable=w, walkable_diagonally=wd, can_squeeze=False)
         reach2 = [q for q in targets if dis2[q] != -1]
+        if not reach2:
+            # Fallback when closed doors, monsters, or stale forbidden_until also lie on the stair route.
+            non_wall = ~utils.isin(level.objects, G.WALL | G.BARS | G.TRAPS)
+            w_rel = (level.walkable | boulders | utils.isin(level.objects, G.DOOR_CLOSED | G.STAIR_UP | G.STAIR_DOWN)) & non_wall
+            wd_rel = w_rel & ~boulders & ~utils.isin(level.objects, G.DOORS)
+            dis2 = utils.bfs(y0, x0, walkable=w_rel, walkable_diagonally=wd_rel, can_squeeze=False)
+            reach2 = [q for q in targets if dis2[q] != -1]
         if not reach2:
             return False
         ty, tx = min(reach2, key=lambda q: int(dis2[q]))
@@ -1509,11 +1518,19 @@ class AgentCombatMixin:
         mons = self.monster_tracker.monster_mask & ~self.monster_tracker.peaceful_monster_mask
         if not mons.any():
             return False
+        if getattr(self, '_bfs_walkable', None) is None:
+            self.bfs()
         w = self._bfs_walkable | mons
         wd = self._bfs_walkable_diagonally | mons
         y0, x0 = int(self.blstats.y), int(self.blstats.x)
         dis2 = utils.bfs(y0, x0, walkable=w, walkable_diagonally=wd, can_squeeze=False)
         reach2 = [q for q in targets if dis2[q] != -1]
+        if not reach2:
+            non_wall = ~utils.isin(level.objects, G.WALL | G.BARS | G.TRAPS)
+            w_rel = (level.walkable | mons | utils.isin(level.objects, G.BOULDER | G.DOOR_CLOSED | G.STAIR_UP | G.STAIR_DOWN)) & non_wall
+            wd_rel = w_rel & ~utils.isin(level.objects, G.BOULDER | G.DOORS)
+            dis2 = utils.bfs(y0, x0, walkable=w_rel, walkable_diagonally=wd_rel, can_squeeze=False)
+            reach2 = [q for q in targets if dis2[q] != -1]
         if not reach2:
             return False
         ty, tx = min(reach2, key=lambda q: int(dis2[q]))
@@ -1541,6 +1558,14 @@ class AgentCombatMixin:
                 return False
             return True
         if self._is_floating_eye_at(my, mx):
+            return bool(self._feye_safe_attack(my, mx))
+        g_m = int(self.glyphs[my, mx])
+        pm_m = MON.permonst(g_m) if MON.is_monster(g_m) else None
+        nm_m = getattr(pm_m, 'mname', '') if pm_m is not None else ''
+        from .fight_heur import _is_cockatrice_corpse_wielder
+        if (nm_m in ('cockatrice', 'chickatrice', 'floating eye')
+                or (nm_m == 'gas spore' and self.blstats.hitpoints <= 40)
+                or (pm_m is not None and _is_cockatrice_corpse_wielder(self, pm_m))):
             return False
         self.log(f'SOKO_DROP_ELIM_V8 stair-path: attacking corridor blocker at {(my, mx)}')
         try:
