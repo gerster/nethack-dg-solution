@@ -1363,14 +1363,13 @@ def choose_action_v2(
     can_eng = bool(
         (not agent.character.prop.blind and not agent.character.prop.hallu and not agent.elbereth_blocked() and agent.can_engrave())
     )
-    # Check if hero carries a burn/permanent engraving tool (athame, wand of fire/lightning)
+    # Sync permanent engraving reliability directly with Agent._elbereth_wand() (never price
+    # blinding lightning or unusable implements at 0.96, and DO price Sokoban digging/athame).
     eng_prob = 0.72
     try:
-        for it in agent.inventory.items:
-            if it.is_unambiguous() and it.object.name in ('athame', 'fire', 'lightning'):
-                if it.object.name == 'athame' or not agent.inventory.is_known_empty(it):
-                    eng_prob = 0.96
-                    break
+        ew = agent._elbereth_wand() if callable(getattr(agent, '_elbereth_wand', None)) else None
+        if ew is not None and getattr(getattr(ew, 'object', None), 'name', '') != 'lightning':
+            eng_prob = 0.96
     except Exception:  # noqa: BLE001
         pass
 

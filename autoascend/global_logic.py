@@ -1047,7 +1047,10 @@ class GlobalLogic(SokobanNavMixin, SokobanSolverMixin, SokobanRescueMixin):
                     and adj_mons
                     and not any(dive._melee_ignores_elbereth(m[3]) for m in adj_mons)
                     and (
-                        agent._elbereth_wand() is not None
+                        (
+                            (_ew := agent._elbereth_wand()) is not None
+                            and getattr(getattr(_ew, 'object', None), 'name', '') != 'lightning'
+                        )
                         or bl.hitpoints < 0.40 * bl.max_hitpoints
                         or (high_dpt_risk and (
                             agent.current_level().dungeon_number == Level.SOKOBAN

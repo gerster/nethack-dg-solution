@@ -2881,37 +2881,61 @@ class Agent(PrayerHungerMixin, SurvivalMixin, AgentCombatMixin):
             return False  # TODO: only for handless monsters (which cannot write)
         if not self.has_free_hand():
             return False
-        return (self.blstats.y, self.blstats.x) != self._forbidden_engrave_position
+        if (self.blstats.y, self.blstats.x) == self._forbidden_engrave_position:
+            return False
+        # engrave.c:971-978: dust cannot overwrite an existing BURN/ENGRAVE message; retrying dust
+        # on the same tile wastes another combat turn and triggers 'ELBERETH failed 2x'.
+        mat_ref = getattr(self, '_last_engrave_material_refusal', None)
+        if mat_ref is not None:
+            lv_k = self.current_level().key() if callable(getattr(self.current_level(), 'key', None)) else None
+            if lv_k is not None and mat_ref == (lv_k, int(self.blstats.y), int(self.blstats.x)) and self._elbereth_wand() is None:
+                return False
+        return True
 
-    def _elbereth_wand(self):
-        """(ours) JF_ELBERETH_BURN: a known, not-empty wand of digging or fire to engrave Elbereth with. engrave.c
-        wipe_engr_at(): dust (fingers) smudges whenever you are hit or something walks over it; BURN erodes only from
-        magic (1/2) or on ice, ENGRAVE (digging) rarely. Never lightning (it blinds). mon.c setmangry(): attacking
-        from the square still erases any Elbereth, so the gain is while resting."""
+    def _elbereth_wand(self, *, allow_wand=True):
+        """(ours) JF_ELBERETH_BURN: a known, non-empty permanent engraving implement (athame, fire, Sokoban
+        digging, or emergency lightning). engrave.c:749-795,819-826,1055,1084-1086: uncursed/blessed athame
+        and WAN_DIGGING/WAN_FIRE/WAN_LIGHTNING write ENGRAVE/BURN in 1 turn with 0% dust-typo chance and
+        resist monster-hit smudging (wipe_engr_at)."""
         if self.character.prop.blind:
             return None
-        # ELBERETH_DIG_WAND (test): False keeps the digging wand's charges for the last resort's dig-down escape.
-        # In Sokoban, dig.c:222,582 (!Can_dig_down) forbids digging down anyway, while engrave.c:749-756
-        # lets WAN_DIGGING carve zero-smudge ENGRAVE Elbereth during Sokoban combat emergencies.
+        # Priority 1 (0 charges, works everywhere, even for calm item-testing): uncursed/blessed athame > -3
+        for i in self.inventory.items:
+            if (i.is_weapon() and i.is_unambiguous() and i.object.name == 'athame'
+                    and i.status in (Item.UNCURSED, Item.BLESSED)
+                    and (i.enchantment is None or i.enchantment > -3)):
+                return i
+        if not allow_wand or getattr(self, '_engrave_no_wand', False):
+            return None
+        # Priority 2: fire wand, Sokoban digging wand (dig.c:222,582 forbids digging down in Sokoban),
+        # and emergency lightning (<50% HP, blinds rnd(50) turns).
         names = ('fire',)
-        if ('digging' not in names and self.current_level().dungeon_number == Level.SOKOBAN
-                and (jf_config.SOKO_DIG_WAND_ELBERETH_V1)):
-            names = names + ('digging',)
-        if self.blstats.hitpoints < 0.5 * self.blstats.max_hitpoints:
-            # (2026-09-30, David) lightning burns too (engrave.c), but blinds for up to 50 turns: only in an emergency;
-            # the rest keeps going blind on our own burned square (dive_logic elbereth_rest, _burned_elbereth)
+        if (self.current_level().dungeon_number == Level.SOKOBAN
+                and jf_config.SOKO_DIG_WAND_ELBERETH_V1):
+            # In Sokoban, prefer digging over fire so fire charges remain available for combat rays too
+            names = ('digging', 'fire')
+        emergency_hp = self.blstats.hitpoints < 0.5 * self.blstats.max_hitpoints
+        if emergency_hp:
             names = names + ('lightning',)
         for name in names:
             for i in self.inventory.items:
                 if i.is_wand() and i.is_unambiguous() and i.object.name == name and \
                         not self.inventory.is_known_empty(i) and i.comment != 'EMPT' and \
+                        (emergency_hp or i.status != Item.CURSED) and \
                         not (i.uses and ':' in i.uses and i.uses.split(':')[1].isdigit() and
                              int(i.uses.split(':')[1]) <= 0):
                     return i
         return None
 
-    def engrave(self, text):
-        return self._engrave_with_retries(text)
+    def engrave(self, text, *, allow_wand=True):
+        if allow_wand:
+            return self._engrave_with_retries(text)
+        prev = getattr(self, '_engrave_no_wand', False)
+        self._engrave_no_wand = True
+        try:
+            return self._engrave_with_retries(text)
+        finally:
+            self._engrave_no_wand = prev
 
     def _engrave_with_retries(self, text):
         """(2026-09-30) wrapper: an Elbereth that doesn't come out right under attack is not retried forever -- Luna
@@ -3029,17 +3053,24 @@ class Agent(PrayerHungerMixin, SurvivalMixin, AgentCombatMixin):
                         yield A.Command.ESC
                         return
 
+            wand_empty_turn_spent = False
             with self.atom_operation():
                 self.step(A.Command.ENGRAVE, wgen())
-                if 'Nothing happens' in (self.message or '') or 'too worn out' in (self.message or ''):
+                _wmsg = self.message or ''
+                if 'Nothing happens' in _wmsg or 'too worn out' in _wmsg:
                     self.inventory.mark_empty(wand)
+                    wand_empty_turn_spent = True
                 refresh_engraving()
             self.log(f'ELBERETH engraved with {wand.text!r}: ok={ret} msg={(self.message or "")[:80]!r}')
             if ret:
-                if wand.object.name in ('fire', 'lightning'):
+                if wand.object.name in ('fire', 'lightning', 'digging', 'athame'):
                     self._burned_elbereth = (self.current_level().key(), self.blstats.y, self.blstats.x)
                 self.stats_logger.log_event('elbereth_write')
                 return ret
+            if wand_empty_turn_spent:
+                # engrave.c:814: worn-out wand already spent 1 full combat turn; return immediately so
+                # emergency healing/prayer can act before spending a 2nd attacked turn on dust engraving.
+                return False
             # fall back to the fingers
 
         def gen():

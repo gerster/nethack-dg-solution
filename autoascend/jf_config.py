@@ -99,8 +99,9 @@ DET_SOKO_EXP_LONG = 80000
 DET_SOKO_SAFETY_S = 60
 SOKO_DOORSTEP_EXCAL_MAX_DIST = 6
 SOKO_DOORSTEP_EXCAL_BUDGET = 900
-# Runtime-scoped flag temporarily toggled True in door_reach.py around agent.engrave('Elbereth')
-SOKO_DIG_WAND_ELBERETH_V1 = False
+# NetHack 3.6.7 engrave.c:749-756, 1055 & dig.c:222,582: WAN_DIGGING carves zero-typo permanent
+# ENGRAVE Elbereth with 0 Sokoban luck penalty while digging down is forbidden in Sokoban anyway.
+SOKO_DIG_WAND_ELBERETH_V1 = True
 
 # ---- Mines & Minetown Progression ----
 MINES_ROUTE_MODE = 'main_plus_rescue'
