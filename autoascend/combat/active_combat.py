@@ -540,6 +540,9 @@ class ActiveCombatMixin:
                 yield False
         else:
             self._full_rest = None
+        if self._elbereth_rest_damage_blocked(near):
+            self._elbereth_resting = False
+            yield False
         yield True
         if os.environ.get("JF_REST_TRACE") == "1":
             cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
@@ -547,8 +550,6 @@ class ActiveCombatMixin:
                                     ('blind', nh.BL_MASK_BLIND)) if cond & m]
             agent.log(f'REST step: cond={flags} hp={bl.hitpoints}/{bl.max_hitpoints} engr={engraving!r} '
                       f'near={[(m[3].mname, int(m[0])) for m in near]} msg={(agent.message or "")[:90]!r}')
-        if self._elbereth_rest_damage_blocked(near):
-            yield False
         if not self._elbereth_resting:
             agent.log(f'ELBERETH rest start: {[m[3].mname for m in near]}')
         self._elbereth_resting = True

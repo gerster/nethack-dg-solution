@@ -222,18 +222,30 @@ class SurvivalMixin:
 
     @utils.debug_log('unihorn')
     @Strategy.wrap
-    def unihorn(self):
+    def unihorn(self, deadly_only=None):
         """(2026-10-09, item strategy) UNIHORN: apply a non-cursed unicorn horn for confusion, stun, hallucination,
         blindness (not our own blindfold/towel) or sickness (apply.c use_unicorn_horn; a cursed one makes it worse).
-        14/132 disc71 games died carrying one -- it was only ever thrown as a spare. Before the emergency prayer, so
-        food poisoning / illness no longer costs the prayer when a horn is carried."""
+        14/132 disc71 games died carrying one -- it was only ever thrown as a spare.
+
+        `deadly_only`:
+          - None: handle both deadly illness (FOODPOIS|TERMILL) and non-deadly ailments (legacy default).
+          - True: handle ONLY deadly illness (FOODPOIS|TERMILL) — runs above emergency prayer to save prayer.
+          - False: handle ONLY non-deadly ailments (CONF|STUN|HALLU|BLIND) — runs below critical survival
+            and active lightning/ray retreat."""
         if self.character.prop.polymorph:
             yield False
         cond = int(self.last_observation['blstats'][nh.NLE_BL_CONDITION])
         own_blind = any(i.equipped and i.objs and i.objs[0].name in self._FEYE_TOOLS for i in self.inventory.items)
-        trouble = cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_FOODPOIS | nh.BL_MASK_TERMILL)
-        if (cond & nh.BL_MASK_BLIND) and not own_blind:
-            trouble |= nh.BL_MASK_BLIND
+        if deadly_only is True:
+            trouble = cond & (nh.BL_MASK_FOODPOIS | nh.BL_MASK_TERMILL)
+        elif deadly_only is False:
+            trouble = cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU)
+            if (cond & nh.BL_MASK_BLIND) and not own_blind:
+                trouble |= nh.BL_MASK_BLIND
+        else:
+            trouble = cond & (nh.BL_MASK_CONF | nh.BL_MASK_STUN | nh.BL_MASK_HALLU | nh.BL_MASK_FOODPOIS | nh.BL_MASK_TERMILL)
+            if (cond & nh.BL_MASK_BLIND) and not own_blind:
+                trouble |= nh.BL_MASK_BLIND
         if not trouble or self.blstats.time - getattr(self, '_unihorn_turn', -9) < 1:
             yield False
         from ..item_id_horn import known_noncursed_owned_horns, _owned_horns
@@ -518,17 +530,20 @@ class SurvivalMixin:
 
     @utils.debug_log('emergency_strategy')
     @Strategy.wrap
-    def emergency_strategy(self):
+    def emergency_strategy(self, critical_only=None):
+        """Emergency survival handler.
 
-        # if self.should_cast_extra_heal():
-        #     yield True
-        #     self.cast('extra healing', direction=(0, 0))
-        #     return
-
-        # if self.should_cast_heal():
-        #     yield True
-        #     self.cast('healing', direction=(0, 0))
-        #     return
+        `critical_only`:
+          - None: run all emergency branches (legacy default for direct callers/tests).
+          - True: deadly status, critical healing potion, critical-HP safe prayer, and
+            critical-HP last-resort escape/items — strictly outranks non-deadly unihorn
+            and ray retreat.
+          - False: non-critical branches (fainting juice, hunger meal/prayer, PF rescue,
+            weld prayer, early escape, <1/3 heal potions) — runs below non-deadly unihorn.
+        """
+        run_critical = (critical_only is not False)
+        run_general = (critical_only is not True)
+        can_read_scroll = not bool(self.character.prop.blind)  # NetHack 3.6.7 read.c:966
 
         # hypothesis (astra guard.py stop list): stoning, sliming, strangling and food poisoning /
         # terminal illness kill within a few turns; prayer fixes all of them, so a riskier-than-usual
@@ -537,7 +552,7 @@ class SurvivalMixin:
             nh.BL_MASK_STONE | nh.BL_MASK_SLIME | nh.BL_MASK_STRNGL | nh.BL_MASK_FOODPOIS | nh.BL_MASK_TERMILL)
         # Only fires when death is otherwise certain within a few turns, so it can never lower a
         # max-progress score: on in every configuration (the elite's early game is untouched).
-        if deadly:
+        if run_critical and deadly:
             if deadly & nh.BL_MASK_STONE:
                 lizards = [item for item in flatten_items(self.inventory.items) if item.is_corpse() and
                            item.monster_id == MON.from_name('lizard') - nh.GLYPH_MON_OFF]
@@ -588,13 +603,14 @@ class SurvivalMixin:
         # a full healing as a 6-HP jackal)
         poly_buffer = self.character.poly_hp_is_buffer()
 
-        healing = self._critical_healing_potion()
-        if healing is not None:
-            yield True
-            self.inventory.quaff(healing)
-            return
+        if run_critical:
+            healing = self._critical_healing_potion()
+            if healing is not None:
+                yield True
+                self.inventory.quaff(healing)
+                return
 
-        if self.blstats.hunger_state >= Hunger.FAINTING:
+        if run_general and self.blstats.hunger_state >= Hunger.FAINTING:
             items = [item for item in flatten_items(self.inventory.items) if item.is_unambiguous() and
                      item.category == nh.POTION_CLASS and item.object.name == 'fruit juice' and
                      item.shop_status != Item.UNPAID]
@@ -623,32 +639,36 @@ class SurvivalMixin:
         if (low_hp and self.last_prayer_turn is not None and self.blstats.hitpoints <= max(5, self.blstats.max_hitpoints // 10) and self.blstats.time - self.last_prayer_turn < 1000 and self._instant_escape_ok() and any(utils.adjacent((m[1], m[2]), (self.blstats.y, self.blstats.x)) for m in self.get_visible_monsters())):
             self.log(f'EMERGENCY escape before a risky prayer (gap {self.blstats.time - self.last_prayer_turn})')
             low_hp = False
-        # Seven full-HP stocked-food hunger prayers in disc194 failed: five
-        # bypassed food at gaps >=1500, two excluded nonrotting lichens. A
-        # known ready meal should precede a hunger-only prayer, independently
-        # of that guessed safe gap. Deadly conditions above and HP rescue keep
-        # priority. Execute here so another prayer branch cannot bypass eating.
-        meal = _before_hunger_prayer_meal(self) if not low_hp else None
-        if meal is not None:
-            yield True
-            meal = _before_hunger_prayer_meal(self)
-            if meal is None:
-                return
-            self.log(f'HUNGER meal before prayer: {meal.text!r}')
-            self.inventory.eat(meal)
-            return
-        if (
-                ((low_hp and self.is_safe_to_pray(500)))
-                or self.fainting_prayer_due()
-                or self.threat_prayer_due()
-                or (not self.prayer_failed and self.blstats.hunger_state >= Hunger.WEAK and
-                    self.is_safe_to_pray(self._hunger_prayer_gap()) and not self._eat_before_praying())
-        ):
+        if run_critical and low_hp and self.is_safe_to_pray(500):
             yield True
             self.pray()
             return
+        if run_general:
+            # Seven full-HP stocked-food hunger prayers in disc194 failed: five
+            # bypassed food at gaps >=1500, two excluded nonrotting lichens. A
+            # known ready meal should precede a hunger-only prayer, independently
+            # of that guessed safe gap. Deadly conditions above and HP rescue keep
+            # priority. Execute here so another prayer branch cannot bypass eating.
+            meal = _before_hunger_prayer_meal(self) if not low_hp else None
+            if meal is not None:
+                yield True
+                meal = _before_hunger_prayer_meal(self)
+                if meal is None:
+                    return
+                self.log(f'HUNGER meal before prayer: {meal.text!r}')
+                self.inventory.eat(meal)
+                return
+            if (
+                    self.fainting_prayer_due()
+                    or self.threat_prayer_due()
+                    or (not self.prayer_failed and self.blstats.hunger_state >= Hunger.WEAK and
+                        self.is_safe_to_pray(self._hunger_prayer_gap()) and not self._eat_before_praying())
+            ):
+                yield True
+                self.pray()
+                return
 
-        if (((self.prayer_failed))
+        if (run_general and ((self.prayer_failed))
                 and not low_hp
                 and not self.character.prop.polymorph
                 and self.blstats.hunger_state >= Hunger.WEAK
@@ -721,7 +741,7 @@ class SurvivalMixin:
                     self.log(f'PF_RESCUE applied {horn.text!r} -> {(self.message or "")[:60]!r}')
                 return
 
-        if self._weld_prayer_due():
+        if run_general and self._weld_prayer_due():
             yield True
             self._pray_reason = 'welded hands'
             self.pray()
@@ -781,7 +801,7 @@ class SurvivalMixin:
                 self.log(f'ESCDIAG failed: {type(_e).__name__}: {_e}')
         from ..ranged_knowledge import recent as recent_zapper, lethal_ray_warning
         known_lethal_ray = lethal_ray_warning(self)
-        if not self._critically_low_hp() and self.blstats.carrying_capacity < 4 and not poly_buffer and (self.blstats.hitpoints * 4 < self.blstats.max_hitpoints * 3 or
+        if run_general and not self._critically_low_hp() and self.blstats.carrying_capacity < 4 and not poly_buffer and (self.blstats.hitpoints * 4 < self.blstats.max_hitpoints * 3 or
                                      known_lethal_ray or
                                      (self.losing_fight())) and not (self.character.prop.hallu and self.blstats.hitpoints * 2 >= self.blstats.max_hitpoints) and self.blstats.time - getattr(self, '_early_escape_turn', -99) > 20:   # hallucinated names: HP only
             try:
@@ -817,7 +837,7 @@ class SurvivalMixin:
                             i.comment != 'EMPT'), None) if self._dig_down_possible() else None
                 tele_ok = self._teleport_possible()
                 scroll = next((i for i in items if i.category == nh.SCROLL_CLASS and i.is_unambiguous() and
-                               i.object.name == 'teleportation'), None) if tele_ok else None
+                               i.object.name == 'teleportation'), None) if (tele_ok and can_read_scroll) else None
                 twand = next((i for i in items if i.category == nh.WAND_CLASS and i.is_unambiguous() and
                               i.object.name == 'teleportation' and not self.inventory.is_known_empty(i) and
                               i.comment != 'EMPT'), None) if tele_ok else None
@@ -856,7 +876,7 @@ class SurvivalMixin:
         # KNOWN potion of healing / extra healing and never drank one (0 emergency quaffs in 396 games). potion.c:
         # healing d(6+2*bcsign,4) (max HP +1 at full), extra 6d4/8d4, full 400; any BUC heals. Drink the best one when HP
         # < 1/3 with a hostile adjacent, or < 1/7 when the HP prayer isn't safe
-        if not self.character.prop.polymorph:
+        if run_general and not self.character.prop.polymorph:
             bl_ = self.blstats
             adj_ = [m for m in self.get_visible_monsters() if utils.adjacent((m[1], m[2]), (bl_.y, bl_.x)) and
                     not self.monster_tracker.peaceful_monster_mask[m[1], m[2]]]
@@ -882,7 +902,7 @@ class SurvivalMixin:
                     self.inventory.quaff(pot)
                     self.log(f'HEAL result: {(self.message or "")[:80]!r} hp now {self.blstats.hitpoints}')
                     return
-        if self._critically_low_hp() and self.blstats.carrying_capacity < 4 and not poly_buffer:
+        if run_critical and self._critically_low_hp() and self.blstats.carrying_capacity < 4 and not poly_buffer:
             y, x = self.blstats.y, self.blstats.x
             adjacent = [m for m in self.get_visible_monsters() if utils.adjacent((m[1], m[2]), (y, x))]
             # LR_ELBERETH: with every monster close by respecting Elbereth, the Elbereth rest (below us) is the
@@ -972,7 +992,7 @@ class SurvivalMixin:
                 # Sokoban is a no-teleport level (the scroll only makes us feel disoriented).
                 if self._teleport_possible():
                     scroll = next((i for i in self.inventory.items if i.category == nh.SCROLL_CLASS and
-                                   i.is_unambiguous() and i.object.name == 'teleportation'), None)
+                                   i.is_unambiguous() and i.object.name == 'teleportation'), None) if can_read_scroll else None
                     wand = next((i for i in self.inventory.items if i.category == nh.WAND_CLASS and
                                  i.is_unambiguous() and i.object.name == 'teleportation' and
                                  not self.inventory.is_known_empty(i) and i.comment != 'EMPT'), None)
@@ -1095,15 +1115,16 @@ class SurvivalMixin:
                         self.log(f'LAST RESORT: quaffing unknown {item.text!r}')
                         self.inventory.quaff(item)
                         return
-                for item in items:
-                    if item.category == nh.SCROLL_CLASS and not item.is_unambiguous() and not watch:
-                        yield True
-                        self.log(f'LAST RESORT: reading unknown {item.text!r}')
-                        with self.atom_operation():
-                            self.step(A.Command.READ)
-                            self.type_text(self.inventory.items.get_letter(item))
-                            self.finish_unplanned_scroll_read()
-                        return
+                if can_read_scroll:
+                    for item in items:
+                        if item.category == nh.SCROLL_CLASS and not item.is_unambiguous() and not watch:
+                            yield True
+                            self.log(f'LAST RESORT: reading unknown {item.text!r}')
+                            with self.atom_operation():
+                                self.step(A.Command.READ)
+                                self.type_text(self.inventory.items.get_letter(item))
+                                self.finish_unplanned_scroll_read()
+                            return
 
         # if self.inventory.engraving_below_me.lower() != 'elbereth' and self.can_engrave() and \
         #         (self.blstats.hitpoints < 1 / 5 * self.blstats.max_hitpoints or self.blstats.hitpoints < 5):

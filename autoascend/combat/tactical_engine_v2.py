@@ -1438,6 +1438,8 @@ def choose_action_v2(
     h_score, h_st = sim_out[heur_idx]
     b_score, b_st = sim_out[best_idx]
 
+    n_adj_hostiles = sum(1 for m in init_mons if max(abs(m[0] - hy), abs(m[1] - hx)) <= 1)
+
     if best_idx != heur_idx:
         # Require meaningful improvement to override baseline (prevents noisy twitching & protects safe pickups/Elbereth)
         h_kind = actions[heur_idx][1][0]
@@ -1452,10 +1454,11 @@ def choose_action_v2(
             best_idx = heur_idx
             b_score = h_score
         # Never override baseline's emergency Elbereth into a risky melee swing at low HP
+        # (killing 1 of 2+ adjacent monsters still erases Elbereth and dies to the remaining attacker).
         elif (h_kind == 'elbereth'
                 and b_kind in ('melee', 'kick')
                 and hp < 0.35 * hp_max
-                and not (b_st.root_kills >= 1 and b_st.p_dead < 0.01)):
+                and not (b_st.root_kills >= max(1, n_adj_hostiles) and b_st.p_dead < 0.01)):
             best_idx = heur_idx
             b_score = h_score
         else:
@@ -1508,10 +1511,25 @@ def choose_action_v2(
                     alpha_hp_nn = float(jf_config.P30_MLP_GATE_ALPHA_HP)
                     max_win_drop = 1.0
                     cur_pw = float(raw_pw[best_idx]) if raw_pw is not None else 0.5
+                    cur_sim_score = float(sim_out[best_idx][0])
                     eligible = [
                         i for i in range(len(actions))
                         if leaf_states[i].p_dead <= cur_st.p_dead + 0.03
                         and (raw_pw is None or float(raw_pw[i]) >= cur_pw - max_win_drop)
+                        # Never let the leaf MLP override into an action the 4-ply simulator scores
+                        # catastrophically worse (e.g. elbereth -471.7 -> move -947.5).
+                        and float(sim_out[i][0]) >= cur_sim_score - 50.0
+                        # Respect the low-HP Elbereth guard: never override Elbereth into melee/kick/move
+                        # at <35% HP unless it escapes or eliminates all adjacent hostiles safely.
+                        and not (
+                            cur_kind == 'elbereth'
+                            and hp < 0.35 * hp_max
+                            and actions[i][1][0] in ('melee', 'kick', 'move')
+                            and not (
+                                leaf_states[i].escaped
+                                or (leaf_states[i].root_kills >= max(1, n_adj_hostiles) and leaf_states[i].p_dead < 0.01)
+                            )
+                        )
                     ]
                     if eligible:
                         nn_best = max(

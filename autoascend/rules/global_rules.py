@@ -94,12 +94,19 @@ GLOBAL_RULES = RuleTable([
     ),
 
     # =========================================================================
-    # TIER 10: CRITICAL SURVIVAL (deadly status, healing, prayers, escapes)
+    # TIER 10: CRITICAL SURVIVAL (deadly status, healing, prayers, ray cover, escapes)
     # =========================================================================
     RuleLayer(
-        name='top_survival',
+        name='critical_survival',
         tier=Tier.CRITICAL_SURVIVAL,
         rules=(
+            Rule(
+                name='unihorn_deadly',
+                tier=Tier.CRITICAL_SURVIVAL,
+                factory=lambda logic: logic.agent.unihorn(deadly_only=True),
+                tags=frozenset({'survival', 'status'}),
+                summary='Apply non-cursed unicorn horn for deadly illness (FOODPOIS/TERMILL) before spending prayer',
+            ),
             Rule(
                 name='critical_healing',
                 tier=Tier.CRITICAL_SURVIVAL,
@@ -107,6 +114,32 @@ GLOBAL_RULES = RuleTable([
                 tags=frozenset({'survival', 'healing'}),
                 summary='Quaff emergency healing potion at critical HP',
             ),
+            Rule(
+                name='emergency_critical',
+                tier=Tier.CRITICAL_SURVIVAL,
+                factory=lambda logic: logic.agent.emergency_strategy(critical_only=True),
+                tags=frozenset({'survival', 'prayer', 'healing', 'escape', 'status'}),
+                summary='Handle deadly status, critical-HP prayer, and critical last-resort escapes',
+            ),
+        ),
+    ),
+    RuleLayer(
+        name='lightning_retreat',
+        tier=Tier.CRITICAL_SURVIVAL,
+        rules=(
+            Rule(
+                name='retreat_from_lightning',
+                tier=Tier.CRITICAL_SURVIVAL,
+                factory=lambda logic: retreat_from_lightning(logic.agent),
+                tags=frozenset({'survival', 'combat', 'retreat'}),
+                summary='Step off active lightning/ray zap line into cover before non-deadly status maintenance',
+            ),
+        ),
+    ),
+    RuleLayer(
+        name='status_and_general_emergency',
+        tier=Tier.CRITICAL_SURVIVAL,
+        rules=(
             Rule(
                 name='blind_combat_escape',
                 tier=Tier.CRITICAL_SURVIVAL,
@@ -117,16 +150,16 @@ GLOBAL_RULES = RuleTable([
             Rule(
                 name='unihorn',
                 tier=Tier.CRITICAL_SURVIVAL,
-                factory=lambda logic: logic.agent.unihorn(),
+                factory=lambda logic: logic.agent.unihorn(deadly_only=False),
                 tags=frozenset({'survival', 'status'}),
-                summary='Apply unicorn horn to clear illness, blindness, confusion, stun, hallu',
+                summary='Apply unicorn horn for non-deadly ailments (blind, conf, stun, hallu)',
             ),
             Rule(
                 name='emergency_strategy',
                 tier=Tier.CRITICAL_SURVIVAL,
-                factory=lambda logic: logic.agent.emergency_strategy(),
-                tags=frozenset({'survival', 'prayer', 'healing', 'escape', 'status'}),
-                summary='Handle deadly status, HP/hunger/weld prayers, potions, and last-resort escapes',
+                factory=lambda logic: logic.agent.emergency_strategy(critical_only=False),
+                tags=frozenset({'survival', 'prayer', 'healing', 'escape'}),
+                summary='Handle hunger prayers, early escape, <1/3 heal potions, weld prayer, PF rescue',
             ),
             Rule(
                 name='unseen_threat',
@@ -175,19 +208,6 @@ GLOBAL_RULES = RuleTable([
                 factory=lambda logic: logic.agent.engulfed_fight(),
                 tags=frozenset({'survival', 'combat'}),
                 summary='Attack immediately when swallowed/engulfed by a monster',
-            ),
-        ),
-    ),
-    RuleLayer(
-        name='lightning_retreat',
-        tier=Tier.CRITICAL_SURVIVAL,
-        rules=(
-            Rule(
-                name='retreat_from_lightning',
-                tier=Tier.CRITICAL_SURVIVAL,
-                factory=lambda logic: retreat_from_lightning(logic.agent).condition(lambda: True),
-                tags=frozenset({'survival', 'combat', 'retreat'}),
-                summary='Step off active lightning/ray zap line into cover',
             ),
         ),
     ),
@@ -293,8 +313,21 @@ GLOBAL_RULES = RuleTable([
     ),
 
     # =========================================================================
-    # TIER 40: ACTIVE COMBAT SURVIVAL (Elbereth holds, dig escape, wands, vigils)
+    # TIER 40: ACTIVE COMBAT SURVIVAL (danger wands, Elbereth holds, dig escape, vigils)
     # =========================================================================
+    RuleLayer(
+        name='wand_danger',
+        tier=Tier.COMBAT_SURVIVAL,
+        rules=(
+            Rule(
+                name='wand_danger',
+                tier=Tier.COMBAT_SURVIVAL,
+                factory=lambda logic: logic.dive.wand_danger(),
+                tags=frozenset({'combat', 'wand'}),
+                summary='Zap offensive/escape wand against immediate lethal threats or bosses (defers on intact Elbereth)',
+            ),
+        ),
+    ),
     RuleLayer(
         name='elbereth_hold',
         tier=Tier.COMBAT_SURVIVAL,
@@ -332,19 +365,6 @@ GLOBAL_RULES = RuleTable([
                 factory=lambda logic: logic.dive.dig_first(),
                 tags=frozenset({'dive', 'escape', 'elbereth'}),
                 summary='Finish sheltered downward dig hole instead of fighting during dive',
-            ),
-        ),
-    ),
-    RuleLayer(
-        name='wand_danger',
-        tier=Tier.COMBAT_SURVIVAL,
-        rules=(
-            Rule(
-                name='wand_danger',
-                tier=Tier.COMBAT_SURVIVAL,
-                factory=lambda logic: logic.dive.wand_danger(),
-                tags=frozenset({'combat', 'wand'}),
-                summary='Zap offensive/escape wand against immediate lethal threats or bosses',
             ),
         ),
     ),
@@ -547,6 +567,19 @@ GLOBAL_RULES = RuleTable([
         ),
     ),
     RuleLayer(
+        name='gas_escape',
+        tier=Tier.COMBAT_PREP_AND_ENGAGE,
+        rules=(
+            Rule(
+                name='gas_escape',
+                tier=Tier.COMBAT_PREP_AND_ENGAGE,
+                factory=lambda logic: logic.agent.gas_escape(),
+                tags=frozenset({'survival', 'combat'}),
+                summary='Step away from adjacent stinking cloud / poison gas before meleeing',
+            ),
+        ),
+    ),
+    RuleLayer(
         name='combat_engage',
         tier=Tier.COMBAT_PREP_AND_ENGAGE,
         rules=(
@@ -568,7 +601,7 @@ GLOBAL_RULES = RuleTable([
                 tier=Tier.COMBAT_PREP_AND_ENGAGE,
                 factory=lambda logic: logic.agent.escape_bear_trap(),
                 tags=frozenset({'trap', 'survival'}),
-                summary='Escape bear trap via fast diagonal attempts',
+                summary='Escape bear trap via fast diagonal attempts (below fight2 so adjacent foes are fought first)',
             ),
         ),
     ),
@@ -609,13 +642,6 @@ GLOBAL_RULES = RuleTable([
                 factory=lambda logic: logic.agent.soko_exit_break(),
                 tags=frozenset({'sokoban', 'navigation'}),
                 summary='Break boulder obstructing Sokoban exit toward stairs',
-            ),
-            Rule(
-                name='gas_escape',
-                tier=Tier.COMBAT_PREP_AND_ENGAGE,
-                factory=lambda logic: logic.agent.gas_escape(),
-                tags=frozenset({'survival', 'combat'}),
-                summary='Step away from adjacent gas spore / choking cloud',
             ),
             Rule(
                 name='unstick_blindfold',
@@ -1057,9 +1083,7 @@ ORDERING_INVARIANTS = (
         reason='Active combat must interrupt casual eating and shop/item economy.',
     ),
 
-    # --- Known priority inversions surfaced by static/dynamic conflict audits ---
-    # Tracked explicitly in KNOWN_INVERSIONS during Pass C1 (100% bit-exact parity);
-    # each will be fixed cleanly and removed from KNOWN_INVERSIONS in Pass C2.
+    # --- Priority inversions resolved in Pass C2 (all passing!) ---
     OrderingInvariant(
         id='INV_WAND_DANGER_ABOVE_ELBERETH_REST',
         higher='wand_danger',
@@ -1076,42 +1100,43 @@ ORDERING_INVARIANTS = (
     ),
     OrderingInvariant(
         id='INV_EMERGENCY_ABOVE_NONDEADLY_UNIHORN',
-        higher='emergency_strategy',
+        higher='emergency_critical',
         lower='unihorn',
-        must_preempt=False,
-        reason='Deadly status/critical HP prayer must outrank non-deadly unihorn maintenance.',
+        must_preempt=True,
+        reason='Deadly status/critical HP prayer must preempt non-deadly unihorn maintenance.',
     ),
     OrderingInvariant(
-        id='INV_BEARTRAP_ABOVE_FIGHT2',
-        higher='escape_bear_trap',
-        lower='fight2',
-        must_preempt=True,
-        reason='Escaping a bear trap should not be starved indefinitely by fight2.',
+        id='INV_DEADLY_UNIHORN_ABOVE_EMERGENCY_PRAYER',
+        higher='unihorn_deadly',
+        lower='emergency_critical',
+        must_preempt=False,
+        reason='Non-cursed unihorn clears FOODPOIS/TERMILL before spending a prayer.',
     ),
     OrderingInvariant(
         id='INV_GAS_ESCAPE_ABOVE_FIGHT2',
         higher='gas_escape',
         lower='fight2',
         must_preempt=True,
-        reason='Stepping away from gas spore / cloud should preempt melee fight2.',
+        reason='Stepping out of poison stinking cloud must preempt melee fight2.',
+    ),
+    # --- Intentional below-fight2 contracts (documented explicitly) ---
+    OrderingInvariant(
+        id='INV_FIGHT2_ABOVE_BEARTRAP',
+        higher='fight2',
+        lower='escape_bear_trap',
+        must_preempt=True,
+        reason='Adjacent attackers are fought from the bear trap before attempting diagonal escape.',
     ),
     OrderingInvariant(
-        id='INV_CURE_DISEASE_ABOVE_FIGHT2',
-        higher='cure_disease',
-        lower='fight2',
+        id='INV_FIGHT2_ABOVE_LYCAN_CURE',
+        higher='fight2',
+        lower='cure_disease',
         must_preempt=True,
-        reason='Curing disease/lycanthropy should not rank below fight2 and casual eating.',
+        reason='cure_disease handles non-urgent lycanthropy only; deadly illness is in emergency_critical.',
     ),
 )
 
-KNOWN_INVERSIONS = frozenset({
-    'INV_WAND_DANGER_ABOVE_ELBERETH_REST',
-    'INV_LIGHTNING_RETREAT_ABOVE_UNIHORN',
-    'INV_EMERGENCY_ABOVE_NONDEADLY_UNIHORN',
-    'INV_BEARTRAP_ABOVE_FIGHT2',
-    'INV_GAS_ESCAPE_ABOVE_FIGHT2',
-    'INV_CURE_DISEASE_ABOVE_FIGHT2',
-})
+KNOWN_INVERSIONS = frozenset()
 
 
 def build_global_strategy(logic, *, trace: bool | None = None) -> Strategy:

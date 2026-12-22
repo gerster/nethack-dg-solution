@@ -77,9 +77,12 @@ class TestGlobalRuleTableInvariants(unittest.TestCase):
         self.assertEqual(errors, [], f'RuleTable invariant violations: {errors}')
 
     def test_global_rules_expected_scale_and_format(self):
-        self.assertEqual(len(GLOBAL_RULES.layers), 35)
-        self.assertGreaterEqual(len(GLOBAL_RULES.all_rules()), 70)
+        self.assertEqual(len(GLOBAL_RULES.layers), 37)
+        self.assertEqual(KNOWN_INVERSIONS, frozenset())
+        self.assertGreaterEqual(len(GLOBAL_RULES.all_rules()), 72)
         rendered = GLOBAL_RULES.format_table()
+        self.assertIn('unihorn_deadly', rendered)
+        self.assertIn('emergency_critical', rendered)
         self.assertIn('critical_healing', rendered)
         self.assertIn('elbereth_rest', rendered)
         self.assertIn('wand_danger', rendered)
@@ -273,6 +276,69 @@ class TestStateFacts(unittest.TestCase):
         d = facts.to_dict()
         self.assertTrue(d['deadly'])
         self.assertTrue(d['blind'])
+
+
+class TestSurvivalSplitAndTE2Guards(unittest.TestCase):
+    def test_unihorn_deadly_only_vs_nondeadly_split(self):
+        from autoascend.agent import Agent
+        from autoascend.item import Item
+
+        horn = SimpleNamespace(
+            category=nh.TOOL_CLASS,
+            status=Item.UNCURSED,
+            equipped=False,
+            shop_status=Item.NOT_SHOP,
+            objs=[SimpleNamespace(name='unicorn horn')],
+            is_unambiguous=lambda: True,
+            object=SimpleNamespace(name='unicorn horn'),
+            text='an uncursed unicorn horn',
+        )
+
+        class _Items(list):
+            def get_letter(self, _item):
+                return 'a'
+
+        def make_ag(cond_mask):
+            import contextlib
+            ag = Agent.__new__(Agent)
+            ag.env = SimpleNamespace(debug_log=lambda **kw: contextlib.nullcontext())
+            ag.verbose = False
+            ag.character = SimpleNamespace(prop=SimpleNamespace(polymorph=False))
+            ag.blstats = SimpleNamespace(time=500)
+            ag.last_observation = {'blstats': [0] * (nh.NLE_BL_CONDITION + 1)}
+            ag.last_observation['blstats'][nh.NLE_BL_CONDITION] = cond_mask
+            ag._observation = {}
+            ag.inventory = SimpleNamespace(items=_Items([horn]))
+            ag._unihorn_turn = -99
+            return ag
+
+        # Non-deadly blindness: deadly_only=True must NOT fire; deadly_only=False MUST fire
+        ag_blind = make_ag(nh.BL_MASK_BLIND)
+        self.assertFalse(ag_blind.unihorn(deadly_only=True).check_condition())
+        self.assertTrue(ag_blind.unihorn(deadly_only=False).check_condition())
+
+        # Deadly food poisoning: deadly_only=True MUST fire; deadly_only=False must NOT fire
+        ag_fp = make_ag(nh.BL_MASK_FOODPOIS)
+        self.assertTrue(ag_fp.unihorn(deadly_only=True).check_condition())
+        self.assertFalse(ag_fp.unihorn(deadly_only=False).check_condition())
+
+        # Stoning: neither unihorn mode fires (unihorn cannot cure stoning!)
+        ag_stone = make_ag(nh.BL_MASK_STONE)
+        self.assertFalse(ag_stone.unihorn(deadly_only=True).check_condition())
+        self.assertFalse(ag_stone.unihorn(deadly_only=False).check_condition())
+
+    def test_elbereth_rest_damage_blocked_precedes_yield_true(self):
+        import inspect
+        from autoascend.combat.active_combat import ActiveCombatMixin
+        src = inspect.getsource(ActiveCombatMixin)
+        start = src.index('def elbereth_rest(')
+        end = src.index('WATER_DEMON = None', start)
+        body = src[start:end]
+        # Ensure the final _elbereth_rest_damage_blocked(near) check happens BEFORE yield True
+        pos_check = body.rfind('_elbereth_rest_damage_blocked(near)')
+        pos_yield = body.rfind('yield True')
+        self.assertGreater(pos_check, 0)
+        self.assertLess(pos_check, pos_yield)
 
 
 if __name__ == '__main__':
