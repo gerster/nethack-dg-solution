@@ -1665,9 +1665,10 @@ class SokobanRescueMixin:
         if res is not None or not (last_resort):
             return res
         # Safe non-glass last-resort throwables over Sokoban boulders (dothrow.c; never mirrors/glass):
-        # 1) Known-empty wands (wt 7, 1d2 damage)
+        # 1) Known-empty wands (wt 7, 1d2 damage) — never throw a wand of wishing (wrestable/rechargeable)
         res = next((i for i in agent.inventory.items if not i.equipped and i.objs
                     and i.shop_status != Item.UNPAID and i.is_wand()
+                    and not (i.is_unambiguous() and i.object.name == 'wishing')
                     and (agent.inventory.is_known_empty(i) or i.comment == 'EMPT')), None)
         if res is not None:
             return res
@@ -1937,31 +1938,43 @@ class SokobanRescueMixin:
         retry = t0 < getattr(agent, '_luck_penalty_until', -1)
         if not retry:
             agent._luck_penalty_until = (t0 // 600 + 1) * 600 + 2
-        try:
-            with agent.atom_operation():
-                agent.step(A.Command.APPLY)
-                agent.type_text(letter)
-                for _ in range(4):
-                    m = agent.single_message or ''
-                    if 'In what direction do you want to dig' in m:
-                        agent.direction(d)
-                        break
-                    if 'You are now wielding' in m or '--More--' in m or agent._observation['misc'][2]:
-                        agent.type_text(' ')
-                    else:
-                        break
-        except (AgentPanic, AssertionError) as e:
-            agent.log(f'SOKO dig-break failed: {e}')
-        except Exception as e:  # noqa: BLE001 -- a preempting strategy mid-dig (dgb: 15 of 30 left no result)
-            raise
-            agent.log(f'SOKO dig-break interrupted: {type(e).__name__}')
-            # broken or not? the boulder square tells (a fracture we missed must not allow a second one)
-            self._dig_fractured = not utils.isin(agent.glyphs[by - 1:by, bx:bx + 1], G.BOULDER).any()
-            raise
-        gone = not utils.isin(agent.glyphs[by - 1:by, bx:bx + 1], G.BOULDER).any()
+        # NetHack 3.6.7 dig.c: breaking a boulder with a pick/mattock can stop before fracture
+        # ('You start hitting the boulder... You stop digging.'); retry up to 4x while still intact.
+        gone = False
+        for _dig_try in range(4):
+            if _dig_try > 0:
+                agent.inventory.items.update(force=True)
+                pick = next((i for i in agent.inventory.items if i.is_unambiguous() and i.object.name == name), None)
+                if (pick is None or getattr(agent, '_pick_unusable', False)
+                        or agent.hostile_near(1)
+                        or agent.blstats.hitpoints * 2 < agent.blstats.max_hitpoints):
+                    break
+                letter = agent.inventory.items.get_letter(pick)
+            try:
+                with agent.atom_operation():
+                    agent.step(A.Command.APPLY)
+                    agent.type_text(letter)
+                    for _ in range(4):
+                        m = agent.single_message or ''
+                        if 'In what direction do you want to dig' in m:
+                            agent.direction(d)
+                            break
+                        if 'You are now wielding' in m or '--More--' in m or agent._observation['misc'][2]:
+                            agent.type_text(' ')
+                        else:
+                            break
+            except (AgentPanic, AssertionError) as e:
+                agent.log(f'SOKO dig-break failed: {e}')
+                break
+            except Exception as e:  # noqa: BLE001 -- a preempting strategy mid-dig (dgb: 15 of 30 left no result)
+                raise
+            gone = not utils.isin(agent.glyphs[by - 1:by, bx:bx + 1], G.BOULDER).any()
+            if 'welded to your hand' in (agent.message or ''):
+                agent._pick_unusable = True     # a cursed weapon stays welded: never again this game (dgr: 302 retries)
+                break
+            if 'falls apart' in (agent.message or '') or gone:
+                break
         self._dig_fractured = 'falls apart' in (agent.message or '') or gone
-        if 'welded to your hand' in (agent.message or ''):
-            agent._pick_unusable = True     # a cursed weapon stays welded: never again this game (dgr: 302 retries)
         # (a retry only follows a dig that broke nothing, so this is the window's first fracture either way)
         agent.log(f'SOKO dig-break result: {(agent.message or "")[:100]!r}')
         agent.inventory.items.update(force=True)
@@ -1970,6 +1983,8 @@ class SokobanRescueMixin:
                 agent.log('SOKO dig-break: re-wielded the best melee weapon')
         except (AgentPanic, AssertionError):
             pass
+        if drop_rescue and not self._dig_fractured:
+            return None
         return False
 
 
@@ -2548,13 +2563,15 @@ class SokobanRescueMixin:
             # dat/sokoban.des:21 — drop excess weight <= carrying_capacity - 850 (or empty), squeeze
             # orthogonally onto the blocking boulder (-1 Luck), melee-clear the pinned monster behind
             # it, step back to stance, recover all dropped gear, and resume solving!
-            tried_sq = self.__dict__.setdefault('_soko_v6_squeeze_tried', set())
-            if bp_key not in tried_sq and (sy, sx) not in holes_s:
+            # Allow up to 3 attempts per (lv, bby, bbx) so multi-monster queues (s979000177) or
+            # heal-and-finish retries (s979000296) complete instead of dropping Sokoban.
+            tried_sq = self.__dict__.setdefault('_soko_v6_squeeze_cnt', {})
+            if tried_sq.get(bp_key, 0) < 3 and (sy, sx) not in holes_s:
                 pin_y, pin_x = bby + dy_bp, bbx + dx_bp
                 if (0 <= pin_y < H and 0 <= pin_x < W
                         and lv_obj.objects[pin_y, pin_x] not in (G.WALL | G.BARS | G.DOOR_CLOSED)
                         and _walk_to_stance()):
-                    tried_sq.add(bp_key)
+                    tried_sq[bp_key] = tried_sq.get(bp_key, 0) + 1
                     sq_ok = self._soko_squeeze_pinned_clear(sy, sx, bby, bbx, pin_y, pin_x, d_bp)
                     if sq_ok or _probe_push():
                         _clear_and_resume('squeeze_kill', (bby, bbx))
@@ -2921,8 +2938,9 @@ class SokobanRescueMixin:
                                 break
                             m_f = ag.message or ''
                             if 'You kill' in m_f or 'is killed' in m_f or 'You destroy' in m_f or 'thin air' in m_f:
-                                cleared = True
-                                break
+                                if not nh.glyph_is_monster(int(ag.glyphs[pin_y, pin_x])):
+                                    cleared = True
+                                    break
                         elif g_pin in G.INVISIBLE_MON or step_i == 0 or (step_i < 4):
                             pea_stop = False
                             with ag.atom_operation():
@@ -2936,8 +2954,9 @@ class SokobanRescueMixin:
                                 break
                             m_f = ag.message or ''
                             if 'You kill' in m_f or 'is killed' in m_f or 'You destroy' in m_f or 'thin air' in m_f:
-                                cleared = True
-                                break
+                                if not nh.glyph_is_monster(int(ag.glyphs[pin_y, pin_x])):
+                                    cleared = True
+                                    break
                             if 'strike at thin air' in m_f:
                                 cleared = True
                                 break
@@ -3984,7 +4003,7 @@ class SokobanRescueMixin:
                     # Actively clear hostile monster blocking breakthrough step (fixes 6,000-turn
                     # floating-eye/passive deadlock on s979000047).
                     if agent._is_floating_eye_at(ny, nx):
-                        if agent._feye_safe_attack(ny, nx):
+                        if agent._feye_safe_attack(ny, nx, allow_soko_junk=True):
                             self._bt_mwait_n = 0
                             return False
                         if self._soko_clear_path_blocker((ny, nx)):

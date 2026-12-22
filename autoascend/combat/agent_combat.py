@@ -24,7 +24,7 @@ class AgentCombatMixin:
     _FEYE_TOOLS = ('blindfold', 'towel')
 
 
-    def _feye_safe_attack(self, y, x):
+    def _feye_safe_attack(self, y, x, *, allow_soko_junk=False):
         """Try a ranged eye attack; melee is unconditionally forbidden."""
         dy, dx = y - self.blstats.y, x - self.blstats.x
         if not self.character.prop.polymorph and self.inventory.get_best_ranged_set()[1] is not None:
@@ -35,7 +35,24 @@ class AgentCombatMixin:
                 return self.fire(ammo, self.calc_direction(self.blstats.y, self.blstats.x, y, x))
         if not self.character.prop.polymorph:
             junk = self._feye_junk()
-            if junk is not None and combat.fight_heur.ranged_priority(
+            if allow_soko_junk and self.current_level().dungeon_number == Level.SOKOBAN:
+                if junk is None:
+                    gl_f = getattr(self, 'global_logic', None)
+                    if gl_f is not None and callable(getattr(gl_f, '_soko_junk_throw_item', None)):
+                        junk = gl_f._soko_junk_throw_item(last_resort=True)
+                if junk is not None:
+                    # Pass _ranged_set=(None, junk): ranged_priority(..., _ranged_set=None) calls
+                    # permitted_ranged_set(), which is None here. Scoped to Sokoban corridor blockers
+                    # (breakthrough, stair-clear, SOKO_EYE_KILL) for zero Pre-Soko / normal-combat churn.
+                    adj_eye = (
+                        max(abs(dy), abs(dx)) == 1
+                        and not self.monster_tracker.peaceful_monster_mask[y, x]
+                    )
+                    if adj_eye or combat.fight_heur.ranged_priority(
+                            self, dy, dx, self.get_visible_monsters(), _ranged_set=(None, junk)) is not None:
+                        self.log(f'FEYE throwing junk {junk.text!r} at the floating eye')
+                        return self.fire(junk, self.calc_direction(self.blstats.y, self.blstats.x, y, x))
+            elif junk is not None and combat.fight_heur.ranged_priority(
                     self, dy, dx, self.get_visible_monsters()) is not None:
                 self.log(f'FEYE throwing junk {junk.text!r} at the floating eye')
                 return self.fire(junk, self.calc_direction(self.blstats.y, self.blstats.x, y, x))
@@ -1558,7 +1575,7 @@ class AgentCombatMixin:
                 return False
             return True
         if self._is_floating_eye_at(my, mx):
-            return bool(self._feye_safe_attack(my, mx))
+            return bool(self._feye_safe_attack(my, mx, allow_soko_junk=True))
         g_m = int(self.glyphs[my, mx])
         pm_m = MON.permonst(g_m) if MON.is_monster(g_m) else None
         nm_m = getattr(pm_m, 'mname', '') if pm_m is not None else ''

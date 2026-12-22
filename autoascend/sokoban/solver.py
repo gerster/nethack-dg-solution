@@ -1742,7 +1742,7 @@ class SokobanSolverMixin:
                             ey, ex = eyes[0]
                             if utils.adjacent((agent.blstats.y, agent.blstats.x), (ey, ex)):
                                 agent.log(f'SOKO_EYE_KILL attacking the floating eye on {(ey, ex)}')
-                                if not agent._feye_safe_attack(ey, ex):
+                                if not agent._feye_safe_attack(ey, ex, allow_soko_junk=True):
                                     agent.log('FLOATING_EYE melee veto: Sokoban blocker has no ranged attack')
                                     agent.search()
                                 return False
@@ -1802,7 +1802,7 @@ class SokobanSolverMixin:
                             if eyes and not agent._mobile_hostile_adjacent():
                                 ey, ex = eyes[0]
                                 if utils.adjacent((agent.blstats.y, agent.blstats.x), (ey, ex)):
-                                    if not agent._feye_safe_attack(ey, ex):
+                                    if not agent._feye_safe_attack(ey, ex, allow_soko_junk=True):
                                         agent.search()
                                     return False
                                 dis = agent.bfs()
