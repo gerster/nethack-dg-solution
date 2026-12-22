@@ -42,9 +42,7 @@ class ToolEquipment:
         a, inv = self.agent, self.agent.inventory
         from . import jf_config
         shield = inv.items.off_hand
-        if (not self.pending and not self.active and jf_config.MATTOCK_KEEP_SHIELD
-                and getattr(tool.objs[0], 'bi', False) and shield is not None
-                and shield.status != Item.CURSED):
+        if (not self.pending and not self.active and getattr(tool.objs[0], 'bi', False) and shield is not None and shield.status != Item.CURSED):
             self.shield = ItemReference.capture(inv.items.get_letter(shield), shield)
             weapon = inv.items.main_hand
             self.weapon = ItemReference.capture(inv.items.get_letter(weapon), weapon) if weapon else None

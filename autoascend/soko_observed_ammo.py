@@ -24,8 +24,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
         return bool(jf_config.SOKO_OBSERVED_AMMO or jf_config.SOKO_AMMO_HOARD_V2)
 
     def burden_limit(self,j):
-        if (j.get('last_resort') and jf_config.SOKO_41_PRIZE_AND_RESCUE_V1
-                and tuple(j.get('level', ())) == (4, 1)):
+        if (j.get('last_resort') and tuple(j.get('level', ())) == (4, 1)):
             return max(1, int(j.get('baseline_burden', 0)))
         return j.get('baseline_burden',0)
 
@@ -54,7 +53,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
         if waited<min_wait or remaining_throws<1:return decline('persistent_blocker_and_remaining_throw_budget')
         burden=int(a.blstats.carrying_capacity)
         key=a.current_level().key()
-        pick_burden = 1 if (last_resort and jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 and key == (4, 1) and burden == 0) else burden
+        pick_burden = 1 if ((last_resort and key == (4, 1) and burden == 0)) else burden
         dy,dx=front[0]-stance[0],front[1]-stance[1]
         target=(front[0]+dy,front[1]+dx)
         if burden not in (0,1)or not safe(a,observed_supply=True,burden_limit=pick_burden,ignore_target=target,last_resort=last_resort):return decline('calm_fed_public_state')
@@ -86,7 +85,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
             im = getattr(a.inventory, 'item_manager', None)
             wand_types_map = getattr(im, '_glyph_to_possible_wand_types', {}) if im is not None else {}
             ok_rays = frozenset(('cold', 'fire', 'lightning', 'magic missile'))
-            v3 = bool(last_resort and jf_config.SOKO_PINNED_RESCUE_V3)
+            v3 = bool(last_resort)
 
             def _classify_glyph(g):
                 if not nh.glyph_is_object(g):
@@ -99,7 +98,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
                     return None
                 if len(poss) == 1 and poss[0].name in allowed_projectiles:
                     return (0, poss[0].name, int(poss[0].wt))
-                max_wpn_wt = 150 if (v3 and jf_config.SOKO_COMBAT_AND_RESCUE_V2 and key == (4, 1)) else 60
+                max_wpn_wt = 150 if ((v3 and key == (4, 1))) else 60
                 if all(isinstance(o, O.Weapon) and o.name not in ('pick-axe', 'dwarvish mattock')
                        and int(o.wt) <= max_wpn_wt for o in poss):
                     return (1, '__weapon__', max(int(o.wt) for o in poss))
@@ -145,7 +144,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
         if not candidates:return decline('public_known_projectile_pile_on_bounded_route')
         _,y,x,supply_name,max_route=min(candidates)
         self.assessment=dict(objective='replenish_blocker_ammunition',available=True,missing_public_prerequisite=None)
-        max_cnt = 24 if (last_resort and jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 and key == (4, 1)) else 12
+        max_cnt = 24 if ((last_resort and key == (4, 1))) else 12
         job = dict(schema='blocked_task_preparation_v1',objective='replenish_blocker_ammunition',level=list(map(int,key)),
                    return_stance=list(map(int,stance)),essential_front=list(map(int,front)),blocked_target=list(target),
                    blocked_target_glyph=int(a.glyphs[target]),corner=[y,x],stance=[y,x],certificate='public_unambiguous_projectile_glyph_count_unknown',supply_name=supply_name,
@@ -170,7 +169,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
         elif j and j.get('last_resort'):
             ckey = (tuple(j['level']), int(j['corner'][0]), int(j['corner'][1]))
             transient = ('aborted_route_unavailable', 'aborted_changed_or_expired', 'executor_interrupted')
-            if jf_config.SOKO_CROSS_FLOOR_AMMO_V1 and outcome in transient:
+            if outcome in transient:
                 counts = self.__dict__.setdefault('_lr_failed_counts', {})
                 counts[ckey] = counts.get(ckey, 0) + 1
                 if counts[ckey] >= 3:

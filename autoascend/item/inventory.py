@@ -428,7 +428,7 @@ class Inventory:
             # CONTAINER_LOOP_FIX: a floor container whose take-out menu never matches our record ('no popup, but
             # some items were not selected yet') was retried 45,453 times in one robustness guard game (457k steps,
             # then the driver's hang guard). After 3 failures on a square, leave its containers alone.
-            if jf_config.CONTAINER_LOOP_FIX and below:
+            if below:
                 here = self._here()
                 self._container_failures[here] = self._container_failures.get(here, 0) + 1
                 if self._container_failures[here] >= 3:
@@ -557,7 +557,7 @@ class Inventory:
                 return
 
             if ' vanished!' in self.agent.message:
-                if jf_config.BAG_OF_HOLDING and item.is_unambiguous() and item.object.name == 'bag of holding':
+                if item.is_unambiguous() and item.object.name == 'bag of holding':
                     self.agent._boh_cursed = True   # pickup.c boh_loss: only a cursed bag loses contents
                     self.agent.log(f'BOH cursed: contents vanished ({self.agent.message[:100]!r}); abandoning the bag')
                 raise AgentPanic('some items from the container vanished')
@@ -720,7 +720,7 @@ class Inventory:
 
     def _look(self):
         """':' -- except blind and gloveless (look_here feels the pile: a cockatrice corpse petrifies)."""
-        if jf_config.BLIND_NO_LOOK and self.agent.character.prop.blind and self.items.gloves is None:
+        if self.agent.character.prop.blind and self.items.gloves is None:
             return
         self.agent.step(A.Command.LOOK)
 
@@ -732,12 +732,10 @@ class Inventory:
             y0, x0 = ag.blstats.y, ag.blstats.x
             # (2026-10-10) any square: a raven blinded disc133 s22823 next to a chickatrice corpse it never saw, then
             # ':' felt it -- 'Touching the chickatrice corpse is a fatal mistake...'
-            if jf_config.BLIND_NO_LOOK or \
-                    (ag.current_level().petrify_until[max(y0 - 1, 0):y0 + 2, max(x0 - 1, 0):x0 + 2] > ag.blstats.time).any():
-                self.items_below_me = []
-                self.letters_below_me = []
-                self.engraving_below_me = ''
-                return
+            self.items_below_me = []
+            self.letters_below_me = []
+            self.engraving_below_me = ''
+            return
         with self.agent.panic_if_position_changes():
             with self.agent.atom_operation():
                 if not assume_appropriate_message:
@@ -1182,7 +1180,7 @@ class Inventory:
                         # normalize only this non-price suffix for matching.
                         floor_name = re.sub(r' \(no charge\)$', '', item.text)
                         names = [floor_name]
-                        if os.environ.get("JF_EAT_FIX") == "1" and ' partly eaten ' not in floor_name:
+                        if ' partly eaten ' not in floor_name:
                             parts = floor_name.split(' ', 1)
                             if len(parts) == 2 and parts[0] in ('a', 'an'):
                                 names.append('a partly eaten ' + parts[1])
@@ -1195,22 +1193,18 @@ class Inventory:
                         if any(f'{nm} here; eat it? [ynq]' in msg or
                                f'{nm} here; eat one? [ynq]' in msg for nm in names):
                             self.agent.type_text('y')
-                            if os.environ.get("JF_EAT_FIX") == "1":
-                                # eaten (or partly): look again. Clear all three like _drop_state_after_error --
-                                # only items_below_me = None failed update()'s assert (4679 panics in big72A)
-                                self.items_below_me = self.letters_below_me = self.engraving_below_me = None
-                                # A meal message is not a floor observation. Force
-                                # LOOK instead of parsing it as an empty pile;
-                                # otherwise an interrupted corpse loses its age.
-                                self._previous_blstats = None
+                            self.items_below_me = self.letters_below_me = self.engraving_below_me = None
+                            # A meal message is not a floor observation. Force
+                            # LOOK instead of parsing it as an empty pile;
+                            # otherwise an interrupted corpse loses its age.
+                            self._previous_blstats = None
                             return True
                         self.agent.type_text('n')
                     # if "What do you want to eat?" in self.agent.message or \
                     #         "You don't have anything to eat." in self.agent.message:
                     said = (self.agent.message or '')[:80]
-                    if os.environ.get("JF_EAT_FIX") == "1":
-                        self.items_below_me = self.letters_below_me = self.engraving_below_me = None  # stale: look again
-                        self._previous_blstats = None
+                    self.items_below_me = self.letters_below_me = self.engraving_below_me = None  # stale: look again
+                    self._previous_blstats = None
                     if os.environ.get("JF_FOOD_DEBUG") == "1":
                         self.agent.step(A.Command.ESC)
                         self._look()
@@ -1353,10 +1347,10 @@ class Inventory:
             ch.role,
             ep_on,
             int(bl.carrying_capacity) == 0,
-            os.environ.get("JF_ARMOR_RISK") == "1",
-            bool(jf_config.ARMOR_WEAR_ID),
+            True,
+            True,
             False,
-            bool(jf_config.SHOP_RULES),
+            True,
             False,
             False,
             False,
@@ -1555,7 +1549,7 @@ class Inventory:
             if not item.is_unambiguous():
                 # (2026-10-09, doctrine audit gap 1) ARMOR_WEAR_ID: an unidentified glove/boot/helm/cloak known not to be
                 # cursed (altar, pet test) is almost never a bad one (mkobj.c curses those 90%) -- wear it; worst-case AC
-                if not (jf_config.ARMOR_WEAR_ID and self._armor_wear_ok(item)):
+                if not (self._armor_wear_ok(item)):
                     continue
                 slot = item.objs[0].sub
                 ac = max(item.ac_for_object(o) for o in item.objs)
@@ -1565,7 +1559,7 @@ class Inventory:
                 continue
             # SHOP_RULES: never put on unpaid armour -- worn, it can't be dropped when we can't pay (disc18: 'could not pay
             # for a +0 scale mail (being worn) (unpaid)' 9541 times, a stall on Dlvl 2)
-            if jf_config.SHOP_RULES and item.shop_status == Item.UNPAID and not item.equipped:
+            if item.shop_status == Item.UNPAID and not item.equipped:
                 continue
 
             # TODO: consider other always allowed items than dragon hide
@@ -1575,8 +1569,7 @@ class Inventory:
             # (ours) JF_ARMOR_RISK: plain (non-magic) armor of unknown curse status is worth wearing when it beats
             # the slot by >= 2 AC: mkobj.c curses ~10% of armor with -rne(3), stuck on but still ahead. Magic
             # appearances (levitation/fumbling boots, dunce cap, opposite alignment) stay excluded.
-            risky = os.environ.get("JF_ARMOR_RISK") == "1" and item.status == Item.UNKNOWN and \
-                not allow_unknown_status and getattr(item.object, 'mgc', 1) == 0
+            risky = item.status == Item.UNKNOWN and not allow_unknown_status and getattr(item.object, 'mgc', 1) == 0
             if item.status not in allowed_statuses and not is_dragonscale_armor and not risky:
                 continue
 
@@ -1640,24 +1633,20 @@ class Inventory:
             yield False
 
         while 1:
-            if os.environ.get("JF_ARRANGE_FIX") == "1":
-                # (ours) itr0: drop the food ration / pick it up again, forever, without the turn advancing (the
-                # Sokoban zoo's 4000 gold pushed the weight plan over) -- 6 moves in one turn is a loop: stop
-                # arranging until the turn moves on (kept across calls: arrange_items is re-entered every step)
-                g = self.__dict__.setdefault('_arr_guard', [None, 0])
-                if g[0] == self.agent.blstats.time:
-                    g[1] += 1
-                    if g[1] >= 6:
-                        if g[1] == 6:
-                            self.agent.log(f'ARRANGE loop broken at turn {g[0]}')
-                        if not yielded:
-                            yield False
-                        return
-                else:
-                    g[0], g[1] = self.agent.blstats.time, 0
+            g = self.__dict__.setdefault('_arr_guard', [None, 0])
+            if g[0] == self.agent.blstats.time:
+                g[1] += 1
+                if g[1] >= 6:
+                    if g[1] == 6:
+                        self.agent.log(f'ARRANGE loop broken at turn {g[0]}')
+                    if not yielded:
+                        yield False
+                    return
+            else:
+                g[0], g[1] = self.agent.blstats.time, 0
             if jf_config.EARLY_MECH_FIXES_V1 and self.unreachable_items_until.get(self._here(), -1) > self.agent.blstats.time:
                 below = []
-            elif jf_config.CONTAINER_LOOP_FIX and self._here() in self.multi_container_squares:
+            elif self._here() in self.multi_container_squares:
                 # containers here are left alone (their contents aren't ours to plan with)
                 below = list(self.items_below_me)
             else:
@@ -1940,7 +1929,7 @@ class Inventory:
         # SHOP_RULES (shk.c check_unpaid_usage): engraving with an unpaid wand costs a usage fee -- debt that makes leaving
         # a robbery (dev12 s20022: 'Ahem.  Usage fee, 66 zorkmids.', later killed by the shopkeeper). Not in a shop at all.
         lv = self.agent.current_level()
-        if jf_config.SHOP_RULES and lv.shop[self.agent.blstats.y, self.agent.blstats.x]:
+        if lv.shop[self.agent.blstats.y, self.agent.blstats.x]:
             yield False
             return
         yielded = False
@@ -1991,7 +1980,7 @@ class Inventory:
         """SPARE_WISHES: a wand of wishing keeps rnd(3) - 1 charges after the engrave-test wish (51 of 3158 games
         in our runs had one). Zap it until it's empty; power.wish_text picks the wish (the Castle passage ring,
         then speed boots)."""
-        if not jf_config.SPARE_WISHES or self.agent.character.prop.polymorph or self.agent.hands_welded():
+        if self.agent.character.prop.polymorph or self.agent.hands_welded():
             yield False
             return
         wand = next((i for i in self.items if i.is_unambiguous() and i.object == power.WISH_WAND and
@@ -2010,8 +1999,7 @@ class Inventory:
     @Strategy.wrap
     def wear_life_saving(self):
         """SPARE_WISHES: put on a known amulet of life saving (a wish) when no amulet is worn."""
-        if not jf_config.SPARE_WISHES or self.agent.character.prop.polymorph or \
-                any(i.category == nh.AMULET_CLASS and i.equipped for i in self.items):
+        if self.agent.character.prop.polymorph or any(i.category == nh.AMULET_CLASS and i.equipped for i in self.items):
             yield False
             return
         amulet = next((i for i in self.items if i.is_unambiguous() and i.object == power.LS_AMULET), None)
@@ -2105,8 +2093,7 @@ class Inventory:
         # try engraving with the wand
         letter = self.agent.inventory.items.get_letter(item)
         possible_wand_types = []
-        if os.environ.get("JF_ENGRAVE_FIX") == "1":
-            return self._engrave_wand_written(item, letter)
+        return self._engrave_wand_written(item, letter)
 
         def action_generator():
             assert smsg().startswith('What do you want to write with?'), smsg()
@@ -2282,7 +2269,7 @@ class Inventory:
         for y, x in zip(*mask.nonzero()):
             # squares whose containers are left alone (several containers; CONTAINER_LOOP_FIX failures): check_containers
             # skips them, so walking there only ping-pongs with the exploration
-            if jf_config.CONTAINER_LOOP_FIX and (*key, int(y), int(x)) in self.multi_container_squares:
+            if (*key, int(y), int(x)) in self.multi_container_squares:
                 mask[y, x] = False
                 continue
             for item in self.agent.current_level().items[y, x]:
@@ -2481,8 +2468,6 @@ class Inventory:
         """
         a = self.agent
         monsters = a.get_visible_monsters()
-        if not jf_config.BUY_FOOD_PEACEFUL_OK:
-            return bool(monsters)
         b = a.blstats
         for m in monsters:
             if (max(abs(m[1] - b.y), abs(m[2] - b.x)) > 6
@@ -2614,8 +2599,7 @@ class Inventory:
             # Apply route backoff before ranking. Otherwise the best-priced
             # blocked offer suppresses every reachable alternative in buy_food.
             key = (level.dungeon_number, level.level_number, int(y), int(x))
-            return (jf_config.BUY_FOOD_GIVEUP
-                    and self._buy_food_blocked.get(key, (0, -1))[1] > self.agent.blstats.time)
+            return (self._buy_food_blocked.get(key, (0, -1))[1] > self.agent.blstats.time)
         best = None
         offers = []
         for y, x in zip(*(level.shop_interior & (level.item_count > 0)).nonzero()):
@@ -2725,7 +2709,7 @@ class Inventory:
             raise ValueError('payment ceiling must be a positive integer')
         if self.agent.blstats.time < getattr(self, '_unpaid_stuck_until', -1):
             return   # nothing we can do about it for now (don't spin: 9541 retries in disc18)
-        debt = jf_config.SHOP_RULES and getattr(self.agent, '_shop_debt', False)
+        debt = getattr(self.agent, '_shop_debt', False)
         if not debt and not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)):
             return
 
@@ -2769,7 +2753,7 @@ class Inventory:
         if debt and ("don't have enough gold" in (self.agent.message or '') or
                      "don't seem to have enough" in (self.agent.message or '')):
             self.agent.log(f'SHOP cannot pay the debt: {(self.agent.message or "")[:90]!r}')
-            if jf_config.PRE_SOKO_STALL_AND_LYCAN_V1 and not unpaid:
+            if not unpaid:
                 # Consumed-merchandise debt with no unpaid items left to drop: sell 1 non-essential owned
                 # item in the shop (shk.c credits our bill), or back off 300t to stop infinite PAY loops (s975200180).
                 lv_ = self.agent.current_level()
@@ -2796,7 +2780,7 @@ class Inventory:
         if unpaid:
             self.agent.log(f'SHOP could not pay for {[i.text for i in unpaid]}: dropping')
             worn = [i for i in unpaid if i.equipped and i.is_armor()]
-            if jf_config.SHOP_RULES and worn:
+            if worn:
                 # worn unpaid armour can't be dropped: take it off first (one per call; the next call drops it)
                 try:
                     self.takeoff(worn[0])
@@ -3122,8 +3106,7 @@ class Inventory:
             worn_slot = next((i for i in self.items if i.is_armor() and i.equipped and i.objs[0].sub == slot), None)
             if worn_slot is not None and worn_slot.status == Item.CURSED:
                 return None
-            risky = (os.environ.get('JF_ARMOR_RISK') == '1' and item.status == Item.UNKNOWN
-                     and getattr(item.object, 'mgc', 1) == 0)
+            risky = (item.status == Item.UNKNOWN and getattr(item.object, 'mgc', 1) == 0)
             if item.status == Item.UNKNOWN and not risky:
                 return None
             if getattr(item.object, 'mgc', 0) and item.status not in (Item.UNCURSED, Item.BLESSED):
@@ -3233,7 +3216,7 @@ class Inventory:
         agent = self.agent
         bl = agent.blstats
         level = agent.current_level()
-        if jf_config.MINETOWN_EARLY_PROG_V1 and jf_config.SHOP_DROPDIG and agent._carries_digging_tool():
+        if jf_config.MINETOWN_EARLY_PROG_V1 and agent._carries_digging_tool():
             if self._dig_stash is None:
                 spot = self._dig_stash_spot()
                 if spot is not None:
@@ -3431,9 +3414,7 @@ class Inventory:
         out = []
         for item in self.items:
             # PRICE_ID_ALL (B17): every unknown ring/potion/amulet, not only the Castle's levitation candidates
-            if item.equipped or item.is_unambiguous() or item.category not in self._SELL_BUYERS or \
-                    shop_type not in self._SELL_BUYERS[item.category] or item.shop_status != Item.NOT_SHOP or \
-                    (not jf_config.PRICE_ID_ALL and not power.is_passage_candidate(item)):
+            if item.equipped or item.is_unambiguous() or item.category not in self._SELL_BUYERS or shop_type not in self._SELL_BUYERS[item.category] or item.shop_status != Item.NOT_SHOP:
                 continue
             if (key, item.glyphs[0]) in self._sell_tested or len({getattr(o, 'cost', None) for o in item.objs}) <= 1:   # Amulet has no .cost (all 150 zm)
                 continue
@@ -3461,7 +3442,7 @@ class Inventory:
             return item_values.value(i) < 7 and prot(i) <= worn.get(i.object.sub, -99)
         out = [i for i in self.items if not i.equipped and i is not best and i.shop_status == Item.NOT_SHOP and
                i.is_unambiguous() and i.status != Item.CURSED and
-               not (jf_config.SOKO_DOORSTEP_EXCAL_V1 and ('Excalibur' in (i.text or '') or 'Mjollnir' in (i.text or ''))) and
+               not (('Excalibur' in (i.text or '') or 'Mjollnir' in (i.text or ''))) and
                ((i.category == nh.WEAPON_CLASS and not any(k in i.object.name for k in keep)) or
                 (i.category == nh.ARMOR_CLASS and spare_armor(i)))]
         return sorted(out, key=lambda i: -i.unit_weight())
@@ -3552,26 +3533,19 @@ class Inventory:
     @Strategy.wrap
     def sell_price_identify(self):
         agent = self.agent
-        if not (jf_config.SELL_PRICE_ID or jf_config.SELL_FOR_FOOD) or agent.character.prop.hallu or agent.character.prop.blind or \
-                agent.character.prop.polymorph or agent.hands_welded():
+        if agent.character.prop.hallu or agent.character.prop.blind or agent.character.prop.polymorph or agent.hands_welded():
             yield False
             return
         level = agent.current_level()
         bl = agent.blstats
         in_shop = bool(level.shop_interior[bl.y, bl.x])
         if bl.hunger_state >= Hunger.WEAK or bl.hitpoints < 0.5 * bl.max_hitpoints or \
-                (agent.hostile_near() if jf_config.BUY_FOOD_PEACEFUL_OK else agent.get_visible_monsters()):
+                (agent.hostile_near()):
             yield False
             return
         walk_in_food_sell = False
         if not in_shop:
-            if (jf_config.SHOP_FOOD_REVISIT_V1 and jf_config.SELL_FOR_FOOD
-                    and bl.gold < 60 and self.carried_nutrition() < 800
-                    and (level.key(), 'sold') not in self._sell_tested
-                    and not agent._carries_digging_tool()
-                    and not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items))
-                    and level.shop_interior.any()
-                    and (level.shop_interior & np.isin(level.shop_type, (1, 6))).any()):
+            if (jf_config.SHOP_FOOD_REVISIT_V1 and bl.gold < 60 and self.carried_nutrition() < 800 and (level.key(), 'sold') not in self._sell_tested and not agent._carries_digging_tool() and not any(i.shop_status == Item.UNPAID for i in flatten_items(self.items)) and level.shop_interior.any() and (level.shop_interior & np.isin(level.shop_type, (1, 6))).any()):
                 # Only walk into a known general store / deli if it holds unaffordable/unpriced food.
                 has_needed_food = False
                 for fy, fx in zip(*(level.shop_interior & np.isin(level.shop_type, (1, 6)) & (level.item_count > 0)).nonzero()):
@@ -3627,14 +3601,12 @@ class Inventory:
                         econ_sell_plan = (econ, econ_cands[0])
         candidates = [econ_sell_plan[1][0]] if econ_sell_plan is not None else (
             self._sell_candidates(int(level.shop_type[bl.y, bl.x]))
-            if in_shop and jf_config.SELL_PRICE_ID and not (jf_config.SELL_AFTER_SOKO and soko_pending) else []
+            if (in_shop and not (soko_pending)) else []
         )
         sell_gold = False
         sell_gold_key = 'sold'
         sell_gold_target = 60
-        if not candidates and jf_config.SELL_FOR_FOOD and bl.gold < 60 and self.carried_nutrition() < 800 and \
-                (walk_in_food_sell or int(level.shop_type[bl.y, bl.x]) in (1, 6)) and \
-                (level.key(), 'sold') not in self._sell_tested:
+        if not candidates and bl.gold < 60 and self.carried_nutrition() < 800 and (walk_in_food_sell or int(level.shop_type[bl.y, bl.x]) in (1, 6)) and (level.key(), 'sold') not in self._sell_tested:
             # (2026-09-30) hunger loop q08food: the bot stood next to 60-zm food rations with 27-44 gold. Sell one
             # spare item (a general store / deli buys it) to afford food; never what we wear or wield, never missiles
             candidates = self._spare_for_gold()
@@ -3663,14 +3635,11 @@ class Inventory:
         dis = agent.bfs()
         shop_mask = (level.shop_interior & np.isin(level.shop_type, (1, 6))) if walk_in_food_sell else level.shop_interior
         free = shop_mask & (level.item_count == 0) & (dis != -1)
-        if jf_config.SELL_FOR_FOOD:
-            # (2026-09-30) shk.c costly_spot: the shopkeeper's own square just inside the door buys nothing -- replay
-            # s10289: 'You drop a pair of iron shoes.' and no offer (the nearest free square was that one)
-            doors = utils.isin(level.objects, G.DOORS) | level.intact_doors
-            near_door = np.zeros_like(free)
-            for dy, dx in zip(*doors.nonzero()):
-                near_door[max(0, dy - 1):dy + 2, max(0, dx - 1):dx + 2] = True
-            free &= ~near_door
+        doors = utils.isin(level.objects, G.DOORS) | level.intact_doors
+        near_door = np.zeros_like(free)
+        for dy, dx in zip(*doors.nonzero()):
+            near_door[max(0, dy - 1):dy + 2, max(0, dx - 1):dx + 2] = True
+        free &= ~near_door
         if not free.any():
             yield False
             return
@@ -3720,22 +3689,19 @@ class Inventory:
             yield False
         agent = self.agent
         bl = agent.blstats
-        if jf_config.SHOP_DROPDIG and self._dig_stash is not None:
+        if self._dig_stash is not None:
             fetch = self._dig_stash_fetch()
             if fetch:
                 yield True
                 self._fetch_dig_stash()
                 return
         # SHOP_RULES: a debt (usage fee, shop gold picked up) is paid before anything else, whatever our gold
-        if jf_config.SHOP_RULES and getattr(agent, '_shop_debt', False) and bl.gold > 0 and \
-                agent.current_level().shop[bl.y, bl.x] and self._debt_pay_turn != bl.time:
+        if getattr(agent, '_shop_debt', False) and bl.gold > 0 and agent.current_level().shop[bl.y, bl.x] and self._debt_pay_turn != bl.time:
             yield True
             self._debt_pay_turn = bl.time
             self.pay_or_drop_unpaid()
             return
-        if (jf_config.BUY_FOOD and bl.gold>0 and bl.hunger_state<Hunger.FAINTING
-                and agent.current_level().shop_interior.any()
-                and any(i.shop_status==Item.UNPAID for i in flatten_items(self.items))):
+        if (bl.gold>0 and bl.hunger_state<Hunger.FAINTING and agent.current_level().shop_interior.any() and any(i.shop_status==Item.UNPAID for i in flatten_items(self.items))):
             yield True
             self.pay_or_drop_unpaid()
             return
@@ -3766,11 +3732,11 @@ class Inventory:
         # Cheap produce can cost less than 20 (objects.c:757-766;
         # shk.c:3394ff derives the quote from object cost). Let the existing
         # quoted unit-price check decide affordability, not a blanket cash floor.
-        if not jf_config.BUY_FOOD or bl.gold <= 0 or bl.hunger_state >= Hunger.FAINTING:
+        if bl.gold <= 0 or bl.hunger_state >= Hunger.FAINTING:
             _trace('disabled, no gold or fainting')
             yield False
         level = agent.current_level()
-        if jf_config.SHOP_DROPDIG and self._dig_stash is None and agent._carries_digging_tool():
+        if self._dig_stash is None and agent._carries_digging_tool():
             spot = self._dig_stash_spot()
             if spot is not None:
                 yield True
@@ -3787,7 +3753,7 @@ class Inventory:
             _trace('enough food' if self.carried_nutrition() >= jf_config.BUY_FOOD_UNTIL else
                    'carrying a digging tool' if agent._carries_digging_tool() else 'hostile near')
             yield False
-        if jf_config.SHOP_GUARD and agent.character.teleportitis and not agent.character.teleport_control:
+        if agent.character.teleportitis and not agent.character.teleport_control:
             # a random teleport between the pickup and the payment takes the goods out unpaid: Kops and an
             # angry shopkeeper (base4-jf14 s10, dead)
             yield False
@@ -3799,13 +3765,13 @@ class Inventory:
                 yield True
                 self._refresh_food_quote(refresh)
                 return  # reconsider purchase with fresh evidence on the next strategy pass
-        if target is None and jf_config.SHOP_FOOD_LOOK:
+        if target is None:
             discovery = self._unvisited_shop_food_target(dis)
             if discovery is not None:
                 yield True
                 self._inspect_shop_food_offer(discovery)
                 return
-        if target is None and jf_config.SHOP_FOOD_LOOK and self.carried_nutrition() < 1500 and bl.gold >= 20:
+        if target is None and self.carried_nutrition() < 1500 and bl.gold >= 20:
             # Inspect the nearest known unpriced food (30 squares per level at most).
             # Try a bound public far-look quote before walking onto merchandise.
             looked = level.__dict__.setdefault('shop_food_looked', set())
@@ -3832,7 +3798,7 @@ class Inventory:
             yield False
         _, y, x, name, price = target
         key = (level.dungeon_number, level.level_number, y, x)
-        if jf_config.BUY_FOOD_GIVEUP and self._buy_food_blocked.get(key, (0, -1))[1] > bl.time:
+        if self._buy_food_blocked.get(key, (0, -1))[1] > bl.time:
             yield False
         preparation = self._food_shop_preparation_meal()
         if preparation is not None:
@@ -3862,12 +3828,11 @@ class Inventory:
         bl=agent.blstats
         _,y,x,name,price=target
         key=(level.dungeon_number,level.level_number,y,x)
-        if jf_config.BUY_FOOD_GIVEUP:
-            deferred = [(int(k[2]), int(k[3])) for k, (_, until) in self._buy_food_blocked.items()
-                        if k[:2] == level.key() and until > bl.time]
-            if deferred:
-                agent.log(f'SHOP food alternative target={(int(y), int(x))} '
-                          f'route_backoffs={sorted(deferred)}')
+        deferred = [(int(k[2]), int(k[3])) for k, (_, until) in self._buy_food_blocked.items()
+                    if k[:2] == level.key() and until > bl.time]
+        if deferred:
+            agent.log(f'SHOP food alternative target={(int(y), int(x))} '
+                      f'route_backoffs={sorted(deferred)}')
         if (bl.y, bl.x) != (y, x):
             # walk there and buy in one go (between every(3) turns check_items walked us off the square again)
             try:
@@ -3887,7 +3852,7 @@ class Inventory:
                 # BUY_FOOD_GIVEUP: a shopkeeper standing in the path panicked every go_to ('Monster on a next
                 # tile'), and the tour walked back between two tries: base4-jf14 s6 went N/S ~660 times per
                 # 500 turns for 1500 turns on its Dlvl-2 grind. After 3 failed walks, leave that item alone.
-                if jf_config.BUY_FOOD_GIVEUP and (agent.blstats.y, agent.blstats.x) != (y, x):
+                if (agent.blstats.y, agent.blstats.x) != (y, x):
                     fails = self._buy_food_blocked.get(key, (0, -1))[0] + 1
                     self._buy_food_blocked[key] = (fails, agent.blstats.time + 2000 if fails >= 3 else -1)
             if (agent.blstats.y, agent.blstats.x) != (y, x):
@@ -3951,7 +3916,7 @@ class Inventory:
             return None
         # Only stash digging tools on revisit when the known food shop actually holds buyable or unpriced food.
         has_shop_food = self._food_for_sale(dis) is not None
-        if not has_shop_food and jf_config.SHOP_FOOD_LOOK and self.carried_nutrition() < 1500:
+        if not has_shop_food and self.carried_nutrition() < 1500:
             looked = level.__dict__.get('shop_food_looked', set())
             for fy, fx in zip(*(level.shop_interior & (level.item_count > 0)).nonzero()):
                 if (int(fy), int(fx)) in looked or int(level.shop_type[fy, fx]) not in self._FOOD_SHOPS:
@@ -4086,8 +4051,7 @@ class Inventory:
         def expand(item, pos):
             # a container left alone (CONTAINER_LOOP_FIX) offers only itself: its contents can't be taken out, and
             # walking to them ping-ponged with the exploration for 3000 turns (base3-jf14 s0, dead there at 0.075)
-            if jf_config.CONTAINER_LOOP_FIX and item.is_container() and \
-                    (*level.key(), int(pos[0]), int(pos[1])) in self.multi_container_squares:
+            if item.is_container() and (*level.key(), int(pos[0]), int(pos[1])) in self.multi_container_squares:
                 return [item]
             return flatten_items([item])
 

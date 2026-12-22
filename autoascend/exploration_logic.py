@@ -65,9 +65,6 @@ class ExplorationLogic:
             return False
         tries[level.key()] = tries.get(level.key(), 0) + 1
         self._trap_resort_turn[level.key()] = agent.blstats.time
-        if jf_config.TRAP_LAST_RESORT < 0:   # diagnostics only: no behaviour change
-            agent.log(f'TRAPS last resort (log only): {int(beyond.sum())} unexplored squares only beyond known traps')
-            return False
         agent._allow_walking_through_traps_turn = agent._last_turn
         agent.last_bfs_step = -1
         agent.log(f'TRAPS last resort: {int(beyond.sum())} unexplored squares only beyond known traps; '
@@ -145,7 +142,7 @@ class ExplorationLogic:
             # Dlvl 6-10 and one game explored Dlvl 6 for 35,000 turns)
             gl = getattr(self.agent, 'global_logic', None)
             oracle = getattr(gl, 'oracle_level', None) if gl is not None else None
-            if os.environ.get("JF_SOKO_FIND") == "1" and oracle is not None and oracle[0] == Level.DUNGEONS_OF_DOOM:
+            if oracle is not None and oracle[0] == Level.DUNGEONS_OF_DOOM:
                 entry = (Level.DUNGEONS_OF_DOOM, oracle[1] + 1)
                 if entry in achievable_levels:
                     return {entry}
@@ -309,9 +306,7 @@ class ExplorationLogic:
 
             # jf_config.UPWARD_RETURN: headed up the main line (or out of the Mines) to a shallower main-dungeon
             # level, a level with no known way there is explored for its up staircase only
-            upward = jf_config.UPWARD_RETURN and dungeon_number == Level.DUNGEONS_OF_DOOM and \
-                self.agent.current_level().dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) and \
-                self.agent.blstats.depth > level_number
+            upward = dungeon_number == Level.DUNGEONS_OF_DOOM and self.agent.current_level().dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) and self.agent.blstats.depth > level_number
             exploration_step = self.agent.step_count
             explore_strategy.preempt(self.agent, [
                 (self.explore_stairs(go_to_strategy, up=True) if upward else
@@ -621,7 +616,7 @@ class ExplorationLogic:
                     if len(nonzero_y) == 0:
                         dynamic_search_fallback = True
 
-                if dynamic_search_fallback and jf_config.TRAP_LAST_RESORT and self._trap_last_resort(to_visit):
+                if dynamic_search_fallback and self._trap_last_resort(to_visit):
                     continue
 
                 if dynamic_search_fallback:

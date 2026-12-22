@@ -2,8 +2,6 @@
 from . import jf_config
 
 def context(agent):
-    if not jf_config.ITEM_ID_NATIVE_INVENTORY:
-        return None
     from native_interface.transport import decode
     from native_interface.inventory import from_observation
     observation = agent._observation

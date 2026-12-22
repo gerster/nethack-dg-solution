@@ -90,7 +90,7 @@ def draw_monster_priority_positive(agent, monster, priority, walkable):
             else:
                 _draw_around(priority, y, x, 3, radius=3, operation='max')
         if (utils.wielding_ranged_weapon(agent)
-                and (not jf_config.RANGED_PLANNING_PERMISSION or _ranged_available(agent))):
+                and (_ranged_available(agent))):
             _draw_ranged(priority, y, x, 4, walkable, radius=7, operation='max')
         elif _ranged_available(agent):
             _draw_ranged(priority, y, x, 1, walkable, radius=7, operation='max')

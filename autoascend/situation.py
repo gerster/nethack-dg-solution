@@ -45,8 +45,7 @@ def assess_inventory_situation(agent):
     resume = bool(not blocked and tool.eligible())
     # Reuse exactly the former EAT_OVER_FIGHT admission. A meal may
     # interrupt routine ownership just as it did in the legacy survival layer.
-    meal = (a.carried_meal_proposal() if input_ready and valid and jf_config.EAT_OVER_FIGHT
-            and b.hunger_state >= Hunger.WEAK and not a._mobile_hostile_adjacent() else None)
+    meal = (a.carried_meal_proposal() if (input_ready and valid and b.hunger_state >= Hunger.WEAK and not a._mobile_hostile_adjacent()) else None)
     ring = None
     floor = inv.floor_recovery.proposal()
     food = inv._calm_underfoot_food()
@@ -177,8 +176,7 @@ def _assess_inventory_objective_fast(agent):
     food = inv._calm_underfoot_food()
     if food is not None:
         return {'selected_objective': 'collect_underfoot_food', 'selected_binding': _food_binding(food)}
-    meal = (a.carried_meal_proposal() if input_ready and valid and jf_config.EAT_OVER_FIGHT
-            and b.hunger_state >= Hunger.WEAK and not a._mobile_hostile_adjacent() else None)
+    meal = (a.carried_meal_proposal() if (input_ready and valid and b.hunger_state >= Hunger.WEAK and not a._mobile_hostile_adjacent()) else None)
     if meal is not None:
         return {
             'selected_objective': 'eat_carried_food',

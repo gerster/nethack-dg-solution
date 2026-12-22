@@ -73,9 +73,7 @@ def assess(agent, item, incumbent=None):
     uncertain = not noncursed or item.modifier is None
     from . import item_id
     type_risk = item_id.armor_risk(item.objs, False)
-    wear_identification = bool(jf_config.ARMOR_WEAR_ID and not item.is_unambiguous()
-                               and noncursed and type_risk <= .05
-                               and incumbent is None and new_ac <= 0)
+    wear_identification = bool(not item.is_unambiguous() and noncursed and type_risk <= .05 and incumbent is None and new_ac <= 0)
     result = dict(schema='shared_public_armor_transition_v1',
                   ac_delta=new_ac-old_ac, ac_estimate_assumes_plus_zero=item.modifier is None,
                   incumbent_ac=old_ac, candidate_ac=new_ac,
@@ -118,11 +116,10 @@ def assess(agent, item, incumbent=None):
     if slot == O.ARM_SHIRT and items.suit and items.suit.status == Item.CURSED:
         return refuse('a cursed suit is worn over it')
     if not item.is_unambiguous():
-        if not (jf_config.ARMOR_WEAR_ID and noncursed and len({o.sub for o in item.objs}) == 1
-                and item_id.armor_risk(item.objs, False) <= .05):
+        if not ((noncursed and len({o.sub for o in item.objs}) == 1 and item_id.armor_risk(item.objs, False) <= .05)):
             return refuse('unidentified armor lacks safe public type/BUC evidence')
     elif not noncursed:
-        if not (os.environ.get('JF_ARMOR_RISK') == '1' and not item.object.mgc):
+        if not (not item.object.mgc):
             return refuse('unknown armor BUC has no supported risk allowance')
     benefit = mc_after_min > mc_before or new_property or physical_gain or wear_identification
     if incumbent and incumbent.modifier is None and uncertain and not benefit:

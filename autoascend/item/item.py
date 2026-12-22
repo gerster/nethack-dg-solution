@@ -129,7 +129,7 @@ class Item:
 
         if self.is_container() and with_content:
             cwt = self.content.weight()
-            if jf_config.BAG_OF_HOLDING and len(objs) == 1 and o0.name == 'bag of holding':
+            if len(objs) == 1 and o0.name == 'bag of holding':
                 # mkobj.c weight(): cursed 2x, blessed (x+3)/4, otherwise (x+1)/2
                 cwt = cwt * 2 if self.status == Item.CURSED else \
                     (cwt + 3) // 4 if self.status == Item.BLESSED else (cwt + 1) // 2

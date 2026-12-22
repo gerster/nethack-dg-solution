@@ -62,8 +62,6 @@ def can_kick(p):
 
 def crossing_form(passage):
     """Hook: our form crosses water (castle_logic._floating)."""
-    if not jf_config.CASTLE_POLY:
-        return False
     p = current_form(passage.agent)
     return p is not None and crosses(p)
 
@@ -128,7 +126,7 @@ def _untested_wands(agent):
 def arrival_step(passage):
     """Hook, on the castle's west side before castle_logic walks to the courtyard. True: acted this step."""
     agent = passage.agent
-    drill, poly = jf_config.CASTLE_ARRIVAL_DRILL, jf_config.CASTLE_POLY
+    drill, poly = True, True
     if not (drill or poly):
         return False
     if passage._floating():
@@ -194,8 +192,6 @@ def door_step(passage, pos):
     """Hook at the back door / trap door. True while a polymorph form can't do the door work (no legs to
     kick and no known wand to zap, or flying over the trap door): wait for the form to end out of the eels'
     reach, fighting what comes."""
-    if not jf_config.CASTLE_POLY:
-        return False
     agent = passage.agent
     p = current_form(agent)
     if p is None:
@@ -235,9 +231,6 @@ def deep_poly_escape_strategy(dive):
 
     def f():
         agent = dive.agent
-        if not jf_config.CASTLE_POLY:
-            yield False
-            return
         level = agent.current_level()
         bl = agent.blstats
         if level.dungeon_number != Level.DUNGEONS_OF_DOOM or bl.depth < jf_config.CASTLE_SCARE_DEPTH:

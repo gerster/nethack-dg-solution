@@ -345,7 +345,7 @@ EARLY_DIVE_XL = 0
 # corpses (497 meals vs our 732) and made ~10% of the kills (no XP for us); food is what the grind runs
 # out of (hunger prayers, their failures, starvation). Take it down to Dlvl 2 and come back up alone
 # (a pet only follows when adjacent, and can't climb stairs on its own).
-DITCH_PET = jf_config.DITCH_PET
+DITCH_PET = True
 DITCH_PET_AFTER = 300          # turns into the game (Dlvl 1 explored, its '>' known)
 DITCH_PET_BUDGET = 300
 DWARF_HUNT_TURNS = 400         # per level
@@ -556,10 +556,9 @@ def _apply_dev_overrides():
 
 
 _apply_dev_overrides()
-if HUNT_V2:
-    DWARF_PILES = DIGGER_FIRST = ALIGN_BUDGET = FAST_BRANCH = APPROACH_DWARVES = MINETOWN_GUARD = WAND_WAITS = \
-        MINES_UNSTUCK = True
-    KILL_PRAYER_HOLD = 0
+DWARF_PILES = DIGGER_FIRST = ALIGN_BUDGET = FAST_BRANCH = APPROACH_DWARVES = MINETOWN_GUARD = WAND_WAITS = \
+    MINES_UNSTUCK = True
+KILL_PRAYER_HOLD = 0
 
 
 def _only_ranged_monsters():
@@ -593,7 +592,7 @@ def _hold_loop(func):
                 pass
             # no step taken (e.g. an engrave that was refused): never spin
             # HOLD_LOOP_RESCUE: the loop only once a prayer has failed (the rescue dive), the tour unchanged
-            looping = jf_config.HOLD_LOOP or ((jf_config.PF_PURE_RESCUE_V1) and agent.prayer_failed)
+            looping = True
             if not looping or agent.step_count == steps:
                 return
             gen = func(self, *args, **kwargs)
@@ -729,7 +728,7 @@ class DiveLogic:
         if not uncertain:
             measured_uhunger = (10 - moves) * 10
             agent._faint_measure = (turn, measured_uhunger)
-            if jf_config.FOOD_NUTRITION_ACCOUNTING_V1 and '_nut' in agent.__dict__:
+            if '_nut' in agent.__dict__:
                 agent._nut['est'] = float(measured_uhunger)
                 agent._nut['t'] = turn
         elif agent._fainting_since == turn:
@@ -737,7 +736,7 @@ class DiveLogic:
             # (a Weak hold's 3-turn search made its start uncertain; without a value the unmeasured-spell
             # rule prayed at the start of every such spell)
             agent._faint_measure = (turn, 0.0)
-            if jf_config.FOOD_NUTRITION_ACCOUNTING_V1 and '_nut' in agent.__dict__:
+            if '_nut' in agent.__dict__:
                 agent._nut['est'] = min(agent._nut['est'], 0.0)
         self._faint_start = None
 
@@ -771,19 +770,17 @@ class DiveLogic:
                 agent._fainting_since = turn
         else:
             agent._fainting_since = None
-        if jf_config.RANGED_ON_ELB:
-            # every message since the last update: volleys and zaps arrive inside other atomic operations
-            hist = agent._message_history
-            start = getattr(self, '_ranged_seen', 0)
-            if start > len(hist):
-                start = 0
-            self._ranged_seen = len(hist)
-            pattern = self._RANGED_HIT_GAZE if jf_config.ELBERETH_BREAK_NONADJ_DAMAGE else self._RANGED_HIT
-            m = pattern.search(' '.join(hist[start:] + [agent.message]))
-            if m:
-                if turn - self._ranged_hit_turn > jf_config.RANGED_BREAK_TURNS:
-                    agent.log(f'RANGED hit: holds and Elbereth waits off for {jf_config.RANGED_BREAK_TURNS} turns')
-                self._ranged_hit_turn = turn
+        hist = agent._message_history
+        start = getattr(self, '_ranged_seen', 0)
+        if start > len(hist):
+            start = 0
+        self._ranged_seen = len(hist)
+        pattern = self._RANGED_HIT_GAZE if jf_config.ELBERETH_BREAK_NONADJ_DAMAGE else self._RANGED_HIT
+        m = pattern.search(' '.join(hist[start:] + [agent.message]))
+        if m:
+            if turn - self._ranged_hit_turn > jf_config.RANGED_BREAK_TURNS:
+                agent.log(f'RANGED hit: holds and Elbereth waits off for {jf_config.RANGED_BREAK_TURNS} turns')
+            self._ranged_hit_turn = turn
         if agent.blstats.hunger_state == Hunger.WEAK:
             if agent._weak_since is None:
                 agent._weak_since = turn
@@ -795,40 +792,33 @@ class DiveLogic:
         # faint length -> hunger: the faint began after the last awake observation and ends with 'You
         # regain consciousness' (often both messages arrive together after the faint)
         msg = agent.message
-        if jf_config.EARLY_WATER_DEMON_FIX_V1:
-            wd_lvls = self.__dict__.setdefault('_water_demon_levels', set())
-            recent_txt = ' '.join((agent._message_history[-3:] if getattr(agent, '_message_history', None) else []) + [msg or ''])
-            if 'You unleash a water demon' in recent_txt:
-                wd_lvls.add(key)
-                self._demon_vigil_until = max(
-                    self._demon_vigil_until,
-                    turn + (jf_config.DEMON_VIGIL_TURNS if jf_config.DEMON_FIX else 400),
-                )
-            if level.dungeon_number == Level.DUNGEONS_OF_DOOM and not agent.character.prop.hallu:
-                pm_wd = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
-                y0_u, x0_u = int(agent.blstats.y), int(agent.blstats.x)
-                for _, my_u, mx_u, mon_u, _ in agent.get_visible_monsters():
-                    if pm_wd is not None and pm_wd[my_u, mx_u]:
-                        continue
-                    mn_u = getattr(mon_u, 'mname', '')
-                    if mn_u in ('water demon', 'Juiblex', 'Yeenoghu'):
-                        wd_lvls.add(key)
-                        if max(abs(int(my_u) - y0_u), abs(int(mx_u) - x0_u)) <= 5:
-                            self._demon_vigil_until = max(self._demon_vigil_until, turn + 120)
+        wd_lvls = self.__dict__.setdefault('_water_demon_levels', set())
+        recent_txt = ' '.join((agent._message_history[-3:] if getattr(agent, '_message_history', None) else []) + [msg or ''])
+        if 'You unleash a water demon' in recent_txt:
+            wd_lvls.add(key)
+            self._demon_vigil_until = max(
+                self._demon_vigil_until,
+                turn + (jf_config.DEMON_VIGIL_TURNS),
+            )
+        if level.dungeon_number == Level.DUNGEONS_OF_DOOM and not agent.character.prop.hallu:
+            pm_wd = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
+            y0_u, x0_u = int(agent.blstats.y), int(agent.blstats.x)
+            for _, my_u, mx_u, mon_u, _ in agent.get_visible_monsters():
+                if pm_wd is not None and pm_wd[my_u, mx_u]:
+                    continue
+                mn_u = getattr(mon_u, 'mname', '')
+                if mn_u in ('water demon', 'Juiblex', 'Yeenoghu'):
+                    wd_lvls.add(key)
+                    if max(abs(int(my_u) - y0_u), abs(int(mx_u) - x0_u)) <= 5:
+                        self._demon_vigil_until = max(self._demon_vigil_until, turn + 120)
         uncertain = False
         if 'You faint from lack of food' in msg and self._faint_start is None:
             self._faint_start = self._last_update_turn
-            if jf_config.FAINT_MEASURE_FIX:
-                # the faint's own --More-- screen (agent._faint_msg_turn) marks its start; else the start is the
-                # last update -- unknown if a counted search/occupation ran since ('You stop searching.  You faint':
-                # the measured length then includes the search). t31-jf16 s5: start taken 5 turns early -> est
-                # -207 instead of ~-140, a deadline prayer at gap 924 failed; t31-jf14 s8: a deadline prayer at
-                # gap 124 after 'You stop searching.  You faint'.
-                seen = getattr(agent, '_faint_msg_turn', None)
-                if seen is not None and self._last_update_turn < seen < turn:
-                    self._faint_start = seen
-                elif 'You stop ' in msg:
-                    uncertain = True
+            seen = getattr(agent, '_faint_msg_turn', None)
+            if seen is not None and self._last_update_turn < seen < turn:
+                self._faint_start = seen
+            elif 'You stop ' in msg:
+                uncertain = True
         if 'You regain consciousness' in msg and self._faint_start is not None:
             self._apply_faint_measure(turn, uncertain)
         self._last_update_turn = turn
@@ -857,7 +847,7 @@ class DiveLogic:
         # climbing out of the Mines fell through the same trap door twice. Remember where we fell.
         pos = (agent.blstats.y, agent.blstats.x)
         prev = self._last_pos
-        if prev is not None and prev[0] != key and (self.diving or jf_config.LATE_FIXES):
+        if prev is not None and prev[0] != key and (self.diving or True):
             msg_all = agent.message
             if 'trap door opens up under you' in msg_all or 'hole under you' in msg_all or \
                     'You fall through' in msg_all:
@@ -891,25 +881,22 @@ class DiveLogic:
                      for py, px in zip(*utils.isin(area, G.OBJECTS, G.BODIES).nonzero())]
             for p in piles:
                 self.tool_spots.add((key, p))
-            if DWARF_PILES and piles:
+            if piles:
                 self._fetch_scan_turn = -10 ** 9   # check them now, not at the next 50-turn scan
             agent.log(f'DIVE killed a dwarf ({self._dwarves_killed}); piles to check: {piles}')
-        if DWARF_PILES or DIGGER_FIRST or ALIGN_BUDGET or GRIND_HUNT_DIGGERS_ONLY:
-            self._observe_dwarves(key, level, turn)
+        self._observe_dwarves(key, level, turn)
         if self._visit_start[0] != key:
             pk, pt = self._visit_start
             if pk is not None:
                 spent = self.__dict__.setdefault('_level_spent', {})
                 spent[pk] = spent.get(pk, 0) + max(0, turn - pt)
             self._visit_start = (key, turn)
-        if MINETOWN_GUARD and level.dungeon_number == Level.GNOMISH_MINES and key not in self._town_levels and \
-                utils.isin(agent.glyphs, self._town_glyphs()).any() and \
-                (not CAMP_FIX or self._town_sighting(level, key, turn)):
+        if level.dungeon_number == Level.GNOMISH_MINES and key not in self._town_levels and utils.isin(agent.glyphs, self._town_glyphs()).any() and (self._town_sighting(level, key, turn)):
             self._town_levels.add(key)
             agent.log(f'MINETOWN people in view on {key}: no dwarf hunting here')
         if key not in self.level_first_turn:
             self.level_first_turn[key] = turn
-        if ARRIVAL_FIX and self._arrival_pending is not None:
+        if self._arrival_pending is not None:
             pkey, ppos, pturn = self._arrival_pending
             if key != pkey:
                 # recorded here, before the preempt checks of this update run (see ARRIVAL_FIX)
@@ -919,8 +906,6 @@ class DiveLogic:
             elif turn - pturn > 3:
                 self._arrival_pending = None
         if key != self._last_key:
-            if os.environ.get("JF_SCOUT") == "1" and self.diving and agent.blstats.depth >= 10:
-                self._scout_due = key          # (ours) scout_arrival: blindfold + telepathy look at this level
             agent.log(f'DIVE level {key} depth {agent.blstats.depth}')
             self._last_key = key
             # diagnostics (power.py): what the character would bring to the Castle
@@ -937,11 +922,6 @@ class DiveLogic:
             # the first turn (three valley-x10 games were swarmed at the landing spot and never planned a step)
             self._valley_know_map(level)
             self.valley_progress()
-            if VALLEY_CAMP and agent.get_visible_monsters():
-                self._hostile_seen_turn = turn
-            if VALLEY_GRAVE_FILTER:
-                for m in self._ATTACK_MSG.finditer(agent.message):
-                    self._valley_attackers[m.group(1) or m.group(2)] = turn
 
         msg = agent.message
         if level.dungeon_number == Level.DUNGEONS_OF_DOOM and any(m in msg for m in PORTAL_MESSAGES):
@@ -1005,34 +985,30 @@ class DiveLogic:
         glyphs = self._dwarf_glyphs()
         now = [(int(y), int(x)) for y, x in zip(*utils.isin(agent.glyphs, glyphs).nonzero())]
 
-        if ALIGN_BUDGET:
-            cap = 10 + turn // 200
-            if self._align_est is None:
-                # the grind's hostile kills keep the record near the cap; a Valkyrie starts at 0
-                self._align_est = 0 if turn < 200 else cap - 10
-            gain = loss = 0
-            for m in self._KILL.finditer(msg):
-                name = m.group(1)
-                if name in DWARF_NAMES:
-                    loss += {'dwarf': 12, 'dwarf lord': 15, 'dwarf king': 18}[name]
-                elif name != 'it' and name not in self._PEACEFUL_KIN:
-                    gain += 2
-            loss += msg.count('gets angry!')
-            if jf_config.PRAYER_INTEGRITY_V1:
-                # NetHack 3.6.7 mon.c:2895-2908: attacking an Elbereth-respecting or peaceful monster
-                # while standing on Elbereth deducts -5 alignment ("You feel like a hypocrite.").
-                loss += 5 * msg.count('feel like a hypocrite')
-            if gain or loss:
-                self._align_est = min(cap, self._align_est + gain) - loss
-                if loss:
-                    agent.log(f'ALIGN estimate {self._align_est} (cap {cap}) after -{loss}')
-            if self._align_est < 0 and agent.blstats.hunger_state < Hunger.FAINTING:
-                # prayer fails below alignment 0 (pray.c p_type 1): wait for hostile kills to restore it
-                # (not while fainting: starving to death is no better than an angry god)
-                agent.prayer_hold_until = max(getattr(agent, 'prayer_hold_until', -1), turn + 20)
+        cap = 10 + turn // 200
+        if self._align_est is None:
+            # the grind's hostile kills keep the record near the cap; a Valkyrie starts at 0
+            self._align_est = 0 if turn < 200 else cap - 10
+        gain = loss = 0
+        for m in self._KILL.finditer(msg):
+            name = m.group(1)
+            if name in DWARF_NAMES:
+                loss += {'dwarf': 12, 'dwarf lord': 15, 'dwarf king': 18}[name]
+            elif name != 'it' and name not in self._PEACEFUL_KIN:
+                gain += 2
+        loss += msg.count('gets angry!')
+        loss += 5 * msg.count('feel like a hypocrite')
+        if gain or loss:
+            self._align_est = min(cap, self._align_est + gain) - loss
+            if loss:
+                agent.log(f'ALIGN estimate {self._align_est} (cap {cap}) after -{loss}')
+        if self._align_est < 0 and agent.blstats.hunger_state < Hunger.FAINTING:
+            # prayer fails below alignment 0 (pray.c p_type 1): wait for hostile kills to restore it
+            # (not while fainting: starving to death is no better than an angry god)
+            agent.prayer_hold_until = max(getattr(agent, 'prayer_hold_until', -1), turn + 20)
 
         prev_key, prev = self._dwarf_seen
-        if DWARF_PILES and prev_key == key and self._DWARF_DEATH.search(msg):
+        if prev_key == key and self._DWARF_DEATH.search(msg):
             spots = set()
             for y, x in prev:
                 if agent.glyphs[y, x] in glyphs:
@@ -1052,7 +1028,7 @@ class DiveLogic:
 
         if 'You hear crashing rock' in msg:
             self._crash_turn[key] = turn
-        if (DIGGER_FIRST or GRIND_HUNT_DIGGERS_ONLY) and now:
+        if now:
             marks = self._diggers.setdefault(key, {})
             if len(marks) > 60:
                 for q in [q for q, t in marks.items() if turn - t > 200]:
@@ -1102,7 +1078,7 @@ class DiveLogic:
         from .combat.fight_heur import WATCH_GLYPHS
         if utils.any_in(self.agent.glyphs, WATCH_GLYPHS):
             return False
-        if not MINETOWN_GUARD or level.dungeon_number != Level.GNOMISH_MINES:
+        if level.dungeon_number != Level.GNOMISH_MINES:
             return True
         if key in self._town_levels:
             return False
@@ -1125,10 +1101,8 @@ class DiveLogic:
 
     def _may_kill_dwarf(self, witnesses=0):
         """The alignment budget (ALIGN_BUDGET) or the flat kill cap allows one more dwarf kill."""
-        if self._dwarves_killed >= DWARF_HUNT_MAX_KILLS and not ALIGN_BUDGET:
+        if self._dwarves_killed >= DWARF_HUNT_MAX_KILLS and False:
             return False
-        if not ALIGN_BUDGET:
-            return True
         if self._align_est is None:
             return False
         margin = ALIGN_MARGIN
@@ -1144,26 +1118,20 @@ class DiveLogic:
         gl = agent.global_logic
         from .global_logic import Milestone
         xl = agent.blstats.experience_level
-        rescue = RESCUE_DIVE and agent.prayer_failed and gl.milestone == Milestone.BE_ON_FIRST_LEVEL
+        rescue = agent.prayer_failed and gl.milestone == Milestone.BE_ON_FIRST_LEVEL
         if rescue and getattr(agent, '_public_divine_anger', False) and agent.last_prayer_turn is None:
             # hack.c:1876-1886: pet-displacement guilt establishes anger without a prayer.
             # That blocks safe prayer, but is not itself a food emergency. Use the existing
             # late-rescue food gate until an actual prayer has failed; preserve that path.
             rescue = agent.blstats.hunger_state >= Hunger.WEAK and not agent.edible_carried_food()
-        late_rescue = LATE_RESCUE and agent.prayer_failed and gl.milestone != Milestone.BE_ON_FIRST_LEVEL and \
-            agent.blstats.hunger_state >= Hunger.WEAK and not agent.edible_carried_food()
-        rescue = rescue or (EARLY_DIVE and gl.milestone == Milestone.BE_ON_FIRST_LEVEL and
-                            agent.blstats.time >= EARLY_DIVE_TURN)
-        if (os.environ.get("JF_NO_RESCUE_DIVE") == "1"
-                or (((jf_config.PF_PURE_RESCUE_V1 or jf_config.PRE_SOKO_RESCUE_V2 and int(agent.blstats.time) < 30000))
-                    and os.environ.get("JF_SOKO_ROUTE") == "1"
-                    and gl.milestone < Milestone.FIND_MINES_END)) and agent.prayer_failed:
+        late_rescue = agent.prayer_failed and gl.milestone != Milestone.BE_ON_FIRST_LEVEL and agent.blstats.hunger_state >= Hunger.WEAK and not agent.edible_carried_food()
+        rescue = rescue or (False)
+        if (gl.milestone < Milestone.FIND_MINES_END) and agent.prayer_failed:
             # (ours) after a failed hunger prayer (pray.c p_type 0: timeout +rnz(250), Luck -3, god upset -- no more
             # prayers) the rescue dive took a starving, fainting bot down to harder levels: 12 of 14 clean72
             # failures never ate again, 9 died within 23-314 turns. Stay on this level and eat what is there
             rescue = late_rescue = False
-        if os.environ.get("JF_SOKO_ROUTE") == "1" and gl.milestone < Milestone.FIND_MINES_END and \
-                not (rescue or late_rescue):
+        if gl.milestone < Milestone.FIND_MINES_END and not (rescue or late_rescue):
             return False   # (ours) the route: Mines -> Minetown -> Sokoban (solved) -> Mines' End before any dive
         # planned early dive: leave the grind at EARLY_DIVE_XL, take a dwarf's pick-axe in the Mines and dig
         # the main dungeon under Elbereth. Random monsters are capped at difficulty (depth + XL) / 2, so a
@@ -1190,7 +1158,7 @@ class DiveLogic:
             # for the branch while fainting (11-72 faints) and died on Dlvl 1-2, while the two that took
             # the main stairs reached Dlvl 12 and 28. The Mines are peaceful to a dwarf: no corpses to eat.
             if rescue or late_rescue:
-                self.mines_done = RESCUE_MAIN_DUNGEON
+                self.mines_done = True
             else:
                 # the Mines route (a dwarf's pick-axe) unless the tour has been through the Mines already: a
                 # dive straight from the Dlvl 1 grind (DIVE_XL 8) otherwise only met dwarves by chance in
@@ -1225,8 +1193,6 @@ class DiveLogic:
         # walked back onto Dlvl 2 found it 'stuck for 30000 turns' at once (STUCK quit in 29/396 disc128 games; trap-walk
         # resorts and explore budgets fired the moment a level was revisited)
         key = self.agent.current_level().key()
-        if not jf_config.TURNS_ON_LEVEL_FIX:
-            return self.agent.blstats.time - self.level_first_turn.get(key, self.agent.blstats.time)
         cur = self.agent.blstats.time - self._visit_start[1] if self._visit_start[0] == key else 0
         return self.__dict__.get('_level_spent', {}).get(key, 0) + max(0, cur)
 
@@ -1294,8 +1260,6 @@ class DiveLogic:
     def _budgeted(self, condition, budget_over=None):
         """EXPLORE_BUDGETS: an exploration's until-condition that also ends the run once `budget_over()` holds
         or after EXPLORE_REPLAN_TURNS turns, handing control back to plan_step."""
-        if not EXPLORE_BUDGETS:
-            return condition
         t0 = self.agent.blstats.time
         task = self._last_task
 
@@ -1360,7 +1324,7 @@ class DiveLogic:
         # astra guard.py: don't walk on below 2/3 HP; rest while nothing hostile is in view
         # (not a Gehennom digger: see GEHENNOM_DIG_REST_BELOW)
         bl = agent.blstats
-        digger = DIVE_REST and self._digger_here()
+        digger = self._digger_here()
         rest_below = DIG_REST_BELOW if digger else REST_BELOW
         if bl.hitpoints < rest_below * bl.max_hitpoints and not agent.get_visible_monsters() and \
                 bl.hunger_state < Hunger.WEAK and not (digger and self._in_own_pit()) and \
@@ -1395,11 +1359,9 @@ class DiveLogic:
             self._task('castle passage')
             if self.castle.plan_step():
                 return
-        if MINES_UNSTUCK and self._clear_blocker():
+        if self._clear_blocker():
             return
 
-        if RETURN_FIX and self._dig_out():
-            return
 
         if self.should_fetch_digging_tool():
             self._task('fetch digging tool')
@@ -1426,14 +1388,11 @@ class DiveLogic:
         if self.should_search_dwarves():
             self._task('search for dwarves')
             started = self._search_started.get(level.key(), bl.time)
-            if DWARF_PILES or DIGGER_FIRST or ALIGN_BUDGET:
-                # stop for a dwarf we may attack, and for a fresh pile to check (DWARF_PILES resets the scan);
-                # the search budget (longer on crash levels) is should_search_dwarves' own
-                self.exploration(None).until(agent, self._budgeted(
-                    lambda: (self._hunt_level_ok(agent.current_level()) and bool(self._hunt_targets())) or
-                    self.carried_digging_tool() is not None or self._fetch_scan_turn < 0,
-                    lambda: not self.should_search_dwarves())).run()
-                return
+            self.exploration(None).until(agent, self._budgeted(
+                lambda: (self._hunt_level_ok(agent.current_level()) and bool(self._hunt_targets())) or
+                self.carried_digging_tool() is not None or self._fetch_scan_turn < 0,
+                lambda: not self.should_search_dwarves())).run()
+            return
             self.exploration(None).until(agent, self._budgeted(
                 lambda: bool(self._peaceful_dwarves()) or self.carried_digging_tool() is not None,
                 lambda: agent.blstats.time - started > DWARF_SEARCH_TURNS)).run()
@@ -1457,11 +1416,8 @@ class DiveLogic:
 
         if self.should_explore_fully():
             self._task('explore fully')
-            if EXPLORE_BUDGETS:
-                explored = self.exploration(0).until(agent, self._budgeted(
-                    lambda: False, lambda: self.turns_on_level() > FULL_EXPLORE_TURNS)).run(return_condition=True)
-            else:
-                explored = self.exploration(0).run(return_condition=True)
+            explored = self.exploration(0).until(agent, self._budgeted(
+                lambda: False, lambda: self.turns_on_level() > FULL_EXPLORE_TURNS)).run(return_condition=True)
             if not explored:
                 self.fully_explored.add(level.key())
             return
@@ -1474,19 +1430,9 @@ class DiveLogic:
             if self.go_to_mines():
                 return
             if agent.blstats.depth > MINES_BRANCH_MAX_DEPTH:
-                if FAST_BRANCH and dnum == Level.DUNGEONS_OF_DOOM:
-                    if BRANCH_FIX2:
-                        if self._climb_back_for_branch():
-                            return
-                    else:
-                        # train 2: back up only from Dlvl 5, and only to a candidate or an open hidden search
-                        ups = set(zip(*utils.isin(level.objects, G.STAIR_UP).nonzero()))
-                        ups |= {p for p, d in level.stair_destination.items()
-                                if d is not None and d[0] == (Level.DUNGEONS_OF_DOOM, level.level_number - 1)}
-                        if agent.blstats.depth == MINES_BRANCH_MAX_DEPTH + 1 and ups and \
-                                (self._branch_search_open() or self._mines_branch_target() is not None) and \
-                                self._take_stairs([(int(y), int(x)) for y, x in ups], '<'):
-                            return
+                if dnum == Level.DUNGEONS_OF_DOOM:
+                    if self._climb_back_for_branch():
+                        return
                 agent.log('DIVE mines branch not found above; giving the Mines route up')
                 self.mines_done = True
 
@@ -1504,11 +1450,11 @@ class DiveLogic:
         mlet = getattr(mon, 'mlet', '')
         cls = ord(mlet) if isinstance(mlet, str) and len(mlet) == 1 else -1
         name = getattr(mon, 'mname', '')
-        if (os.environ.get("JF_GAZE_RANGED") == "1" or jf_config.PYROLISK_GAZE_COVER_V1) and name in _GAZE_MONSTERS:
+        if (jf_config.PYROLISK_GAZE_COVER_V1) and name in _GAZE_MONSTERS:
             return True   # (ours) a gaze needs no contact: monst.c AT_GAZE, mhitu.c:2286-2309 (pyrolisk ignores Elbereth)
         # (port 2026-09-29) monmove.c onscary() also exempts Rodney, Angels, the Riders and (lawful minions)
         return cls in (MON.S_HUMAN, MON.S_DRAGON) or name in ('minotaur', 'unknown') or name in RANGED_MONSTERS or \
-            name in ONSCARY_IMMUNE or (jf_config.ELBERETH_LAWFUL_MINIONS and name in LAWFUL_WARD_IMMUNE)
+            name in ONSCARY_IMMUNE or (name in LAWFUL_WARD_IMMUNE)
 
     def _melee_ignores_elbereth(self, mon):
         """onscary() for melee only: @ humans and elves (also shopkeepers, guards, priests) and minotaurs
@@ -1520,7 +1466,7 @@ class DiveLogic:
         name = getattr(mon, 'mname', '')
         if name == 'unknown':
             return self.agent.blstats.time - self._hurt_on_elbereth <= 3
-        lawful = jf_config.ELBERETH_LAWFUL_MINIONS and name in LAWFUL_WARD_IMMUNE
+        lawful = name in LAWFUL_WARD_IMMUNE
         if lawful and (self.agent.inventory.engraving_below_me or '').lower() == 'elbereth' and                 getattr(self, '_lawful_ward_notice_t', None) != self.agent.blstats.time:
             self._lawful_ward_notice_t = self.agent.blstats.time
             logger = getattr(self.agent, 'log', None)
@@ -1557,8 +1503,7 @@ class DiveLogic:
             return self._max_wet_cache[2]
         dis = agent.bfs()
         candidates = utils.isin(level.objects, PLAIN_FLOOR) | ((level.objects == -1) & level.walkable)
-        if DIG_IN_PITS:
-            candidates |= utils.isin(level.objects, PITS)
+        candidates |= utils.isin(level.objects, PITS)
         floor = [p for p in zip(*candidates.nonzero()) if dis[p] >= 0]
         max_wet = 0
         if not any(self._diggable_spot(*p) for p in floor):
@@ -1629,8 +1574,7 @@ class DiveLogic:
         fk = getattr(self, '_fast_hostile_seen', None)
         if fk is not None and self.agent.blstats.time - fk[0] <= 10 and fk[1] in jf_config.WIPE_FAST_NAMES:
             return False
-        return jf_config.RANGED_ON_ELB and \
-            self.agent.blstats.time - self._ranged_hit_turn <= jf_config.RANGED_BREAK_TURNS
+        return self.agent.blstats.time - self._ranged_hit_turn <= jf_config.RANGED_BREAK_TURNS
 
 
     def _ttd_low(self, below=5.0):
@@ -1657,11 +1601,10 @@ class DiveLogic:
         agent = self.agent
         bl = agent.blstats
         lv = agent.current_level()
-        turbo = bool(jf_config.SOKO_PRE_ELBERETH_TURBO_V1)
+        turbo = True
         in_soko = lv.dungeon_number == Level.SOKOBAN
         in_scope = in_soko
-        if not ((jf_config.SOKO_PRE_ELBERETH or turbo)) or not in_scope or agent.character.prop.polymorph or \
-                not agent.can_engrave() or (agent.inventory.engraving_below_me or '').lower() == 'elbereth':
+        if not in_scope or agent.character.prop.polymorph or not agent.can_engrave() or (agent.inventory.engraving_below_me or '').lower() == 'elbereth':
             yield False
         last_e = getattr(self, '_soko_pre_e_t', -99)
         last_pos = getattr(self, '_soko_pre_e_pos', None)
@@ -1755,8 +1698,7 @@ class DiveLogic:
         below 60%: quaff a known healing potion now instead of waiting for the critical-HP rules."""
         agent = self.agent
         bl = agent.blstats
-        if not jf_config.OUTLOOK_HEAL or agent.character.prop.polymorph or bl.hitpoints >= 0.6 * bl.max_hitpoints or \
-                not agent.losing_fight():
+        if agent.character.prop.polymorph or bl.hitpoints >= 0.6 * bl.max_hitpoints or not agent.losing_fight():
             yield False
         pot = None
         for name in ('full healing', 'extra healing', 'healing'):
@@ -1764,7 +1706,7 @@ class DiveLogic:
                         i.object.name == name), None)
             if pot is not None:
                 break
-        if pot is None and jf_config.SOKO_RESCUE_AND_COMBAT_V3 and bl.hitpoints >= 0.25 * bl.max_hitpoints:
+        if pot is None and bl.hitpoints >= 0.25 * bl.max_hitpoints:
             for name in ('full healing', 'extra healing', 'healing'):
                 pot = next((i for i in flatten_items(agent.inventory.items)
                             if i.category == nh.POTION_CLASS and i.is_unambiguous() and i.object.name == name), None)
@@ -1773,8 +1715,7 @@ class DiveLogic:
         if pot is None:
             yield False
         yield True
-        if jf_config.SOKO_RESCUE_AND_COMBAT_V3:
-            pot = agent.inventory.move_to_inventory(pot)
+        pot = agent.inventory.move_to_inventory(pot)
         agent.log(f'OUTLOOK_HEAL quaffing {pot.text!r} at {bl.hitpoints}/{bl.max_hitpoints}')
         agent.inventory.quaff(pot)
 
@@ -1793,8 +1734,6 @@ class DiveLogic:
                 self._ward_handoff_logged = bl.time
                 agent.log(f'ELBERETH shared failed-rest handoff: {mode} respects active backoff')
             return True
-        if not jf_config.ELBERETH_RETRY_CAP:
-            return False
         here = (agent.current_level().key(), bl.y, bl.x)
         prev = getattr(self, '_rest_hp_prev', None)
         adj_h = [m for m in near if max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 1]
@@ -1822,14 +1761,7 @@ class DiveLogic:
             and hp_low_typo
             and agent.losing_fight()
         )
-        if (not typo_retry_window
-                and jf_config.EARLY_WATER_DEMON_FIX_V1
-                and bool(adj_h)
-                and inv_ is not None
-                and (inv_.engraving_below_me or '').lower() != 'elbereth'
-                and not any(self._melee_ignores_elbereth(m[3]) for m in adj_h)
-                and not agent.character.prop.blind and not agent.character.prop.hallu
-                and any(getattr(m[3], 'mname', '') in ('water demon', 'Juiblex', 'Yeenoghu')
+        if (not typo_retry_window and bool(adj_h) and inv_ is not None and (inv_.engraving_below_me or '').lower() != 'elbereth' and not any(self._melee_ignores_elbereth(m[3]) for m in adj_h) and not agent.character.prop.blind and not agent.character.prop.hallu and any(getattr(m[3], 'mname', '') in ('water demon', 'Juiblex', 'Yeenoghu')
                         for m in adj_h)):
             typo_retry_window = True
         if not typo_retry_window and prev is not None and prev[0] == here and bl.hitpoints < prev[1] and \
@@ -1864,15 +1796,12 @@ class DiveLogic:
             # there, not 40% (dev80 s10290: 38/86 = 44% entering the zoo -> engulfed by an ochre jelly, dead)
             top_thr = jf_config.SOKO_TOP_REST
             threshold = max(threshold, top_thr)
-        elif (not resting and jf_config.SOKO_LOWER_COMBAT_V1
-              and agent.current_level().key()[0] == Level.SOKOBAN
-              and agent.current_level().key()[1] in (2, 3, 4)
-              and (not agent.is_safe_to_pray(500))):
+        elif (not resting and agent.current_level().key()[0] == Level.SOKOBAN and agent.current_level().key()[1] in (2, 3, 4) and not agent.is_safe_to_pray(500)):
             threshold = max(threshold, 0.55)
         # (2026-10-10) DRAINER_ELBERETH: a level drainer next to us (barrow wight's sword, vampires' bite: AD_DRLI) costs
         # levels for good -- hunt11 s10968 went XL 9 -> 5 trading blows with a barrow wight, then died. They respect
         # Elbereth: rest on it from 90% HP. (Not wraiths: their corpse is a level back.)
-        if jf_config.DRAINER_ELBERETH and any(
+        if any(
                 getattr(m[3], 'mname', '') in ('barrow wight', 'vampire', 'vampire lord', 'nalfeshnee') and
                 max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 2 for m in agent.get_visible_monsters()):
             threshold = max(threshold, 0.9)
@@ -1882,66 +1811,62 @@ class DiveLogic:
         # Sokoban deaths today were leocrottas. While one was seen within 20 turns, stay on the engraving (searching
         # keeps it) until HP is 90%+.
         vigil = False
-        if jf_config.FAST_KILLER_VIGIL:
-            try:
-                import escalation
-                for m in agent.get_visible_monsters():
-                    pm = m[3]
-                    if getattr(pm, 'mmove', 0) > 12 and not self._ignores_elbereth(pm) and \
-                            max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 8 and \
-                            not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]:
-                        self._fast_hostile_seen = (bl.time, getattr(pm, 'mname', '?'))   # for wipe_hold_elbereth
-                    if getattr(pm, 'mmove', 0) > 12 and not self._ignores_elbereth(pm) and \
-                            max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 8 and \
-                            2 * escalation.their_dpt(getattr(pm, 'mname', ''), bl.armor_class) >= bl.hitpoints:
-                        self._fast_killer_seen = (bl.time, getattr(pm, 'mname', '?'))
-            except Exception:  # noqa: BLE001
-                pass
-            seen = getattr(self, '_fast_killer_seen', None)
-            vigil = seen is not None and bl.time - seen[0] <= 20 and bl.hitpoints < 0.9 * bl.max_hitpoints and \
-                (agent.inventory.engraving_below_me or '').lower() == 'elbereth' and not agent.character.prop.blind
-            # (2026-10-10) never hold the engraving against something that ignores it (disc134 s10348: 'staying on the
-            # engraving' for a panther seen earlier while a Grey-elf -- an @ -- cut it down), nor on hallucinated names
-            # (s10352 re-engraved next to 'Dispater')
-            ignorer_adj = any(self._ignores_elbereth(m[3]) and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 1
-                              for m in agent.get_visible_monsters())
-            if ignorer_adj or agent.character.prop.hallu or self.pyrolisk_gaze_exposed():
-                vigil = False
-            # (2026-10-10) the engraving got smudged ('[l erc?h' after an ochre jelly engulfed us) with the fast killer
-            # next to us: write it again instead of trading blows (hunt4 s10920: 48 -> 0 HP vs a leocrotta in 2 turns)
-            fh = getattr(self, '_fast_hostile_seen', None)
-            try:
-                import escalation as _esc
-                # only a fast hitter that can kill us within ~3 turns (hunt6: re-engraved next to a kitten / giant ant
-                # it should simply kill, taking hits while writing)
-                fk_adj = fh is not None and bl.time - fh[0] <= 2 and any(
-                    getattr(m[3], 'mname', '') == fh[1] and utils.adjacent((m[1], m[2]), (bl.y, bl.x)) and
-                    3 * _esc.their_dpt(fh[1], bl.armor_class) >= bl.hitpoints
-                    for m in agent.get_visible_monsters())
-            except Exception:  # noqa: BLE001
-                fk_adj = False
-            # at most 3 re-engraves per 50 turns, then a 100-turn pause (hunt7: 600 turns re-engraving next to a gray
-            # unicorn while HP kept falling -- if writing doesn't stop the damage, fight)
-            rh = [t for t in self.__dict__.setdefault('_reengrave_t', []) if bl.time - t <= 50]
-            self._reengrave_t = rh
-            if len(rh) >= 3:
-                self._reengrave_off = bl.time + 100
-                self._reengrave_t = []
-            if bl.time < getattr(self, '_reengrave_off', -1):
-                fk_adj = False
-            if jf_config.VIGIL_REENGRAVE and fk_adj and not vigil and not ignorer_adj and not agent.character.prop.hallu and \
-                    bl.hitpoints < 0.6 * bl.max_hitpoints and \
-                    (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and \
-                    not agent.elbereth_blocked() and agent.can_engrave() and not agent.character.prop.blind:
-                if self._elbereth_rest_damage_blocked(self._near_hostiles(), 'reengrave'):
-                    yield False
-                yield True
-                self._elbereth_resting = True
-                agent.log(f'ELBERETH vigil: re-engraving next to the {fh[1]} '
-                          f'(engraving {(agent.inventory.engraving_below_me or "")!r}, HP {bl.hitpoints}/{bl.max_hitpoints})')
-                self._reengrave_t.append(bl.time)
-                agent.engrave('Elbereth')
-                return
+        try:
+            import escalation
+            for m in agent.get_visible_monsters():
+                pm = m[3]
+                if getattr(pm, 'mmove', 0) > 12 and not self._ignores_elbereth(pm) and \
+                        max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 8 and \
+                        not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]:
+                    self._fast_hostile_seen = (bl.time, getattr(pm, 'mname', '?'))   # for wipe_hold_elbereth
+                if getattr(pm, 'mmove', 0) > 12 and not self._ignores_elbereth(pm) and \
+                        max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 8 and \
+                        2 * escalation.their_dpt(getattr(pm, 'mname', ''), bl.armor_class) >= bl.hitpoints:
+                    self._fast_killer_seen = (bl.time, getattr(pm, 'mname', '?'))
+        except Exception:  # noqa: BLE001
+            pass
+        seen = getattr(self, '_fast_killer_seen', None)
+        vigil = seen is not None and bl.time - seen[0] <= 20 and bl.hitpoints < 0.9 * bl.max_hitpoints and \
+            (agent.inventory.engraving_below_me or '').lower() == 'elbereth' and not agent.character.prop.blind
+        # (2026-10-10) never hold the engraving against something that ignores it (disc134 s10348: 'staying on the
+        # engraving' for a panther seen earlier while a Grey-elf -- an @ -- cut it down), nor on hallucinated names
+        # (s10352 re-engraved next to 'Dispater')
+        ignorer_adj = any(self._ignores_elbereth(m[3]) and max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 1
+                          for m in agent.get_visible_monsters())
+        if ignorer_adj or agent.character.prop.hallu or self.pyrolisk_gaze_exposed():
+            vigil = False
+        # (2026-10-10) the engraving got smudged ('[l erc?h' after an ochre jelly engulfed us) with the fast killer
+        # next to us: write it again instead of trading blows (hunt4 s10920: 48 -> 0 HP vs a leocrotta in 2 turns)
+        fh = getattr(self, '_fast_hostile_seen', None)
+        try:
+            import escalation as _esc
+            # only a fast hitter that can kill us within ~3 turns (hunt6: re-engraved next to a kitten / giant ant
+            # it should simply kill, taking hits while writing)
+            fk_adj = fh is not None and bl.time - fh[0] <= 2 and any(
+                getattr(m[3], 'mname', '') == fh[1] and utils.adjacent((m[1], m[2]), (bl.y, bl.x)) and
+                3 * _esc.their_dpt(fh[1], bl.armor_class) >= bl.hitpoints
+                for m in agent.get_visible_monsters())
+        except Exception:  # noqa: BLE001
+            fk_adj = False
+        # at most 3 re-engraves per 50 turns, then a 100-turn pause (hunt7: 600 turns re-engraving next to a gray
+        # unicorn while HP kept falling -- if writing doesn't stop the damage, fight)
+        rh = [t for t in self.__dict__.setdefault('_reengrave_t', []) if bl.time - t <= 50]
+        self._reengrave_t = rh
+        if len(rh) >= 3:
+            self._reengrave_off = bl.time + 100
+            self._reengrave_t = []
+        if bl.time < getattr(self, '_reengrave_off', -1):
+            fk_adj = False
+        if fk_adj and not vigil and not ignorer_adj and not agent.character.prop.hallu and bl.hitpoints < 0.6 * bl.max_hitpoints and (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and not agent.elbereth_blocked() and agent.can_engrave() and not agent.character.prop.blind:
+            if self._elbereth_rest_damage_blocked(self._near_hostiles(), 'reengrave'):
+                yield False
+            yield True
+            self._elbereth_resting = True
+            agent.log(f'ELBERETH vigil: re-engraving next to the {fh[1]} '
+                      f'(engraving {(agent.inventory.engraving_below_me or "")!r}, HP {bl.hitpoints}/{bl.max_hitpoints})')
+            self._reengrave_t.append(bl.time)
+            agent.engrave('Elbereth')
+            return
         if vigil:
             if self._elbereth_rest_damage_blocked(self._near_hostiles(), 'vigil'):
                 yield False
@@ -1961,7 +1886,7 @@ class DiveLogic:
                 agent.current_level().dungeon_number == GEHENNOM:
             self._elbereth_resting = False
             yield False
-        if DIG_ESCAPE and self._dig_escape_action() is not None:
+        if self._dig_escape_action() is not None:
             # a digger digs on its Elbereth instead of resting on it: the hole leaves this level's monsters
             # behind (base-public s0 rested among Medusa-4's snakes, then fought them from the square)
             self._elbereth_resting = False
@@ -1978,7 +1903,7 @@ class DiveLogic:
         # (2026-09-30) blind is fine on our own BURNED Elbereth (lightning blinds; monsters still see the engraving)
         burned_here = getattr(agent, '_burned_elbereth', None) == (agent.current_level().key(), bl.y, bl.x)
         impaired_engrave = False
-        if ((jf_config.SOKO_HALLU_FIX_V1 and agent.current_level().dungeon_number == Level.SOKOBAN)) and not burned_here:
+        if ((agent.current_level().dungeon_number == Level.SOKOBAN)) and not burned_here:
             # engrave.c:1055-1057: dust Elbereth fails 99.6% while hallu, 90% while stunned, 71% while confused.
             pmask = int(getattr(bl, 'prop_mask', 0))
             impaired_engrave = bool(agent.character.prop.hallu) or bool(pmask & nh.BL_MASK_HALLU)
@@ -2002,28 +1927,27 @@ class DiveLogic:
         # the fast-loss / ttd trigger restarts the rest every step (b22_1 s57657: 7618 restarts over ~6000 turns, then
         # Fainting; rep 10/216 games). After 100 turns of resting at >= 90% HP on one square, that trigger is off for
         # 150 turns: fight from here or walk away (a real HP drop still rests).
-        if jf_config.REST_STALEMATE:
-            here = (agent.current_level().key(), bl.y, bl.x)
-            st = getattr(self, '_full_rest', None)
-            if bl.hitpoints >= 0.9 * bl.max_hitpoints:
-                if st is None or st[0] != here or bl.time - st[2] > 20:
-                    st = self._full_rest = [here, bl.time, bl.time]
-                st[2] = bl.time
-                stalemate_lim = 100
-                if (jf_config.SOKO_ZOO_HOLE_AND_LEO_V1
-                        and agent.current_level().dungeon_number == Level.SOKOBAN
-                        and agent.losing_fight()
-                        and any(getattr(m[3], 'mmove', 0) > 12 and not self._ignores_elbereth(m[3]) for m in near)):
-                    stalemate_lim = 250
-                if bl.time - st[1] >= stalemate_lim:
-                    self._full_rest = None
-                    self._rest_off_until = bl.time + 150
-                    self._elbereth_resting = False
-                    agent.log(f'ELBERETH stalemate: {bl.time - st[1]} turns resting at full HP among '
-                              f'{[m[3].mname for m in near][:6]}: no rest trigger for 150 turns')
-                    yield False
-            else:
+        here = (agent.current_level().key(), bl.y, bl.x)
+        st = getattr(self, '_full_rest', None)
+        if bl.hitpoints >= 0.9 * bl.max_hitpoints:
+            if st is None or st[0] != here or bl.time - st[2] > 20:
+                st = self._full_rest = [here, bl.time, bl.time]
+            st[2] = bl.time
+            stalemate_lim = 100
+            if (jf_config.SOKO_ZOO_HOLE_AND_LEO_V1
+                    and agent.current_level().dungeon_number == Level.SOKOBAN
+                    and agent.losing_fight()
+                    and any(getattr(m[3], 'mmove', 0) > 12 and not self._ignores_elbereth(m[3]) for m in near)):
+                stalemate_lim = 250
+            if bl.time - st[1] >= stalemate_lim:
                 self._full_rest = None
+                self._rest_off_until = bl.time + 150
+                self._elbereth_resting = False
+                agent.log(f'ELBERETH stalemate: {bl.time - st[1]} turns resting at full HP among '
+                          f'{[m[3].mname for m in near][:6]}: no rest trigger for 150 turns')
+                yield False
+        else:
+            self._full_rest = None
         yield True
         if os.environ.get("JF_REST_TRACE") == "1":
             cond = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) if agent.last_observation is not None else 0
@@ -2040,7 +1964,7 @@ class DiveLogic:
         if engraving != 'elbereth':
             agent.engrave('Elbereth')
             return
-        if os.environ.get("JF_EAT_WHEN_HUNGRY") == "1" and bl.hunger_state >= Hunger.HUNGRY:
+        if bl.hunger_state >= Hunger.HUNGRY:
             # (ours) resting on Elbereth is the safe moment to eat; the rest loop never let the (lower-priority) eating
             # strategy run, and bots fainted on their Elbereth square with food rations in the pack
             food = [i for i in agent.edible_carried_food()
@@ -2070,7 +1994,7 @@ class DiveLogic:
         agent = self.agent
         turn = agent.blstats.time
         if 'You unleash a water demon' in agent.message:
-            self._demon_vigil_until = turn + (jf_config.DEMON_VIGIL_TURNS if jf_config.DEMON_FIX else 150)
+            self._demon_vigil_until = turn + (jf_config.DEMON_VIGIL_TURNS)
         if self.shot_recently():
             yield False
         level = agent.current_level()
@@ -2081,9 +2005,9 @@ class DiveLogic:
         y0, x0 = agent.blstats.y, agent.blstats.x
         # DEMON_FIX: hold while a demon is anywhere close, not just within 2 -- at 3+ fight2 threw daggers
         # at it from the Elbereth square, which erases the engraving (jf14 s11: 'Olbereth', then melee)
-        radius = jf_config.DEMON_VIGIL_RADIUS if jf_config.DEMON_FIX else 2
+        radius = jf_config.DEMON_VIGIL_RADIUS
         all_demons = list(zip(*utils.isin(agent.glyphs, [DiveLogic.WATER_DEMON]).nonzero()))
-        if jf_config.EARLY_WATER_DEMON_FIX_V1 and not agent.character.prop.hallu and callable(getattr(agent, 'get_visible_monsters', None)):
+        if not agent.character.prop.hallu and callable(getattr(agent, 'get_visible_monsters', None)):
             pm_e = getattr(getattr(agent, 'monster_tracker', None), 'peaceful_monster_mask', None)
             all_demons = [
                 (int(my_d), int(mx_d))
@@ -2109,8 +2033,7 @@ class DiveLogic:
             )
             if not hero_can_write and engraving != 'elbereth':
                 yield False
-        if jf_config.DEMON_FIX and engraving != 'elbereth' and \
-                (level.objects[y0, x0] in G.FOUNTAIN or not agent.can_engrave()):
+        if engraving != 'elbereth' and (level.objects[y0, x0] in G.FOUNTAIN or not agent.can_engrave()):
             spot = self._demon_step_off(all_demons)
             if spot is None:
                 yield False
@@ -2248,26 +2171,16 @@ class DiveLogic:
         # FAINT_GUARD_RESCUE: after a failed prayer (the rescue dive) no prayer is coming, but a faint next to a
         # monster still kills before starvation does (base2-jf25 s0/s3: fainted on Dlvl 2-3 of the rescue among
         # a wererat pack / a dwarf zombie and kobold mummy); hold only while the threat is close (no idle hold)
-        rescue_guard = ((jf_config.PF_PURE_RESCUE_V1)
-            and agent.prayer_failed
-            and os.environ.get("JF_SOKO_ROUTE") == "1"
-            and not self.diving)
+        rescue_guard = (agent.prayer_failed and not self.diving)
         # CAMP_GUARD: a tool-less planned dive (the Mines camp) is guarded like the grind, idle hold included
         _no_prayer_unluck = (
-            jf_config.SHOP_SAFE_LYCAN_V1
-            and getattr(agent, '_friday13_unluck', False)
-            and not (jf_config.EARLY_MECH_FIXES_V1
-                     and int(bl.time) < getattr(agent, '_friday13_luck_safe_until', -1))
-            and not any(
+            getattr(agent, '_friday13_unluck', False) and not (jf_config.EARLY_MECH_FIXES_V1
+                     and int(bl.time) < getattr(agent, '_friday13_luck_safe_until', -1)) and not any(
                 i.is_unambiguous() and i.object.name == 'luckstone' and i.status != Item.CURSED
                 for i in flatten_items(agent.inventory.items)
             )
         )
-        if not jf_config.FAINT_GUARD or ((self.diving and not rescue_guard)) or \
-                bl.hunger_state < Hunger.WEAK or \
-                ((agent.prayer_failed or _no_prayer_unluck) and not rescue_guard) or \
-                agent.current_level().dungeon_number == GEHENNOM or agent.character.prop.blind or \
-                agent.edible_carried_food():
+        if self.diving and not rescue_guard or bl.hunger_state < Hunger.WEAK or (agent.prayer_failed or _no_prayer_unluck) and not rescue_guard or agent.current_level().dungeon_number == GEHENNOM or agent.character.prop.blind or agent.edible_carried_food():
             yield False
         # a vault guard must be answered and followed (see faint_shelter)
         if utils.isin(agent.glyphs, G.GUARD).any():
@@ -2300,8 +2213,7 @@ class DiveLogic:
             bl.time - self._guard_weak_since >= jf_config.FAINT_GUARD_IDLE_WEAK
         # ... and for a while after holding against a monster: the reactive guard let go when a werejackal
         # fled out of range, the bot walked off its Elbereth and fainted 10 turns later (gc-lf2 public s4)
-        idle = jf_config.FAINT_GUARD_IDLE and (fainting or weak_long or bl.time < self._guard_hold_until) and \
-            not rescue_guard
+        idle = (fainting or weak_long or bl.time < self._guard_hold_until) and not rescue_guard
         if idle:
             level = agent.current_level()
             here = level.corpses_to_eat.get((y0, x0), {})
@@ -2370,7 +2282,7 @@ class DiveLogic:
         prayers, then a failed one. Engraving 'x' over it wipes the dust (1 turn); the tour only."""
         agent = self.agent
         bl = agent.blstats
-        if not jf_config.HOLD_LOOP or self.diving or not self._hold_squares:
+        if self.diving or not self._hold_squares:
             yield False
         here = (agent.current_level().key(), bl.y, bl.x)
         if here not in self._hold_squares:
@@ -2477,12 +2389,12 @@ class DiveLogic:
             yield False
         # (bug fix 2026-09-29) below the emergency's quaff line with a known healing potion, drink first: rep0 s90627
         # zapped striking at a captain at 7/96 HP and died with a potion of healing in the pack
-        if jf_config.HEAL_BEFORE_WAND and (bl.hitpoints < bl.max_hitpoints / 3 or bl.hitpoints < 8) and any(
+        if (bl.hitpoints < bl.max_hitpoints / 3 or bl.hitpoints < 8) and any(
                 i.is_unambiguous() and i.category == nh.POTION_CLASS and
                 i.object.name in ('healing', 'extra healing', 'full healing')
                 for i in flatten_items(agent.inventory.items)):
             yield False
-        if (((jf_config.SOKO_41_COMBAT_SURVIVAL_V1 and agent.current_level().dungeon_number == Level.SOKOBAN))
+        if (((agent.current_level().dungeon_number == Level.SOKOBAN))
                 and hasattr(agent, 'prayer_hold_until')
                 and agent._critically_low_hp() and agent.is_safe_to_pray(500)):
             yield False
@@ -2492,7 +2404,7 @@ class DiveLogic:
         # on Dlvl 1-3; 7 deaths at XL<=9 carried an identified attack wand) -- turns-to-death < 8 instead of < 4,
         # and in that early window only the attack wands (no dig-down escape, no teleporting the monster away)
         early_only = False
-        _wand_early = ((os.environ.get("JF_WAND_EARLY") == "1" or jf_config.PRESOKO_KILLER_WAND_AND_EARLY_V1 and agent.current_level().dungeon_number != Level.SOKOBAN))
+        _wand_early = ((agent.current_level().dungeon_number != Level.SOKOBAN))
         if total > 0 and _wand_early and 4 <= bl.hitpoints / total < 8:
             early_only = True
         elif total <= 0 or bl.hitpoints / total >= 4:
@@ -2510,50 +2422,41 @@ class DiveLogic:
                 # engrave-ID's 'The bugs on the floor stop moving!' group: either one stops the attacker
                 wands.setdefault('sleep', i)
         order = [w for w in self._DANGER_WANDS if w in wands and (w != 'teleportation' or boss)]
-        if os.environ.get("JF_WAND_BOUNCE") == "1":
-            # (ours) fight_heur's ray simulation (bounces off walls, zap.c buzz): skip a ray that would come back into
-            # us -- sleep (no resistance: rnd(50) turns asleep), death, fire, lightning; a Valkyrie resists cold
-            from .combat.fight_heur import simulate_wand_path
-            ty, tx = int(target[1]), int(target[2])
-            ddy, ddx = int(np.sign(ty - bl.y)), int(np.sign(tx - bl.x))
-            vis = agent.get_visible_monsters()
+        from .combat.fight_heur import simulate_wand_path
+        ty, tx = int(target[1]), int(target[2])
+        ddy, ddx = int(np.sign(ty - bl.y)), int(np.sign(tx - bl.x))
+        vis = agent.get_visible_monsters()
 
-            def _self_hits(w):
-                wi = wands[w]
-                if (not wi.is_ray_wand()
-                        or (w == 'cold' and agent.character.role == Character.VALKYRIE)
-                        or (jf_config.SOKO_COMBAT_WAND_V1 and callable(getattr(agent, 'has_reflection', None)) and agent.has_reflection())):
-                    return 0.0
-                try:
-                    path_hits = list(simulate_wand_path(agent, wi, vis, ddy, ddx))
-                    if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1:
-                        if any(isinstance(h, tuple) and p > 0 and h[3].mname in ('silver dragon', 'baby silver dragon')
-                               for _, _, h, p in path_hits):
-                            return 1.0
-                    self_p = sum(p for _, _, h, p in path_hits if h == 'self')
-                    if jf_config.SOKO_H2H_BUGFIX_V1 and w in ('death', 'sleep'):
-                        empty_reach = 15 if jf_config.SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1 else None
-                        empty_hits = list(simulate_wand_path(agent, wi, [], ddy, ddx, reach=empty_reach))
-                        self_p = max(self_p, sum(p for _, _, h, p in empty_hits if h == 'self'))
-                    return self_p
-                except Exception:  # noqa: BLE001
-                    return 1.0
-            if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1:
-                order = [w for w in order if _self_hits(w) < (1e-9 if w in ('death', 'sleep') else 0.05)]
-            else:
-                order = [w for w in order if _self_hits(w) < 0.05]
-        if os.environ.get("JF_WAND_NOSLEEP") == "1":
-            # (ours) zap.c buzz(): a ray passes the adjacent monster and bounces off walls -- in a corridor it comes
-            # straight back. A sleep ray sleeps a hero without sleep resistance for rnd(50) turns (a death ray kills).
-            # Once engrave-ID worked (JF_ENGRAVE_FIX) sleep zaps went 1 -> 13-23 per 72 games and deaths in Sokoban
-            # (corridors) 9 -> 10-17.
-            order = [w for w in order if w not in ('sleep', 'death')]
+        def _self_hits(w):
+            wi = wands[w]
+            if (not wi.is_ray_wand()
+                    or (w == 'cold' and agent.character.role == Character.VALKYRIE)
+                    or (callable(getattr(agent, 'has_reflection', None)) and agent.has_reflection())):
+                return 0.0
+            try:
+                path_hits = list(simulate_wand_path(agent, wi, vis, ddy, ddx))
+                if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1:
+                    if any(isinstance(h, tuple) and p > 0 and h[3].mname in ('silver dragon', 'baby silver dragon')
+                           for _, _, h, p in path_hits):
+                        return 1.0
+                self_p = sum(p for _, _, h, p in path_hits if h == 'self')
+                if jf_config.SOKO_H2H_BUGFIX_V1 and w in ('death', 'sleep'):
+                    empty_reach = 15 if jf_config.SOKO_DEATH_RAY_D7_AND_ELB3_SYNC_V1 else None
+                    empty_hits = list(simulate_wand_path(agent, wi, [], ddy, ddx, reach=empty_reach))
+                    self_p = max(self_p, sum(p for _, _, h, p in empty_hits if h == 'self'))
+                return self_p
+            except Exception:  # noqa: BLE001
+                return 1.0
+        if jf_config.SOKO_SAFETY_AND_WAND_BOUNCE_V1:
+            order = [w for w in order if _self_hits(w) < (1e-9 if w in ('death', 'sleep') else 0.05)]
+        else:
+            order = [w for w in order if _self_hits(w) < 0.05]
         if early_only:
             # never sleep early: a bounced sleep ray puts a Valkyrie (no sleep resistance) to sleep
             order = [w for w in order if w in ('cold', 'fire', 'lightning', 'striking', 'magic missile')]
             if not order:
                 yield False
-        if jf_config.TRACK_A_SAFETY_V1 and order and bl.hitpoints > max(12, int(0.20 * bl.max_hitpoints)):
+        if order and bl.hitpoints > max(12, int(0.20 * bl.max_hitpoints)):
             from .combat.wand_safety import wand_ray_endangers_shop
             _ty_s, _tx_s = int(target[1]), int(target[2])
             _dy_s, _dx_s = int(np.sign(_ty_s - bl.y)), int(np.sign(_tx_s - bl.x))
@@ -2575,12 +2478,11 @@ class DiveLogic:
             # On solved 4:1 zoo (zero holes left), allow teleportation wand against lethal crowds/hitters.
             if (total > 0 and bl.hitpoints / total < 2.5) or len(adj) >= 2:
                 order = ['teleportation'] + order
-        if jf_config.SOKO_COMBAT_WAND_V1:
-            from .combat.wand_safety import wand_affects_species
-            order = [w for w in order if wand_affects_species(w, target[3])]
-            if not order and not jf_config.SOKO_COMBAT_WAND_V1:
-                yield False
-        if os.environ.get("JF_WAND_SMART") == "1" and level.dungeon_number == Level.SOKOBAN:
+        from .combat.wand_safety import wand_affects_species
+        order = [w for w in order if wand_affects_species(w, target[3])]
+        if not order and False:
+            yield False
+        if level.dungeon_number == Level.SOKOBAN:
             # (ours) zap.c bhit(): an IMMEDIATE bolt doesn't stop at the monster (range -= 3) and bhitpile() applies
             # it to every object on its path -- striking fractures a boulder, polymorph/teleportation/make
             # invisible change or move it. Rays (dobuzz) pass boulders untouched. Round 4b: diedInSoko 9 -> 15.
@@ -2590,7 +2492,7 @@ class DiveLogic:
             allow_soko_tp = solved_soko_top and (safe_striking_path(agent, dy, dx) or bl.hitpoints < 0.5 * bl.max_hitpoints)
             order = [w for w in order if (w not in ('teleportation', 'polymorph', 'make invisible') or (w == 'teleportation' and allow_soko_tp))
                      and (w != 'striking' or safe_striking)]
-            if jf_config.SOKO_41_COMBAT_SURVIVAL_V1 and 'slow monster' in order:
+            if 'slow monster' in order:
                 # Never waste a lethal turn zapping slow-monster when surrounded by 2+ hostiles or when
                 # Elbereth can stop every adjacent monster (975200186); keep slow-monster if shot_recently
                 # or elbereth_blocked prevents Elbereth (975200140).
@@ -2739,14 +2641,10 @@ class DiveLogic:
         if agent.current_level().key() != key or agent.blstats.time - turn > ARRIVAL_WATCH_TURNS:
             return None
         near = self._near_hostiles(radius=CROWD_RADIUS)
-        if ARRIVAL_FIX:
-            # once the retreat works it must not loop: arm64 jf16 s3 came back down onto four giant ants and a
-            # leprechaun at the foot of the Dlvl 3 stairs 14 times (every ~160 turns, T19785-T21991); and trivial
-            # monsters (newts) don't make a crowd. One retreat per staircase; count monsters of level >= 2.
-            if self._crowd_retreats.get(above, 0) >= 1:
-                return None
-            near = [m for m in near if getattr(m[3], 'mlevel', 99) >= 2 or
-                    getattr(m[3], 'mname', '') in BOSS_MONSTERS]
+        if self._crowd_retreats.get(above, 0) >= 1:
+            return None
+        near = [m for m in near if getattr(m[3], 'mlevel', 99) >= 2 or
+                getattr(m[3], 'mname', '') in BOSS_MONSTERS]
         if len(near) >= CROWD_SIZE or any(getattr(m[3], 'mname', '') in BOSS_MONSTERS for m in near):
             return above
         sd = getattr(self, '_scout_danger', None)
@@ -2769,20 +2667,16 @@ class DiveLogic:
             yield False
         # the castle's '<' leads onto the level above -- Medusa's, next to her, when she is castle-1 (2 of 61 real
         # castle kits 'petrified by Medusa' in pwc-dp1); the castle depth is banked, the passage needs us here
-        if jf_config.CASTLE_NO_RETREAT and self.castle.castle_key is not None and \
-                agent.current_level().key() == self.castle.castle_key:
+        if self.castle.castle_key is not None and agent.current_level().key() == self.castle.castle_key:
             yield False   # (also after the castle mode gave up: pwc-dp3 jf27-s0 retreated onto Medusa's level)
         crowd = self._crowded_arrival()
         rb = jf_config.RETREAT_BELOW if jf_config.RETREAT_BELOW is not None else RETREAT_BELOW
         in_trouble = bl.hitpoints < rb * bl.max_hitpoints or self._fast_hp_loss() or self._ttd_low(4.0) or \
             self.agent.losing_fight()
-        escape = os.environ.get("JF_POST_PRAY_ESCAPE") == "1" and bl.time < getattr(agent, '_escape_until', 0) and \
-            any(m[3].mname in getattr(agent, '_escape_threats', ()) for m in self._near_hostiles(radius=3))
+        escape = False
         in_trouble = in_trouble or escape
-        commit_on = (jf_config.PRE_SOKO_AND_LOWER_DESP_PRAY_V1
-            and bl.hitpoints * 10 < bl.max_hitpoints * 3
-            and (not agent.can_engrave() or agent.losing_fight()))
-        pending = getattr(self, '_retreat_commit', None) if (jf_config.PRE_SOKO_AND_LOWER_DESP_PRAY_V1) else None
+        commit_on = (bl.hitpoints * 10 < bl.max_hitpoints * 3 and (not agent.can_engrave() or agent.losing_fight()))
+        pending = getattr(self, '_retreat_commit', None)
         if pending is not None:
             key, target, until = pending
             _arr_ok = (
@@ -2802,7 +2696,7 @@ class DiveLogic:
                     agent.log(f'RETREAT release: reason={"no_near_hostiles" if trigger else "not_in_trouble"} '
                               f'pos={(bl.y, bl.x)} hp={bl.hitpoints}/{bl.max_hitpoints}')
                 yield False
-        if DIG_ESCAPE and crowd is None and self._dig_escape_action() is not None:
+        if crowd is None and self._dig_escape_action() is not None:
             # digging out under Elbereth beats walking to a '<' with the monsters following (base-jf14 s3 ping-
             # ponged between Medusa-3's ravens and a fire giant upstairs until it died)
             yield False
@@ -2819,13 +2713,13 @@ class DiveLogic:
         # (without low HP) take the stairs only if they are a step or two away
         reach = RETREAT_MAX_DISTANCE if (crowd is not None or escape or
                                          bl.hitpoints < RETREAT_BELOW * bl.max_hitpoints) else 2
-        if ARRIVAL_FIX and crowd is not None and bl.hitpoints >= RETREAT_BELOW * bl.max_hitpoints:
+        if crowd is not None and bl.hitpoints >= RETREAT_BELOW * bl.max_hitpoints:
             # a crowd retreat only from (or next to) the '<' we came down: walking back to it through the
             # crowd is what kills (dive-safety, Medusa-3 harness: walking among the ravens)
             reach = 1
         ups = [p for p in zip(*utils.isin(level.objects, G.STAIR_UP).nonzero())
                if 0 <= dis[p] <= reach]
-        if ARRIVAL_FIX and self._arrival_square is not None and self._arrival_square[0] == level.key():
+        if self._arrival_square is not None and self._arrival_square[0] == level.key():
             # the '<' we came down onto: the map shows us there, not the stairs (see ARRIVAL_FIX)
             p = self._arrival_square[1]
             if 0 <= dis[p] <= reach and p not in ups:
@@ -2867,9 +2761,7 @@ class DiveLogic:
 
     def use_mines(self):
         # with a pick-axe, digging the main dungeon beats banking Mines' End
-        return MINES_ROUTE and not self.mines_done and \
-            self.agent.character.race in (Character.DWARF, Character.GNOME) and \
-            (not self.diving or self.digging_tool() is None)
+        return not self.mines_done and self.agent.character.race in (Character.DWARF, Character.GNOME) and (not self.diving or self.digging_tool() is None)
 
     def _stairs_down(self, level):
         return list(zip(*utils.isin(level.objects, G.STAIR_DOWN).nonzero()))
@@ -2907,12 +2799,12 @@ class DiveLogic:
         if level.dungeon_number != Level.DUNGEONS_OF_DOOM or not 2 <= depth <= MINES_BRANCH_MAX_DEPTH:
             return False
         found = lambda: self._mines_branch_target() is not None
-        budget = BRANCH_SEARCH_TURNS if BRANCH_FIX2 else FULL_EXPLORE_TURNS
+        budget = BRANCH_SEARCH_TURNS
         if level.key() not in self.fully_explored and self.turns_on_level() <= budget:
             self._task('search mines branch')
             # BRANCH_FIX2: replanned every EXPLORE_REPLAN_TURNS (EXPLORE_BUDGETS): base3-jf14 s0 oscillated between
             # an item pickup and an exploration target on Dlvl 4 for 2500 turns inside this run
-            cond = self._budgeted(found) if BRANCH_FIX2 else found
+            cond = self._budgeted(found)
             if self.exploration(0).until(agent, cond).run(return_condition=True):
                 return True
             if found():
@@ -2929,8 +2821,7 @@ class DiveLogic:
             self.fully_explored.add(level.key())
         if not BRANCH_HIDDEN_TURNS or (depth < MINES_BRANCH_MAX_DEPTH and not self._branch_hidden):
             return False   # on down the main '>'
-        if BRANCH_FIX2 and not self._branch_hidden and \
-                any(level.stair_destination.get(p) is None for p in self._stairs_down(level)):
+        if not self._branch_hidden and any(level.stair_destination.get(p) is None for p in self._stairs_down(level)):
             # the only '>' seen here may be the branch itself (the main one unseen): take it before searching walls
             # -- base3arm-jf25 s9 explored Dlvl 4, saw one '>' (the branch, base2 took it) and searched walls for
             # 1500 turns instead; a main '>' leads to Dlvl 5, and _climb_back_for_branch brings us back
@@ -2941,11 +2832,9 @@ class DiveLogic:
             agent.log('DIVE Mines branch hidden: searching Dlvl 4-2 for it')
             self._branch_hidden = True
         t0 = self._branch_search_start.setdefault(level.key(), agent.blstats.time)
-        budget = HIDDEN_SEARCH2_TURNS if HIDDEN_SEARCH2 else BRANCH_HIDDEN_TURNS
+        budget = BRANCH_HIDDEN_TURNS
         if agent.blstats.time - t0 < budget:
             self._task('search hidden mines branch')
-            if HIDDEN_SEARCH2 and self._search_toward_void(found, t0, budget):
-                return True
             self.exploration(None).until(agent, lambda: found() or
                                          agent.blstats.time - t0 >= budget).run()
             return True
@@ -3002,7 +2891,7 @@ class DiveLogic:
         branch '>' (go_to_mines), else explore this level only until a second '>' shows up, else go down the
         main '>'. Yields once the trip is in the Mines: the tour goes on to its target level from there."""
         agent = self.agent
-        if not FAST_BRANCH or not self.pick_trip or self.diving:
+        if not self.pick_trip or self.diving:
             yield False
         level = agent.current_level()
         if level.dungeon_number != Level.DUNGEONS_OF_DOOM or agent.blstats.depth > MINES_BRANCH_MAX_DEPTH:
@@ -3050,7 +2939,7 @@ class DiveLogic:
         agent = self.agent
         target = self._mines_branch_target()
         if target is None:
-            return FAST_BRANCH and (self.diving or self.pick_trip) and self._search_branch()
+            return (self.diving or self.pick_trip) and self._search_branch()
         key, (y, x) = target
         if self._last_task != 'go to mines branch':
             lv = agent.levels[key]
@@ -3061,8 +2950,7 @@ class DiveLogic:
             path = agent.exploration.get_path_to_level(*key)
             if path is None:
                 here = agent.current_level()
-                if CLIMB_FIX and self.diving and here.dungeon_number == Level.DUNGEONS_OF_DOOM and \
-                        key[1] < here.level_number:
+                if self.diving and here.dungeon_number == Level.DUNGEONS_OF_DOOM and key[1] < here.level_number:
                     # the branch '>' is on a level above and no stairs we know lead there (we came down a hole or
                     # a trap door): climb, don't go down the main '>' (see CLIMB_FIX)
                     return self._climb_back_for_branch()
@@ -3071,8 +2959,6 @@ class DiveLogic:
             return True
         if (agent.blstats.y, agent.blstats.x) != (y, x):
             if agent.bfs()[y, x] == -1:
-                if not FAST_BRANCH:
-                    return False
                 # seen but cut off: returning False sent plan_step down the main '>' and the next plan_step
                 # back up to it -- hunt-v2 public/13 ping-ponged Dlvl 3 <-> 4 for thousands of turns. Work at
                 # it (neighbours, known traps, then exploring) for a while, then skip that '>'.
@@ -3118,29 +3004,20 @@ class DiveLogic:
         t0 = self._climb_start.setdefault(level.key(), agent.blstats.time)
         if agent.blstats.time - t0 > BRANCH_CLIMB_TURNS:
             return False
-        if CLIMB_FIX:
-            ups, capped = self._climb_ups(level)
-            if capped and not ups:
-                agent.log(f'DIVE climb back: the stairs up at {capped} on {level.key()} taken {BRANCH_STAIRS_CAP} '
-                          f'times already; no more climbing from here')
-                return False
-            here = (int(agent.blstats.y), int(agent.blstats.x))
-            if here in ups:   # _take_stairs climbs them now
-                self._climb_count[(level.key(), here)] = self._climb_count.get((level.key(), here), 0) + 1
-        else:
-            ups = set(zip(*utils.isin(level.objects, G.STAIR_UP).nonzero()))
-            ups |= {p for p, d in level.stair_destination.items()
-                    if d is not None and d[0] == (Level.DUNGEONS_OF_DOOM, level.level_number - 1)}
+        ups, capped = self._climb_ups(level)
+        if capped and not ups:
+            agent.log(f'DIVE climb back: the stairs up at {capped} on {level.key()} taken {BRANCH_STAIRS_CAP} '
+                      f'times already; no more climbing from here')
+            return False
+        here = (int(agent.blstats.y), int(agent.blstats.x))
+        if here in ups:   # _take_stairs climbs them now
+            self._climb_count[(level.key(), here)] = self._climb_count.get((level.key(), here), 0) + 1
         if t0 == agent.blstats.time:
             agent.log(f'DIVE below the Mines branch levels with their search unfinished: climbing back from {depth}')
         self._task('climb back for the Mines branch')
         if ups and self._take_stairs([(int(y), int(x)) for y, x in ups], '<'):
             return True
-        if CLIMB_FIX:
-            reachable = lambda: any(agent.bfs()[p] != -1 for p in self._climb_ups(agent.current_level())[0])
-        else:
-            reachable = lambda: any(agent.bfs()[p] != -1 for p in zip(*utils.isin(agent.current_level().objects,
-                                                                               G.STAIR_UP).nonzero()))
+        reachable = lambda: any(agent.bfs()[p] != -1 for p in self._climb_ups(agent.current_level())[0])
         if not self.exploration(None).until(agent, self._budgeted(reachable)).run(return_condition=True):
             agent.search()
         return True
@@ -3168,9 +3045,9 @@ class DiveLogic:
         squares away on Dlvl 2, then at a giant rat, a giant beetle and three homunculi, and landed tool-less on
         Dlvl 7; s14 zapped at a floating eye on Dlvl 2 and at a leprechaun on Dlvl 3, and never reached the
         branch it had seen (A027 without WAND_FIRST: pick-axe from Mines 1 at T11667, same seed)."""
-        if not WAND_WAITS2 or not self.use_mines():
+        if not self.use_mines():
             return False
-        limit = MINES_BRANCH_MAX_DEPTH + (BRANCH_CLIMB_MAX if BRANCH_FIX2 else 0)
+        limit = MINES_BRANCH_MAX_DEPTH + (BRANCH_CLIMB_MAX)
         return self.agent.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM and \
             self.agent.blstats.depth <= limit
 
@@ -3203,7 +3080,7 @@ class DiveLogic:
             # a '>' in view but cut off by known traps: walk through (the safe kinds of) them, as descend() does in
             # the main dungeon -- a robustness replay (public s6) fell through a trap door into a Mines level 4
             # pocket whose only way out was a trap and searched it for 4000 turns with the '>' in view
-            if seen and jf_config.TRAP_LAST_RESORT > 0 and self._walk_through_traps():
+            if seen and self._walk_through_traps():
                 return
             reachable = lambda: any(agent.bfs()[p] != -1 for p in self._stairs_down(agent.current_level()))
             if self.exploration(0).until(agent, reachable).run(return_condition=True):
@@ -3214,7 +3091,7 @@ class DiveLogic:
                 return
             # MINES_UNSTUCK: a tool-less dive gives the route up sooner when the '>' is cut off (base2-public s8
             # and s14 stood 4000-6000 turns on Mines 1 first; the levels above are searched already)
-            stuck = MINES_STUCK_TURNS if (MINES_UNSTUCK and self.digging_tool() is None) else STUCK_EXPLORE_TURNS
+            stuck = MINES_STUCK_TURNS if (self.digging_tool() is None) else STUCK_EXPLORE_TURNS
             # a '>' is known but cut off: search for another way, within a budget
             if self.turns_on_level() > stuck:
                 agent.log('DIVE Mines stairs unreachable; giving the Mines route up')
@@ -3236,7 +3113,7 @@ class DiveLogic:
         turn and let the fight logic deal with them (b4 stair-danced into a gargoyle: retreat up,
         the gargoyle followed, 'nothing to rest from' was false, so it went straight back down)."""
         agent = self.agent
-        digger = DIVE_REST and self.diving and self.digging_tool() is not None
+        digger = self.diving and self.digging_tool() is not None
         # a digger takes stairs like a hole: a deep rest to 95% at XL 8 (1 HP per 5 turns) lets the level's
         # monsters come (base-jf25 s13 rested 180 turns at a Dlvl 14 '>' and died there)
         threshold = DIG_REST_BELOW if digger else REST_BEFORE_DESCEND
@@ -3302,8 +3179,7 @@ class DiveLogic:
         # no XP gate in Gehennom: every turn spent there brings a spawn from its nastier pool (1 in 50 per turn)
         if self.in_gehennom():
             return False
-        if FAST_BRANCH and self.use_mines() and agent.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM \
-                and agent.blstats.depth <= MINES_BRANCH_MAX_DEPTH:
+        if self.use_mines() and agent.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM and agent.blstats.depth <= MINES_BRANCH_MAX_DEPTH:
             return False  # the Mines route needs only the branch '>' here: go_to_mines looks for it
         if agent.blstats.hunger_state >= Hunger.HUNGRY and agent.inventory.items.total_nutrition() == 0:
             return False  # corpses and food are deeper
@@ -3339,7 +3215,7 @@ class DiveLogic:
         # STRATEGIC_DIG (David 2026-09-29: 'not a stairs-only run -- the bot should dig strategically'): also while diving,
         # after STRATEGIC_DIG_TURNS on one level without getting down (stairs hidden, cut off, or a dull maze)
         try:
-            if jf_config.MEDUSA_DIG and self.on_medusa_level() and self.turns_on_level() > 800:
+            if self.on_medusa_level() and self.turns_on_level() > 800:
                 return True
             level = self.agent.current_level()
             # (fix 2026-09-29) time since THIS arrival (turns_on_level counts from the first visit: sok2 ping-ponged Dlvl 7
@@ -3357,7 +3233,7 @@ class DiveLogic:
             return False
 
     def digging_wand(self):
-        if os.environ.get("JF_NO_DIG") == "1" and not self._medusa_dig_ok():   # (ours) normal play: never dig
+        if not self._medusa_dig_ok():   # (ours) normal play: never dig
             return None
         for item in flatten_items(self.agent.inventory.items):
             if item.is_wand() and item.is_unambiguous() and \
@@ -3381,11 +3257,11 @@ class DiveLogic:
         if pick is None:
             pick = _init_dig_objs()[0]
         if obj == pick:
-            return item.status != Item.CURSED or bool(CURSED_PICK_OK)
+            return item.status != Item.CURSED or True
         if shield_stuck:
             return False
         if obj == _MATTOCK_OBJ:
-            return item.status != Item.CURSED or bool(CURSED_PICK_OK and item.equipped)
+            return item.status != Item.CURSED or bool(item.equipped)
         return False
 
     def _shield_stuck(self):
@@ -3408,10 +3284,10 @@ class DiveLogic:
                 continue
             obj = objs[0]
             if obj == pick:
-                if i.status != Item.CURSED or CURSED_PICK_OK:
+                if i.status != Item.CURSED or True:
                     return i
             elif (not shield_stuck) and first_mattock is None and obj == mattock:
-                if i.status != Item.CURSED or (CURSED_PICK_OK and i.equipped):
+                if i.status != Item.CURSED or (i.equipped):
                     first_mattock = i
         return first_mattock
 
@@ -3419,7 +3295,7 @@ class DiveLogic:
     def dig_first(self):
         """Preempts fight2 while diving with a digging tool: finish the hole rather than walk to a fight."""
         agent = self.agent
-        if not DIG_FIRST or not self.diving or not self.dig_gate_open():
+        if not self.diving or not self.dig_gate_open():
             yield False
         level = agent.current_level()
         if level.key() in self.undiggable or level.dungeon_number not in MAIN_LINE or \
@@ -3432,11 +3308,10 @@ class DiveLogic:
         # (ours) JF_BLIND_DIG: blind, attackers are invisible to get_visible_monsters(), so this escape never fired
         # and fight2 swung at unseen ravens (Medusa's flocks blind us with their claws: 30/300 dig-dives died so,
         # from full HP over ~60 moves). Being hit while blind counts as something to run from.
-        blind_hit = os.environ.get("JF_BLIND_DIG") == "1" and agent.character.prop.blind and \
-            re.search(r"\b(bites|hits|butts|stings|claws|touches)!", agent.message or "") is not None
+        blind_hit = False
         if not monsters and not blind_hit:
             yield False   # nothing to run from: the dive plan digs as usual
-        if DIG_ESCAPE and level.dungeon_number != GEHENNOM:
+        if level.dungeon_number != GEHENNOM:
             action = self._escape_next()
             if action is None:
                 yield False
@@ -3447,9 +3322,6 @@ class DiveLogic:
             # u_wipe_engr), its 'wait' wastes a turn (found by grind-combat, HOLD_LOOP). Higher-priority hooks
             # (prayer, retreat, engulfed) still interrupt us on any step.
             key = level.key()
-            if not ESCAPE_V2:
-                self._escape_act(action)
-                return
             for _ in range(DIG_ESCAPE_ACTIONS):
                 before = agent.step_count
                 self._escape_act(action)
@@ -3482,7 +3354,7 @@ class DiveLogic:
 
     def _escape_next(self):
         """dig_first's next DIG_ESCAPE action: ('eel',) first, then _dig_escape_action(); None: not ours."""
-        if ESCAPE_V2 and self._eel_hold_escape_due():
+        if self._eel_hold_escape_due():
             # an eel has wrapped itself around us: its next hit drowns us (mhitu.c AD_WRAP with u.ustuck). An
             # Elbereth makes it flee, and monflee() releases the hero -- the one action that saves us (harness
             # ds-med3 seed 9: crawled out of a flooded hole, grabbed, swung its sword, drowned)
@@ -3560,7 +3432,7 @@ class DiveLogic:
         neighbour -- or None (no tool, level not diggable, or an adjacent monster that melees through
         Elbereth: that one is fought). No HP floor: prayer and the other emergencies preempt digging."""
         agent = self.agent
-        if not (DIG_ESCAPE and DIG_FIRST and self.diving):
+        if not (self.diving):
             return None
         level = agent.current_level()
         if level.dungeon_number == GEHENNOM or level.key() in self.undiggable or \
@@ -3575,11 +3447,11 @@ class DiveLogic:
         # (top-level only: a wand inside a bag has no letter to zap it by)
         wand = next((i for i in agent.inventory.items if i.is_wand() and i.is_unambiguous() and
                      i.object == O.from_name('digging', nh.WAND_CLASS) and
-                     not agent.inventory.is_known_empty(i)), None) if DIG_WAND_ESCAPE else None
+                     not agent.inventory.is_known_empty(i)), None)
         # AT_ELBERETH_FIX + AT_DIG_RADIUS 2: one step further out too -- it is next to us after its move, before the
         # dig's first turn (at3 harness seed 0: a Grey-elf pair and a soldier 2 steps away; four digs started, each
         # stopped by their first attack, with a wield of Excalibur in between each time: 72 -> 11 HP, no pit)
-        radius = jf_config.AT_DIG_RADIUS if jf_config.AT_ELBERETH_FIX else 1
+        radius = jf_config.AT_DIG_RADIUS
         close = adjacent + [m for m in monsters if max(abs(m[1] - bl.y), abs(m[2] - bl.x)) == 2 and 0 < m[0] <= 2] \
             if radius >= 2 else adjacent
         if any(self._melee_ignores_elbereth(m[3]) for m in close):
@@ -3593,7 +3465,7 @@ class DiveLogic:
             # square): every attack stops the dig, so a hole takes ~12 turns of free hits -- fight instead
             # (dsafe-t2 jf25 s11 dug on under a soldier ant and a large dog, 58 -> 16 HP in 5 turns)
             return self._wand_escape(wand)
-        if WAND_FIRST and wand is not None and not self._in_own_pit() and not self._wand_waits():
+        if wand is not None and not self._in_own_pit() and not self._wand_waits():
             # with hostiles in view the wand's instant hole beats the pick's ~8 turns under attack (and a pit
             # that wipes our Elbereth); it is also the only escape of a dive without a pick-axe (base3arm-jf16
             # s4 zapped its wand of digging on Dlvl 9, then fought the Big Room's crowd on Dlvl 10 until a
@@ -3620,17 +3492,6 @@ class DiveLogic:
                  self._wet_neighbours(bl.y, bl.x) <= max_wet)):
             if max_wet > 0 and wand is not None:
                 return ('zap', wand)
-            if DROWN_GUARD and self._wet_neighbours(bl.y, bl.x) > 0:
-                # a flood here drowns us unless a free land square is next to us (drown -> crawl_destination):
-                # base3 lost 7 Medusa digs that way ('You sink like a rock', no crawl). Wait on Elbereth for the
-                # monsters standing on our way out to flee; if the ground itself is the problem, dig elsewhere.
-                if self._crawl_exits(bl.y, bl.x, count_monsters=False) < DROWN_GUARD_EXITS:
-                    target = self._dig_walk_target(max_wet, min_exits=DROWN_GUARD_EXITS)
-                    if target is not None and agent.blstats.time >= self._dig_walk_blocked_until:
-                        return ('step', target)
-                elif self._crawl_exits(bl.y, bl.x) < DROWN_GUARD_EXITS and \
-                        agent.blstats.time - self._drown_wait_since(bl.y, bl.x) < DROWN_GUARD_WAIT:
-                    return ('wait', None)
             return ('dig', tool)
         # standing on stairs, in a doorway, on a wetter square (Medusa-3's island): walk to the nearest
         # square we can dig, a few steps at most
@@ -3642,9 +3503,7 @@ class DiveLogic:
         # monsters next to us would get free hits all the way (dsafe-A2 jf14 s11 walked 3 squares of Medusa-4's
         # north islet among snakes, a cobra and black naga hatchlings: 86 -> 14 HP). Scare them first: an
         # Elbereth makes them flee for rnd(10) turns (monflee), and a fleeing monster moves away, not attacks.
-        if ESCAPE_V2 and adjacent and not agent.character.prop.blind and \
-                (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and \
-                not agent.character.prop.polymorph and agent.can_engrave():
+        if adjacent and not agent.character.prop.blind and (agent.inventory.engraving_below_me or '').lower() != 'elbereth' and not agent.character.prop.polymorph and agent.can_engrave():
             spot = (level.key(), bl.y, bl.x, 'scare')
             if self.__dict__.get('_elbereth_tries', {}).get(spot, 0) < 2:
                 return ('scare', spot)   # (counted when done: this also runs as a mere condition check)
@@ -3712,31 +3571,14 @@ class DiveLogic:
         (u_on_rndspot; Medusa-4's holds dry squares in its north part). Returns the '<' (y, x) or None."""
         # (max_wet None: every reachable square flooded or refused -- base-jf27 s5 then sat 3000 turns on the '<'
         # of a Medusa-3 island, searching, until an invisible stalker killed it)
-        if not (DIG_ESCAPE and self.on_medusa_level()) or self.agent.blstats.time < self._medusa_reroll_blocked_until:
+        if not (self.on_medusa_level()) or self.agent.blstats.time < self._medusa_reroll_blocked_until:
             return None
-        if MEDUSA_SKIP:
-            # A hole or trap door drops an extra level 1 time in 4 (trap.c fall_through: newlevel++ while
-            # !rn2(4)), so every hole dug from the level above skips Medusa's level outright a quarter of the time,
-            # and the 3 in 4 that land here come down on a fresh random square of the arrival region. That beats
-            # a pick-axe hole beside n moat squares (1/(n+1)^2: 11% at n = 2) and doesn't flood the island any
-            # further. So climb once a dig here has flooded or the best square is that wet -- on Medusa-3 too
-            # (base3: 10 of 17 Medusa deaths there, after 2-6 floods and no reroll).
-            wet_enough = max_wet is None or max_wet >= MEDUSA_REROLL_WET or \
-                (max_wet >= 1 and self._medusa_floods >= MEDUSA_SKIP_FLOODS)
-            # Medusa-3: every island square is wet anyway, and each dig leaves us exposed to 30 fast ravens when the
-            # pit wipes our Elbereth (a raven's claw blinds; a blind dust Elbereth holds only ~1 time in 3): go
-            # straight back up while the '<' is close, before they gather
-            skip_first = MEDUSA_SKIP_FIRST and self.medusa_level in self._raven_levels and \
-                max_wet is not None and max_wet >= 1
-            if not (wet_enough or skip_first) or self._medusa_rerolls >= MEDUSA_SKIP_REROLLS:
-                return None
-        else:
-            if (max_wet is not None and max_wet < MEDUSA_REROLL_WET) or self._medusa_rerolls >= MEDUSA_REROLLS:
-                return None
-            # not on Medusa-3 (its 30 ravens): its '<' and its fall region are the same island, so a reroll only
-            # ping-pongs between the ravens and the level above (dsafe-A jf14 s3 met a leocrotta up there, blind)
-            if self.medusa_level in self._raven_levels:
-                return None
+        if (max_wet is not None and max_wet < MEDUSA_REROLL_WET) or self._medusa_rerolls >= MEDUSA_REROLLS:
+            return None
+        # not on Medusa-3 (its 30 ravens): its '<' and its fall region are the same island, so a reroll only
+        # ping-pongs between the ravens and the level above (dsafe-A jf14 s3 met a leocrotta up there, blind)
+        if self.medusa_level in self._raven_levels:
+            return None
         agent = self.agent
         level = agent.current_level()
         dis = agent.bfs()
@@ -3745,9 +3587,6 @@ class DiveLogic:
         ups |= {(int(p[0]), int(p[1])) for p, dest in level.stair_destination.items()
                 if dest[0][0] == level.dungeon_number and dest[0][1] < level.level_number}
         reachable = [(dis[p], p) for p in ups if dis[p] != -1]
-        if MEDUSA_SKIP and MEDUSA_SKIP_FIRST and self.medusa_level in self._raven_levels and \
-                not (max_wet is None or max_wet >= MEDUSA_REROLL_WET or self._medusa_floods >= MEDUSA_SKIP_FLOODS):
-            reachable = [r for r in reachable if r[0] <= MEDUSA_SKIP_FIRST_STEPS]   # only while it's close
         return min(reachable)[1] if reachable else None
 
     def _medusa_reroll(self, up):
@@ -3782,7 +3621,7 @@ class DiveLogic:
         best = None
         # on Medusa's level a dry square is worth a long walk: the alternative is a flood gamble (Medusa-4's
         # dry squares are in the NE hut, often 10+ steps from where the fall put us)
-        radius = MEDUSA_WALK_RADIUS if (ESCAPE_V2 and self.on_medusa_level()) else DIG_WALK_RADIUS
+        radius = MEDUSA_WALK_RADIUS if (self.on_medusa_level()) else DIG_WALK_RADIUS
         ys, xs = ((dis > 0) & (dis <= radius)).nonzero()
         for y, x in zip(ys, xs):
             if agent.monster_tracker.monster_mask[y, x] or level.objects[y, x] in FALL_TRAPS or \
@@ -3802,8 +3641,6 @@ class DiveLogic:
         them respect Elbereth and we stand on it (or will engrave it first) -- or when the dive has been
         stuck on this level for long (a sleeping zoo held a public-seed dig-diver for 6700 turns: fight2
         danced beside it while dig_first refused to dig with monsters within 2)."""
-        if not SHELTERED_DIG:
-            return False
         agent = self.agent
         if self.turns_on_level() >= SHELTERED_DIG_STUCK and not agent._hurt_recently(20):
             return True
@@ -3822,7 +3659,7 @@ class DiveLogic:
         return tool is not None and tool.object == O.from_name('dwarvish mattock')
 
     def digging_tool(self):
-        if os.environ.get("JF_NO_DIG") == "1" and not self._medusa_dig_ok():   # (ours) normal play: never dig
+        if not self._medusa_dig_ok():   # (ours) normal play: never dig
             return None
         return self.carried_digging_tool()
 
@@ -3841,7 +3678,7 @@ class DiveLogic:
         main = inv.main_hand
         if main is not None and main is not tool and main.status == Item.CURSED:
             # CURSED_PICK_OK: unless the welded weapon is itself a digging tool: dig with that one
-            if CURSED_PICK_OK and self.is_digging_tool(main, False):
+            if self.is_digging_tool(main, False):
                 return main
             return None
         return tool
@@ -3859,7 +3696,7 @@ class DiveLogic:
                 if any(self.is_digging_tool(i, shield_worn) for i in flatten_items(level.items[y, x])):
                     found.append((key, (int(y), int(x))))
         for key, (y, x) in self.tool_spots:
-            if jf_config.SHOP_GUARD and key in self.agent.levels and self.agent.levels[key].shop[y, x]:
+            if key in self.agent.levels and self.agent.levels[key].shop[y, x]:
                 continue   # a dwarf dying in a shop leaves its pick to the shopkeeper (and pickups skip shop floors)
             if (key, (y, x)) not in self._fetch_given_up and (key, (int(y), int(x))) not in found and \
                     (key[0] in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES)):
@@ -3969,15 +3806,12 @@ class DiveLogic:
             d = self._neighbour_distance(dis, y, x)
             if d is not None:
                 found.append((d, int(y), int(x)))
-        if DIGGER_FIRST:
-            # a dwarf seen digging carries a pick-axe or mattock for sure: go for it first
-            key = agent.current_level().key()
-            return sorted(found, key=lambda f: (not self._is_digger(key, (f[1], f[2])), f[0]))
+        key = agent.current_level().key()
+        return sorted(found, key=lambda f: (not self._is_digger(key, (f[1], f[2])), f[0]))
         return sorted(found)
 
     def keep_digging_tool(self):
-        return self.diving or KEEP_TOOL_IN_TOUR or bool(jf_config.PICK_TRIP_XL) or bool(GRIND_HUNT_XL) or \
-            self._arc_early_dig()
+        return self.diving or bool(jf_config.PICK_TRIP_XL) or bool(GRIND_HUNT_XL) or self._arc_early_dig()
 
     def _arc_early_dig(self):
         """ARC_DIG_DIVE_XL applies: the character is an Archeologist."""
@@ -4042,8 +3876,7 @@ class DiveLogic:
         both from plan_step)."""
         # (2026-10-09) jf_config.DWARF_HUNT_PEACEFUL: overridable switch (B36: 4/88 disc48 fight deaths had prayer held
         # after a peaceful-dwarf kill)
-        if self.diving or not DWARF_HUNT or not jf_config.DWARF_HUNT_PEACEFUL or \
-                not (HUNT_IN_TOUR or self.pick_trip or self._grind_hunting()):
+        if self.diving or not ((self.pick_trip or self._grind_hunting())):
             yield False
         want_armor = self._needs_dwarf_armor()
         spot = self._local_tool_spot() if (self.carried_digging_tool() is None or want_armor) else None
@@ -4108,26 +3941,20 @@ class DiveLogic:
                 self.agent.log(f'MACRO_EXPLORE grind target_xl={exp_xl} (default={target_xl})')
             target_xl = exp_xl
         stagnant_xl7 = False
-        if ((jf_config.PRE_SOKO_RESCUE_V2 or jf_config.PF_PURE_RESCUE_V1)
-                and os.environ.get("JF_SOKO_ROUTE") == "1"
-                and getattr(self.agent, 'prayer_failed', False)):
+        if (getattr(self.agent, 'prayer_failed', False)):
             if not getattr(self, '_grind_exit_logged', False):
                 self._grind_exit_logged = True
                 self.agent.log(f'PRE_SOKO_RESCUE_V2 exiting BE_ON_FIRST_LEVEL -> FIND_SOKOBAN on prayer_failed (xl={xl}, t={int(self.agent.blstats.time)})')
             self._grind_exited = True
             return True
-        if (jf_config.PRAYER_INTEGRITY_V1
-                and os.environ.get("JF_SOKO_ROUTE") == "1"
-                and getattr(self.agent, '_friday13_unluck', False)
-                and xl >= 3
-                and (self.agent.blstats.hunger_state >= Hunger.HUNGRY or int(self.agent.blstats.time) >= 1500)):
+        if (getattr(self.agent, '_friday13_unluck', False) and xl >= 3 and (self.agent.blstats.hunger_state >= Hunger.HUNGRY or int(self.agent.blstats.time) >= 1500)):
             if not getattr(self, '_grind_exit_logged', False):
                 self._grind_exit_logged = True
                 self.agent.log(f'PRAYER_INTEGRITY_V1 exiting BE_ON_FIRST_LEVEL -> FIND_SOKOBAN on Friday 13th (xl={xl}, t={int(self.agent.blstats.time)})')
             self._grind_exited = True
             return True
         stagnant_low = False
-        if jf_config.PRE_SOKO_RESCUE_V2 and 4 <= xl <= target_xl - 2 and int(self.agent.blstats.time) >= 13000:
+        if 4 <= xl <= target_xl - 2 and int(self.agent.blstats.time) >= 13000:
             stagnant_low = True
         gates_ok = self.fed_for_dive() and self.prayer_ready_for_dive() and self.hp_ready_for_dive()
         smart_gear_exit = False
@@ -4185,14 +4012,14 @@ class DiveLogic:
         """DIVE_PRAYER_GAP: at least that many turns since the last prayer (see the flag). Logs the wait."""
         if not DIVE_PRAYER_GAP:
             return True
-        if DIVE_PRAYER_TOOL_ONLY and self.digging_tool() is None:
+        if self.digging_tool() is None:
             return True
         agent = self.agent
         bl = agent.blstats
         last = agent.last_prayer_turn
         gap = None if last is None else bl.time - last
         ready = gap is None or gap >= DIVE_PRAYER_GAP or agent.prayer_failed
-        if ready and DIVE_PRAYER_FOOD and not agent.prayer_failed:
+        if ready and False:
             ready = bl.hunger_state < Hunger.HUNGRY or agent.carried_food_nutrition() >= DIVE_PRAYER_FOOD_MIN
         if not ready and self._prayer_wait_start is None:
             self._prayer_wait_start = bl.time
@@ -4299,12 +4126,10 @@ class DiveLogic:
             agent.search()   # let it wander off
 
     def should_hunt_dwarf(self):
-        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
-            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         return self._hunt_allowed() and bool(self._hunt_targets())
 
     def should_approach_dwarf(self):
-        if not APPROACH_DWARVES or not self._hunt_allowed():
+        if not self._hunt_allowed():
             return False
         key = self.agent.current_level().key()
         start, n = self._approach_count.get(key, (0, 0))
@@ -4328,7 +4153,7 @@ class DiveLogic:
         out = [(int(y), int(x)) for y, x in zip(*mask.nonzero()) if self._neighbour_distance(dis, y, x) is None]
         if not out:
             return out
-        if ALIGN_BUDGET and not self._may_kill_dwarf(witnesses=max(int(mask.sum()) - 1, 0)):
+        if not self._may_kill_dwarf(witnesses=max(int(mask.sum()) - 1, 0)):
             return []
         key = agent.current_level().key()
         y0, x0 = agent.blstats.y, agent.blstats.x
@@ -4422,8 +4247,6 @@ class DiveLogic:
         start, n = self._approach_count.get(key, (0, 0))
         t = agent.blstats.time
         self._approach_count[key] = (start, n + 1) if t - start < APPROACH_WINDOW else (t, 1)
-        if LURE_DWARVES and self._lure(ty, tx):
-            return True
         if self._open_line_to(ty, tx):
             return False   # no move: the caller hunts it now
         dis = agent.bfs()
@@ -4432,7 +4255,7 @@ class DiveLogic:
             return False
         cheb = np.maximum(np.abs(ys - ty), np.abs(xs - tx))
         inline = (ys == ty) | (xs == tx) | (np.abs(ys - ty) == np.abs(xs - tx))
-        lure = LURE_DWARVES and self._lure_ammo() is not None
+        lure = False
         if lure:
             # a throwing position first (in line, 2..LURE_RANGE away), the nearest one; else as below
             spot = inline & (cheb >= 2) & (cheb <= LURE_RANGE)
@@ -4466,13 +4289,12 @@ class DiveLogic:
     def _hunt_allowed(self):
         """Everything but a target: the phase, the level, health, the kill budget."""
         agent = self.agent
-        if not DWARF_HUNT or not self._may_kill_dwarf():
+        if not self._may_kill_dwarf():
             return False
-        if (DWARF_PILES or ALIGN_BUDGET) and self._tool_blocked():
+        if self._tool_blocked():
             return False
         grind = self._grind_hunting()
-        if not self.diving and not self.pick_trip and not grind and \
-                (not HUNT_IN_TOUR or agent.blstats.experience_level < self._min_xl(HUNT_MIN_XL)):
+        if not self.diving and not self.pick_trip and not grind:
             return False
         want_armor = self._needs_dwarf_armor()
         if (self.carried_digging_tool() is not None and not want_armor) or self._fetch is not None:
@@ -4492,7 +4314,7 @@ class DiveLogic:
         # 1000-1500 turns (the clock starts at the first check on the level): no per-level hunt budget there.
         # Nor in the Mines for hunt-v2 (the search budget decides how long we stay): a hunt-v2 replay of jf27/14
         # saw four digging dwarves on Mines 2 after the 400 turns and attacked none.
-        v2 = DWARF_PILES or DIGGER_FIRST or ALIGN_BUDGET
+        v2 = True
         if bl.time - started > DWARF_HUNT_TURNS and not grind and not (self.pick_trip and v2) and \
                 not (v2 and level.dungeon_number == Level.GNOMISH_MINES):
             return False
@@ -4505,7 +4327,7 @@ class DiveLogic:
         if not targets:
             return targets
         key = self.agent.current_level().key()
-        if self._grind_hunting() and GRIND_HUNT_DIGGERS_ONLY:
+        if self._grind_hunting() and False:
             targets = [t for t in targets if self._is_digger(key, (t[1], t[2]))]
         if jf_config.DWARF_GEAR_HUNT_V1 and self.carried_digging_tool() is not None and self._needs_dwarf_armor():
             # makemon.c:367-387: regular dwarf (LVL 2, -12 align) has identical armor probabilities
@@ -4520,7 +4342,7 @@ class DiveLogic:
             )
             _ok_g = {_g_dw} | ({_g_dl} if (_bl_t.experience_level >= 7 and _has_ex_t) else set())
             targets = [t for t in targets if int(self.agent.glyphs[t[1], t[2]]) in _ok_g]
-        if ALIGN_BUDGET and targets:
+        if targets:
             glyphs = self._dwarf_glyphs()
             n_peaceful = int((self.agent.monster_tracker.peaceful_monster_mask &
                               utils.isin(self.agent.glyphs, glyphs)).sum())
@@ -4529,16 +4351,14 @@ class DiveLogic:
         return targets
 
     def should_search_dwarves(self):
-        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
-            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
-        if not DWARF_HUNT or not self.diving or not self._may_kill_dwarf():
+        if not self.diving or not self._may_kill_dwarf():
             return False
         if self.carried_digging_tool() is not None or self._fetch is not None:
             return False
         level = agent.current_level()
         if level.dungeon_number != Level.GNOMISH_MINES or level.key() == agent.global_logic.minetown_level or \
-                (MINETOWN_GUARD and level.key() in self._town_levels):
+                (level.key() in self._town_levels):
             return False
         bl = agent.blstats
         if not self._hunt_fit():
@@ -4546,7 +4366,7 @@ class DiveLogic:
         started = self._search_started.setdefault(level.key(), bl.time)
         budget = DWARF_SEARCH_TURNS
         key = level.key()
-        if DIGGER_FIRST and key in self._crash_turn:
+        if key in self._crash_turn:
             budget += CRASH_SEARCH_BONUS   # a dwarf with a pick digs somewhere on this level
             # ...and while it keeps digging (heard or seen lately), stay on, up to CRASH_SEARCH_MAX
             marks = self._diggers.get(key, {})
@@ -4597,8 +4417,6 @@ class DiveLogic:
         return False
 
     def should_search_home_digger(self):
-        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
-            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
         if not HOME_DIGGER_TURNS or not self.diving or self.rescue or self.carried_digging_tool() is not None:
             return False
@@ -4621,7 +4439,7 @@ class DiveLogic:
         agent = self.agent
         key = agent.current_level().key()
         started = self._home_search[key]
-        stop = lambda: bool(self._hunt_targets()) or (APPROACH_DWARVES and bool(self._unreachable_dwarves())) or \
+        stop = lambda: bool(self._hunt_targets()) or (bool(self._unreachable_dwarves())) or \
             self.carried_digging_tool() is not None or self._fetch_scan_turn < 0 or \
             agent.blstats.time - started >= HOME_DIGGER_TURNS
         self._task('home level: search for its digger')
@@ -4712,10 +4530,8 @@ class DiveLogic:
         return True
 
     def should_camp(self):
-        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
-            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
-        if not MINES_CAMP or self._camp_over or not self.diving or self.rescue or self._tool_blocked():
+        if self._camp_over or not self.diving or self.rescue or self._tool_blocked():
             return False
         if self.carried_digging_tool() is not None or agent.prayer_failed:
             return False
@@ -4746,11 +4562,8 @@ class DiveLogic:
         t = agent.blstats.time
         if self._camp_visit is None or self._camp_visit[0] != key:
             self._camp_visit = (key, t)
-            if CAMP_FIX:
-                # a fresh visit: the timers for leaving this level start over (a stale one from an earlier visit
-                # turned the sweep around at once: base3-public s13 ping-ponged Mines 2 <-> 3 every turn)
-                for d in ('<', '>'):
-                    self._camp_moves.pop((key, d), None)
+            for d in ('<', '>'):
+                self._camp_moves.pop((key, d), None)
         started = self._camp_visit[1]
         budget = CAMP_VISIT_TURNS
         if key in self._crash_turn and t - self._crash_turn[key] < 2000:
@@ -4758,7 +4571,7 @@ class DiveLogic:
         ok = self._hunt_level_ok(level) and level.level_number <= MINES_CAMP_MAX_LEVEL
         bl = agent.blstats
         if ok and t - started < budget and bl.hitpoints >= 0.5 * bl.max_hitpoints:
-            stop = lambda: bool(self._hunt_targets()) or (APPROACH_DWARVES and bool(self._unreachable_dwarves())) or \
+            stop = lambda: bool(self._hunt_targets()) or (bool(self._unreachable_dwarves())) or \
                 self.carried_digging_tool() is not None or self._fetch_scan_turn < 0 or agent.blstats.time - started >= budget
             # the unexplored parts first; an explored level is patrolled (wandering dwarves come into view; the
             # exploration's wall searching would stand still)
@@ -4798,10 +4611,8 @@ class DiveLogic:
             agent.search()
 
     def should_tool_quest(self):
-        if os.environ.get("JF_NO_DIG") == "1" and os.environ.get("JF_NODIG_NO_HUNT") == "1":
-            return False   # (ours) no digging -> no pick-axe hunts/camps/tool quests
         agent = self.agent
-        if not DWARF_HUNT or self._quest_over or not self.diving:
+        if self._quest_over or not self.diving:
             return False
         if self.carried_digging_tool() is not None:
             if self._quest_started is not None:
@@ -4822,8 +4633,7 @@ class DiveLogic:
                 return False
             return True
         level = agent.current_level()
-        if EARLY_DETOUR and not self._early_done and level.dungeon_number == Level.DUNGEONS_OF_DOOM and \
-                bl.depth <= EARLY_DETOUR_DEPTH:
+        if not self._early_done and level.dungeon_number == Level.DUNGEONS_OF_DOOM and bl.depth <= EARLY_DETOUR_DEPTH:
             self._quest_early = True
             if self._quest_target() is not None:
                 agent.log(f'DIVE no digging tool at depth {bl.depth}: early detour to the Mines')
@@ -4889,9 +4699,9 @@ class DiveLogic:
         if not utils.adjacent(pos, (y, x)):
             agent.go_to(y, x, stop_one_before=True, max_steps=2)
             return
-        digger = self._is_digger(agent.current_level().key(), (y, x)) if DIGGER_FIRST else None
+        digger = self._is_digger(agent.current_level().key(), (y, x))
         agent.log(f'DIVE attacking a peaceful dwarf at {(y, x)} for its digging tool'
-                  + (f' (digger={digger}, align~{self._align_est})' if (DIGGER_FIRST or ALIGN_BUDGET) else ''))
+                  + ((f' (digger={digger}, align~{self._align_est})')))
         self._hunting = True
         with agent.atom_operation():
             agent.step(A.Command.FIGHT)
@@ -4932,7 +4742,7 @@ class DiveLogic:
         around = agent.glyphs[max(py - 1, 0):py + 2, max(px - 1, 0):px + 2]
         around_known = level.objects[max(py - 1, 0):py + 2, max(px - 1, 0):px + 2]
         wet = utils.isin(around, WET) | utils.isin(around_known, WET)
-        if jf_config.WET_UNKNOWN and utils.isin(level.objects, WET).any():
+        if utils.isin(level.objects, WET).any():
             # (2026-10-09, review) disc73: the escape dig ('DIVE digging out') on Dlvl 25 still drowned -- dig.c fillholetyp
             # looks at the real 3x3, and an unseen neighbour on a level with water may be water: count it as wet
             unk = around_known == -1
@@ -4944,7 +4754,7 @@ class DiveLogic:
     def _wet_dig_forbidden(self, py, px):
         # dig.c:504-538,867-875: a pit is not protection against flooding.
         # Enforce the existing NO_WET_DIG contract in escape/retry paths too.
-        return jf_config.NO_WET_DIG and self._wet_neighbours(py, px) > 0
+        return self._wet_neighbours(py, px) > 0
 
     def _diggable_spot(self, py, px, max_wet=0):
         agent = self.agent
@@ -4953,19 +4763,19 @@ class DiveLogic:
         # floor: an s12 digger found no 'floor' there and explored the hall until it starved
         terrain = level.objects[py, px]
         if not (terrain in PLAIN_FLOOR or (terrain == -1 and level.walkable[py, px]) or
-                (DIG_IN_PITS and terrain in PITS)) or \
+                (terrain in PITS)) or \
                 level.shop[py, px] or level.shop_interior[py, px] or (level.key(), (py, px)) in self._bad_dig_spots:
             return False
         # the square we arrived on by stairs was never seen ('@' covers it: terrain -1), but it is a staircase
         # (rescue agent, 78a30e1: 'The beam bounces off the stairs' emptied wands of digging in 6 of 90 games)
-        if jf_config.WAND_STAIRS_FIX and (py, px) in level.stair_destination:
+        if (py, px) in level.stair_destination:
             return False
         # a hole next to water or lava fills with it (dig.c fillholetyp: n moat squares around fill it
         # with probability n/(n+1)); only islands with no dry square (Medusa variants) accept the risk
         wet = self._wet_neighbours(py, px)
         if wet > max_wet:
             return False
-        if wet and os.environ.get("JF_DRY_EXIT") == "1":
+        if wet and False:
             # (ours) trap.c drown(): out of a flooded hole we only crawl onto an adjacent dry square with no
             # monster on it -- 11/300 dig-dives drowned on Medusa's islands ('As you dig, the hole fills with
             # water!'), often with a raven on the one dry neighbour. Keep two free dry exits.
@@ -5033,8 +4843,7 @@ class DiveLogic:
             w = self.digging_wand()
             if w is not None:
                 tool, wand = None, w
-        if WAND_WAITS and wand is not None and self.use_mines() and \
-                level.dungeon_number == Level.DUNGEONS_OF_DOOM and agent.blstats.depth <= MINES_BRANCH_MAX_DEPTH:
+        if wand is not None and self.use_mines() and level.dungeon_number == Level.DUNGEONS_OF_DOOM and agent.blstats.depth <= MINES_BRANCH_MAX_DEPTH:
             wand = None   # the Mines route (a pick-axe) first; the wand's 4-8 holes are the fallback
         if tool is None and wand is None:
             return False
@@ -5042,7 +4851,7 @@ class DiveLogic:
         # pit we dug: climbing out takes turns, the hole only 4 more (dsafe-A jf14 s5 thrashed between its pit
         # and a '>' 3 squares away under a centaur's crossbow bolts: 'You are still in a pit' x6)
         dis = agent.bfs()
-        if not (DIG_ESCAPE and tool is not None and self._in_own_pit()):
+        if not ((tool is not None and self._in_own_pit())):
             for d, _, _, kind in self.down_targets():
                 if kind == 'stairs' and d <= DIG_STAIRS_RADIUS:
                     return False
@@ -5059,26 +4868,14 @@ class DiveLogic:
                 return True
             if not wet:
                 return False
-            if jf_config.NO_WET_DIG:
-                # (2026-10-09) disc33 s10356/s10362 (Dlvl 24/21, the dive's best games): dug at the least-wet square
-                # anyway, 'As you dig, the hole fills with water!' (dig.c fillholetyp: any pool/moat/lava in the 3x3),
-                # 'You sink like a rock', drowned (trap.c drown: no crawl while overloaded or unable to move)
-                if not getattr(self, '_wet_dig_logged', None) == key:
-                    self._wet_dig_logged = key
-                    agent.log(f'DIVE dig: every reachable floor square borders water (min {min(wet)} wet), not digging')
-                return False
+            if not getattr(self, '_wet_dig_logged', None) == key:
+                self._wet_dig_logged = key
+                agent.log(f'DIVE dig: every reachable floor square borders water (min {min(wet)} wet), not digging')
+            return False
             max_wet = min(wet)
         # DIG_ESCAPE: the staircase we just came down by shows us, not the stairs (see _dig_escape_action)
-        on_stairs = DIG_ESCAPE and (y, x) in level.stair_destination
-        if DROWN_GUARD and max_wet > 0 and not self._in_own_pit() and \
-                self._crawl_exits(y, x, count_monsters=False) < DROWN_GUARD_EXITS:
-            # (see DROWN_GUARD) a square a flooded digger can crawl out of, if there is one
-            safe = [(dis[p], p) for p in floor if dis[p] > 0 and self._diggable_spot(*p, max_wet) and
-                    self._crawl_exits(*p, count_monsters=False) >= DROWN_GUARD_EXITS]
-            if safe:
-                agent.go_to(*min(safe)[1])
-                return True
-        if (on_stairs or not self._diggable_spot(y, x, max_wet)) and not (DIG_ESCAPE and self._in_own_pit()):
+        on_stairs = (y, x) in level.stair_destination
+        if (on_stairs or not self._diggable_spot(y, x, max_wet)) and not (self._in_own_pit()):
             spots = [(dis[p], p) for p in floor if dis[p] > 0 and self._diggable_spot(*p, max_wet)]
             if not spots:
                 return False
@@ -5087,9 +4884,9 @@ class DiveLogic:
         if tool is not None:
             rest_below = GEHENNOM_DIG_REST_BELOW if self.in_gehennom() else DIG_REST_BELOW
             if agent.blstats.hitpoints < rest_below * agent.blstats.max_hitpoints and \
-                    not (DIVE_REST and self._in_own_pit()):
+                    not (self._in_own_pit()):
                 self._task('rest before digging')
-                if DIVE_REST and self._rest_elbereth():
+                if self._rest_elbereth():
                     return True
                 agent.search(1 if agent.get_visible_monsters() else 20)
                 return True
@@ -5102,8 +4899,7 @@ class DiveLogic:
         if agent.current_level().key() == key and ('too hard to dig' in agent.message or
                                                     'here is too hard' in agent.message):
             self.undiggable.add(key)
-        if jf_config.WAND_STAIRS_FIX and agent.current_level().key() == key and \
-                'beam bounces off the' in agent.message:
+        if agent.current_level().key() == key and 'beam bounces off the' in agent.message:
             # zap.c zap_dig: on stairs or a ladder the beam hits the ceiling instead (a charge and a rock on
             # the head); whatever the map thought this square was, never zap here again
             agent.log(f'DIVE the digging beam bounced off stairs at {(y, x)}')
@@ -5112,21 +4908,17 @@ class DiveLogic:
 
     def _elbereth_before_digging(self):
         agent = self.agent
-        if DIG_ESCAPE and agent.current_level().dungeon_number != GEHENNOM:
+        if agent.current_level().dungeon_number != GEHENNOM:
             return self._elbereth_before_digging_escape()
-        if not (ELBERETH_DIG or SHELTERED_DIG) or agent.current_level().dungeon_number == GEHENNOM or \
-                agent.character.prop.blind or agent.character.prop.polymorph:
+        if agent.current_level().dungeon_number == GEHENNOM or agent.character.prop.blind or agent.character.prop.polymorph:
             return False
         if (agent.inventory.engraving_below_me or '').lower() == 'elbereth' or not agent.can_engrave():
             return False
         bl = agent.blstats
         near = [m for m in agent.get_visible_monsters()
                 if max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= ELBERETH_DIG_RADIUS]
-        if SHELTERED_DIG:
-            near = [m for m in near if not self._ignores_elbereth(m[3])]
-            if not near and not ELBERETH_ALWAYS:
-                return False
-        elif not near or any(self._ignores_elbereth(m[3]) for m in near):
+        near = [m for m in near if not self._ignores_elbereth(m[3])]
+        if not near:
             return False
         spot = (agent.current_level().key(), bl.y, bl.x)
         tries = self.__dict__.setdefault('_elbereth_tries', {})
@@ -5161,8 +4953,7 @@ class DiveLogic:
         # even if out of sight now (base-public s14: an invisible ogre king hit us in the fresh pit; s1: a
         # chameleon)
         rewrite = spot[3] and tries.get(spot[:3] + (False,), 0) > 0
-        if not near and not (ELBERETH_ALWAYS or self.on_medusa_level() or bl.hunger_state >= Hunger.WEAK or
-                             rewrite):
+        if not near and not ((self.on_medusa_level() or bl.hunger_state >= Hunger.WEAK or rewrite)):
             return False
         if blind:
             # can't read it back: the only sign it didn't take (a blind dust Elbereth keeps all 8 letters ~1 time
@@ -5188,7 +4979,7 @@ class DiveLogic:
         a multi-turn pick dig cannot rely on Elbereth against these attackers.
         """
         a = self.agent
-        return jf_config.NO_DIG_UNDER_ATTACK and any(
+        return any(
             self._ignores_elbereth(m[3]) and
             utils.adjacent((m[1], m[2]), (a.blstats.y, a.blstats.x)) and
             not a.monster_tracker.peaceful_monster_mask[m[1], m[2]]
@@ -5212,7 +5003,7 @@ class DiveLogic:
         shield = agent.inventory.items.off_hand
         if tool.object == O.from_name('dwarvish mattock') and shield is not None:
             # a mattock needs both hands; a digger falls through the floor anyway, so leave the shield
-            if jf_config.MATTOCK_KEEP_SHIELD and shield.status != Item.CURSED:
+            if shield.status != Item.CURSED:
                 # (2026-10-10) keep it: take it off and dig in this same call (REWEAR puts it back on once a one-handed
                 # weapon is wielded again) -- disc128 s92079 threw away an uncursed +3 small shield (4 AC) here
                 agent.log(f'DIVE taking off {shield.text!r} to dig with a mattock (kept)')
@@ -5269,7 +5060,7 @@ class DiveLogic:
             self._pit_at = (key, spot)
         if 'hole fills with' in msg and key == self.medusa_level:
             self._medusa_floods += 1
-        if DIG_TRY_FIX and prompted:
+        if prompted:
             applies = self._dig_applies.get(key, 0) + 1
             self._dig_applies[key] = applies
             if 'You stop digging' in msg and 'dig a pit in the' not in msg:
@@ -5328,14 +5119,13 @@ class DiveLogic:
                 return
             agent.log(f'DIVE going down stairs at {(y, x)}')
             above = (agent.current_level().key(), (y, x))
-            if ARRIVAL_FIX:
-                self._arrival_pending = (above[0], above[1], agent.blstats.time)
+            self._arrival_pending = (above[0], above[1], agent.blstats.time)
             agent.move('>')
             self._arrived = (agent.current_level().key(), agent.blstats.time, above)
             return
 
         # trap door / hole: stand next to it, then step in
-        if TRAPDOOR_PLUNGE and (agent.blstats.y, agent.blstats.x) == (y, x):
+        if (agent.blstats.y, agent.blstats.x) == (y, x):
             # standing on it ('You escape a trap door.'): go_to(stop_one_before) asserted on our own square, 25
             # times at the end of a jf26 s10 dive and 10 in jf27 s0; '>' plunges in (do.c dodown: uescaped_shaft)
             if self.rest_if_hurt():
@@ -5393,11 +5183,11 @@ class DiveLogic:
 
     def in_gehennom(self):
         """GEHENNOM_DIVE on and on a Gehennom level (dnum 1: the Valley of the Dead and below)."""
-        return jf_config.GEHENNOM_DIVE and self.agent.current_level().dungeon_number == GEHENNOM
+        return self.agent.current_level().dungeon_number == GEHENNOM
 
     def in_valley(self):
         level = self.agent.current_level()
-        return jf_config.GEHENNOM_DIVE and level.dungeon_number == GEHENNOM and level.level_number == 1
+        return level.dungeon_number == GEHENNOM and level.level_number == 1
 
     def levitating(self):
         return bool(int(self.agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) &
@@ -5479,23 +5269,6 @@ class DiveLogic:
             self._task('valley: rest')
             agent.search(1 if agent.get_visible_monsters() else 20)
             return
-        if VALLEY_CAMP and not self._valley_camp_done:
-            up = valley.UP_STAIRS
-            if self._valley_camp_start is None:
-                self._valley_camp_start = bl.time
-            quiet = bl.time - max(self._hostile_seen_turn, self._valley_camp_start)
-            if (quiet >= VALLEY_CAMP_QUIET and bl.hitpoints >= VALLEY_REST_UNTIL * bl.max_hitpoints) or \
-                    bl.time - self._valley_camp_start >= VALLEY_CAMP_MAX or dis[up] == -1 and pos != up:
-                self._valley_camp_done = True
-                agent.log(f'VALLEY camp over after {bl.time - self._valley_camp_start} turns (quiet {quiet})')
-            elif pos != up:
-                self._task('valley: camp on the up stairs')
-                agent.go_to(*up)
-                return
-            else:
-                self._task('valley: camp on the up stairs')
-                agent.search(1 if agent.get_visible_monsters() else 10)
-                return
         nxt = self._valley_next_door(level)
         if nxt is not None:
             door, stands = nxt
@@ -5543,8 +5316,7 @@ class DiveLogic:
         if dis[valley.DOWN_STAIRS] != -1:
             return valley.DOWN_STAIRS if pos != valley.DOWN_STAIRS else None
         up = valley.UP_STAIRS
-        if (self._valley_resting and 0 <= dis[up] <= VALLEY_REST_REACH) or \
-                (VALLEY_CAMP and not self._valley_camp_done and dis[up] != -1):
+        if self._valley_resting and 0 <= dis[up] <= VALLEY_REST_REACH:
             return up if pos != up else None
         nxt = self._valley_next_door(level)
         if nxt is None or pos in nxt[1]:
@@ -5565,26 +5337,19 @@ class DiveLogic:
         what stands on the next square of the way and walk past the rest (graveyard monsters and zombies
         are slow; whatever does bite brings fight2 back)."""
         agent = self.agent
-        if not VALLEY_SNEAK or not self.in_valley() or self._valley_misplaced:
+        if not self.in_valley() or self._valley_misplaced:
             yield False
         bl = agent.blstats
         prop = agent.character.prop
         if prop.hallu or prop.stun or prop.confusion or prop.blind or \
-                (bl.hitpoints < 0.5 * bl.max_hitpoints and not VALLEY_GRAVE_FILTER):
+                (bl.hitpoints < 0.5 * bl.max_hitpoints):
             yield False
         monsters = agent.get_visible_monsters()
         if not monsters:
             yield False   # the plan walks on by itself
-        if VALLEY_GRAVE_FILTER:
-            # graveyard sleepers never count as a fight: awake monsters next to us go to fight2
-            awake = [m for m in monsters if not self._valley_sleeper(m)]
-            if any(utils.adjacent((m[1], m[2]), (bl.y, bl.x)) for m in awake):
-                yield False
-            hurt = bool(awake) and agent._hurt_recently(3)
-        else:
-            if agent._hurt_recently(3):
-                yield False
-            hurt = False
+        if agent._hurt_recently(3):
+            yield False
+        hurt = False
         level = agent.current_level()
         dis = agent.bfs()
         target = self._valley_target(level, dis)
@@ -5618,7 +5383,7 @@ class DiveLogic:
         prayer, and whatever was adjacent follows us up to fight there; the castle mode rests and drops back in
         through the trap door behind the castle's back door, to a new random landing spot."""
         agent = self.agent
-        if not VALLEY_RETREAT or not self.in_valley():
+        if not self.in_valley():
             yield False
         bl = agent.blstats
         near = self._near_hostiles(radius=4)
@@ -5709,7 +5474,7 @@ class DiveLogic:
         agent = self.agent
         shield = agent.inventory.items.off_hand
         if tool.object == O.from_name('dwarvish mattock') and shield is not None:
-            if jf_config.MATTOCK_KEEP_SHIELD and shield.status != Item.CURSED:
+            if shield.status != Item.CURSED:
                 # (2026-10-10) keep it: take it off and dig in this same call (REWEAR puts it back on once a one-handed
                 # weapon is wielded again) -- disc128 s92079 threw away an uncursed +3 small shield (4 AC) here
                 agent.log(f'DIVE taking off {shield.text!r} to dig with a mattock (kept)')
@@ -5797,8 +5562,7 @@ class DiveLogic:
 
     def valley_fight_filter(self, monsters):
         """agent.fight_monsters: in the Valley (VALLEY_GRAVE_FILTER) leave the graveyard sleepers out."""
-        if not VALLEY_GRAVE_FILTER or not monsters or not self.in_valley():
-            return monsters
+        return monsters
         return [m for m in monsters if not self._valley_sleeper(m)]
 
     _MELEE_HIT = re.compile(r'\b(The [\w -]+?|It) (hits|bites|butts|claws|kicks|stings|touches)!')
@@ -5847,12 +5611,11 @@ class DiveLogic:
         GEHENNOM_SCARE_UNTIL, striking what stays next to us without stepping off."""
         agent = self.agent
         castle = self._castle_scare()
-        soko = SOKO_SCARE and agent.current_level().dungeon_number == Level.SOKOBAN
+        soko = agent.current_level().dungeon_number == Level.SOKOBAN
         # (bundle 6, borrow audit) MAIN_SCARE: the main dungeon / Mines from Dlvl 5 too -- a scare monster scroll under us
         # stops @ humans and minotaurs (monmove.c onscary), which Elbereth doesn't; known scrolls only (no gamble)
-        main = jf_config.MAIN_SCARE and agent.current_level().dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) \
-            and agent.blstats.depth >= 5 and not castle
-        if not castle and not soko and not main and (not GEHENNOM_SCARE or not self.in_gehennom()):
+        main = agent.current_level().dungeon_number in (Level.DUNGEONS_OF_DOOM, Level.GNOMISH_MINES) and agent.blstats.depth >= 5 and not castle
+        if not castle and not soko and not main:
             yield False
         bl = agent.blstats
         level = agent.current_level()
@@ -5889,7 +5652,7 @@ class DiveLogic:
             yield False   # (on stairs the retreat/descent is the better answer)
         known, candidates = power.scare_scrolls(agent)
         drop = known[:1]
-        if not drop and not soko and (GEHENNOM_SCARE_GAMBLE or castle):
+        if not drop and not soko and (castle):
             drop = [it for it, p in candidates if p > 0 and agent.inventory._scroll_key(it) not in self._not_scare_keys]
         if not drop:
             yield False
@@ -5941,8 +5704,6 @@ class DiveLogic:
         above it: that depth is banked), not while crossing the moat. The castle is only recognised when a dig
         fails ('too hard to dig', ~5 turns after the landing), and the west maze's minotaurs kill many arrivals
         before that (pwc-smoke3: 3 of 7 kits dead within 6 turns)."""
-        if not jf_config.CASTLE_SCARE:
-            return False
         level = self.agent.current_level()
         if level.dungeon_number != Level.DUNGEONS_OF_DOOM or self.agent.blstats.depth < jf_config.CASTLE_SCARE_DEPTH:
             return False
@@ -6031,7 +5792,7 @@ class DiveLogic:
             self._climb_trap_tries[level.key()] = tries + 1
             # CLIMB_NO_FALL: never the trap doors and holes (an 80% fall undoes the climb: base-jf26 s14 fell 42 times
             # in 10k turns climbing out of Mines' End, the later calls here unforbidding them each time)
-            if tries == 0 or jf_config.CLIMB_NO_FALL:
+            if tries == 0 or True:
                 if tries and falls.any():
                     agent.log(f'DIVE climbing: {int(falls.sum())} known trap doors/holes stay closed (CLIMB_NO_FALL)')
                 level.forbidden |= falls
@@ -6104,22 +5865,7 @@ class DiveLogic:
         stairs = G.STAIR_DOWN if level.dungeon_number == Level.SOKOBAN else G.STAIR_UP
         direction = '>' if level.dungeon_number == Level.SOKOBAN else '<'
         exits = list(zip(*utils.isin(level.objects, stairs).nonzero()))
-        if RETURN_FIX and direction == '<':
-            # the stairs we climbed before are recorded with their destination even when the map lost the '<'
-            # glyph (base3-jf14 s7 searched Mines 2 for its '<' for 9000 turns with a pick-axe in the pack)
-            here = level.level_number
-            known = {(int(y), int(x)) for y, x in exits}
-            for p, d in level.stair_destination.items():
-                if d is not None and ((d[0][0] == level.dungeon_number and d[0][1] == here - 1) or
-                                      (level.dungeon_number == Level.GNOMISH_MINES and here == 1 and
-                                       d[0][0] == Level.DUNGEONS_OF_DOOM)):
-                    if (int(p[0]), int(p[1])) not in known:
-                        logged = self.__dict__.setdefault('_return_logged', set())
-                        if (level.key(), p) not in logged:
-                            logged.add((level.key(), p))
-                            agent.log(f'RETURN up stairs at {p} known from their destination {d[0]}')
-                        exits.append((int(p[0]), int(p[1])))
-        if exits and level.dungeon_number == Level.SOKOBAN and os.environ.get("JF_SOKO_EXIT") == "1":
+        if exits and level.dungeon_number == Level.SOKOBAN and False:
             dis = agent.bfs()
             if all(dis[int(y), int(x)] == -1 for y, x in exits):
                 r = agent.global_logic._soko_endgame_push(exit_to={(int(y), int(x)) for y, x in exits})
@@ -6201,7 +5947,7 @@ class DiveLogic:
         key = agent.current_level().key()
         if self.visited_quest or self.portal_level != key or key in self.sweep_given_up:
             return False
-        if not SWEEP_WITH_TOOL and self.digging_tool() is not None:
+        if self.digging_tool() is not None:
             return False
         if self.sweep_started is None:
             self.sweep_started = agent.blstats.time

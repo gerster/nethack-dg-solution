@@ -1383,7 +1383,7 @@ def choose_action_v2(
 
     # Preserve Sokoban 4:1 zoo chokepoint safety wall (matches fight_heur.py:1047-1050)
     zoo_wall_x = None
-    if jf_config.SOKO_ZOO_CHOKE_HOLD_V1 and level.key() == (Level.SOKOBAN, 1) and hx in (49, 50) and 10 <= hy <= 18:
+    if level.key() == (Level.SOKOBAN, 1) and hx in (49, 50) and 10 <= hy <= 18:
         if any(m[1] <= 48 for m in init_mons):
             zoo_wall_x = 49 if hx == 50 else 48
 
@@ -1467,7 +1467,7 @@ def choose_action_v2(
                 b_score = h_score
 
     # Optional 4-ply simulated leaf neural-net survival gate:
-    if (jf_config.P30_TE2_NN_LEAF_GATE_V1) and len(actions) >= 2 and not agent.character.prop.hallu:
+    if len(actions) >= 2 and not agent.character.prop.hallu:
         in_soko41 = in_soko and (level.key() == (Level.SOKOBAN, 1))
         if in_soko41 and (jf_config.P30_MLP_SOKO41_PATH or float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0):
             nn_cut = float(jf_config.P30_MLP_SOKO41_GATE_CUT) if float(jf_config.P30_MLP_SOKO41_GATE_CUT) > 0.0 else float(jf_config.P30_MLP_SOKO_GATE_CUT)

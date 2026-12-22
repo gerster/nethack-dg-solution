@@ -220,9 +220,6 @@ class SokoZooCommander:
         if self._hold_tile is None:
             return None
         a = self.agent
-        if not (jf_config.SOKO_ZOO_PLANNER_V2):
-            self._hold_tile = None
-            return None
         lv = a.current_level()
         if lv.key() != (Level.SOKOBAN, 1) or getattr(a, '_soko_prize_logged', False) or not a._soko_top_solved():
             self._hold_tile = None
@@ -258,7 +255,7 @@ class SokoZooCommander:
     def should_consult(self):
         """Return visible hostiles list if 4:1 zoo pressure warrants consultation, else None."""
         a = self.agent
-        det_mode = bool(jf_config.SOKO_ZOO_PLANNER_V2)
+        det_mode = True
         if not (det_mode):
             return None
         if det_mode and getattr(a, 'inventory', None) is not None and int(getattr(a.blstats, 'armor_class', 10)) <= 1:
@@ -842,20 +839,6 @@ class SokoZooCommander:
         # Strictly for hurt Soft-AC / losing positions (never bounce against sleeping zoo monsters or healthy Hard-AC)
         hurt_now = bool(getattr(a, '_hurt_recently', lambda *_: True)(2))
         retreat_cnt = int(getattr(self, '_choke_retreats', 0))
-        if (False and x0 <= 48 and len(adj_rows) >= 2
-                and not healthy_hard_ac
-                and hurt_now
-                and (losing or hp_frac < 0.78 or cur_ac >= 0)
-                and retreat_cnt < 4):
-            retreat_steps = [
-                (1 if sp.get('choke') else 0, -int(sp.get('adj_after', 9)), int(sp['pos'][1]), mid)
-                for mid, sp in menu.items()
-                if sp.get('kind') == 'step' and int(sp['pos'][1]) >= x0 and int(sp.get('adj_after', 9)) < len(adj_rows)
-            ]
-            if retreat_steps:
-                best_step = sorted(retreat_steps, reverse=True)[0][3]
-                self._choke_retreats = retreat_cnt + 1
-                return best_step, 'det_step_back_to_choke'
 
         # 6. Scare monster scroll / dust Elbereth when pressured at the choke
         if (losing or hp_frac < 0.52) and len(adj_rows) >= 1 and not intact_elb and not pyro_exposed and not adj_ignorer:
@@ -890,18 +873,17 @@ class SokoZooCommander:
         self.seen_danger_names.update(self.last_danger_names)
         self.last_pyro_exposed = bool(context['pyrolisk_gaze_exposed'])
 
-        if jf_config.SOKO_ZOO_PLANNER_V2:
-            choice, reason = self._choose_deterministic_v2(mons, menu, context)
-            if choice not in menu or menu[choice]['kind'] == 'fight_choke':
-                return None
-            spec = menu[choice]
-            self.recent_decisions.append({
-                'turn': int(bl.time), 'hp': context['hp'], 'choice': choice, 'reason': reason[:100],
-            })
-            if len(self.recent_decisions) > 8:
-                self.recent_decisions = self.recent_decisions[-8:]
-            a.log(f'SOKO_ZOO_PLANNER decision turn={int(bl.time)} hp={context["hp"]}/{context["hpmax"]} choice={choice} reason={reason}')
-            return spec
+        choice, reason = self._choose_deterministic_v2(mons, menu, context)
+        if choice not in menu or menu[choice]['kind'] == 'fight_choke':
+            return None
+        spec = menu[choice]
+        self.recent_decisions.append({
+            'turn': int(bl.time), 'hp': context['hp'], 'choice': choice, 'reason': reason[:100],
+        })
+        if len(self.recent_decisions) > 8:
+            self.recent_decisions = self.recent_decisions[-8:]
+        a.log(f'SOKO_ZOO_PLANNER decision turn={int(bl.time)} hp={context["hp"]}/{context["hpmax"]} choice={choice} reason={reason}')
+        return spec
 
         if self.call_fn is None:
             return None

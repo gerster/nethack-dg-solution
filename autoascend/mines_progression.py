@@ -264,8 +264,6 @@ class MinesProgressionController:
         lv = agent.current_level()
 
         if getattr(agent, 'prayer_failed', False):
-            if not jf_config.MINES_PF_RESCUE:
-                return 'prayer_failed'
             # Under MINES_PF_RESCUE, Minetown is a lifeline (food shops + co-aligned altar sacrifice)!
             # Bail on prayer_failed only if Orcish Town, low HP, or we already checked a non-coaligned Minetown altar & no food left.
             if self.is_orcish_town:
@@ -288,8 +286,7 @@ class MinesProgressionController:
             return 'town_angered'
         if bl.hunger_state >= Hunger.FAINTING and agent.inventory.carried_nutrition() < 50:
             # During PF rescue, Minetown food shops are our primary survival path — don't bail from Minetown!
-            if not (getattr(agent, 'prayer_failed', False) and jf_config.MINES_PF_RESCUE
-                    and self.gl.minetown_level is not None and not self.is_orcish_town):
+            if not ((getattr(agent, 'prayer_failed', False) and self.gl.minetown_level is not None and not self.is_orcish_town)):
                 return 'fainting_no_food'
         if self.mines_entered_turn is not None:
             if now - self.mines_entered_turn >= int(jf_config.MINES_TOTAL_BUDGET):
@@ -351,8 +348,7 @@ class MinesProgressionController:
         if any(al == Character.UNKNOWN and dis[p] >= 0 for p, al in lv.altars.items()):
             return True
         # Under PF rescue, stay on Minetown while a co-aligned altar exists so offer_corpses can appease Tyr!
-        if (getattr(agent, 'prayer_failed', False) and jf_config.MINES_PF_RESCUE
-                and any(al == agent.character.alignment and dis[p] >= 0 for p, al in lv.altars.items())):
+        if (getattr(agent, 'prayer_failed', False) and any(al == agent.character.alignment and dis[p] >= 0 for p, al in lv.altars.items())):
             return True
         if (not self.is_orcish_town and not lv.altars
                 and self.minetown_arrived_turn is not None
@@ -467,11 +463,7 @@ class MinesProgressionController:
                 return False
             # At XL >= enter_xl (7+): if we already saw a fountain on D1-D4 and don't have Excalibur yet,
             # give excal_seek / dip_for_excalibur a short healthy window to forge Excalibur BEFORE Mines!
-            if (jf_config.MINES_WAIT_EXCAL_ON_D13
-                    and not self._has_excalibur()
-                    and self._has_known_d14_fountain()
-                    and now < enter_cap - 400
-                    and self.gl._safe_to_dip()):
+            if (not self._has_excalibur() and self._has_known_d14_fountain() and now < enter_cap - 400 and self.gl._safe_to_dip()):
                 swords = self.gl._excalibur_swords()
                 if swords:
                     return False
@@ -486,7 +478,7 @@ class MinesProgressionController:
             return False
         if getattr(self.agent, 'prayer_failed', False):
             # Under MINES_PF_RESCUE, prayer_failed goes TO Minetown (food shops + altar sacrifice!)
-            return not bool(jf_config.MINES_PF_RESCUE)
+            return False
         mode = str(getattr(jf_config, 'MINES_ROUTE_MODE', 'full_excal') or 'full_excal')
         skip_strong = bool(mode in ('cap_hybrid', 'pf_and_weak', 'main_plus_rescue'))
         if not skip_strong:

@@ -13,7 +13,7 @@ def public_buc(agent, ref, item):
     # Engine-public known BUC can be omitted by doname (for example a known +0
     # weapon). Bind both request and displayed item before using this knowledge.
     from .. import jf_config
-    if jf_config.ITEM_ID_NATIVE_INVENTORY and ref and '.' not in ref:
+    if ref and '.' not in ref:
         from ..native_inventory_context import context
         try:
             native=context(agent)

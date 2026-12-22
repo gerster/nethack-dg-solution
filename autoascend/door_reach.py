@@ -18,7 +18,7 @@ def zoo_entry_state(agent,door):
     locked entrance separately from the prize closet doors. No restriction
     on opening closets from inside the zoo or leaving through its entrance.
     """
-    if not(jf_config.SOKO_DIAGONAL_DOORS and jf_config.SOKO_ZOO_READY):return None
+    if not(jf_config.SOKO_ZOO_READY):return None
     level=agent.current_level()
     if level.key()!=(4,1) or utils.any_in(level.objects,G.TRAPS):return None
     logic=getattr(agent,'global_logic',None)
@@ -28,9 +28,8 @@ def zoo_entry_state(agent,door):
     bl=agent.blstats;waited=int(getattr(logic,'_zoo_wait',0))
     prayer=bool(agent.is_safe_to_pray(1000))
     health=bl.hitpoints>=0.95*bl.max_hitpoints
-    impaired=bool(jf_config.SOKO_ZOO_PREP_V1 and (
-        getattr(agent.character.prop,'hallu',False) or getattr(agent.character.prop,'blind',False)
-        or getattr(agent.character.prop,'confusion',False) or getattr(agent.character.prop,'stun',False)))
+    impaired=bool(getattr(agent.character.prop,'hallu',False) or getattr(agent.character.prop,'blind',False)
+        or getattr(agent.character.prop,'confusion',False) or getattr(agent.character.prop,'stun',False))
     exception=int(bl.hunger_state)>=Hunger.WEAK or waited>=1500
     return dict(ready=bool((health and prayer and not impaired)or exception),turn=int(bl.time),
                 hero=[int(bl.y),int(bl.x)],door=list(entry),hp=int(bl.hitpoints),
@@ -49,7 +48,7 @@ def _run_zoo_prep_v1(agent):
     from .exceptions import AgentPanic
     from .item import Item, flatten_items
     agent._zoo_prep_done = True
-    safe_s41 = bool(jf_config.SOKO_41_SAFE_SURVIVAL_V2)
+    safe_s41 = True
     try:
         agent.inventory.items.update(force=True)
     except (AgentPanic, AssertionError):
@@ -119,7 +118,7 @@ def _run_zoo_prep_v1(agent):
             break
     # 3) Unlock cursed armor & equip carried mithril/plate upgrade (strictly when Soft-AC >= 2, or any AC w/ gain>=3 under SOKO_41_SAFE_SURVIVAL_V2)
     if ((safe_s41 and hasattr(agent.current_level(), 'shop'))
-            or ((jf_config.SOKO_CURSE_UNLOCK_SAFE_V2) and int(getattr(agent.blstats, 'armor_class', 0)) >= 2)):
+            or (int(getattr(agent.blstats, 'armor_class', 0)) >= 2)):
         try_unlock_cursed_armor(agent, at_solved_41=True, min_ac_gain=3)
     if any(i.equipped and i.status == Item.CURSED for i in agent.inventory.items):
         rc = next((
@@ -174,26 +173,6 @@ def _run_zoo_prep_v1(agent):
     # 5) Carve permanent Elbereth outside closed zoo gate using digging wand ONLY (preserve fire charges!)
     # Skip when SOKO_ZOO_PERM_ELB_BEHIND_V1 is enabled: perm Elbereth belongs on the corner sanctuary,
     # NOT on (gy, 50) where fight_heur's -100 Elbereth melee penalty would deadlock doorway melee.
-    if (not jf_config.SOKO_ZOO_PERM_ELB_BEHIND_V1
-            and not agent.hostile_near(2) and not agent.hands_welded() and agent.can_engrave()
-            and (agent.inventory.engraving_below_me or '').lower() != 'elbereth'):
-        dig_w = next((
-            i for i in agent.inventory.items
-            if i.is_wand() and i.is_unambiguous() and i.object.name == 'digging'
-            and not agent.inventory.is_known_empty(i) and i.comment != 'EMPT'
-            and not (i.uses and ':' in i.uses and i.uses.split(':')[1].isdigit()
-                     and int(i.uses.split(':')[1]) <= 0)
-        ), None)
-        if dig_w is not None:
-            agent.log(f'SOKO_ZOO_PREP_V1 carving permanent Elbereth outside zoo gate with {dig_w.text!r}')
-            prev_dig = jf_config.SOKO_DIG_WAND_ELBERETH_V1
-            jf_config.SOKO_DIG_WAND_ELBERETH_V1 = True
-            try:
-                agent.engrave('Elbereth')
-            except (AgentPanic, AssertionError):
-                pass
-            finally:
-                jf_config.SOKO_DIG_WAND_ELBERETH_V1 = prev_dig
 
 
 def enforce_zoo_entry(agent,door,command):
@@ -203,19 +182,9 @@ def enforce_zoo_entry(agent,door,command):
     if not state['ready']:
         from .exceptions import AgentPanic
         raise AgentPanic('Sokoban zoo entry readiness changed; defer door action')
-    if (jf_config.SOKO_ZOO_PREP_V1
-            and not getattr(agent, '_zoo_prep_done', False)
-            and not agent.character.prop.blind
-            and not agent.character.prop.polymorph
-            and not agent.hostile_near(2)):
+    if (not getattr(agent, '_zoo_prep_done', False) and not agent.character.prop.blind and not agent.character.prop.polymorph and not agent.hostile_near(2)):
         _run_zoo_prep_v1(agent)
-    if (jf_config.SOKO_ZOO_PERM_ELB_BEHIND_V1
-            and not getattr(agent, '_zoo_perm_elb_behind_done', False)
-            and not agent.character.prop.blind
-            and not agent.character.prop.polymorph
-            and not agent.hands_welded()
-            and not agent.hostile_near(2)
-            and agent.can_engrave()):
+    if (not getattr(agent, '_zoo_perm_elb_behind_done', False) and not agent.character.prop.blind and not agent.character.prop.polymorph and not agent.hands_welded() and not agent.hostile_near(2) and agent.can_engrave()):
         gy, gx = int(door[0]), int(door[1])
         hy, hx = int(agent.blstats.y), int(agent.blstats.x)
         lv = agent.current_level()
@@ -294,7 +263,7 @@ def freshly_opened_zoo_gate(agent):
 
 
 def diagonal_allowed(agent,level):
-    if not jf_config.SOKO_DIAGONAL_DOORS or level.key()!=(4,1):return False
+    if level.key()!=(4,1):return False
     obs=agent.last_observation
     return (obs is not None and not any(obs['misc'])
             and not int(obs['blstats'][nh.NLE_BL_CONDITION])

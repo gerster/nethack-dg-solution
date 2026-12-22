@@ -219,51 +219,45 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         log('SOKO RECOVER static planning only; native clearance still required: ' + str(observed['runtime']['temporary_obstructions']))
     t = time.time()
     max_miss = int(max_missing)
-    if jf_config.DET_SOKO or max_expansions_override is not None:
-        # (2026-10-09) deterministic budgets: the same config run twice gave 35/132 different games, diverging when
-        # Sokoban began -- wall-clock budgets depend on machine load. Expansions bind (~4300/s idle, measured), the
-        # seconds stay only as a hang-watchdog safety net. A first search that runs out is always deferred to the next
-        # step and retried once with the long budget.
-        long_ = was_pending
-        long_exp = jf_config.DET_SOKO_EXP_LONG
-        if long_ and jf_config.SOKO_COMBAT_AND_RESCUE_V2 and level_id == (4, 1):
-            long_exp = max(long_exp, 250_000)
-        exp_cap = int(max_expansions_override) if max_expansions_override is not None else (long_exp if long_ else jf_config.DET_SOKO_EXP)
-        det_recover = False
-        safety_s = float(jf_config.DET_SOKO_SAFETY_S)
-        if det_recover:
-            hang_env = os.environ.get('JF_HANG_TIMEOUT')
-            if hang_env:
-                safety_s = max(safety_s, max(20.0, float(hang_env) - 15.0))
-            else:
-                safety_s = max(180.0, safety_s)
-        lim = sokorecover.Limits(seconds=safety_s,
-                                 states=6_000_000 if long_ else 2_000_000,
-                                 expansions=exp_cap,
-                                 memory_mb=1536 if long_ else 1024)
-        try:
-            r = sokorecover.solve(obs, lim, skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
-                                  include_bothack=bool(jf_config.SOKO_BOTHACK_REFS),
-                                  max_missing=max_miss,
-                                  det_mode=det_recover)
-        except (AgentPanic, AgentChangeStrategy, AgentFinished):
-            # arena_adapter.AgentHang is an AgentPanic: preserve scheduler recovery,
-            # not a solver "no plan" verdict (agent.py handle_exception).
-            raise
-        except Exception as e:      # never let the solver take the game down
-            log(f'SOKO RECOVER error {type(e).__name__}: {e}')
-            return None
-        if r.get('status') == 'search_limit' and max_expansions_override is None and not long_ and allow_retry and key_ not in _LONG_DONE:
-            _LONG_PENDING.add(key_)
-            log(f'SOKO RECOVER search_limit at {lim.expansions} expansions: long search deferred to the next step')
-            return 'RETRY'
+    long_ = was_pending
+    long_exp = jf_config.DET_SOKO_EXP_LONG
+    if long_ and level_id == (4, 1):
+        long_exp = max(long_exp, 250_000)
+    exp_cap = int(max_expansions_override) if max_expansions_override is not None else (long_exp if long_ else jf_config.DET_SOKO_EXP)
+    det_recover = False
+    safety_s = float(jf_config.DET_SOKO_SAFETY_S)
+    if det_recover:
+        hang_env = os.environ.get('JF_HANG_TIMEOUT')
+        if hang_env:
+            safety_s = max(safety_s, max(20.0, float(hang_env) - 15.0))
+        else:
+            safety_s = max(180.0, safety_s)
+    lim = sokorecover.Limits(seconds=safety_s,
+                             states=6_000_000 if long_ else 2_000_000,
+                             expansions=exp_cap,
+                             memory_mb=1536 if long_ else 1024)
     try:
-        if jf_config.DET_SOKO or max_expansions_override is not None:
-            raise _DetDone
+        r = sokorecover.solve(obs, lim, skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
+                              include_bothack=True,
+                              max_missing=max_miss,
+                              det_mode=det_recover)
+    except (AgentPanic, AgentChangeStrategy, AgentFinished):
+        # arena_adapter.AgentHang is an AgentPanic: preserve scheduler recovery,
+        # not a solver "no plan" verdict (agent.py handle_exception).
+        raise
+    except Exception as e:      # never let the solver take the game down
+        log(f'SOKO RECOVER error {type(e).__name__}: {e}')
+        return None
+    if r.get('status') == 'search_limit' and max_expansions_override is None and not long_ and allow_retry and key_ not in _LONG_DONE:
+        _LONG_PENDING.add(key_)
+        log(f'SOKO RECOVER search_limit at {lim.expansions} expansions: long search deferred to the next step')
+        return 'RETRY'
+    try:
+        raise _DetDone
         r = sokorecover.solve(obs, sokorecover.Limits(seconds=seconds, states=2_000_000, expansions=1_000_000,
                                                       memory_mb=1024),
                               skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
-                              include_bothack=bool(jf_config.SOKO_BOTHACK_REFS),
+                              include_bothack=True,
                               max_missing=max_miss)
         if r.get('status') == 'search_limit':
             # (2026-09-30) a timeout is 'unknown', not 'unsolvable' -- one longer try before the caller gives the board
@@ -286,7 +280,7 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
                 r = sokorecover.solve(obs, sokorecover.Limits(seconds=retry, states=6_000_000, expansions=3_000_000,
                                                               memory_mb=1536),
                                       skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
-                                      include_bothack=bool(jf_config.SOKO_BOTHACK_REFS),
+                                      include_bothack=True,
                                       max_missing=max_miss)
     except _DetDone:
         pass

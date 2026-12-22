@@ -404,15 +404,6 @@ class Character:
 
     def update(self):
         from . import jf_config
-        if not jf_config.LYCAN_FIXES:
-            self._track_passive_history()
-            if 'You feel feverish.' in self.agent.message:
-                self.is_lycanthrope = True
-            if 'You feel purified.' in self.agent.message:
-                self.is_lycanthrope = False
-            self._track_teleport(self.agent.message)
-            self._track_telepathy(self.agent.message)
-            return
         # every message since the last update: infections and changes happen inside atomic operations
         # (fights, searches), and the old check of the last message alone missed some of them
         history = self.agent._message_history
@@ -444,13 +435,12 @@ class Character:
                 self.agent.log(f'LYCAN changed into a were{m.group(1)}')
             self.is_lycanthrope = True
             self.lycanthrope_kind = m.group(1)
-            if jf_config.SHOP_SAFE_LYCAN_V1:
-                bl_w = self.agent.blstats
-                pile_w = (*self.agent.current_level().key(), bl_w.y, bl_w.x, bl_w.time)
-                piles_w = self.agent.__dict__.setdefault('_were_piles', [])
-                if not any(p[:4] == pile_w[:4] for p in piles_w):
-                    piles_w.append(pile_w)
-        if jf_config.SOKO_GEAR_AND_COCKATRICE_V1 and getattr(self.agent, 'blstats', None) is not None:
+            bl_w = self.agent.blstats
+            pile_w = (*self.agent.current_level().key(), bl_w.y, bl_w.x, bl_w.time)
+            piles_w = self.agent.__dict__.setdefault('_were_piles', [])
+            if not any(p[:4] == pile_w[:4] for p in piles_w):
+                piles_w.append(pile_w)
+        if getattr(self.agent, 'blstats', None) is not None:
             cur_lv_s = self.agent.current_level()
             if cur_lv_s.dungeon_number == 4:
                 m_low_s = msg.lower()
@@ -509,7 +499,7 @@ class Character:
             self._last_normal_hp = (bl.hitpoints, bl.max_hitpoints)
             self.hp_before_poly = None
             _gr_strip = False
-            if (_gr_strip or jf_config.TRACK_A_SAFETY_V1):
+            if (_gr_strip or True):
                 m_low = (self.agent.message or '').lower()
                 if ('gladly start removing' in m_low or 'seductively' in m_low
                         or 'stole your' in m_low or 'takes off your' in m_low):
@@ -611,7 +601,7 @@ class Character:
         self.gender = self.name_to_gender[gender]
         self.friday13 = ('Friday the 13th' in text)
         self.full_moon = ('full moon' in text.lower())
-        if jf_config.PRAYER_INTEGRITY_V1 and self.friday13 and not self.full_moon:
+        if self.friday13 and not self.full_moon:
             # NetHack 3.6.7 allmain.c:64-68 & timeout.c:486-489: Friday the 13th
             # sets baseluck = -1 (unless cancelled by full moon +1 -> 0). Negative
             # Luck never decays to 0, failing every #pray (pray.c:1823) until Luck >= 0.
@@ -680,12 +670,11 @@ class Character:
 
     def select_skill_to_upgrade(self):
         assert self.upgradable_skills
-        if os.environ.get("JF_SKILL_PRIO") == "1":
-            for sk in self._SKILL_PRIO:
-                if sk in self.upgradable_skills:
-                    return sk
-            rest = [sk for sk in self.upgradable_skills if sk not in self._SKILL_NEVER]
-            return rest[0] if rest else None
+        for sk in self._SKILL_PRIO:
+            if sk in self.upgradable_skills:
+                return sk
+        rest = [sk for sk in self.upgradable_skills if sk not in self._SKILL_NEVER]
+        return rest[0] if rest else None
         # TODO: logic
         return next(iter(self.upgradable_skills.keys()))
 

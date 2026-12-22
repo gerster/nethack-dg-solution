@@ -26,7 +26,7 @@ class PrizeApproach:
         self.target = None
 
     def advance(self):
-        if not (jf_config.SOKO_DIAGONAL_DOORS and jf_config.SOKO_ZOO_READY):
+        if not (jf_config.SOKO_ZOO_READY):
             return 'deferred_configuration'
         a = self.logic.agent
         lv = a.current_level()

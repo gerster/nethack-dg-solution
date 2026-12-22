@@ -30,16 +30,9 @@ def close_active_slow_threat(agent, monster):
 
 # the Oracle: passive magic missiles on every melee hit (a hallucinating XL9 angered, hit and died to her)
 ONLY_RANGED_SLOW_MONSTERS = ['floating eye', 'blue jelly', 'brown mold', 'gas spore', 'acid blob', 'Oracle']
-if jf_config.HAZARD_FIXES:
-    # passive acid / paralysis on touch (astra: no melee); a spotted jelly killed an XL9 elite game
-    ONLY_RANGED_SLOW_MONSTERS += ['spotted jelly', 'ochre jelly', 'gelatinous cube']
-if jf_config.LATE_FIXES:
-    # passive stun / acid / fire molds: common from Dlvl 1, so this one reshuffles early games
-    ONLY_RANGED_SLOW_MONSTERS += ['yellow mold', 'green mold', 'red mold']
-if jf_config.PUDDING_AVOID:
-    # (2026-09-30) uhitm.c: an iron weapon splits a pudding (Excalibur is iron) -- dev135/143/148 s10347 died on the
-    # Sokoban top level to 'It divides as you hit it!'. Speed 3: just walk away
-    ONLY_RANGED_SLOW_MONSTERS += ['black pudding', 'brown pudding']
+ONLY_RANGED_SLOW_MONSTERS += ['spotted jelly', 'ochre jelly', 'gelatinous cube']
+ONLY_RANGED_SLOW_MONSTERS += ['yellow mold', 'green mold', 'red mold']
+ONLY_RANGED_SLOW_MONSTERS += ['black pudding', 'brown pudding']
 EXPLODING_MONSTERS = ['yellow light', 'gas spore', 'flaming sphere', 'freezing sphere', 'shocking sphere']
 INSECTS = ['giant ant', 'killer bee', 'soldier ant', 'fire ant', 'giant beetle', 'queen bee']
 WEAK_MONSTERS = ['lichen', 'newt', 'shrieker', 'grid bug']
@@ -121,7 +114,7 @@ def consider_melee_only_ranged_if_hp_full(agent, monster):
     # on 2/3, green mold d(2,4) acid, yellow mold stun; each dies in 1-3 hits. Ranged-only made fight2 dance beside
     # them with nothing to throw: dbg183 s10372 danced N/S beside an acid blob, 73 stalls, 11,000 turns at XL 4 on
     # Dlvl 1, starved. With HP for 3 worst-case splashes and no mobile hostile adjacent (stun), hit them.
-    worst = PASSIVE_MELEE_WORST.get(name) if jf_config.PASSIVE_MELEE else None
+    worst = PASSIVE_MELEE_WORST.get(name)
     if worst is not None and bl.hitpoints >= max(0.7 * bl.max_hitpoints, 3 * worst) and \
             not agent._mobile_hostile_adjacent():
         return True

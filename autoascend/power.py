@@ -177,11 +177,9 @@ def passage_plan(agent, tested=()):
         if it.category == nh.TOOL_CLASS and not it.is_unambiguous() and FROST_HORN in it.objs:
             plan.append(('apply', it, f'unknown horn: P(frost)={p_of(it, {FROST_HORN}):.2f} '
                                       f'P(fire)={p_of(it, {FIRE_HORN}):.2f} (a fire ray may bounce back)'))
-    if jf_config.CASTLE_POLY:
-        # a known potion of polymorph: a random form flies, swims or breathes water 20% of the time (castle_power)
-        for it in items:
-            if _certain(it, POLY_POTION):
-                plan.append(('quaff', it, 'potion of polymorph: P(crossing form)=0.20'))
+    for it in items:
+        if _certain(it, POLY_POTION):
+            plan.append(('quaff', it, 'potion of polymorph: P(crossing form)=0.20'))
     potions = [i for i in items if i.category == nh.POTION_CLASS and not i.is_unambiguous() and LEV_POTION in i.objs]
     for it in sorted(potions, key=lambda i: (-p_of(i, {LEV_POTION}), _danger(i, _POTION_DANGER), -i.count)):
         plan.append(('quaff', it, f'unknown potion: P(levitation)={p_of(it, {LEV_POTION}):.2f} '
@@ -255,9 +253,7 @@ def note_wish(agent, text):
         agent._shared_wand_observed_wish = dict(requested_text=text,
             step=int(agent.step_count),turn=int(agent.blstats.time),
             limits='Public wish prompt observed and selected text submitted, not grant/blessing/enchantment proof.')
-    if jf_config.WISH_LEARN:
-        # Preserve existing learning configuration and matching-gift checks.
-        agent._wish_pending = (WISH_OBJECTS.get(text), text, agent.step_count)
+    agent._wish_pending = (WISH_OBJECTS.get(text), text, agent.step_count)
 
 
 def learn_wished(agent):
@@ -342,7 +338,7 @@ def wish_text(agent, purpose=None, ask=False):
     """ask=True only at the real wish prompt (agent.py); planning calls get the code's choice."""
     default = _wish_text_code(agent, purpose)
     import os as _os
-    if ask and _os.environ.get("JF_GEMINI_WISH") == "1":
+    if ask and False:
         return _gemini_wish(agent, purpose, default)
     return default
 

@@ -62,10 +62,7 @@ def read_scroll_safe(agent, scroll, *, prefer_scroll_id: bool = False) -> bool:
                 agent.answer_cloud_prompt()
                 break
             if 'genocide' in msg and ('What monster' in msg or 'What class' in msg):
-                if jf_config.GENOCIDE_TARGETS:
-                    tgt = 'c' if 'What class' in msg else ('soldier ant' if agent.blstats.depth <= 12 else 'minotaur')
-                else:
-                    tgt = 'raven' if 'What monster' in msg else 'B'
+                tgt = 'c' if 'What class' in msg else ('soldier ant' if agent.blstats.depth <= 12 else 'minotaur')
                 agent.type_text(tgt)
                 agent.step(A.MiscAction.MORE)
                 agent.log(f'CURSE_UNLOCK genocide: {tgt}')

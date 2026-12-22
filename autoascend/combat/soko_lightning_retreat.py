@@ -24,8 +24,8 @@ class LightningRetreat:
         dnum, dlevel = int(stats[nh.NLE_BL_DNUM]), int(stats[nh.NLE_BL_DLEVEL])
         v4 = bool(getattr(jf_config, 'SOKO_RAY_COVER_V4', False))
         v4_all = bool(getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False))
-        v3 = bool(jf_config.SOKO_RAY_RETREAT_V3 or v4 or v4_all)
-        v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3)
+        v3 = True
+        v2 = True
         in_scope = ((dnum == Level.SOKOBAN) if v2 else ((dnum, dlevel) == (Level.SOKOBAN, 1)))
         if not in_scope or ((v2) and self.last_dlevel is not None and self.last_dlevel != (dnum, dlevel)):
             self.trail.clear()
@@ -84,7 +84,7 @@ class LightningRetreat:
         level = agent.current_level()
         v4 = bool(getattr(jf_config, 'SOKO_RAY_COVER_V4', False))
         v4_all = bool(getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False))
-        v2 = bool((jf_config.SOKO_LIGHTNING_RETREAT_V2 or jf_config.SOKO_RAY_RETREAT_V3 or v4 or v4_all))
+        v2 = True
         route = []
         for turn, target in reversed(list(self.trail)[:-1]):
             if now - turn > 8 or not _walkable(agent, target):
@@ -221,8 +221,8 @@ def _ready(agent):
     obs = agent.last_observation
     v4 = bool(getattr(jf_config, 'SOKO_RAY_COVER_V4', False))
     v4_all = bool(getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False))
-    v3 = bool(jf_config.SOKO_RAY_RETREAT_V3 or v4 or v4_all)
-    v2 = bool((jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3))
+    v3 = True
+    v2 = True
     lv_ok = ((agent.current_level().dungeon_number == Level.SOKOBAN) if v2 else (
         agent.current_level().key() == (Level.SOKOBAN, 1)
     ))

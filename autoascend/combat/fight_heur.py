@@ -25,9 +25,7 @@ def spore_self_blast_unsafe(agent, y, x):
     src/mon.c:2089-2095,2119-2121 rolls it and calls explode on death.
     Strictly more than 24 HP survives the unmitigated maximum.
     """
-    return (jf_config.SPORE_SELF_BLAST_GUARD
-            and agent.blstats.hitpoints <= 24
-            and adjacent((y, x), (agent.blstats.y, agent.blstats.x)))
+    return (agent.blstats.hitpoints <= 24 and adjacent((y, x), (agent.blstats.y, agent.blstats.x)))
 
 
 def spore_blast_hits_friend(agent, y, x):
@@ -36,7 +34,7 @@ def spore_blast_hits_friend(agent, y, x):
     sl = np.s_[max(y - 1, 0):y + 2, max(x - 1, 0):x + 2]
     if agent.monster_tracker.peaceful_monster_mask[sl].any() or utils.any_in(agent.glyphs[sl], G.PETS):
         return True
-    if jf_config.SPORE_SAFE and _spore_blast_hits_people(agent, y, x):
+    if _spore_blast_hits_people(agent, y, x):
         return True
     # a pet seen here lately but out of view now may be right behind the spore: a thrown dagger's blast
     # killed an unseen kitten ('You kill it!', 'rumble of distant thunder': -15 alignment on a Valkyrie's
@@ -70,7 +68,7 @@ def _spore_blast_hits_people(agent, y, x):
 
 def _jc_unicorn():
     from .. import jf_config
-    return jf_config.SPARE_COALIGNED_UNICORN
+    return True
 
 
 def _spare_coaligned_unicorn(agent, mon):
@@ -100,8 +98,6 @@ def _threat_order_bonus(agent, mon):
 def _is_cockatrice_corpse_wielder(agent, mon):
     """True when public messages observed this monster species wielding a cockatrice/chickatrice
     corpse on the current Sokoban floor (mhitu.c:2180 instant petrification on melee hit)."""
-    if not jf_config.SOKO_GEAR_AND_COCKATRICE_V1:
-        return False
     cw = getattr(agent, '_c_corpse_wielder', None)
     if cw is None:
         return False
@@ -132,7 +128,7 @@ def melee_monster_priority(agent, monsters, monster):
     # (2026-10-09, doctrine audit gap 4) kill the pyrolisk first: its gaze burns every turn from anywhere in view and
     # ignores Elbereth, and it has no melee attack and speed 6
     from .. import jf_config as _jc
-    if _jc.GAZE_OUTLOOK and mon.mname == 'pyrolisk':
+    if mon.mname == 'pyrolisk':
         ret += 12
     # if not wielding_melee_weapon(agent):
     #     ret -= 5
@@ -227,7 +223,7 @@ def permitted_ranged_set(agent):
 
 def ranged_planning_available(agent):
     """Shared readiness bridge, with an explicit legacy evaluation control."""
-    value = jf_config.RANGED_PLANNING_PERMISSION
+    value = True
     if type(value) is not bool:
         raise ValueError('Invalid ranged planning permission flag')
     permitted = permitted_ranged_set(agent)[1] is not None
@@ -300,7 +296,7 @@ def ranged_priority(agent, dy, dx, monsters, _ranged_set=None):
                 return None
             if _is_cockatrice_corpse_wielder(agent, mon) and dis >= 2:
                 ret += 12
-            _v23 = bool(jf_config.COMBAT_WAND_BOOST_V2)
+            _v23 = True
             _v3_ranged = (
                 False
             )
@@ -501,7 +497,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
         unsafe_spore_blast = False
         has_worthy_target = False
         has_death_worthy_target = False
-        _v23 = bool(jf_config.COMBAT_WAND_BOOST_V2)
+        _v23 = True
         # Striking is immediate, not a bouncing ray. Previously absent from
         # ordinary combat and blanket-banned by the Sokoban emergency path.
         soko_striking = ((in_soko or _v23) and
@@ -512,7 +508,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                      and item.object.name == 'sleep'
                      and not item.has_known_empty_charges()
                      and (player_hp_ratio <= 0.35 or agent.losing_fight()))
-        soko41_safe_surv = bool(jf_config.SOKO_41_SAFE_SURVIVAL_V2 and in_soko41)
+        soko41_safe_surv = bool(in_soko41)
         soko41_sleep_safe = (
             soko41_safe_surv and item.is_unambiguous() and item.object.name == 'sleep'
             and not item.has_known_empty_charges()
@@ -615,8 +611,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                         or _is_cockatrice_corpse_wielder(agent, mon)
                         or mon.mname in _WAND_WORTHY_THREATS or boosted_threat):
                     has_worthy_target = True
-                if jf_config.SOKO_COMBAT_WAND_V1 and (
-                        getattr(mon, 'mlevel', 0) >= 8 or mon.mname in _DEATH_WAND_THREATS):
+                if getattr(mon, 'mlevel', 0) >= 8 or mon.mname in _DEATH_WAND_THREATS:
                     has_death_worthy_target = True
                 if mon.mname in WEAK_MONSTERS:
                     priority += min(p, 1) * 1
@@ -644,24 +639,20 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
             continue
         if conserve_rays and wand_name in _WAND_CONSERVE_RAYS and not has_worthy_target:
             continue
-        if (jf_config.TRACK_A_SAFETY_V1 and not in_soko):
+        if (not in_soko):
             from .wand_safety import wand_ray_endangers_shop
             if wand_ray_endangers_shop(agent, wand_name, dy, dx, item=item, monsters=monsters):
                 continue
-        if (jf_config.SOKO_COMBAT_WAND_V1 and wand_name == 'death'
-                and player_hp_ratio >= 0.50 and not agent.losing_fight()
-                and not has_death_worthy_target):
+        if (wand_name == 'death' and player_hp_ratio >= 0.50 and not agent.losing_fight() and not has_death_worthy_target):
             continue
-        if (jf_config.SOKO_COMBAT_WAND_V1 and wand_name in _WAND_CONSERVE_RAYS
-                and targeted_monsters and not agent.losing_fight()
-                and all(getattr(m[3], 'mmove', 12) == 0 for _, _, m in targeted_monsters)):
+        if (wand_name in _WAND_CONSERVE_RAYS and targeted_monsters and not agent.losing_fight() and all(getattr(m[3], 'mmove', 12) == 0 for _, _, m in targeted_monsters)):
             continue
         if targeted_monsters and not unsafe_spore_blast:
             # priority = priority * (1 - player_hp_ratio) - 10
             priority = priority - 15
             if p35_wand and player_hp_ratio <= 0.35 and priority > -15:
                 priority += 20  # At death's door (<=35% HP), safe offensive/sleep wand decisively beats melee (+16) and junk throws (s059, s018)
-            if jf_config.SOKO_41_KILLER_WAND_V1 and in_soko and priority > 0:
+            if in_soko and priority > 0:
                 _soko_killers = (
                     'pyrolisk', 'cockatrice', 'chickatrice', 'leocrotta', 'mumak',
                     'minotaur', 'troll', 'rock troll', 'ice troll', 'water troll', 'olog-hai',
@@ -690,9 +681,7 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                     )
                     if any(m_[3].mname in _apex_41_safe or getattr(m_[3], 'mlevel', 0) >= 7 for _, _, m_ in targeted_monsters):
                         priority += 14
-            if (jf_config.PRESOKO_KILLER_WAND_AND_EARLY_V1 and not in_soko and priority > 0
-                    and (player_hp_ratio < 0.70 or agent.losing_fight())
-                    and any(
+            if (not in_soko and priority > 0 and (player_hp_ratio < 0.70 or agent.losing_fight()) and any(
                         m_[3].mname in (
                             'soldier ant', 'queen bee', 'killer bee', 'water moccasin', 'pit viper',
                             'owlbear', 'leocrotta', 'rothe', 'mumak', 'yeti', 'troll', 'rock troll',
@@ -701,13 +690,8 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                         for _, _, m_ in targeted_monsters
                     )):
                 priority += 12  # Beat plain melee vs lethal Pre-Sokoban killers when hurt or losing
-            if jf_config.AT_ELBERETH_FIX:
-                # a zap wipes nothing (zap.c has no u_wipe_engr); only hitting a monster the engraving scares
-                # erases it (mon.c setmangry: 'You feel like a hypocrite')
-                priority += min((elbereth_attack_penalty(agent, monsters, m) for _, _, m in targeted_monsters),
-                                default=0)
-            elif on_scaring_elbereth(agent, monsters):
-                priority -= 100
+            priority += min((elbereth_attack_penalty(agent, monsters, m) for _, _, m in targeted_monsters),
+                            default=0)
             ret.append((priority, ('zap', dy, dx, item, targeted_monsters)))
     return ret
 
@@ -718,8 +702,6 @@ def at_ignorer_adjacent(agent, monsters):
     base4-jf16 s4 stood 5 turns in its dig pit on Elbereth while two Green-elves took it from 65 to 12 HP -- the
     Elbereth penalty on every attack (-100) left 'wait' as fight2's best action. Attacking it doesn't cost the
     engraving's protection against it (it has none), and kills it."""
-    if not jf_config.AT_ELBERETH_FIX:
-        return False
     dive = agent.global_logic.dive
     y0, x0 = agent.blstats.y, agent.blstats.x
     return any(adjacent((m[1], m[2]), (y0, x0)) and dive._melee_ignores_elbereth(m[3]) for m in monsters)
@@ -737,8 +719,7 @@ def elbereth_attack_penalty(agent, monsters, target):
     is written again once it is dead (DIG_ESCAPE, fight2's elbereth action)."""
     if agent.inventory.engraving_below_me.lower() != 'elbereth':
         return 0
-    if jf_config.AT_ELBERETH_FIX and target is not None and \
-            agent.global_logic.dive._melee_ignores_elbereth(target[3]):
+    if target is not None and agent.global_logic.dive._melee_ignores_elbereth(target[3]):
         return 0
     return -100
 
@@ -749,7 +730,7 @@ def focus_ignorer(agent, mon):
     engraving, and fight2 then turned on the crowd: harness Big Room seeds 16 and 37 hit a yeti, a jaguar, a hill
     orc and a red naga with the Woodland-/Green-elf still alive, which kept the dig out off (an adjacent ignorer
     stops it) until the XL7 was down to 3-11 HP. With the ignorer dead the dig out writes Elbereth and digs on."""
-    if not jf_config.AT_ELBERETH_FIX or not jf_config.AT_FOCUS or in_gehennom(agent) or agent.character.prop.blind:
+    if not jf_config.AT_FOCUS or in_gehennom(agent) or agent.character.prop.blind:
         return False
     if not agent.global_logic.dive._melee_ignores_elbereth(mon):
         return False
@@ -759,7 +740,7 @@ def focus_ignorer(agent, mon):
 def in_gehennom(agent):
     """monmove.c onscary(): Elbereth scares nothing in Gehennom (Inhell); engraving it there only hands out a
     free hit, and waiting on it is standing still under attack."""
-    return jf_config.GEHENNOM_DIVE and agent.current_level().dungeon_number == 1
+    return agent.current_level().dungeon_number == 1
 
 
 def elbereth_action(agent, monsters):
@@ -778,7 +759,7 @@ def elbereth_action(agent, monsters):
             continue
         if not adjacent((my, mx), (agent.blstats.y, agent.blstats.x)):
             continue
-        if jf_config.AT_ELBERETH_FIX and dive._melee_ignores_elbereth(mon):
+        if dive._melee_ignores_elbereth(mon):
             continue   # the engraving doesn't hold it off: writing it only hands it a free hit
         multiplier = np.clip(20 / agent.blstats.hitpoints, 1.0, 1.5)
         if is_monster_faster(agent, monster):
@@ -790,14 +771,10 @@ def elbereth_action(agent, monsters):
         if is_dangerous_monster(monster):
             adj_monsters_count += 2 * multiplier
 
-    if (jf_config.SOKO_GEAR_AND_COCKATRICE_V1
-            and any(adjacent((m[1], m[2]), (agent.blstats.y, agent.blstats.x))
+    if (any(adjacent((m[1], m[2]), (agent.blstats.y, agent.blstats.x))
                     and _is_cockatrice_corpse_wielder(agent, m[3])
                     and not dive._melee_ignores_elbereth(m[3])
-                    for m in monsters)
-            and not at_ignorer_adjacent(agent, monsters)
-            and not agent.character.prop.blind and not agent.character.prop.hallu
-            and not (int(getattr(agent.blstats, 'prop_mask', 0)) & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN))):
+                    for m in monsters) and not at_ignorer_adjacent(agent, monsters) and not agent.character.prop.blind and not agent.character.prop.hallu and not (int(getattr(agent.blstats, 'prop_mask', 0)) & (nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN))):
         pri = 45.0
         if step:
             sq = _engravable_neighbour(agent, monsters)
@@ -826,7 +803,7 @@ def _engrave_step_needed(agent):
         no_hand = (not free_fn()) if callable(free_fn) else agent.hands_welded()
     else:
         no_hand = agent.hands_welded()
-    if not (jf_config.ELB_STEP_ENGRAVE) or agent.character.prop.polymorph or no_hand:
+    if agent.character.prop.polymorph or no_hand:
         return False
     bl = agent.blstats
     if (bl.y, bl.x) == agent._forbidden_engrave_position:
@@ -926,7 +903,7 @@ def get_available_actions(agent, monsters):
         p35_sleep_cand = False
         for it in agent.inventory.items:
             if (it.is_offensive_usable_wand()
-                    or (((in_soko or jf_config.COMBAT_WAND_BOOST_V2))
+                    or (((in_soko or True))
                         and it.is_unambiguous() and it.object.name == 'striking')
                     or ((p35_sleep_cand) and it.is_unambiguous()
                         and it.object.name == 'sleep' and not it.has_known_empty_charges())) and \
@@ -943,10 +920,7 @@ def get_available_actions(agent, monsters):
                     ranged_pr = ranged_priority(agent, dy, dx, monsters, _ranged_set=ranged_set)
                     if ranged_pr is not None:
                         pri, y, x, monster = ranged_pr
-                        if (jf_config.EARLY_WATER_DEMON_FIX_V1
-                                and getattr(monster[3], 'mname', '') == 'water demon'
-                                and agent.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM
-                                and int(agent.blstats.depth) <= 8):
+                        if (getattr(monster[3], 'mname', '') == 'water demon' and agent.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM and int(agent.blstats.depth) <= 8):
                             ranged_pr = None
                     if ranged_pr is not None:
                         pri, y, x, monster = ranged_pr
@@ -1084,7 +1058,7 @@ def get_priorities(agent, monsters=None):
                 for m in monsters
             )
             pyro_v2 = bool(
-                (jf_config.SOKO_ZOO_PLANNER_V2 and agent._soko_top_solved() and int(bl.armor_class) >= 2)
+                (agent._soko_top_solved() and int(bl.armor_class) >= 2)
             )
             pyro_hp_thr = 0.85 if pyro_v2 else 0.65
             if not pyro_adj and (bl.hitpoints < pyro_hp_thr * bl.max_hitpoints or losing_group or feye_adj or (pyro_v2 and non_pyro_adj)):
@@ -1107,7 +1081,7 @@ def get_priorities(agent, monsters=None):
                                 priority[ny, nx] -= pyro_pen
 
     zoo_choke_hold = False
-    if jf_config.SOKO_ZOO_CHOKE_HOLD_V1 and agent.current_level().key() == (Level.SOKOBAN, 1):
+    if agent.current_level().key() == (Level.SOKOBAN, 1):
         gl = getattr(agent, 'global_logic', None)
         tag = gl.__dict__.get('_bh_tags', {}).get((Level.SOKOBAN, 1)) if gl is not None else None
         gate = {'soko-4a': (16, 49), 'soko-4b': (15, 49)}.get(tag)
@@ -1129,7 +1103,7 @@ def get_priorities(agent, monsters=None):
                     priority[:, :49] -= 25.0
                     if hx == 50:
                         priority[:, 49] -= 20.0
-                        sanct = getattr(agent, '_zoo_sanctuary_pos', None) if jf_config.SOKO_ZOO_PERM_ELB_BEHIND_V1 else None
+                        sanct = getattr(agent, '_zoo_sanctuary_pos', None)
                         want_sanct = (
                             sanct is not None
                             and walkable[sanct[0], sanct[1]]
@@ -1229,9 +1203,7 @@ def _soko_reserve_holds(agent):
     # terrain. A missing match or an unobserved square cannot prove a fill.
     # NetHack 3.6.7 src/hack.c:224-240 removes the trap on a successful push.
     level = agent.current_level()
-    if jf_config.SOKO_TOP_AMMO_USE and level.key() == (Level.SOKOBAN, 1):
-        if not jf_config.SOKO_TOP_AMMO_AFTER_FILL:
-            return False
+    if level.key() == (Level.SOKOBAN, 1):
         board = getattr(gl, '_soko_official', {}).get(level.key())
         holes = board[3] if board else None
         if holes and all(level.objects[square] in G.FLOOR for square in holes):
@@ -1264,11 +1236,7 @@ def preserve_critical_elbereth(agent, *, losing=False):
     from unknown/unobserved attackers or recent damage.
     """
     from ..level import Level
-    if (not jf_config.ITEM_USE_CRITICAL_ELBERETH or not jf_config.LR_TRUST_ELBERETH
-            or agent.current_level().dungeon_number not in (Level.DUNGEONS_OF_DOOM,Level.SOKOBAN)
-            or agent.character.prop.blind or agent.character.prop.hallu
-            or not (agent._critically_low_hp() or losing)
-            or (agent.inventory.engraving_below_me or '').lower()!='elbereth'):
+    if (not jf_config.ITEM_USE_CRITICAL_ELBERETH or agent.current_level().dungeon_number not in (Level.DUNGEONS_OF_DOOM,Level.SOKOBAN) or agent.character.prop.blind or agent.character.prop.hallu or not (agent._critically_low_hp() or losing) or (agent.inventory.engraving_below_me or '').lower()!='elbereth'):
         return False
     dive=agent.global_logic.dive
     recent=[(t,hp) for t,hp in dive._hp_history if t>=agent.blstats.time-2]

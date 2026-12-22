@@ -207,9 +207,7 @@ class CastlePassage:
         self._last_dnum = dnum
 
     def active(self):
-        return jf_config.CASTLE_PASSAGE and self.castle_key is not None and not self.given_up and \
-            self.agent.current_level().key() == self.castle_key and \
-            self.agent.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM
+        return self.castle_key is not None and not self.given_up and self.agent.current_level().key() == self.castle_key and self.agent.current_level().dungeon_number == Level.DUNGEONS_OF_DOOM
 
     def _condition(self, mask):
         return bool(int(self.agent.last_observation['blstats'][nh.NLE_BL_CONDITION]) & mask)
@@ -321,7 +319,7 @@ class CastlePassage:
         out = []
         for step in plan:
             action, item = step[0], step[1]
-            if item.glyphs[0] in self._tested and not (jf_config.CASTLE_EDGE_REST and item.is_unambiguous()):
+            if item.glyphs[0] in self._tested and not (item.is_unambiguous()):
                 continue
             if action == 'puton':
                 out.append(('amulet' if item.category == nh.AMULET_CLASS else 'ring', item))
@@ -484,7 +482,7 @@ class CastlePassage:
             agent.wish_text = old
             agent.wish_purpose = None
         self._log(f'wish: {agent.message!r}')
-        if jf_config.WISH_LEARN and ('Nothing happens' in agent.message or 'You wrest' in agent.message):
+        if 'Nothing happens' in agent.message or 'You wrest' in agent.message:
             # (x:0): zappable() refuses 120 times in 121; the drill zapped it every turn (pwc-dp10 jf14-s14)
             agent.inventory.mark_empty(wand)
         agent.inventory.items.update(force=True)
@@ -495,7 +493,7 @@ class CastlePassage:
         tries = self._tries
         src = self._lev_source
         rings = [r for r in self._worn_rings() if 'levitation' in self._names(r)]
-        if jf_config.CASTLE_EDGE_REST and src is not None and src[0] == 'potion':
+        if src is not None and src[0] == 'potion':
             # a potion lifted us: a worn unknown ring is not the lift (and pulling at a cursed one wastes turns)
             rings = [r for r in rings if r.is_unambiguous()]
         if src is not None and src[0] == 'ring':
@@ -567,7 +565,7 @@ class CastlePassage:
         y, x = to_bot(mx, my)
         d = agent.calc_direction(agent.blstats.y, agent.blstats.x, y, x)
         if self._monster_at(mx, my):
-            if jf_config.CASTLE_EDGE_REST and self._floating():
+            if self._floating():
                 # a blocker in the moat ring's one-square-wide columns (x 0 and 62) holds us under its bites and a
                 # tower xorn's: pwc-dp5 jf14-s14 missed a xan 15 times at (62,4). A known wand of striking
                 # (force bolt 2d12, never bounces back at us) first, three zaps per blocker square
@@ -741,7 +739,7 @@ class CastlePassage:
             target = to_bot(*spot)
         if agent.bfs()[target] == -1:
             mx, my = self._pos()
-            if jf_config.CASTLE_WEST_DIG and mx < 0 and self.dive.digging_tool() is not None:
+            if mx < 0 and self.dive.digging_tool() is not None:
                 # dig straight east into the courtyard instead of exploring the dark west maze for its single
                 # join, map (-1,10) (castle.des MAZEWALK:(00,10),west): every maze wall outside the map box is
                 # diggable and the courtyard's west column (map x 0, rows 6-10) is floor. Rows 7-9 keep the
@@ -1025,7 +1023,7 @@ class CastlePassage:
                 self._log(f'rested: hp {bl.hitpoints}/{bl.max_hitpoints}')
             self._resting = False
             return False
-        if jf_config.CASTLE_EDGE_REST and (pos in MOAT_EDGE or (pos[0] >= 57 and self._wet_around(*pos))):
+        if pos in MOAT_EDGE or (pos[0] >= 57 and self._wet_around(*pos)):
             # rest one square in from the moat (sharks, eel wraps), not on its edge: TEST_SPOT in the west
             # courtyard, SAFE_EAST in the east one (pwc-dp4 jf25-s0 rested at the east courtyard's edge (61,6))
             spot = SAFE_EAST if pos[0] >= 57 else TEST_SPOT
@@ -1075,7 +1073,7 @@ class CastlePassage:
     def _cross_step(self):
         agent = self.agent
         pos = self._pos()
-        if pos == self._last_pos and not (jf_config.CASTLE_EDGE_REST and (self._resting or self._waiting)):
+        if pos == self._last_pos and not ((self._resting or self._waiting)):
             self._stuck += 1
         else:
             # (a deliberate rest stop or a wait for a potion to end is not 'no progress': pwc-dp4 jf25-s0 floated
@@ -1115,7 +1113,7 @@ class CastlePassage:
             if pos in WEST_COURTYARD and not self._timed_levitation() and \
                     bl.hitpoints < 0.85 * bl.max_hitpoints and self._tries.get('rest', 0) < 300:
                 # floating on a ring/boots in the courtyard: set off at full strength (fight what comes)
-                if jf_config.CASTLE_EDGE_REST and pos in MOAT_EDGE:
+                if pos in MOAT_EDGE:
                     # not beside the moat: a shark bit a ring-lifted pwc-dp3 jf16-s13 from 80 to 19 HP in two
                     # turns while it 'rested' on the corner (0,6); one step in there is none
                     self._set_state('stepping off the moat edge to rest')
@@ -1278,10 +1276,7 @@ class CastlePassage:
         src = self._lev_source
         if src is not None and src[0] != 'potion':
             return False
-        if jf_config.CASTLE_EDGE_REST:
-            # only a KNOWN levitation ring/boots is a lasting lift: an unknown cursed ring left on after its test
-            # 'may be' levitation and made a potion's lift look lasting -- pwc-dp9 jf14-s0 rested its potion away
-            return not any(i.equipped and i.is_unambiguous() and i.object.name in ('levitation', 'levitation boots')
-                           for i in self._items() if i.category == nh.RING_CLASS or i.is_armor())
+        return not any(i.equipped and i.is_unambiguous() and i.object.name in ('levitation', 'levitation boots')
+                       for i in self._items() if i.category == nh.RING_CLASS or i.is_armor())
         return not any('levitation' in self._names(i) and i.equipped for i in self._items()
                        if i.category == nh.RING_CLASS or i.is_armor())

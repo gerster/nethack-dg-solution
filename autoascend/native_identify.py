@@ -11,7 +11,7 @@ TITLE = re.compile(r'What would you like to identify (first|next)\?')
 
 def _record_planning_progress(agent, state, terminal=False):
     from . import jf_config
-    if not state or jf_config.ITEM_ID_PERSISTENT_PLANS is not True:
+    if not state:
         return
     advisor = agent.global_logic.__dict__.get('_item_id_advisor')
     if advisor is None:
@@ -126,17 +126,16 @@ def next_key(agent, request):
             if selection['ref'] == chr(selector):
                 selection['confirmed'] = True
         from . import jf_config
-        if jf_config.ITEM_ID_PERSISTENT_PLANS is True:
-            advised = next((s for s in state.get('advised_selections', [])
-                            if s['ref'] == chr(selector)), None)
-            before = next((bytes(v).split(b'\0')[0].decode('latin1')
-                           for k,v in zip(agent._observation['inv_letters'],
-                                          agent._observation['inv_strs'])
-                           if int(k) == selector), None)
-            state.setdefault('planning_selections', []).append(dict(
-                ref=chr(selector), before_text=before, confirmed=True,
-                snapshot_id=advised['snapshot_id'] if advised else None,
-                source='native_menu_advisor' if advised else 'prepared_or_fallback_native_selection'))
+        advised = next((s for s in state.get('advised_selections', [])
+                        if s['ref'] == chr(selector)), None)
+        before = next((bytes(v).split(b'\0')[0].decode('latin1')
+                       for k,v in zip(agent._observation['inv_letters'],
+                                      agent._observation['inv_strs'])
+                       if int(k) == selector), None)
+        state.setdefault('planning_selections', []).append(dict(
+            ref=chr(selector), before_text=before, confirmed=True,
+            snapshot_id=advised['snapshot_id'] if advised else None,
+            source='native_menu_advisor' if advised else 'prepared_or_fallback_native_selection'))
         state['pending'] = None
         state['visited'].clear()
         state['advice_done'] = False
