@@ -452,6 +452,12 @@ _WAND_WORTHY_THREATS = frozenset({
     'wraith', 'vampire', 'vampire lord', 'mind flayer', 'master mind flayer',
     'hill giant', 'stone giant', 'ettin', 'ogre lord', 'captain', 'lieutenant', 'sergeant',
 })
+_PRESOKO_WAND_KILLERS = _WAND_WORTHY_THREATS | frozenset({
+    'water demon', 'killer bee', 'queen bee', 'fire ant', 'Uruk-hai',
+    'winter wolf', 'warg', 'yeti', 'white unicorn', 'gray unicorn', 'black unicorn',
+    'ogre king', 'energy vortex', 'steam vortex',
+    'Woodland-elf', 'Green-elf', 'Grey-elf', 'elf-lord', 'Elvenking', 'soldier',
+})
 
 
 def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conserve_rays=None, _cand_wands=None):
@@ -459,15 +465,15 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
     if (_watch_risk if _watch_risk is not None else missiles_risk_the_watch(agent)):
         return ret
     player_hp_ratio = agent.blstats.hitpoints / max(1, agent.blstats.max_hitpoints)
+    in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
     if _conserve_rays is None:
-        conserve_rays = (
-            False
-        )
+        # Pre-Sokoban while healthy & not losing: conserve limited attack wand charges for real
+        # killers and the 4:1 Sokoban zoo instead of burning (0:0) on D:1-D:8 goblins/orcs/rothes.
+        conserve_rays = bool(not in_soko and player_hp_ratio >= 0.65 and not agent.losing_fight())
     else:
         conserve_rays = _conserve_rays
     # TODO: also get items recursively from bags
     items_iter = agent.inventory.items if _cand_wands is None else _cand_wands
-    in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
     in_soko41 = in_soko and agent.current_level().key() == (Level.SOKOBAN, 1)
     h_resists_w = None
     _CANCEL_TARGETS_41 = (
@@ -569,7 +575,13 @@ def get_potential_wand_usages(agent, monsters, dy, dx, _watch_risk=None, _conser
                 boosted_threat = (
                     getattr(mon, 'mlevel', 0) >= (5) or mon.mname in _WAND_WORTHY_THREATS or 'were' in mon.mname or 'elf' in mon.mname or mon.mname in ('soldier', 'sergeant', 'lieutenant', 'zruty', 'flesh golem', 'rothe', 'ogre')
                 )
-                if (is_dangerous_monster(monster) or getattr(mon, 'mlevel', 0) >= 6
+                if conserve_rays and not in_soko:
+                    if (mon.mname in _PRESOKO_WAND_KILLERS
+                            or 'dragon' in mon.mname
+                            or getattr(mon, 'mlevel', 0) >= 7
+                            or _is_cockatrice_corpse_wielder(agent, mon)):
+                        has_worthy_target = True
+                elif (is_dangerous_monster(monster) or getattr(mon, 'mlevel', 0) >= 6
                         or _is_cockatrice_corpse_wielder(agent, mon)
                         or mon.mname in _WAND_WORTHY_THREATS or boosted_threat):
                     has_worthy_target = True
@@ -857,9 +869,7 @@ def get_available_actions(agent, monsters):
                     not agent.inventory.is_known_empty(it):
                 cand_wands.append(it)
         if cand_wands:
-            conserve_rays = (
-                False
-            )
+            conserve_rays = bool(not in_soko and player_hp_ratio >= 0.65 and not agent.losing_fight())
     if has_ranged or cand_wands:
         for dy, dx in product([-1, 0, 1], [-1, 0, 1]):
             if dy != 0 or dx != 0:
