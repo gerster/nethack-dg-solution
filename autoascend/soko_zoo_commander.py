@@ -13,7 +13,7 @@ import json
 import numpy as np
 from nle import nethack as nh
 
-from . import jf_config, utils
+from . import utils
 from .combat.fight_heur import preserve_critical_elbereth
 from .combat.public_threat import couldsee_clear_path
 from .combat.wand_safety import safe_striking_path, wand_affects_species
@@ -255,19 +255,10 @@ class SokoZooCommander:
     def should_consult(self):
         """Return visible hostiles list if 4:1 zoo pressure warrants consultation, else None."""
         a = self.agent
-        det_mode = True
-        if not (det_mode):
-            return None
-        if det_mode and getattr(a, 'inventory', None) is not None and int(getattr(a.blstats, 'armor_class', 10)) <= 1:
+        if getattr(a, 'inventory', None) is not None and int(getattr(a.blstats, 'armor_class', 10)) <= 1:
             dive0 = getattr(getattr(a, 'global_logic', None), 'dive', None)
             if not (dive0 is not None and hasattr(dive0, 'pyrolisk_gaze_exposed') and dive0.pyrolisk_gaze_exposed()):
                 return None
-        if not det_mode and self._transport_disabled:
-            return None
-        if not det_mode and self.MAX_CALLS_PER_GAME is not None and self.calls >= self.MAX_CALLS_PER_GAME:
-            return None
-        if not det_mode and self.MAX_API_SECONDS_PER_GAME is not None and self.total_api_seconds >= self.MAX_API_SECONDS_PER_GAME:
-            return None
         lv = a.current_level()
         if lv.key() != (Level.SOKOBAN, 1):
             return None
@@ -293,7 +284,7 @@ class SokoZooCommander:
         if len(mons) == 1 and not near5_danger and not losing and not pyro_exposed and hp_frac >= 0.45:
             return None
         truly_new_danger = bool(near5_danger - self.seen_danger_names)
-        active_pressure = losing or (hp_frac < (0.78 if det_mode else 0.75)) or pyro_exposed or (det_mode and (adj_now >= 2 or len(mons) >= 3))
+        active_pressure = losing or (hp_frac < (0.78)) or pyro_exposed or (adj_now >= 2 or len(mons) >= 3)
         if not active_pressure and not truly_new_danger:
             return None
         dt = int(bl.time) - self.last_call_turn
@@ -309,7 +300,7 @@ class SokoZooCommander:
         )
         if safe_elb_rest and hp_frac >= 0.45 and not truly_new_danger:
             return None
-        base_cd = 1 if det_mode else self.COOLDOWN_TURNS
+        base_cd = 1
         effective_cd = self.ELBERETH_REST_COOLDOWN_TURNS if safe_elb_rest else base_cd
         hp_drop = self.last_hp_frac - hp_frac >= 0.15
         new_danger = (truly_new_danger and (active_pressure or dt >= base_cd)) or (

@@ -3,7 +3,6 @@ import nle.nethack as nh
 
 from autoascend import objects as O
 from autoascend.glyph import MON, WEA
-from autoascend import jf_config
 
 
 _GLOB_OBJS = None

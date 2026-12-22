@@ -261,7 +261,6 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
     hp = state.hp
     p_dead = state.p_dead
     elb = state.elbereth
-    escaped = False
     res_cost = state.resource_cost
     dmg_done = state.root_killed_dmg
     kills = state.root_kills
@@ -516,7 +515,7 @@ def simulate_ply(state: SimState, action: Tuple, ctx: SimContext) -> SimState:
         hp=hp,
         p_dead=p_dead,
         elbereth=elb,
-        escaped=escaped,
+        escaped=False,
         resource_cost=res_cost,
         monsters=tuple(tuple(m) for m in mons),
         root_killed_dmg=dmg_done,

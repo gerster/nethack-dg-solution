@@ -13,8 +13,6 @@ from autoascend.level import Level
 
 class TestCombatSurvivalV1(unittest.TestCase):
     def test_wave3_config_defaults_enabled(self):
-        self.assertTrue(jf_config.SOKO_PRIZE_SWEEP_V9)
-        self.assertTrue(jf_config.PRAYER_INTEGRITY_V1)
         self.assertEqual(jf_config.PRAYER_GOVERNOR_MODE, 'calm_1250')
 
 

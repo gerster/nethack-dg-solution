@@ -6,7 +6,7 @@ from __future__ import annotations
 from nle import nethack as nh
 from nle.nethack import actions as A
 
-from . import item_id, jf_config, objects as O, power, utils
+from . import item_id, objects as O, power, utils
 from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
 from .glyph import G, Hunger, SS
 from .item import Item, flatten_items
@@ -113,7 +113,7 @@ def read_scroll_safe(agent, scroll, *, prefer_scroll_id: bool = False) -> bool:
             break
 
     result_msg = agent.message or ''
-    if jf_config.ITEM_ID_MSGS and not scroll.is_unambiguous():
+    if not scroll.is_unambiguous():
         item_id.learn(agent, scroll, result_msg)
     if 'ceiling rumbles' in result_msg:
         agent._unbox_now = True
@@ -289,12 +289,10 @@ def _restore_and_upgrade_armor(agent, target_upgrade=None) -> None:
     try:
         agent.inventory.items.update(force=True)
         if target_upgrade is not None and item_in_container(agent, target_upgrade):
-            extract_ok = True
-            if extract_ok:
-                try:
-                    target_upgrade = ensure_in_main_inventory(agent, target_upgrade)
-                except (AgentPanic, AssertionError):
-                    pass
+            try:
+                target_upgrade = ensure_in_main_inventory(agent, target_upgrade)
+            except (AgentPanic, AssertionError):
+                pass
         agent.inventory.wear_best_stuff().run()
         agent.inventory.items.update(force=True)
         # If JF_ARMOR_RISK (+2 unknown-BUC penalty) left the newly unlocked slot worse than target_upgrade,

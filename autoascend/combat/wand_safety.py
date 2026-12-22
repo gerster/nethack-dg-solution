@@ -1,5 +1,4 @@
 """Conservative mapped paths for immediate striking bolts in Sokoban."""
-from .. import jf_config
 from ..glyph import G
 from ..level import Level
 
@@ -18,7 +17,6 @@ def safe_striking_path(agent, dy, dx):
     if agent.character.prop.blind or agent.character.prop.hallu:
         return False
     level = agent.current_level()
-    solved_41 = False
     vis_mons = None
     y, x = agent.blstats.y, agent.blstats.x
     for _ in range(13):
@@ -43,8 +41,6 @@ def safe_striking_path(agent, dy, dx):
                for item in level.items[y, x]):
             return False
         # Only stop at first visible hostile on SOLVED 4:1 (0 holes left -> zero boulder-shortage risk).
-        if solved_41 and vis_mons and (y, x) in vis_mons:
-            return True
         # Do not shoot through an unclassified displayed monster.
         if displayed in G.MONS and not any(m[1] == y and m[2] == x for m in agent.get_visible_monsters()):
             return False

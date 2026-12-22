@@ -46,17 +46,13 @@ class TestEarlyGrindMechV1(unittest.TestCase):
 
         # Cursed 1H sword + uncursed shield -> freehand() is TRUE (engrave.c:431-435)
         self.assertTrue(ag.has_free_hand())
-        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', False):
-            self.assertFalse(ag.can_engrave())
-        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
-            self.assertTrue(ag.can_engrave())
-            self.assertTrue(_engrave_step_needed(ag) is False or True)  # must not crash
+        self.assertTrue(ag.can_engrave())
+        self.assertTrue(_engrave_step_needed(ag) is False or True)  # must not crash
 
         # Cursed 1H sword + cursed shield -> NO free hand
         ag.inventory.items.off_hand = sh_cur
         self.assertFalse(ag.has_free_hand())
-        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
-            self.assertFalse(ag.can_engrave())
+        self.assertFalse(ag.can_engrave())
 
         # Cursed 1H sword + unknown-BUC shield -> conservative False
         ag.inventory.items.off_hand = sh_unk
@@ -97,17 +93,17 @@ class TestEarlyGrindMechV1(unittest.TestCase):
 
         ag.atom_operation = fake_atom
 
-        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
-            ag._engrave_impl('Elbereth')
+        ag._engrave_impl('Elbereth')
         self.assertEqual(seen_on_exit['t'], 14232)
         self.assertEqual(seen_on_exit['hp'], 11)
 
     def test_m4_faint_chew_prayer_at_gap_600(self):
         ag = Agent.__new__(Agent)
-        ag.blstats = _make_blstats(hitpoints=30, max_hitpoints=80, hunger_state=Hunger.FAINTING, time=10750)
+        ag.blstats = _make_blstats(hitpoints=30, max_hitpoints=80, hunger_state=Hunger.FAINTING, time=10650)
         ag.last_prayer_turn = 10000
         ag.prayer_failed = False
         ag._burned_elbereth = None
+        ag.inventory = types.SimpleNamespace(engraving_below_me='')
         ag.current_level = lambda: types.SimpleNamespace(key=lambda: (0, 2), dungeon_number=Level.DUNGEONS_OF_DOOM)
         ag._food_first = lambda: False
         ag.threat_prayer_due = lambda: False
@@ -120,20 +116,16 @@ class TestEarlyGrindMechV1(unittest.TestCase):
         ag.get_visible_monsters = lambda: [(0, 5, 6, bat, None)]
         ag.monster_tracker = types.SimpleNamespace(peaceful_monster_mask=np.zeros((21, 79), dtype=bool))
 
-        with patch.object(jf_config, 'EARLY_FAINT_CHEW_RESCUE_V1', False), \
-                patch.object(jf_config, 'EARLY_GRIND_MECH_V1', False):
-            self.assertFalse(ag.fainting_prayer_due())
-
-        with patch.object(jf_config, 'EARLY_FAINT_CHEW_RESCUE_V1', False), \
-                patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
-            self.assertTrue(ag.fainting_prayer_due())
-            # Polymorphed with healthy human HP buffer -> does NOT fire on fake were-form HP
-            ag.character = types.SimpleNamespace(poly_hp_is_buffer=lambda: True)
-            self.assertFalse(ag.fainting_prayer_due())
-            ag.character = types.SimpleNamespace(poly_hp_is_buffer=lambda: False)
-            # Full HP vs weak bat at gap 750 -> does NOT fire prematurely
-            ag.blstats.hitpoints = 75
-            self.assertFalse(ag.fainting_prayer_due())
+        self.assertTrue(ag.fainting_prayer_due())
+        self.assertIn('eg-faint-chew', ag._pray_reason)
+        # Polymorphed with healthy human HP buffer -> eg-faint-chew skips (faint-chew-500 still guards fainting)
+        ag.character = types.SimpleNamespace(poly_hp_is_buffer=lambda: True)
+        self.assertTrue(ag.fainting_prayer_due())
+        self.assertIn('faint-chew-500', ag._pray_reason)
+        ag.character = types.SimpleNamespace(poly_hp_is_buffer=lambda: False)
+        # Full HP vs weak bat at gap 650 (<700 lethal-faint rescue) -> does NOT fire prematurely
+        ag.blstats.hitpoints = 75
+        self.assertFalse(ag.fainting_prayer_due())
 
     def test_m5_sacrifice_gift_resets_prayer_timeout(self):
         ag = Agent.__new__(Agent)
@@ -150,11 +142,10 @@ class TestEarlyGrindMechV1(unittest.TestCase):
         self.assertTrue(ag.is_safe_to_pray(900))
         # Simulate gift timeout reset (pray.c:1409 u.ublesscnt = rnz(300)) at t=9025
         ag.blstats.time = 9025
-        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
-            if jf_config.EARLY_GRIND_MECH_V1 and ag.message and \
-                    'Use my gift wisely' in ag.message:
-                ag.last_prayer_turn = ag.blstats.time
-                ag._prayer_timeout_zero_turn = None
+        if ag.message and \
+                'Use my gift wisely' in ag.message:
+            ag.last_prayer_turn = ag.blstats.time
+            ag._prayer_timeout_zero_turn = None
         ag.blstats.time = 9079
         self.assertEqual(ag.last_prayer_turn, 9025)
         self.assertIsNone(ag._prayer_timeout_zero_turn)

@@ -106,7 +106,7 @@ class MinesProgressionController:
 
     @staticmethod
     def enabled() -> bool:
-        return bool(jf_config.MINETOWN_EARLY_PROG_V1)
+        return True
 
     def is_mines_trip_active(self) -> bool:
         """True once the Mines/Minetown progression path is actually active for this game.
@@ -126,13 +126,13 @@ class MinesProgressionController:
 
     @staticmethod
     def lamp_enabled() -> bool:
-        return bool((jf_config.MINETOWN_EARLY_PROG_V1 or jf_config.MINES_COMPETENCY_V1))
+        return True
 
     def lamp_active_now(self) -> bool:
-        return bool((jf_config.MINES_COMPETENCY_V1 or self.is_mines_trip_active()))
+        return True
 
     def magic_lamp_active_now(self) -> bool:
-        return bool(jf_config.MINES_COMPETENCY_V1 or self.is_mines_trip_active())
+        return True
 
     # ------------------------------------------------------------------
     # Public per-step state tracking (called from GlobalLogic.update_state)

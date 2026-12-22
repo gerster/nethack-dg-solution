@@ -21,9 +21,6 @@ def _mock_agent():
 
 
 class TestSokoZooPlannerV2(unittest.TestCase):
-    def test_default_flag_is_promoted_true(self):
-        self.assertTrue(jf_config.SOKO_ZOO_PLANNER_V2)
-
     def test_pyrolisk_los_prefers_zap_or_step_cover(self):
         a = _mock_agent()
         cmd = SokoZooCommander(a, call_fn=lambda **kw: (_ for _ in ()).throw(AssertionError('no API calls allowed')))

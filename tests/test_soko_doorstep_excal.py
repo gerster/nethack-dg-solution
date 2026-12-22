@@ -120,13 +120,8 @@ class TestSokoDoorstepExcal(unittest.TestCase):
         )
         inv.items = [mjol, excal, axe]
         inv.get_best_melee_weapon = lambda: mjol
-        old = jf_config.SOKO_DOORSTEP_EXCAL_V1
-        try:
-            jf_config.SOKO_DOORSTEP_EXCAL_V1 = True
-            sold = inv._spare_for_gold()
-            self.assertEqual([i.text for i in sold], ['an uncursed battle-axe'])
-        finally:
-            jf_config.SOKO_DOORSTEP_EXCAL_V1 = old
+        sold = inv._spare_for_gold()
+        self.assertEqual([i.text for i in sold], ['an uncursed battle-axe'])
 
 
 if __name__ == '__main__':

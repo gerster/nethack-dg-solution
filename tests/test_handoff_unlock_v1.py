@@ -220,13 +220,8 @@ class TestHandoffUnlockV1(unittest.TestCase):
 
         agent.step = _step
         agent.type_text = _type_text
-        prev_msg = jf_config.ITEM_ID_MSGS
-        jf_config.ITEM_ID_MSGS = False
-        try:
-            self.assertFalse(try_unlock_cursed_armor(agent, at_solved_41=False, min_ac_gain=2, allow_medium_scrolls=False))
-            acted = try_unlock_cursed_armor(agent, at_solved_41=False, min_ac_gain=2, allow_medium_scrolls=True)
-        finally:
-            jf_config.ITEM_ID_MSGS = prev_msg
+        self.assertFalse(try_unlock_cursed_armor(agent, at_solved_41=False, min_ac_gain=2, allow_medium_scrolls=False))
+        acted = try_unlock_cursed_armor(agent, at_solved_41=False, min_ac_gain=2, allow_medium_scrolls=True)
 
         self.assertTrue(acted)
         self.assertEqual(worn_at_read, [cloak])

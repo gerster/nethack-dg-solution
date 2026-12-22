@@ -40,7 +40,6 @@ class ToolEquipment:
     @contextlib.contextmanager
     def operation(self, tool):
         a, inv = self.agent, self.agent.inventory
-        from . import jf_config
         shield = inv.items.off_hand
         if (not self.pending and not self.active and getattr(tool.objs[0], 'bi', False) and shield is not None and shield.status != Item.CURSED):
             self.shield = ItemReference.capture(inv.items.get_letter(shield), shield)

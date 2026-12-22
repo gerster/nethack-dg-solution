@@ -17,46 +17,19 @@ from autoascend.level import Level
 
 class TestPkg24PromotedDefaults(unittest.TestCase):
     def test_adopted_defaults_and_jf_config_in_sync(self):
-        cfg = json.loads(adopted_defaults.ADOPTED_CFG)
-        self.assertEqual(adopted_defaults.ADOPTED_ENV.get('JF_SKILL_PRIO'), '1')
-        self.assertEqual(adopted_defaults.ADOPTED_ENV.get('JF_SOKO_KILL2'), '1')
         self.assertEqual(adopted_defaults.ADOPTED_ENV.get('JF_FAST_TRAIN'), '1')
-        self.assertEqual(adopted_defaults.ADOPTED_ENV.get('JF_ARMOR_RISK'), '1')
+        self.assertEqual(adopted_defaults.ADOPTED_ENV.get('JF_SOKO_MIN_XL'), '8')
         expected = {
+            'BUY_FOOD_UNTIL': 100000,
+            'LICHEN_RESERVE': 2,
+            'THREAT_PRAYER_GAP': 1100,
             'DIVE_FAINT_PRAYER_GAP': 900,
             'DIVE_WEAK_PRAYER_GAP': 1000,
+            'DIVE_GAP_MIN_DEPTH': 1,
             'TOUR_FAINT_PRAYER_GAP': 900,
             'TOUR_WEAK_PRAYER_GAP': 1000,
-            'ITEM_USE_V3': True,
-            'OUTLOOK_HEAL': True,
-            'SOKO_PRE_ELBERETH': True,
-            'SOKO_PRE_ELBERETH_TURBO_V1': True,
-            'SOKO_RESCUE_AND_COMBAT_V3': True,
-            'ELB_STEP_ENGRAVE': True,
-            'SOKO_LIGHTNING_RETREAT': True,
-            'MAIN_SCARE': True,
-            'SPORE_SELF_BLAST_GUARD': True,
-            'COMBAT_WAND_BOOST_V2': True,
-            'SOKO_EARTH_REPAIR': True,
-            'SOKO_TABLE_EXHAUST_RECOVER': True,
-            'SOKO_LOCAL_ROCKS': True,
-            'SOKO_OBSERVED_AMMO': True,
-            'SOKO_ZOO_CHOKE_HOLD_V1': True,
-            'UNIHORN_UNID_OK_V1': True,
-            'SOKO_HALLU_FIX_V1': True,
-            'SOKO_LIGHTNING_RETREAT_V2': True,
-            'SOKO_41_SAFE_RETREAT_V1': True,
-            'SOKO_DROP_RESCUE_V6': True,
-            'SOKO_AVOID_PINNED_V1': True,
-            'SOKO_41_NO_BUDGET_QUIT_V1': True,
-            'FIND_SOKO_NO_QUIT_V1': True,
-            'SOKO_ZOO_PERM_ELB_BEHIND_V1': True,
-            'SOKO_ZOO_PREP_V1': True,
-            'SOKO_RAY_RETREAT_V3': True,
-            'SOKO_41_KILLER_WAND_V1': True,
         }
         for k, v in expected.items():
-            self.assertEqual(cfg.get(k), v, f'ADOPTED_CFG mismatch for {k}')
             self.assertEqual(getattr(jf_config, k), v, f'jf_config mismatch for {k}')
 
 
@@ -114,11 +87,7 @@ class TestPkg24ZooSanctuaryAndBudget(unittest.TestCase):
         agent.move = _move
         agent.engrave = _engrave
 
-        with mock.patch.object(jf_config, 'SOKO_DIAGONAL_DOORS', True), \
-             mock.patch.object(jf_config, 'SOKO_ZOO_READY', True), \
-             mock.patch.object(jf_config, 'SOKO_ZOO_PREP_V1', True), \
-             mock.patch.object(jf_config, 'SOKO_ZOO_PERM_ELB_BEHIND_V1', True):
-            enforce_zoo_entry(agent, (16, 49), 'open')
+        enforce_zoo_entry(agent, (16, 49), 'open')
 
         self.assertEqual(engrave_positions, [(15, 50, 'Elbereth')])
         self.assertEqual(getattr(agent, '_zoo_sanctuary_pos', None), (15, 50))
@@ -152,11 +121,10 @@ class TestPkg24ZooSanctuaryAndBudget(unittest.TestCase):
             blstats=types.SimpleNamespace(time=20000),
             _soko_top_solved=lambda: False,
         )
-        with mock.patch.object(jf_config, 'SOKO_41_NO_BUDGET_QUIT_V1', True):
-            self.assertFalse(gl._soko_budget_expired(12000))  # 8k elapsed < 30k cap
-            self.assertFalse(gl._soko_budget_expired(0))      # 20k elapsed < 30k cap
-            gl.agent.blstats.time = 35000
-            self.assertTrue(gl._soko_budget_expired(0))       # 35k > 30k cap
+        self.assertFalse(gl._soko_budget_expired(12000))  # 8k elapsed < 30k cap
+        self.assertFalse(gl._soko_budget_expired(0))      # 20k elapsed < 30k cap
+        gl.agent.blstats.time = 35000
+        self.assertTrue(gl._soko_budget_expired(0))       # 35k > 30k cap
 
 
 if __name__ == '__main__':

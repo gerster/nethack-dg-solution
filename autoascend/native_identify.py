@@ -10,7 +10,6 @@ TITLE = re.compile(r'What would you like to identify (first|next)\?')
 
 
 def _record_planning_progress(agent, state, terminal=False):
-    from . import jf_config
     if not state:
         return
     advisor = agent.global_logic.__dict__.get('_item_id_advisor')
@@ -125,7 +124,6 @@ def next_key(agent, request):
         for selection in state.get('advised_selections', []):
             if selection['ref'] == chr(selector):
                 selection['confirmed'] = True
-        from . import jf_config
         advised = next((s for s in state.get('advised_selections', [])
                         if s['ref'] == chr(selector)), None)
         before = next((bytes(v).split(b'\0')[0].decode('latin1')

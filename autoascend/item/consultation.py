@@ -12,7 +12,6 @@ NUMERIC_RINGS = {'protection', 'adornment', 'gain strength', 'gain constitution'
 def public_buc(agent, ref, item):
     # Engine-public known BUC can be omitted by doname (for example a known +0
     # weapon). Bind both request and displayed item before using this knowledge.
-    from .. import jf_config
     if ref and '.' not in ref:
         from ..native_inventory_context import context
         try:
@@ -106,7 +105,6 @@ def boundary(haiku, candidates):
         if item.category in (nh.RING_CLASS, nh.AMULET_CLASS): acts.append('put_on')
         if item.category == nh.SCROLL_CLASS: acts.append('read')
         if item.category == nh.POTION_CLASS: acts.append('quaff')
-        from .. import jf_config
         for action in acts:
             reason = haiku._refuse(action, item)
             if reason and 'already worn' not in reason:

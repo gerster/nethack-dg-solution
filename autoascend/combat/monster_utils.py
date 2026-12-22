@@ -1,5 +1,4 @@
 # heuristic monster types lists
-from .. import jf_config
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -93,18 +92,17 @@ def consider_melee_only_ranged_if_hp_full(agent, monster):
         # NetHack 3.6.7 monst.c:161, uhitm.c:2906: meleeing a gelatinous cube triggers
         # passive AD_PLYS paralysis (rnd(10) turns). Never self-paralyze while another
         # mobile hostile is within 2 tiles and free to swing during paralysis.
-        if jf_config.SAFE_CUBE_MELEE_GUARD:
-            y0, x0 = int(bl.y), int(bl.x)
-            other_mobile = any(
-                (int(m[1]), int(m[2])) != (int(monster[1]), int(monster[2]))
-                and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 2
-                and getattr(m[3], 'mmove', 12) > 3
-                and m[3].mname != 'gelatinous cube'
-                and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
-                for m in agent.get_visible_monsters()
-            )
-            if other_mobile:
-                return False
+        y0, x0 = int(bl.y), int(bl.x)
+        other_mobile = any(
+            (int(m[1]), int(m[2])) != (int(monster[1]), int(monster[2]))
+            and max(abs(int(m[1]) - y0), abs(int(m[2]) - x0)) <= 2
+            and getattr(m[3], 'mmove', 12) > 3
+            and m[3].mname != 'gelatinous cube'
+            and not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
+            for m in agent.get_visible_monsters()
+        )
+        if other_mobile:
+            return False
         return _adjacent_turns(agent, monster) >= 6 and bl.hitpoints >= 0.4 * bl.max_hitpoints
     # their passive cold does nothing to a cold-resistant Valkyrie
     if name in ('brown mold', 'blue jelly') and \

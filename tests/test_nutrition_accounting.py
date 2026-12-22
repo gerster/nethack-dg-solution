@@ -37,16 +37,6 @@ def _make_stub_agent(*, time=100, hunger_state=1, race=Character.DWARF, carrying
 
 
 class TestNutritionAccounting(unittest.TestCase):
-    def setUp(self):
-        self._orig = jf_config.FOOD_NUTRITION_ACCOUNTING_V1
-        jf_config.FOOD_NUTRITION_ACCOUNTING_V1 = True
-
-    def tearDown(self):
-        jf_config.FOOD_NUTRITION_ACCOUNTING_V1 = self._orig
-
-    def test_default_flag_enabled(self):
-        self.assertTrue(self._orig)
-
     def test_no_double_credit_after_eat_returns(self):
         """Post-eat() stale self.message must not credit the finished meal a second time."""
         ag = _make_stub_agent(time=1000, hunger_state=3)

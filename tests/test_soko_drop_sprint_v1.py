@@ -76,18 +76,6 @@ class _FakeInventoryList(list):
 
 
 class TestSokoDropSprintV1(unittest.TestCase):
-    def test_all_seven_promoted_flags_default_true(self):
-        for flag in (
-            'SOKO_FIXED_EARTH_ID_V1',
-            'SOKO_EARTH_RESCUE_FIX_V1',
-            'FIND_SOKO_DIG_GUARD_V1',
-            'SOKO_RAY_COVER_V4',
-            'SOKO_41_PRIZE_ACCESS_V1',
-            'SOKO_TELEPORT_WAND_RESCUE_V1',
-            'SOKO_SQUEEZE_PINNED_V1',
-        ):
-            self.assertTrue(getattr(jf_config, flag), f'{flag} must default True after promotion')
-
     def test_soko_fixed_earth_id_allows_direct_nle_adapter(self):
         """SOKO_FIXED_EARTH_ID_V1 (dat/sokoban.des:86-87,150-151) enables 4:4 earth-scroll ID without native_interface_enabled."""
         from autoascend.soko_maps import MAPS
@@ -127,11 +115,7 @@ class TestSokoDropSprintV1(unittest.TestCase):
             log=mock.Mock(),
         )
 
-        with mock.patch.object(jf_config, 'SOKO_FIXED_EARTH_ID_V1', False):
-            self.assertIsNone(observe_first_visit(agent, lv, first_visit=True))
-
-        with mock.patch.object(jf_config, 'SOKO_FIXED_EARTH_ID_V1', True), \
-                mock.patch('autoascend.item_id.learn_names', return_value=['earth']) as ln_mock:
+        with mock.patch('autoascend.item_id.learn_names', return_value=['earth']) as ln_mock:
             ev = observe_first_visit(agent, lv, first_visit=True)
             self.assertIsNotNone(ev)
             self.assertEqual(ev['inferred_type'], 'earth')
@@ -174,16 +158,12 @@ class TestSokoDropSprintV1(unittest.TestCase):
             glyphs=np.full((H, W), next(iter(G.FLOOR)), dtype=np.int16),
         )
 
-        with mock.patch.object(jf_config, 'SOKO_EARTH_RESCUE_FIX_V1', False):
-            self.assertIsNone(gl._soko_41_cut_hole_info(lv))
-
-        with mock.patch.object(jf_config, 'SOKO_EARTH_RESCUE_FIX_V1', True):
-            info = gl._soko_41_cut_hole_info(lv)
-            self.assertIsNotNone(info)
-            self.assertEqual(info['hole'], (4, 49))
-            self.assertEqual(info['stance'], (4, 48))
-            self.assertEqual(info['exit_mode'], 'north_push_back')
-            self.assertEqual(info['phase'], 'plug')
+        info = gl._soko_41_cut_hole_info(lv)
+        self.assertIsNotNone(info)
+        self.assertEqual(info['hole'], (4, 49))
+        self.assertEqual(info['stance'], (4, 48))
+        self.assertEqual(info['exit_mode'], 'north_push_back')
+        self.assertEqual(info['phase'], 'plug')
 
     def test_soko_ray_cover_v4_whiz_and_perpendicular_wall_step(self):
         """SOKO_RAY_COVER_V4 (zap.c:4215-4229, mthrowu.c:1054): reacts to death-ray near-misses and takes 1-step wall cover on 4:1."""
@@ -231,17 +211,10 @@ class TestSokoDropSprintV1(unittest.TestCase):
             _zoo_sanctuary_pos=(15, 50),
         )
 
-        lr_off = LightningRetreat()
-        with mock.patch.object(jf_config, 'SOKO_RAY_COVER_V4', False), \
-             mock.patch.object(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False):
-            lr_off.observe(obs)
-            self.assertIsNone(lr_off.hit)
-
         lr_on = LightningRetreat()
-        with mock.patch.object(jf_config, 'SOKO_RAY_COVER_V4', True):
-            lr_on.observe(obs)
-            self.assertEqual(lr_on.hit, (1000, (16, 50)))
-            self.assertEqual(lr_on.route(agent), ((15, 50),))
+        lr_on.observe(obs)
+        self.assertEqual(lr_on.hit, (1000, (16, 50)))
+        self.assertEqual(lr_on.route(agent), ((15, 50),))
 
     def test_soko_teleport_wand_rescue_unlocked_in_bt_strike(self):
         """SOKO_TELEPORT_WAND_RESCUE_V1 (zap.c:295-300, teleport.c:1228-1582, dat/sokoban.des:12): unlocks wand of teleportation in _bt_strike."""
@@ -250,10 +223,7 @@ class TestSokoDropSprintV1(unittest.TestCase):
         inv = SimpleNamespace(items=_FakeInventoryList([tp]), is_known_empty=lambda _i: False)
         gl.agent = SimpleNamespace(inventory=inv, hands_welded=lambda: False)
 
-        with mock.patch.object(jf_config, 'SOKO_TELEPORT_WAND_RESCUE_V1', False):
-            self.assertIsNone(gl._bt_strike())
-        with mock.patch.object(jf_config, 'SOKO_TELEPORT_WAND_RESCUE_V1', True):
-            self.assertIs(gl._bt_strike(), tp)
+        self.assertIs(gl._bt_strike(), tp)
 
     def test_soko_41_prize_access_does_not_block_visible_prize_after_tcap(self):
         """SOKO_41_PRIZE_ACCESS_V1 keeps visible prize glyphs eligible in _soko_prize_floor_sweep even after pile_cap_hit."""
@@ -303,12 +273,8 @@ class TestSokoDropSprintV1(unittest.TestCase):
             log=mock.Mock(),
         )
 
-        with mock.patch.object(jf_config, 'SOKO_41_PRIZE_ACCESS_V1', False):
-            self.assertFalse(gl._soko_prize_floor_sweep(lv))
-
-        with mock.patch.object(jf_config, 'SOKO_41_PRIZE_ACCESS_V1', True):
-            self.assertTrue(gl._soko_prize_floor_sweep(lv))
-            inv.pickup.assert_called_once()
+        self.assertTrue(gl._soko_prize_floor_sweep(lv))
+        inv.pickup.assert_called_once()
 
     def test_find_soko_dig_guard_uses_dig_wand_in_stall_dig(self):
         """FIND_SOKO_DIG_GUARD_V1 enables wand of digging downward in _soko_stall_dig when no pick/mattock is carried."""
@@ -335,13 +301,7 @@ class TestSokoDropSprintV1(unittest.TestCase):
             search=mock.Mock(),
         )
 
-        with mock.patch.dict('os.environ', {'JF_SOKO_STALL_DIG': '1'}), \
-                mock.patch.object(jf_config, 'FIND_SOKO_DIG_GUARD_V1', False):
-            self.assertFalse(gl._soko_stall_dig())
-            zap_mock.assert_not_called()
-
-        with mock.patch.dict('os.environ', {'JF_SOKO_STALL_DIG': '1'}), \
-                mock.patch.object(jf_config, 'FIND_SOKO_DIG_GUARD_V1', True):
+        with mock.patch.dict('os.environ', {'JF_SOKO_STALL_DIG': '1'}):
             self.assertTrue(gl._soko_stall_dig())
             zap_mock.assert_called_once_with(dig_w, '>')
 

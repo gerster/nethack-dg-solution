@@ -4,7 +4,6 @@ NetHack3.6.7 eat.c:2601-2616 resumes current meal before the new-meal
 rotten check at2674-2687. Public evidence never proves victual.piece identity.
 """
 from copy import deepcopy
-from . import jf_config
 
 
 def enabled():

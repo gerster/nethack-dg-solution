@@ -22,7 +22,6 @@ from scripts.tactical_value.train_p30_tactical_models import calibrate_temperatu
 class TestPackage30MLPGates(unittest.TestCase):
     def test_promoted_package30_defaults_and_bundled_weights(self):
         # Promoted Package 30: 4-ply TE2 Pre-Sokoban calibrated Combat Leaf NN gate
-        self.assertTrue(jf_config.P30_TE2_NN_LEAF_GATE_V1)
         self.assertEqual(jf_config.P30_MLP_PRE_PATH, 'weights/p30_pre_state_h30.npz')
         self.assertEqual(jf_config.P30_MLP_PRE_GATE_CUT, 0.25)
         self.assertEqual(jf_config.P30_MLP_PRE_GATE_DELTA, 0.09)

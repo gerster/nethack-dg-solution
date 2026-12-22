@@ -77,17 +77,6 @@ def _make_char(agent):
 
 
 class TestOvernightMechanicsV3(unittest.TestCase):
-    def test_promoted_flags_enabled_by_default(self):
-        for name in (
-            'SHOP_SAFE_LYCAN_V1',
-            'FIND_SOKO_ORACLE_FIX_V1',
-            'EXCAL_DOORSTEP_FIX_V1',
-            'SOKO_RAY_COVER_ALL_FLOORS_V1',
-            'SOKO_GEAR_AND_COCKATRICE_V1',
-            'SOKO_DROP_ELIM_V12_CLEAN',
-        ):
-            self.assertTrue(getattr(jf_config, name), f'{name} should default to True')
-
     def test_shop_safe_lycan_records_were_pile_and_excludes_shop_items_in_were_refetch(self):
         lv = _MockLevel(dnum=Level.DUNGEONS_OF_DOOM, dlevel=3)
         ag = SimpleNamespace(
@@ -128,9 +117,8 @@ class TestOvernightMechanicsV3(unittest.TestCase):
             get_best_melee_weapon=lambda: None,
             wear_best_stuff=lambda: SimpleNamespace(run=lambda: None),
         )
-        with mock.patch.object(jf_config, 'SHOP_SAFE_LYCAN_V1', True):
-            self.assertTrue(ag2.were_refetch().check_condition())
-            ag2.were_refetch().run()
+        self.assertTrue(ag2.were_refetch().check_condition())
+        ag2.were_refetch().run()
         self.assertEqual(picked, [own_mail])
         # Pile should be removed because remaining items are FOR_SALE/UNPAID only!
         self.assertEqual(ag2._were_piles, [])
@@ -162,9 +150,8 @@ class TestOvernightMechanicsV3(unittest.TestCase):
             pickup=lambda items: picked.extend(items),
             get_best_melee_weapon=lambda: None,
         )
-        with mock.patch.object(jf_config, 'SHOP_SAFE_LYCAN_V1', True):
-            self.assertTrue(ag.naked_combat_recovery().check_condition())
-            ag.naked_combat_recovery().run()
+        self.assertTrue(ag.naked_combat_recovery().check_condition())
+        ag.naked_combat_recovery().run()
         self.assertEqual(picked, [own_sword])
 
     def test_friday13_unluck_disables_faint_guard_idle_hold_without_luckstone(self):
@@ -184,9 +171,7 @@ class TestOvernightMechanicsV3(unittest.TestCase):
         dive.diving = False
         dive.rescue = False
         dive.digging_tool = lambda: None
-        with mock.patch.object(jf_config, 'SHOP_SAFE_LYCAN_V1', True), \
-             mock.patch.object(jf_config, 'FAINT_GUARD', True):
-            self.assertFalse(dive.faint_guard().check_condition())
+        self.assertFalse(dive.faint_guard().check_condition())
 
     def test_excal_doorstep_fix_allows_welded_cursed_long_sword_with_pick(self):
         ls = _make_item('a cursed +0 long sword', category=nh.WEAPON_CLASS, status=Item.CURSED, equipped=True, name='long sword', is_weapon=True)
@@ -203,12 +188,7 @@ class TestOvernightMechanicsV3(unittest.TestCase):
             prayer_failed=False,
             is_safe_to_pray=lambda g=500: True,
         )
-        with mock.patch.object(jf_config, 'NO_DIP_WITH_TOOL', True), \
-             mock.patch.object(jf_config, 'EXCAL_DOORSTEP_FIX_V1', True):
-            self.assertTrue(gl._safe_to_dip())
-        with mock.patch.object(jf_config, 'NO_DIP_WITH_TOOL', True), \
-             mock.patch.object(jf_config, 'EXCAL_DOORSTEP_FIX_V1', False):
-            self.assertFalse(gl._safe_to_dip())
+        self.assertTrue(gl._safe_to_dip())
 
     def test_soko_ray_cover_all_floors_reacts_on_4_3_and_blind_fallback(self):
         lr = LightningRetreat()
@@ -220,26 +200,25 @@ class TestOvernightMechanicsV3(unittest.TestCase):
         bl[nh.NLE_BL_DLEVEL] = 3
         bl[nh.NLE_BL_CONDITION] = nh.BL_MASK_BLIND
         obs = {'blstats': bl, 'message': np.frombuffer(b'The bolt of lightning whizzes by you!', dtype=np.uint8)}
-        with mock.patch.object(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', True):
-            lr.observe(obs)
-            self.assertEqual(lr.hit, (100, (10, 30)))
-            lv = _MockLevel(dnum=Level.SOKOBAN, dlevel=3)
-            ag = SimpleNamespace(
-                blstats=SimpleNamespace(y=10, x=30, time=100),
-                last_observation=obs,
-                current_level=lambda: lv,
-                character=SimpleNamespace(prop=SimpleNamespace(blind=True, hallu=False, confusion=False, stun=False, polymorph=False)),
-                monster_tracker=SimpleNamespace(monster_mask=np.zeros((21, 79), dtype=bool), peaceful_monster_mask=np.zeros((21, 79), dtype=bool)),
-                glyphs=np.zeros((21, 79), dtype=np.int32),
-                get_visible_monsters=lambda: [],
-                hostile_near=lambda r=1: True,
-                env=SimpleNamespace(native_interface_enabled=False),
-                _blind_ray_failed_sq=(9, 30),
-            )
-            self.assertTrue(ray_ready(ag))
-            route = lr.route(ag)
-            self.assertEqual(len(route), 1)
-            self.assertNotEqual(route[0], (9, 30))
+        lr.observe(obs)
+        self.assertEqual(lr.hit, (100, (10, 30)))
+        lv = _MockLevel(dnum=Level.SOKOBAN, dlevel=3)
+        ag = SimpleNamespace(
+            blstats=SimpleNamespace(y=10, x=30, time=100),
+            last_observation=obs,
+            current_level=lambda: lv,
+            character=SimpleNamespace(prop=SimpleNamespace(blind=True, hallu=False, confusion=False, stun=False, polymorph=False)),
+            monster_tracker=SimpleNamespace(monster_mask=np.zeros((21, 79), dtype=bool), peaceful_monster_mask=np.zeros((21, 79), dtype=bool)),
+            glyphs=np.zeros((21, 79), dtype=np.int32),
+            get_visible_monsters=lambda: [],
+            hostile_near=lambda r=1: True,
+            env=SimpleNamespace(native_interface_enabled=False),
+            _blind_ray_failed_sq=(9, 30),
+        )
+        self.assertTrue(ray_ready(ag))
+        route = lr.route(ag)
+        self.assertEqual(len(route), 1)
+        self.assertNotEqual(route[0], (9, 30))
 
     def test_soko_cockatrice_corpse_wielder_avoids_melee_and_prefers_elbereth(self):
         lv = _MockLevel(dnum=Level.SOKOBAN, dlevel=1)
@@ -265,15 +244,14 @@ class TestOvernightMechanicsV3(unittest.TestCase):
             log=lambda *a, **k: None,
         )
         ch = _make_char(ag)
-        with mock.patch.object(jf_config, 'SOKO_GEAR_AND_COCKATRICE_V1', True):
-            ch.update()
-            self.assertIsNotNone(getattr(ag, '_c_corpse_wielder', None))
-            mon = SimpleNamespace(mname='soldier ant', mmove=18, mlevel=3, mr=0, mflags1=0, mflags2=0, mflags3=0, attacks=[])
-            m_entry = (0, 10, 21, mon, 0)
-            self.assertTrue(fight_heur._is_cockatrice_corpse_wielder(ag, mon))
-            self.assertLess(fight_heur.melee_monster_priority(ag, [m_entry], m_entry), -100)
-            elb = fight_heur.elbereth_action(ag, [m_entry])
-            self.assertEqual(elb, [(45.0, ('elbereth',))])
+        ch.update()
+        self.assertIsNotNone(getattr(ag, '_c_corpse_wielder', None))
+        mon = SimpleNamespace(mname='soldier ant', mmove=18, mlevel=3, mr=0, mflags1=0, mflags2=0, mflags3=0, attacks=[])
+        m_entry = (0, 10, 21, mon, 0)
+        self.assertTrue(fight_heur._is_cockatrice_corpse_wielder(ag, mon))
+        self.assertLess(fight_heur.melee_monster_priority(ag, [m_entry], m_entry), -100)
+        elb = fight_heur.elbereth_action(ag, [m_entry])
+        self.assertEqual(elb, [(45.0, ('elbereth',))])
 
     def test_soko_nymph_kill_queues_adjacent_non_boulder_piles(self):
         lv = _MockLevel(dnum=Level.SOKOBAN, dlevel=3)
@@ -291,10 +269,9 @@ class TestOvernightMechanicsV3(unittest.TestCase):
             log=lambda *a, **k: None,
         )
         ch = _make_char(ag)
-        with mock.patch.object(jf_config, 'SOKO_GEAR_AND_COCKATRICE_V1', True):
-            ch.update()
-            ag.message = 'You kill the wood nymph!'
-            ch.update()
+        ch.update()
+        ag.message = 'You kill the wood nymph!'
+        ch.update()
         coords = [(p[2], p[3]) for p in getattr(ag, '_were_piles', [])]
         self.assertIn((10, 21), coords)
         self.assertNotIn((10, 19), coords)
@@ -308,8 +285,7 @@ class TestOvernightMechanicsV3(unittest.TestCase):
             inventory=SimpleNamespace(items=[excal, dagger]),
             log=lambda *a, **k: None,
         )
-        with mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V12_CLEAN', True):
-            self.assertIs(Agent._feye_junk(ag), dagger)
+        self.assertIs(Agent._feye_junk(ag), dagger)
 
     def test_soko_drop_elim_v12_clean_bt_cap_raises_to_6_with_pick(self):
         gl = SimpleNamespace(
@@ -317,10 +293,7 @@ class TestOvernightMechanicsV3(unittest.TestCase):
             _soko_bt_plan_path=lambda: ([(5, 5)], 5),
             _bt_pick=lambda: object(),
         )
-        with mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V12_CLEAN', False):
-            self.assertIsNone(GlobalLogic._soko_bt_min_boulders(gl))
-        with mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V12_CLEAN', True):
-            self.assertEqual(GlobalLogic._soko_bt_min_boulders(gl), 5)
+        self.assertEqual(GlobalLogic._soko_bt_min_boulders(gl), 5)
 
     def test_runner_tracks_last_alive_blstats_and_d123_turns(self):
         root = Path(__file__).resolve().parents[1]

@@ -7,7 +7,7 @@ lock probe may precede one existing guarded unlock operation.
 """
 from nle import nethack as nh
 from .glyph import G
-from . import utils, jf_config
+from . import utils
 from .door_reach import zoo_entry_ready
 
 
@@ -26,8 +26,6 @@ class PrizeApproach:
         self.target = None
 
     def advance(self):
-        if not (jf_config.SOKO_ZOO_READY):
-            return 'deferred_configuration'
         a = self.logic.agent
         lv = a.current_level()
         tag = getattr(self.logic, '_bh_tags', {}).get(lv.key())

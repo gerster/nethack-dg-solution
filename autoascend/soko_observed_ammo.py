@@ -4,7 +4,7 @@ No fracture, puzzle search or tactical model. Source3.6.7 objects.c:1118
 (known unshuffled rock, weight10), objects.c:127-130/169-170
 (dart/shuriken/knife), dothrow.c:97-100/1108-1116; hack.c:3103-3113.
 """
-from . import jf_config, objects as O
+from . import objects as O
 from .soko_resource_preparation import ResourcePreparation, safe, headroom, _maps, path_to
 from .glyph import G
 from nle import nethack as nh
@@ -21,7 +21,7 @@ PUBLIC_PROJECTILES_V2 = PUBLIC_PROJECTILES | frozenset((
 
 class ObservedAmmoPreparation(ResourcePreparation):
     def enabled(self):
-        return bool(jf_config.SOKO_OBSERVED_AMMO or jf_config.SOKO_AMMO_HOARD_V2)
+        return True
 
     def burden_limit(self,j):
         if (j.get('last_resort') and tuple(j.get('level', ())) == (4, 1)):
@@ -49,7 +49,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
             return None
         if not self.enabled():return decline('feature_not_qualified')
         if self.job:return decline('preparation_already_owned')
-        min_wait = 25 if jf_config.SOKO_AMMO_HOARD_V2 else 60
+        min_wait = 25
         if waited<min_wait or remaining_throws<1:return decline('persistent_blocker_and_remaining_throw_budget')
         burden=int(a.blstats.carrying_capacity)
         key=a.current_level().key()
@@ -65,7 +65,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
         if here!=tuple(stance)or abs(dy)+abs(dx)!=1:return decline('current_cardinal_push_stance')
         if not(0<=front[0]<boxes.shape[0]and 0<=front[1]<boxes.shape[1]and boxes[tuple(front)]and 0<=target[0]<boxes.shape[0]and 0<=target[1]<boxes.shape[1]):return decline('bound_boulder_and_target')
         if a.monster_tracker.peaceful_monster_mask[target]or not(int(a.glyphs[target])in G.INVISIBLE_MON or nh.glyph_is_monster(int(a.glyphs[target]))):return decline('observed_nonpeaceful_blocker')
-        allowed_projectiles = PUBLIC_PROJECTILES_V2 if jf_config.SOKO_AMMO_HOARD_V2 else PUBLIC_PROJECTILES
+        allowed_projectiles = PUBLIC_PROJECTILES_V2
         lr_failed = self.__dict__.setdefault('_lr_failed_corners', set())
         candidates=[]
         for y,x in zip(*walk.nonzero()):

@@ -39,11 +39,6 @@ def _make_fake_level(dnum=0, dlevel=1, shape=(21, 79)):
 
 
 class TestTrackAMechanics(unittest.TestCase):
-    def test_track_a_default_flags_enabled(self):
-        self.assertTrue(jf_config.SOKO_DROP_ELIM_V13)
-        self.assertTrue(jf_config.TRACK_A_SAFETY_V1)
-        self.assertTrue(jf_config.SOKO_DOORSTEP_EXCAL_V3)
-
     def test_soko_drop_elim_v13_budget_41(self):
         gl = object.__new__(GlobalLogic)
         lv41 = _make_fake_level(Level.SOKOBAN, 1)
@@ -53,17 +48,11 @@ class TestTrackAMechanics(unittest.TestCase):
             current_level=lambda: lv41,
             _soko_top_solved=lambda: solved[0],
         )
-        with mock.patch.object(jf_config, 'SOKO_41_NO_BUDGET_QUIT_V1', True), \
-             mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V13', False):
-            self.assertTrue(gl._soko_budget_expired(14000))
-
-        with mock.patch.object(jf_config, 'SOKO_41_NO_BUDGET_QUIT_V1', True), \
-             mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V13', True):
-            self.assertFalse(gl._soko_budget_expired(14000))
-            gl.agent.blstats.time = 80000
-            self.assertTrue(gl._soko_budget_expired(14000))
-            solved[0] = True
-            self.assertFalse(gl._soko_budget_expired(14000))
+        self.assertFalse(gl._soko_budget_expired(14000))
+        gl.agent.blstats.time = 80000
+        self.assertTrue(gl._soko_budget_expired(14000))
+        solved[0] = True
+        self.assertFalse(gl._soko_budget_expired(14000))
 
     def test_soko_pit_walk_push_unblock_geometry(self):
         lv = _make_fake_level(Level.SOKOBAN, 4, shape=(10, 12))

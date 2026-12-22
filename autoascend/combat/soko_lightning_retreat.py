@@ -4,7 +4,6 @@ from collections import deque
 
 import nle.nethack as nh
 
-from .. import jf_config
 from ..command_protocol import at_command_boundary
 from ..exceptions import AgentPanic
 from ..glyph import G
@@ -22,12 +21,8 @@ class LightningRetreat:
     def observe(self, observation):
         stats = observation['blstats']
         dnum, dlevel = int(stats[nh.NLE_BL_DNUM]), int(stats[nh.NLE_BL_DLEVEL])
-        v4 = bool(getattr(jf_config, 'SOKO_RAY_COVER_V4', False))
-        v4_all = bool(getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False))
-        v3 = True
-        v2 = True
-        in_scope = ((dnum == Level.SOKOBAN) if v2 else ((dnum, dlevel) == (Level.SOKOBAN, 1)))
-        if not in_scope or ((v2) and self.last_dlevel is not None and self.last_dlevel != (dnum, dlevel)):
+        in_scope = (dnum == Level.SOKOBAN)
+        if not in_scope or (self.last_dlevel is not None and self.last_dlevel != (dnum, dlevel)):
             self.trail.clear()
             self.was_blind = False
             self.hit = None
@@ -44,9 +39,9 @@ class LightningRetreat:
         blind = bool(stats[nh.NLE_BL_CONDITION] & nh.BL_MASK_BLIND)
         msg_bytes = bytes(observation['message'])
         hit_bolt = b'The bolt of lightning hits you!' in msg_bytes
-        hit_fire = (v3) and (b'The bolt of fire hits you!' in msg_bytes)
+        hit_fire = b'The bolt of fire hits you!' in msg_bytes
         hit_v4_soko = (
-            ((v4 and (dnum, dlevel) == (Level.SOKOBAN, 1)) or (v4_all and dnum == Level.SOKOBAN))
+            (((dnum, dlevel) == (Level.SOKOBAN, 1)) or (dnum == Level.SOKOBAN))
             and (
                 b'The bolt of lightning whizzes by you!' in msg_bytes
                 or b'The bolt of fire whizzes by you!' in msg_bytes
@@ -56,21 +51,14 @@ class LightningRetreat:
                 or b'The magic missile whizzes by you!' in msg_bytes
                 or b'The sleep ray hits you!' in msg_bytes
                 or b'The sleep ray whizzes by you!' in msg_bytes
-                or (v4_all and (
-                    b'The wand hits you!' in msg_bytes
-                    or (b'You hear a nearby zap' in msg_bytes and (b'hits you' in msg_bytes or b'arm tingles' in msg_bytes))
-                ))
+                or ((b'The wand hits you!' in msg_bytes
+                    or (b'You hear a nearby zap' in msg_bytes and (b'hits you' in msg_bytes or b'arm tingles' in msg_bytes))))
             )
         )
-        if v3:
-            if (hit_bolt or hit_fire or hit_v4_soko):
-                self.hit = now, here
-            elif self.hit is not None and (now - self.hit[0] > 1 or here != self.hit[1]):
-                self.hit = None
-        elif not blind:
-            self.hit = None
-        elif (v2 and hit_bolt) or (not self.was_blind and hit_bolt):
+        if (hit_bolt or hit_fire or hit_v4_soko):
             self.hit = now, here
+        elif self.hit is not None and (now - self.hit[0] > 1 or here != self.hit[1]):
+            self.hit = None
         self.was_blind = blind
 
     def route(self, agent):
@@ -82,24 +70,21 @@ class LightningRetreat:
         if now - hit_time > 1 or here != hit_square or not self.trail or self.trail[-1][1] != here:
             return ()
         level = agent.current_level()
-        v4 = bool(getattr(jf_config, 'SOKO_RAY_COVER_V4', False))
-        v4_all = bool(getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False))
-        v2 = True
         route = []
         for turn, target in reversed(list(self.trail)[:-1]):
             if now - turn > 8 or not _walkable(agent, target):
                 break
             route.append(target)
-            if _wall_between(level, here, target) or (v2 and _corner_cover(level, here, target)):
+            if _wall_between(level, here, target) or (_corner_cover(level, here, target)):
                 return tuple(route)
-        if (v4 and level.key() == (Level.SOKOBAN, 1)) or (v4_all and level.dungeon_number == Level.SOKOBAN):
+        if (level.key() == (Level.SOKOBAN, 1)) or (level.dungeon_number == Level.SOKOBAN):
             # NetHack 3.6.7 mthrowu.c:1054 / zap.c: when standing in place fighting (stale trail),
             # step 1 tile into perpendicular solid-wall cover (e.g. (gy,50)->(gy-1,50) puts wall
             # (gy-1,49) between hero and the entire zoo room — works even while blinded by lightning!).
             step1 = _adjacent_ray_cover(agent, level, here)
             if step1 is not None:
                 return (step1,)
-            if v4_all and bool(agent.character.prop.blind):
+            if bool(agent.character.prop.blind):
                 # Blinded by lightning with no wall-cover step (e.g. open room/corridor): step onto
                 # any walkable adjacent square not previously blocked to get off the unseen zapper's line.
                 hy, hx = here
@@ -219,23 +204,11 @@ def _adjacent_ray_cover(agent, level, here):
 
 def _ready(agent):
     obs = agent.last_observation
-    v4 = bool(getattr(jf_config, 'SOKO_RAY_COVER_V4', False))
-    v4_all = bool(getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False))
-    v3 = True
-    v2 = True
-    lv_ok = ((agent.current_level().dungeon_number == Level.SOKOBAN) if v2 else (
-        agent.current_level().key() == (Level.SOKOBAN, 1)
-    ))
+    lv_ok = (agent.current_level().dungeon_number == Level.SOKOBAN)
     cond = int(obs['blstats'][nh.NLE_BL_CONDITION])
-    blind_ok = True if (v3) else (bool(cond & nh.BL_MASK_BLIND) if v2 else (cond == nh.BL_MASK_BLIND))
-    native_ok = True if v2 else getattr(agent.env, 'native_interface_enabled', False)
-    adj_ok = True if ((v4 and agent.current_level().key() == (Level.SOKOBAN, 1))
-                      or (v4_all and agent.current_level().dungeon_number == Level.SOKOBAN)) else (not agent.hostile_near(1))
-    return (lv_ok
-            and blind_ok
-            and native_ok
-            and at_command_boundary(agent)
-            and adj_ok)
+    adj_ok = True if ((agent.current_level().key() == (Level.SOKOBAN, 1))
+                      or (agent.current_level().dungeon_number == Level.SOKOBAN)) else (not agent.hostile_near(1))
+    return (lv_ok and at_command_boundary(agent) and adj_ok)
 
 
 def _walkable(agent, target):
@@ -268,8 +241,7 @@ def retreat_from_lightning(agent):
         except AgentPanic:
             break
         if (agent.blstats.y, agent.blstats.x) != target:
-            if getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False):
-                agent._blind_ray_failed_sq = target
+            agent._blind_ray_failed_sq = target
             break
         elif getattr(agent, '_blind_ray_failed_sq', None) is not None:
             agent._blind_ray_failed_sq = None

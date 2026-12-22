@@ -10,7 +10,7 @@ import copy
 import json
 
 from nle import nethack as nh
-from . import jf_config, utils
+from . import utils
 from .command_protocol import at_command_boundary
 from .exceptions import AgentPanic
 from .glyph import G, Hunger
@@ -86,7 +86,7 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
         harmless_sessile = frozenset({'acid blob', 'yellow mold', 'green mold', 'red mold', 'brown mold',
                                       'blue jelly', 'spotted jelly', 'lichen', 'brown pudding'})
         hp_ok75 = b.hitpoints * 4 >= b.max_hitpoints * 3
-        drop_cleanup = bool(jf_config.SOKO_DROP_CLEANUP_V1 and observed_supply and last_resort)
+        drop_cleanup = bool(observed_supply and last_resort)
         near_hostile = any(
             max(abs(int(m[1]) - int(b.y)), abs(int(m[2]) - int(b.x))) <= 3
             and (int(m[1]), int(m[2])) != (int(ty), int(tx))
@@ -107,7 +107,7 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
         or a.in_atom_operation or getattr(a,'_haiku_item_transaction',False)or any(a.last_observation['misc'])
         or not getattr(inv.items,'_inventory_valid',False)
         or (b.hitpoints*2<b.max_hitpoints if (observed_supply and last_resort) else b.hitpoints*4<b.max_hitpoints*3)
-        or (b.hunger_state>=Hunger.WEAK if (observed_supply and jf_config.SOKO_AMMO_HOARD_V2) else b.hunger_state>=Hunger.HUNGRY)
+        or (b.hunger_state>=Hunger.WEAK if (observed_supply) else b.hunger_state>=Hunger.HUNGRY)
         or b.carrying_capacity > burden_limit + int(allow_rollback_burden)
         or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])
         or a.character.prop.polymorph or near_hostile
@@ -116,7 +116,7 @@ def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=Fals
         # (pickup.c:1487-1557; hack.c:344-375; trap.c:5435-5442).
         or (not observed_supply and b.time<getattr(a,'_luck_penalty_until',-1)
             and getattr(a,'_luck_penalty_until',-1)!=own_luck_lock)
-        or (not (observed_supply and jf_config.SOKO_AMMO_HOARD_V2) and inv.carried_nutrition()<600)):return False
+        or (not (observed_supply) and inv.carried_nutrition()<600)):return False
     # Unidentified gray stones could prevent negative Luck from timing out.
     # Observed floor pickup incurs zero Luck cost, so do not block it under SOKO_PINNED_SCAVENGE_V1.
     if (not scavenge_v1) and any(i.category==nh.GEM_CLASS and any(o.name in ('luckstone','loadstone','touchstone','flint')for o in i.objs)
@@ -403,9 +403,7 @@ class ResourcePreparation:
                 j['pickup_requested_count']=int(requested)
                 try:a.inventory.pickup(rock,requested)
                 finally:self._record_pickup(j)
-                if (jf_config.SOKO_DROP_CLEANUP_V1 and j.get('last_resort')
-                        and j['phase'] == 'return' and j.get('batch_picked', 0) < 6
-                        and a.inventory.items.free_slots() >= 1):
+                if (j.get('last_resort') and j['phase'] == 'return' and j.get('batch_picked', 0) < 6 and a.inventory.items.free_slots() >= 1):
                     a.inventory.get_items_below_me()
                     rem_h = headroom(a, self.burden_limit(j))
                     more = any(

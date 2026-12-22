@@ -6,7 +6,6 @@ this registry. Config-off and urgent survival behavior stays intact. Discretiona
 remains owned even when the calm selector is temporarily unavailable.
 """
 from functools import wraps
-from . import jf_config
 
 REPLACEMENTS = {
     'buy_food': 'calm_food_acquisition explicit purchase/inspection/tool-stash stages; owned debt/stash recovery separate',

@@ -6,7 +6,7 @@ No BUC/charge inference, pickup, reading or Sokoban tactics delegation.
 """
 import json
 from nle import nethack as nh
-from . import jf_config, utils
+from . import utils
 from .glyph import G
 from .soko_maps import exact_wall_layout
 
@@ -39,11 +39,7 @@ def observe_first_visit(agent, level, *, first_visit=False):
     Explicit LOOK owns a fresh floor observation; a cached pile is insufficient.
     """
     from .command_protocol import at_command_boundary
-    if (not (jf_config.SOKO_FIXED_EARTH_ID_V1) or first_visit is not True
-            or level.key() != (4, 4) or agent.in_atom_operation
-            or (not jf_config.SOKO_FIXED_EARTH_ID_V1 and not getattr(agent.env, 'native_interface_enabled', False))
-            or agent.character.prop.blind or agent.character.prop.hallu
-            or not at_command_boundary(agent)):
+    if (first_visit is not True or level.key() != (4, 4) or agent.in_atom_operation or agent.character.prop.blind or agent.character.prop.hallu or not at_command_boundary(agent)):
         return None
     condition = int(agent.last_observation['blstats'][nh.NLE_BL_CONDITION])
     if condition & (nh.BL_MASK_BLIND | nh.BL_MASK_HALLU | nh.BL_MASK_CONF | nh.BL_MASK_STUN):

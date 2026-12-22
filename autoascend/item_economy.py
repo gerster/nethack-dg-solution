@@ -889,9 +889,7 @@ class TargetKitStrategy:
                 return 130.0 if (not state.has_bag_of_holding and owned == 0) else 20.0
             if nm == 'skeleton key' or nm == 'lock pick':
                 return 0.0 if for_buying else (40.0 if owned == 0 else 5.0)
-            if (jf_config.MINETOWN_EARLY_PROG_V1
-                    and (jf_config.MINES_ROUTE_MODE != 'main_plus_rescue' or state.in_mines)
-                    and not state.has_lamp):
+            if ((jf_config.MINES_ROUTE_MODE != 'main_plus_rescue' or state.in_mines) and not state.has_lamp):
                 if nm == 'brass lantern':
                     return 95.0
                 if nm == 'oil lamp':

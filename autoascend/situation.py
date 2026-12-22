@@ -8,7 +8,6 @@ import os
 
 from .command_protocol import at_command_boundary
 from .glyph import Hunger
-from . import jf_config
 
 
 def _food_binding(proposal):

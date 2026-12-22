@@ -36,13 +36,6 @@ def _make_mock_item(text, obj_name=None, category=nh.AMULET_CLASS, unambiguous=T
 
 
 class TestSoko41PrizeAndRescueV1(unittest.TestCase):
-    def setUp(self):
-        self._orig_flag = jf_config.SOKO_41_PRIZE_AND_RESCUE_V1
-        jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 = True
-
-    def tearDown(self):
-        jf_config.SOKO_41_PRIZE_AND_RESCUE_V1 = self._orig_flag
-
     def test_tour_stalled_resets_on_solved_41_progress(self):
         gl = object.__new__(GlobalLogic)
         gl.milestone = Milestone.SOLVE_SOKOBAN

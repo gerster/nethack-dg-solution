@@ -5,7 +5,7 @@ trap.c:1033-1039; do_wear.c:1719-1724,2371-2384.
 """
 import os
 
-from . import jf_config, objects as O
+from . import objects as O
 from .item import Item
 
 

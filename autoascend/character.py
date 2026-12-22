@@ -5,7 +5,7 @@ import nle.nethack as nh
 import numpy as np
 from nle.nethack import actions as A
 
-from . import jf_config, objects as O
+from . import objects as O
 
 ALL_SPELL_NAMES = [
     "force bolt",
@@ -403,7 +403,6 @@ class Character:
     _TURN_INTO_WERE = re.compile(r'You turn into an? were(rat|jackal|wolf)!')
 
     def update(self):
-        from . import jf_config
         # every message since the last update: infections and changes happen inside atomic operations
         # (fights, searches), and the old check of the last message alone missed some of them
         history = self.agent._message_history
@@ -498,15 +497,13 @@ class Character:
             bl = self.agent.blstats
             self._last_normal_hp = (bl.hitpoints, bl.max_hitpoints)
             self.hp_before_poly = None
-            _gr_strip = False
-            if (_gr_strip or True):
-                m_low = (self.agent.message or '').lower()
-                if ('gladly start removing' in m_low or 'seductively' in m_low
-                        or 'stole your' in m_low or 'takes off your' in m_low):
-                    pile = (*self.agent.current_level().key(), bl.y, bl.x, bl.time)
-                    piles = self.agent.__dict__.setdefault('_were_piles', [])
-                    if not any(p[:4] == pile[:4] for p in piles):
-                        piles.append(pile)
+            m_low = (self.agent.message or '').lower()
+            if ('gladly start removing' in m_low or 'seductively' in m_low
+                    or 'stole your' in m_low or 'takes off your' in m_low):
+                pile = (*self.agent.current_level().key(), bl.y, bl.x, bl.time)
+                piles = self.agent.__dict__.setdefault('_were_piles', [])
+                if not any(p[:4] == pile[:4] for p in piles):
+                    piles.append(pile)
         self._was_polymorphed = polymorphed
 
     def were_family(self):
@@ -527,8 +524,7 @@ class Character:
         if not self.prop.polymorph or self.hp_before_poly is None:
             return False
         hp, maxhp = self.hp_before_poly
-        if jf_config.EARLY_MECH_FIXES_V1:
-            return hp >= max(6, maxhp // 10)
+        return hp >= max(6, maxhp // 10)
         return hp >= max(12, maxhp / 3)
 
     @property
@@ -576,7 +572,7 @@ class Character:
         else:
             matches = re.findall(
                 # rank titles can contain hyphens (a Valkyrie at XL 10-13 is a "Woman-at-arms")
-                'You are an? ([a-zA-Z -]+), a level (\d+) (([a-z]+) )?([a-z]+) ([A-Z][a-z]+). *You are ([a-z]+)',
+                r'You are an? ([a-zA-Z -]+), a level (\d+) (([a-z]+) )?([a-z]+) ([A-Z][a-z]+). *You are ([a-z]+)',
                 text)
             assert len(matches) == 1, repr(text)
             _, _, _, gender, race, role, alignment = matches[0]
@@ -692,7 +688,7 @@ class Character:
                 continue
             matches = re.findall(r'^([a-zA-Z] -)?#?\*? *' +
                                  r'(' + '|'.join(self.name_to_skill_type.keys()) + ') *' +
-                                 r'\[(' + '|'.join(self.possible_skill_levels) + ')\]', line)
+                                 r'\[(' + '|'.join(self.possible_skill_levels) + r')\]', line)
             assert len(matches) == 1, (matches, line)
             letter, skill_type, skill_level = matches[0]
             if letter:

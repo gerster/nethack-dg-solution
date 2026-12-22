@@ -171,7 +171,7 @@ class ExplorationLogic:
     @Strategy.wrap
     def explore_stairs(self, go_to_strategy, **kwargs):
         unexplored_stairs = self.get_unexplored_stairs(**kwargs)
-        if jf_config.SOKO_DROP_ELIM_V11 and unexplored_stairs:
+        if unexplored_stairs:
             gl = getattr(self.agent, 'global_logic', None)
             lv = self.agent.current_level()
             from .global_logic import Milestone
@@ -181,7 +181,7 @@ class ExplorationLogic:
                     (yy, xx) for (yy, xx) in unexplored_stairs
                     if lv.objects[yy, xx] not in G.STAIR_DOWN
                 ]
-        if jf_config.MINETOWN_EARLY_PROG_V1 and unexplored_stairs:
+        if unexplored_stairs:
             gl = getattr(self.agent, 'global_logic', None)
             lv = self.agent.current_level()
             from .global_logic import Milestone
@@ -482,7 +482,7 @@ class ExplorationLogic:
             level = self.agent.current_level()
 
             stone = ~level.seen & utils.isin(self.agent.glyphs, G.STONE)
-            if jf_config.MINETOWN_EARLY_PROG_V1 and kick_doors and level.dungeon_number == Level.GNOMISH_MINES:
+            if kick_doors and level.dungeon_number == Level.GNOMISH_MINES:
                 doors = utils.isin(self.agent.glyphs, G.DOOR_CLOSED)
             else:
                 doors = utils.isin(self.agent.glyphs, G.DOOR_CLOSED) & (level.door_open_count < door_open_count)

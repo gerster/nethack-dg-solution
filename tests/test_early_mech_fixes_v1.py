@@ -27,8 +27,6 @@ class TestEarlyMechFixesV1(unittest.TestCase):
         self.assertTrue(ag._bad_tin('It smells like yellow molds. Eat it? [yn] (n)'))
         self.assertTrue(ag._bad_tin('It smells like violet fungi. Eat it? [yn] (n)'))
         self.assertFalse(ag._bad_tin('It smells like foxes. Eat it? [yn] (n)'))
-        with mock.patch.object(jf_config, 'EARLY_MECH_FIXES_V1', False):
-            self.assertFalse(ag._bad_tin('It smells like yellow molds. Eat it? [yn] (n)'))
 
     def test_2_leave_minetown_hallucinating_does_not_leave_elbereth_or_ping_pong_main_dungeon(self):
         lv = SimpleNamespace(

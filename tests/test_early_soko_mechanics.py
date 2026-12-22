@@ -24,12 +24,7 @@ from entry_quality import extract_entry_snapshot
 
 class TestEarlySokoMechanics(unittest.TestCase):
     def test_defaults_enabled_cleanly(self):
-        self.assertTrue(jf_config.EARLY_FAINT_CHEW_RESCUE_V1)
-        self.assertTrue(jf_config.EARLY_WATER_DEMON_FIX_V1)
-        self.assertTrue(jf_config.EARLY_EXCAL_PICK_SAFE_V1)
-        self.assertTrue(jf_config.MINETOWN_EARLY_PROG_V1)
         self.assertEqual(jf_config.MINES_ROUTE_MODE, 'main_plus_rescue')
-        self.assertTrue(jf_config.MINES_PF_RESCUE)
         self.assertEqual(jf_config.MINES_SKIP_AC, 99)
 
     def test_faint_chew_rescue_500_and_700(self):
@@ -54,25 +49,21 @@ class TestEarlySokoMechanics(unittest.TestCase):
         agent._eat_before_praying = lambda: False
 
         # Hurt (25/60 < 55%) + adjacent mobile hostile at gap=550 -> fires faint-chew-500
-        with patch.object(jf_config, 'EARLY_FAINT_CHEW_RESCUE_V1', True), \
-             patch.object(jf_config, 'FAINT_PRAYER_GAP_LONG', 1100), \
-             patch.object(jf_config, 'STARVE_DEADLINE', False):
-            # Test the direct block through fainting_prayer_due
-            self.assertTrue(agent.fainting_prayer_due())
-            self.assertIn('faint-chew-500', agent._pray_reason)
+        self.assertTrue(agent.fainting_prayer_due())
+        self.assertIn('faint-chew-500', agent._pray_reason)
 
-            # Burned Elbereth suppresses faint-chew
-            agent._burned_elbereth = ((0, 2), 5, 5)
-            self.assertFalse(agent.fainting_prayer_due())
+        # Burned Elbereth suppresses faint-chew
+        agent._burned_elbereth = ((0, 2), 5, 5)
+        self.assertFalse(agent.fainting_prayer_due())
 
-            # d=2 mobile hostile at gap=750 without Elbereth threatening 12-turn lethal faint -> fires faint-chew-700
-            agent._burned_elbereth = None
-            agent.blstats.hitpoints = 40
-            agent.blstats.max_hitpoints = 40
-            agent.last_prayer_turn = 1250  # gap = 750
-            agent.get_visible_monsters = lambda: [(1, 5, 7, rothe, None)]
-            self.assertTrue(agent.fainting_prayer_due())
-            self.assertIn('faint-chew-700', agent._pray_reason)
+        # d=2 mobile hostile at gap=750 without Elbereth threatening 12-turn lethal faint -> fires faint-chew-700
+        agent._burned_elbereth = None
+        agent.blstats.hitpoints = 40
+        agent.blstats.max_hitpoints = 40
+        agent.last_prayer_turn = 1250  # gap = 750
+        agent.get_visible_monsters = lambda: [(1, 5, 7, rothe, None)]
+        self.assertTrue(agent.fainting_prayer_due())
+        self.assertIn('faint-chew-700', agent._pray_reason)
 
     def test_water_demon_grind_evacuation_and_no_redip(self):
         from autoascend.global_logic import GlobalLogic
@@ -89,10 +80,8 @@ class TestEarlySokoMechanics(unittest.TestCase):
             _demon_vigil_until=-1,
             digging_tool=lambda: None,
         )
-        with patch.object(jf_config, 'EARLY_WATER_DEMON_FIX_V1', True), \
-             patch.object(jf_config, 'GRIND_LEVELS', {5: 3, 7: 2}), \
+        with patch.object(jf_config, 'GRIND_LEVELS', {5: 3, 7: 2}), \
              patch.object(jf_config, 'GRIND_STAGNANT', 0):
-            # XL 7 normally grinds D:2, but D:2 has a water demon -> evacuates to D:1
             self.assertEqual(gl._grind_level(), 1)
             # And refuses to dip again on the infested floor
             self.assertFalse(gl._safe_to_dip())
@@ -118,17 +107,14 @@ class TestEarlySokoMechanics(unittest.TestCase):
         )
         gl._mines_prog_active = lambda: False
 
-        with patch.object(jf_config, 'NO_DIP_WITH_TOOL', True), \
-             patch.object(jf_config, 'EARLY_EXCAL_PICK_SAFE_V1', True):
-            # Healthy (70/80 >= 80%), XL 7, Not Hungry, no hostiles -> allowed!
-            self.assertTrue(gl._safe_to_dip())
-            # Hungry -> blocked
-            gl.agent.blstats.hunger_state = Hunger.HUNGRY
-            self.assertFalse(gl._safe_to_dip())
-            # Welded hands -> blocked
-            gl.agent.blstats.hunger_state = 1
-            gl.agent.hands_welded = lambda: True
-            self.assertFalse(gl._safe_to_dip())
+        self.assertTrue(gl._safe_to_dip())
+        # Hungry -> blocked
+        gl.agent.blstats.hunger_state = Hunger.HUNGRY
+        self.assertFalse(gl._safe_to_dip())
+        # Welded hands -> blocked
+        gl.agent.blstats.hunger_state = 1
+        gl.agent.hands_welded = lambda: True
+        self.assertFalse(gl._safe_to_dip())
 
     def test_pf_only_mines_zero_churn_on_non_pf(self):
         from autoascend.global_logic import Milestone
@@ -142,9 +128,7 @@ class TestEarlySokoMechanics(unittest.TestCase):
             ),
         )
         mp = MinesProgressionController(gl)
-        with patch.object(jf_config, 'MINETOWN_EARLY_PROG_V1', True), \
-             patch.object(jf_config, 'MINES_ROUTE_MODE', 'main_plus_rescue'), \
-             patch.object(jf_config, 'MINES_PF_RESCUE', True), \
+        with patch.object(jf_config, 'MINES_ROUTE_MODE', 'main_plus_rescue'), \
              patch.object(jf_config, 'MINES_SKIP_AC', 99):
             self.assertFalse(mp.is_mines_trip_active())
             self.assertTrue(mp.should_skip_mines_entirely())

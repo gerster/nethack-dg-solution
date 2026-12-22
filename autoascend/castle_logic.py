@@ -28,7 +28,6 @@ Everything here is from NetHack 3.6.6 (castle.des, sp_lev.c, mkmaze.c, trap.c, z
 import nle.nethack as nh
 from nle.nethack import actions as A
 
-from . import jf_config
 from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
 from .glyph import G, SS
 from .level import Level

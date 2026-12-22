@@ -224,23 +224,16 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
     if long_ and level_id == (4, 1):
         long_exp = max(long_exp, 250_000)
     exp_cap = int(max_expansions_override) if max_expansions_override is not None else (long_exp if long_ else jf_config.DET_SOKO_EXP)
-    det_recover = False
     safety_s = float(jf_config.DET_SOKO_SAFETY_S)
-    if det_recover:
-        hang_env = os.environ.get('JF_HANG_TIMEOUT')
-        if hang_env:
-            safety_s = max(safety_s, max(20.0, float(hang_env) - 15.0))
-        else:
-            safety_s = max(180.0, safety_s)
     lim = sokorecover.Limits(seconds=safety_s,
                              states=6_000_000 if long_ else 2_000_000,
                              expansions=exp_cap,
                              memory_mb=1536 if long_ else 1024)
     try:
-        r = sokorecover.solve(obs, lim, skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
+        r = sokorecover.solve(obs, lim, skip_missing=True,
                               include_bothack=True,
                               max_missing=max_miss,
-                              det_mode=det_recover)
+                              det_mode=False)
     except (AgentPanic, AgentChangeStrategy, AgentFinished):
         # arena_adapter.AgentHang is an AgentPanic: preserve scheduler recovery,
         # not a solver "no plan" verdict (agent.py handle_exception).
@@ -256,7 +249,7 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         raise _DetDone
         r = sokorecover.solve(obs, sokorecover.Limits(seconds=seconds, states=2_000_000, expansions=1_000_000,
                                                       memory_mb=1024),
-                              skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
+                              skip_missing=True,
                               include_bothack=True,
                               max_missing=max_miss)
         if r.get('status') == 'search_limit':
@@ -279,7 +272,7 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
                 log(f'SOKO RECOVER search_limit at {seconds}s: retrying with {retry:.0f}s')
                 r = sokorecover.solve(obs, sokorecover.Limits(seconds=retry, states=6_000_000, expansions=3_000_000,
                                                               memory_mb=1536),
-                                      skip_missing=bool(jf_config.SOKO_SOLVE_RECOVERY_V2),
+                                      skip_missing=True,
                                       include_bothack=True,
                                       max_missing=max_miss)
     except _DetDone:

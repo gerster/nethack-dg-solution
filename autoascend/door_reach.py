@@ -18,7 +18,6 @@ def zoo_entry_state(agent,door):
     locked entrance separately from the prize closet doors. No restriction
     on opening closets from inside the zoo or leaving through its entrance.
     """
-    if not(jf_config.SOKO_ZOO_READY):return None
     level=agent.current_level()
     if level.key()!=(4,1) or utils.any_in(level.objects,G.TRAPS):return None
     logic=getattr(agent,'global_logic',None)
@@ -48,34 +47,26 @@ def _run_zoo_prep_v1(agent):
     from .exceptions import AgentPanic
     from .item import Item, flatten_items
     agent._zoo_prep_done = True
-    safe_s41 = True
     try:
         agent.inventory.items.update(force=True)
     except (AgentPanic, AssertionError):
         return
     # 1) Unpack weight-safe buffs/heals (and non-self-bouncing wands strictly when Soft-AC >= 2 or SOKO_41_SAFE_SURVIVAL_V2)
     cur_ac = int(getattr(agent.blstats, 'armor_class', 0))
-    soft_ac = True
-    if safe_s41:
-        # Zero-self-bounce only: NEVER unpack fire/lightning/magic missile/digging wands!
-        want_wands = {'death', 'cold', 'sleep', 'teleportation', 'striking', 'cancellation', 'slow monster'}
-        want_pots = {'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'}
-        want_scrs = {'scare monster', 'enchant weapon', 'enchant armor', 'remove curse'}
-    else:
-        want_wands = {'death', 'fire', 'cold', 'lightning', 'magic missile', 'striking', 'digging', 'sleep'}
-        want_pots = {'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'}
-        want_scrs = {'scare monster', 'enchant weapon', 'enchant armor', 'remove curse'}
+    want_wands = {'death', 'cold', 'sleep', 'teleportation', 'striking', 'cancellation', 'slow monster'}
+    want_pots = {'full healing', 'extra healing', 'healing', 'speed', 'gain level', 'gain ability'}
+    want_scrs = {'scare monster', 'enchant weapon', 'enchant armor', 'remove curse'}
     cur_wt = int(getattr(agent.inventory.items, 'total_weight', 0) or 0)
     cap_wt = int(getattr(getattr(agent, 'character', None), 'carrying_capacity', 850) or 850)
     unpacked = 0
     for it in list(flatten_items(agent.inventory.items)):
         if unpacked >= 5 or getattr(agent.blstats, 'carrying_capacity', 0) >= 1 or agent.hostile_near(2):
             break
-        in_bag = item_in_container(agent, it) if (safe_s41) else (getattr(it, 'container', None) is not None)
+        in_bag = item_in_container(agent, it)
         if not in_bag or not it.is_unambiguous() or it.shop_status == Item.UNPAID:
             continue
         it_wt = int(it.weight() or 0) if callable(getattr(it, 'weight', None)) else 0
-        if (safe_s41) and cur_wt + it_wt > cap_wt - 50:
+        if cur_wt + it_wt > cap_wt - 50:
             continue
         nm = it.object.name
         ok = (
@@ -117,7 +108,7 @@ def _run_zoo_prep_v1(agent):
         except (AgentPanic, AssertionError):
             break
     # 3) Unlock cursed armor & equip carried mithril/plate upgrade (strictly when Soft-AC >= 2, or any AC w/ gain>=3 under SOKO_41_SAFE_SURVIVAL_V2)
-    if ((safe_s41 and hasattr(agent.current_level(), 'shop'))
+    if ((hasattr(agent.current_level(), 'shop'))
             or (int(getattr(agent.blstats, 'armor_class', 0)) >= 2)):
         try_unlock_cursed_armor(agent, at_solved_41=True, min_ac_gain=3)
     if any(i.equipped and i.status == Item.CURSED for i in agent.inventory.items):
@@ -130,13 +121,9 @@ def _run_zoo_prep_v1(agent):
         if rc is not None and not agent.hostile_near(2):
             try:
                 agent.log(f'SOKO_ZOO_PREP_V1 reading {rc.text!r} before zoo')
-                if safe_s41:
-                    read_scroll_safe(agent, rc)
-                    agent.inventory.wear_best_stuff().run()
-                    agent.inventory.items.update(force=True)
-                else:
-                    agent.inventory.read(rc)
-                    agent.inventory.items.update(force=True)
+                read_scroll_safe(agent, rc)
+                agent.inventory.wear_best_stuff().run()
+                agent.inventory.items.update(force=True)
             except (AgentPanic, AssertionError):
                 pass
     # 4) Read non-cursed enchant weapon / enchant armor (up to 2 each)

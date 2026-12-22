@@ -1,5 +1,4 @@
 import re
-from .. import jf_config
 from ..level import Level
 from ..utils import adjacent
 from . import utils

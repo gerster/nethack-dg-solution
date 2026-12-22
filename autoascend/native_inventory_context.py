@@ -1,5 +1,4 @@
 """Fresh player-public native inventory for bounded item advice only."""
-from . import jf_config
 
 def context(agent):
     from native_interface.transport import decode

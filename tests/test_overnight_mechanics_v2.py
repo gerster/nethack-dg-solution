@@ -10,11 +10,6 @@ from autoascend.level import Level
 
 
 class TestOvernightMechanicsV2(unittest.TestCase):
-    def test_promoted_v2_defaults_enabled(self):
-        self.assertTrue(jf_config.SOKO_DROP_ELIM_V10)
-        self.assertTrue(jf_config.SOKO_DROP_ELIM_V11)
-        self.assertTrue(jf_config.SOKO_41_SAFE_SURVIVAL_V2)
-
     def test_earth_scroll_protected_during_hole_rescue_only(self):
         from autoascend.item.inventory import Inventory
 
@@ -37,12 +32,11 @@ class TestOvernightMechanicsV2(unittest.TestCase):
             global_logic=SimpleNamespace(_soko_hole_rescue=None),
         )
 
-        with patch.object(jf_config, 'SOKO_DROP_ELIM_V11', True):
-            self.assertTrue(inv._droppable(earth_scr))
-            inv.agent.global_logic._soko_hole_rescue = {'phase': 'return_41'}
-            self.assertFalse(inv._droppable(earth_scr))
-            inv.agent.global_logic._soko_hole_rescue = None
-            self.assertTrue(inv._droppable(earth_scr))
+        self.assertTrue(inv._droppable(earth_scr))
+        inv.agent.global_logic._soko_hole_rescue = {'phase': 'return_41'}
+        self.assertFalse(inv._droppable(earth_scr))
+        inv.agent.global_logic._soko_hole_rescue = None
+        self.assertTrue(inv._droppable(earth_scr))
 
     def test_bt_pick_allows_welded_pick_and_bt_strike_uses_striking_or_tp(self):
         from autoascend.global_logic import GlobalLogic
@@ -74,12 +68,8 @@ class TestOvernightMechanicsV2(unittest.TestCase):
             inventory=inv_obj,
         )
 
-        with patch.object(jf_config, 'SOKO_DROP_ELIM_V11', True), \
-                patch.object(jf_config, 'SOKO_DROP_ELIM_V10', True):
-            self.assertIs(gl._bt_pick(), mattock)
-            self.assertIs(gl._bt_strike(), tp_wand)
-        with patch.object(jf_config, 'SOKO_DROP_ELIM_V11', False):
-            self.assertIsNone(gl._bt_pick())
+        self.assertIs(gl._bt_pick(), mattock)
+        self.assertIs(gl._bt_strike(), tp_wand)
 
     def test_te2_safe_wand_name_for_ambiguous_sleep_death(self):
         from autoascend.combat import tactical_engine_v2 as te2
