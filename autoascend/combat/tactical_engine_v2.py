@@ -1219,6 +1219,13 @@ def choose_action_v2(
         prof = get_profile(mname)
         dpt, b95, spec = monster_damage_stats(mname, hero_ac, h_spd, resists)
         r_dmg, r_b95 = _ranged_attack_stats(prof, resists)
+        from .fight_heur import _is_cockatrice_corpse_wielder
+        if _is_cockatrice_corpse_wielder(agent, mon):
+            # NetHack 3.6.7 mhitu.c:758: a single melee hit from a monster wielding a
+            # cockatrice/chickatrice corpse is instant petrification regardless of AC.
+            dpt = max(dpt, 999.0)
+            b95 = max(b95, 999.0)
+            spec = max(spec, 999.0)
         if obs_zapper is not None and mname == obs_zapper[0]:
             zw = obs_zapper[1]
             z_mean, z_b95 = 0.0, 0.0

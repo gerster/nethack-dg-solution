@@ -2001,7 +2001,7 @@ class SokobanRescueMixin:
                 and not (i.is_unambiguous() and i.object.name in ('touchstone', 'flint'))
                 for i in self.agent.inventory.items
             )
-            _max_nh_earth = 16 if (lv == (Level.SOKOBAN, 1)) else 8
+            _max_nh_earth = 18 if (lv == (Level.SOKOBAN, 1)) else 8
             dk4_deadlock = bool(
                 1 <= n_h_ <= _max_nh_earth and (n_b_ < n_h_ or 'no solution' in reason or 'no more moves' in reason)
             )
@@ -2349,8 +2349,8 @@ class SokobanRescueMixin:
                         else:
                             proj_i = next((i for i in ag.inventory.items if i.is_thrown_projectile() and i.count > 0 and not i.equipped), None)
                             if proj_i is None:
-                                proj_i = next((i for i in ag.inventory.items if i.category == nh.COIN_CLASS and i.count > 0), None)
-                            if proj_i is None:
+                                # NetHack 3.6.7 dokick.c:289 ghitm(): thrown gold coins deal 0 damage (only wake/bribe).
+                                # Throw real damaging junk items (spare weapons, gems, tools) instead of wasting shots on gold.
                                 proj_i = _v6_junk_item()
                             if proj_i is None:
                                 break
@@ -2486,7 +2486,7 @@ class SokobanRescueMixin:
                         cands_dl.append((best_st[0], best_st[1], best_st[2], bby, bbx))
                 cands_dl.sort()
                 t_dl = time.monotonic()
-                for _, sy, sx, bby, bbx in cands_dl[:6]:
+                for _, sy, sx, bby, bbx in cands_dl[:14]:
                     if time.monotonic() - t_dl > 8.0:
                         break
                     if self._soko_solvable_without((bby, bbx), max_sec=2.0):
@@ -2552,8 +2552,6 @@ class SokobanRescueMixin:
         fixed_items = []
         for it in inv_list:
             if it.equipped and it.status == Item.CURSED:
-                fixed_items.append(it)
-            elif it.equipped and it.category in (nh.RING_CLASS, nh.AMULET_CLASS):
                 fixed_items.append(it)
             elif not it.equipped and not it.can_be_dropped_from_inventory():
                 fixed_items.append(it)
@@ -2676,6 +2674,27 @@ class SokobanRescueMixin:
             nonlocal did_drop
             _takeoff_for_squeeze(set())
             _sync_state()
+            # NetHack 3.6.7 hack.c:368: !invent boulder squeeze for Str+Con<=32 (cap<=850) requires
+            # removing uncursed rings/amulets too (safe after gloves are off above).
+            for _ in range(4):
+                acc = next(
+                    (i for i in ag.inventory.items
+                     if i.equipped and i.category in (nh.RING_CLASS, nh.AMULET_CLASS)
+                     and i.status != Item.CURSED),
+                    None,
+                )
+                if acc is None:
+                    break
+                a_let = ag.inventory.items.get_letter(acc)
+                try:
+                    with ag.atom_operation():
+                        def _rem_acc(ch=a_let):
+                            if 'What do you want to remove?' in (ag.single_message or ''):
+                                yield ch
+                        ag.step(A.Command.REMOVE, _rem_acc())
+                    _sync_state()
+                except (AgentPanic, AssertionError):
+                    break
             mw = ag.inventory.items.main_hand
             if mw is not None and mw.status != Item.CURSED and not ag.hands_welded():
                 try:

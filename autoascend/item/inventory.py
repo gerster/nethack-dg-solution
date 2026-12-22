@@ -855,6 +855,20 @@ class Inventory:
                 counts = [counts]
         if counts is None:
             counts = [i.count for i in items]
+        # NetHack 3.6.7 pickup.c:256: touching a cockatrice/chickatrice corpse bare-handed is instant
+        # petrification (and while hallucinating, any corpse on the floor may be a cockatrice corpse).
+        if self.items.gloves is None:
+            is_hallu = bool(getattr(getattr(self.agent.character, 'prop', None), 'hallu', False))
+            safe_pairs = [
+                (it, cnt) for it, cnt in zip(items, counts)
+                if not (
+                    it.is_corpse()
+                    and (is_hallu or 'cockatrice' in (it.text or '').lower() or 'chickatrice' in (it.text or '').lower())
+                )
+            ]
+            if not safe_pairs:
+                return False
+            items, counts = [p[0] for p in safe_pairs], [p[1] for p in safe_pairs]
         assert len(items) > 0
         assert all(map(lambda item: item in self.items_below_me, items))
         assert len(counts) == len(items)

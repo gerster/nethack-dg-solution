@@ -441,13 +441,16 @@ class Character:
                 piles_w.append(pile_w)
         if getattr(self.agent, 'blstats', None) is not None:
             cur_lv_s = self.agent.current_level()
+            t_now_s = int(self.agent.blstats.time)
+            # NetHack 3.6.7 weapon.c:836: pline("%s wields %s!", Monnam(mon), doname(obj));
+            # Match any floor and any BUC/partly-eaten prefix; hold for 350 turns since weapon.c:640
+            # ranks cockatrice corpses above ordinary weapons.
+            m_cw = re.search(r'\b(?:The|A|An) ([^.!?\n]+?) wields [^.!?\n]*?(?:cockatrice|chickatrice) corpse\b', msg)
+            if m_cw is not None:
+                self.agent._c_corpse_wielder = (cur_lv_s.key(), m_cw.group(1).strip(), t_now_s + 350)
+                self.agent.log(f'COCKATRICE_WIELDER observed: {m_cw.group(1).strip()} on {cur_lv_s.key()} until t{t_now_s + 350}')
             if cur_lv_s.dungeon_number == 4:
                 m_low_s = msg.lower()
-                t_now_s = int(self.agent.blstats.time)
-                m_cw = re.search(r'\bThe ([^.!?]+?) wields a (?:cockatrice|chickatrice) corpse\b', msg)
-                if m_cw is not None:
-                    self.agent._c_corpse_wielder = (cur_lv_s.key(), m_cw.group(1).strip(), t_now_s + 120)
-                    self.agent.log(f'COCKATRICE_WIELDER observed: {m_cw.group(1).strip()} on {cur_lv_s.key()} until t{t_now_s + 120}')
                 if ('stole your' in m_low_s or 'takes off your' in m_low_s
                         or 'seductively' in m_low_s or 'gladly start removing' in m_low_s
                         or ('prevents the ' in m_low_s and 'nymph from teleporting' in m_low_s)):
