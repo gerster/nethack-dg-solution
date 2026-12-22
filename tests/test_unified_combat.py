@@ -142,7 +142,6 @@ def _make_scene():
 
 class TestUnifiedCombat(unittest.TestCase):
     def test_defaults_and_validation(self):
-        self.assertEqual(jf_config.UNIFIED_COMBAT_MODE, '')
         self.assertEqual(len(NN_DYN_INDICES), 24)
         self.assertEqual(len(NN_STATIC_INDICES), 36)
         self.assertEqual(set(NN_DYN_INDICES) | set(NN_STATIC_INDICES), set(range(60)))

@@ -221,7 +221,7 @@ class SokoZooCommander:
         if self._hold_tile is None:
             return None
         a = self.agent
-        if not (jf_config.GEMINI_NEON_ZOO_COMMANDER or jf_config.SOKO_ZOO_PLANNER_V2):
+        if not (jf_config.SOKO_ZOO_PLANNER_V2):
             self._hold_tile = None
             return None
         lv = a.current_level()
@@ -259,8 +259,8 @@ class SokoZooCommander:
     def should_consult(self):
         """Return visible hostiles list if 4:1 zoo pressure warrants consultation, else None."""
         a = self.agent
-        det_mode = bool(jf_config.SOKO_ZOO_PLANNER_V2 and not jf_config.GEMINI_NEON_ZOO_COMMANDER)
-        if not (jf_config.GEMINI_NEON_ZOO_COMMANDER or det_mode):
+        det_mode = bool(jf_config.SOKO_ZOO_PLANNER_V2)
+        if not (det_mode):
             return None
         if det_mode and getattr(a, 'inventory', None) is not None and int(getattr(a.blstats, 'armor_class', 10)) <= 1:
             dive0 = getattr(getattr(a, 'global_logic', None), 'dive', None)
@@ -542,10 +542,6 @@ class SokoZooCommander:
                             continue
                         if wname == 'striking' and not safe_striking_path(a, dvec[0], dvec[1]):
                             continue
-                        if (jf_config.P35_WAVE_A_V1
-                                and wname in ('sleep', 'death')
-                                and not a.wand_ray_self_safe(item, wname, dvec[0], dvec[1], mons)):
-                            continue
                         tlist = ', '.join(f'{pm.mname}(d{d})' for d, pm in eff[:4])
                         mid = f'zap_wand:{letter}:{dlab}'
                         menu[mid] = {
@@ -635,9 +631,7 @@ class SokoZooCommander:
         hp_hist = [[int(t), int(hp)] for t, hp in getattr(dive, '_hp_history', [])[-6:]]
         recent_msgs = [str(m)[:140] for m in getattr(a, '_message_history', [])[-6:] if m]
         _obs_intr = (
-            getattr(a.character, 'observed_passive_intrinsics', {})
-            if jf_config.P35_WAVE_A_V1
-            else getattr(a.character.prop, 'observed_passive_intrinsics', {})
+            getattr(a.character.prop, 'observed_passive_intrinsics', {})
         )
         intrinsics = sorted(k for k, v in _obs_intr.items() if v)
         try:
@@ -897,7 +891,7 @@ class SokoZooCommander:
         self.seen_danger_names.update(self.last_danger_names)
         self.last_pyro_exposed = bool(context['pyrolisk_gaze_exposed'])
 
-        if jf_config.SOKO_ZOO_PLANNER_V2 and not jf_config.GEMINI_NEON_ZOO_COMMANDER:
+        if jf_config.SOKO_ZOO_PLANNER_V2:
             choice, reason = self._choose_deterministic_v2(mons, menu, context)
             if choice not in menu or menu[choice]['kind'] == 'fight_choke':
                 return None

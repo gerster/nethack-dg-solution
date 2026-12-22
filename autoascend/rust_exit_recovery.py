@@ -13,8 +13,7 @@ from .level import Level
 
 def permitted_cell(a, level):
     permission = getattr(a, '_rust_exit_permission', None)
-    if not jf_config.RUST_EXIT_RECOVERY or permission is None:
-        return None
+    return None
     key, cell = permission
     if (key != level.key() or level.dungeon_number == Level.SOKOBAN
             or a.character.prop.polymorph or level.objects[cell] != SS.S_rust_trap):
@@ -51,9 +50,7 @@ def public_trap_cut(a, level, stairs):
 
 
 def plan(a):
-    if (not jf_config.RUST_EXIT_RECOVERY or getattr(a, '_rust_exit_permission', None)
-            or a.current_level().dungeon_number == Level.SOKOBAN or not healthy(a)):
-        return None
+    return None
     level = a.current_level()
     if not np.any(level.objects == SS.S_rust_trap):
         return None

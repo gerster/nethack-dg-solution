@@ -19,10 +19,7 @@ def initial_food_refill_due(agent):
     subsequent prayers, HP rescue, combat, or a missing/unsupported ready meal.
     BotHack mainbot.clj:57-71 likewise distinguishes low reserves from plenty.
     """
-    if not jf_config.HUNGER_INITIAL_REFILL or agent.last_prayer_turn is not None or \
-            agent.prayer_failed or agent.blstats.hunger_state != Hunger.WEAK or \
-            agent.blstats.hitpoints != agent.blstats.max_hitpoints:
-        return False
+    return False
     if not agent.is_safe_to_pray(agent._hunger_prayer_gap()) or agent.hostile_near(6):
         return False
     reserve = agent.inventory.carried_nutrition()
@@ -38,12 +35,7 @@ def before_hunger_prayer_meal(agent):
     """
     bl = agent.blstats
     last_cure_bridge = last_lizard_food_due(agent)
-    if jf_config.PRAYER_MEAL_HP75_V1:
-        hp_ok = (bl.hitpoints == bl.max_hitpoints) or (
-            bl.hitpoints * 4 >= bl.max_hitpoints * 3 and not agent.hostile_near(1)
-        )
-    else:
-        hp_ok = (bl.hitpoints == bl.max_hitpoints)
+    hp_ok = (bl.hitpoints == bl.max_hitpoints)
     if bl.hunger_state not in (Hunger.WEAK, Hunger.FAINTING) or \
             (not hp_ok and not last_cure_bridge) or bl.carrying_capacity >= 4 or \
             agent.character.prop.polymorph or any(agent._observation['misc']) or \
@@ -163,11 +155,6 @@ def hunger_band(nutrition):
 
 def consultation_timing():
     """Public configured schedule, not a guarantee of a calm consultation."""
-    intensive = (getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
-                 and getattr(jf_config, 'DEEPSEEK_STRATEGIC', False)
-                 and getattr(jf_config, 'DEEPSEEK_INTENSIVE', False))
-    if intensive:
-        return 1, int(jf_config.DEEPSEEK_IDLE_GAP)
     return int(jf_config.HAIKU_MIN_GAP), int(jf_config.HAIKU_MAX_GAP)
 
 

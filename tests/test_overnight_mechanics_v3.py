@@ -204,11 +204,9 @@ class TestOvernightMechanicsV3(unittest.TestCase):
             is_safe_to_pray=lambda g=500: True,
         )
         with mock.patch.object(jf_config, 'NO_DIP_WITH_TOOL', True), \
-             mock.patch.object(jf_config, 'SOKO_DOORSTEP_EXCAL_V2', False), \
              mock.patch.object(jf_config, 'EXCAL_DOORSTEP_FIX_V1', True):
             self.assertTrue(gl._safe_to_dip())
         with mock.patch.object(jf_config, 'NO_DIP_WITH_TOOL', True), \
-             mock.patch.object(jf_config, 'SOKO_DOORSTEP_EXCAL_V2', False), \
              mock.patch.object(jf_config, 'EXCAL_DOORSTEP_FIX_V1', False):
             self.assertFalse(gl._safe_to_dip())
 
@@ -310,9 +308,7 @@ class TestOvernightMechanicsV3(unittest.TestCase):
             inventory=SimpleNamespace(items=[excal, dagger]),
             log=lambda *a, **k: None,
         )
-        with mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V12_CLEAN', True), \
-             mock.patch.object(jf_config, 'PROTECT_EXCALIBUR_JUNK_V1', False), \
-             mock.patch.object(jf_config, 'P35_WAVE_A_V1', False):
+        with mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V12_CLEAN', True):
             self.assertIs(Agent._feye_junk(ag), dagger)
 
     def test_soko_drop_elim_v12_clean_bt_cap_raises_to_6_with_pick(self):

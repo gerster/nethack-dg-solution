@@ -177,8 +177,6 @@ def find_cursed_armor_blocker(agent, min_ac_gain: int = 2):
             continue
         if cand.shop_status in (Item.UNPAID, Item.FOR_SALE) or cand.status == Item.CURSED:
             continue
-        if jf_config.KEEP_MAGIC_BOOTS and power.never_wear(cand):
-            continue
         # Only plain non-magical armor or publicly non-cursed magical armor
         if getattr(cand.object, 'mgc', 0) and not getattr(cand, 'buc_seen', False) and cand.status not in (Item.BLESSED,):
             continue
@@ -295,21 +293,6 @@ def _restore_and_upgrade_armor(agent, target_upgrade=None) -> None:
         agent.inventory.items.update(force=True)
         if target_upgrade is not None and item_in_container(agent, target_upgrade):
             extract_ok = True
-            if jf_config.P30_CURSE_UNLOCK_WT_GUARD_V1:
-                slot = getattr(getattr(target_upgrade, 'object', None), 'sub', None)
-                cloak = agent.inventory.items.cloak
-                suit = agent.inventory.items.suit
-                inc = next((i for i in agent.inventory.items if i.is_armor() and i.equipped and getattr(i.objs[0], 'sub', None) == slot), None)
-                still_blocked = (
-                    (slot in (O.ARM_SUIT, O.ARM_SHIRT) and cloak is not None and cloak.status == Item.CURSED)
-                    or (slot == O.ARM_SHIRT and suit is not None and suit.status == Item.CURSED)
-                    or (inc is not None and inc.status == Item.CURSED)
-                )
-                cur_wt = int(getattr(agent.inventory.items, 'total_weight', 0) or 0)
-                cap_wt = int(getattr(getattr(agent, 'character', None), 'carrying_capacity', 850) or 850)
-                up_wt = int(target_upgrade.weight() or 0) if callable(getattr(target_upgrade, 'weight', None)) else 0
-                if still_blocked or (cur_wt + up_wt > cap_wt - 40):
-                    extract_ok = False
             if extract_ok:
                 try:
                     target_upgrade = ensure_in_main_inventory(agent, target_upgrade)

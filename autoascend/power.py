@@ -340,11 +340,6 @@ def _gemini_wish(agent, purpose, default):
 
 def wish_text(agent, purpose=None, ask=False):
     """ask=True only at the real wish prompt (agent.py); planning calls get the code's choice."""
-    if ask and purpose is None and getattr(jf_config, 'LOCAL_WISH_MODEL', ''):
-        from .local_wish_ranker import wish_at_prompt
-        local = wish_at_prompt(agent, jf_config.LOCAL_WISH_MODEL)
-        if local is not None:
-            return local
     default = _wish_text_code(agent, purpose)
     import os as _os
     if ask and _os.environ.get("JF_GEMINI_WISH") == "1":
@@ -391,7 +386,7 @@ def is_known_scare(agent, item):
 
 def keep_scroll(item):
     """SCARE_KEEP: arrange_items treats scrolls that may be scare monster as undroppable."""
-    return jf_config.SCARE_KEEP and is_scare_candidate(item)
+    return False
 
 
 def scare_scrolls(agent):

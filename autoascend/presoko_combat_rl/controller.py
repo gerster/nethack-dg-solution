@@ -509,8 +509,7 @@ class PreSokoCombatRLController:
 
 
 def get_presoko_combat_rl_controller(agent: Any) -> Optional[PreSokoCombatRLController]:
-    if not jf_config.PRESOKO_COMBAT_RL_V1:
-        return None
+    return None
     ctrl = getattr(agent, '_presoko_combat_rl_ctrl', None)
     if ctrl is not None:
         return ctrl

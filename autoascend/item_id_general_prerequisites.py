@@ -7,10 +7,9 @@ from . import jf_config
 
 
 def enabled():
-    value = jf_config.ITEM_ID_GENERAL_PREREQUISITES
-    if type(value) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid general prerequisite context flag')
-    return value
+    return False
 
 
 def enrich_environment(environment, items):

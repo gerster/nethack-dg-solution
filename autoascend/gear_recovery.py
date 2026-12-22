@@ -45,7 +45,7 @@ VALID_MODES = frozenset((
 
 def current_mode(mode: Optional[str] = None) -> str:
     resolved = str(
-        mode if mode is not None else getattr(jf_config, 'GEAR_RECOVERY_MODE', '') or ''
+        mode if mode is not None else False
     ).strip().lower()
     if resolved and resolved not in VALID_MODES:
         raise ValueError(

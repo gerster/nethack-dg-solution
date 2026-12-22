@@ -47,12 +47,9 @@ def assess_inventory_situation(agent):
     # interrupt routine ownership just as it did in the legacy survival layer.
     meal = (a.carried_meal_proposal() if input_ready and valid and jf_config.EAT_OVER_FIGHT
             and b.hunger_state >= Hunger.WEAK and not a._mobile_hostile_adjacent() else None)
-    ring_enabled = jf_config.SITUATION_KNOWN_RING_PREPARATION
-    if type(ring_enabled) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid known-ring situation flag')
-    ring = (a.global_logic.known_ring_proposal() if ring_enabled and not blocked
-            and not continuing_dig and not tool.pending
-            and (jf_config.WEAR_GOOD_RINGS or os.environ.get('JF_RINGS') == '1') else None)
+    ring = (None)
     floor = inv.floor_recovery.proposal()
     food = inv._calm_underfoot_food()
     from .soko_resource_preparation import owns_discretionary_inventory
@@ -108,15 +105,7 @@ def assess_inventory_situation(agent):
     if earth_owned:
         owner=a.global_logic._earth_repair
         bindings['resume_earth_repair']=dict(phase=owner.job['phase'],binding=owner.job['admission']['binding'])
-    if ring_enabled:
-        bindings['prepare_known_ring'] = (dict(ref=inv.items.get_letter(ring), text=ring.text,
-                                             count=int(ring.count), position=[int(b.y), int(b.x)])
-                                          if ring is not None else None)
-    ring_considered = ([dict(objective='prepare_known_ring', executable=ring is not None,
-                            binding=bindings.get('prepare_known_ring'),
-                            prerequisite='Existing known-ring rank, passive redundancy, equipment access and advisor intent guards; current public input and no pending tool work.',
-                            completion='Existing ring executor verifies actual equipped appearance; no intrinsic or survival gain inferred.',
-                            deferral='Reassess exact ref/text/count/position and higher-priority work after yielding; no unknown-ring trials.')] if ring_enabled else [])
+    ring_considered = ([])
     unfinished = dict(tool=tool.public_pending(), floor=inv.floor_recovery.public_pending())
     preparation = getattr(a.global_logic, '_resource_preparation', None)
     if preparation is not None:
@@ -131,19 +120,7 @@ def assess_inventory_situation(agent):
     if enabled():
         unfinished['advisor_execution'] = progress_context(a)['last_observation']
     recent = {}
-    if jf_config.ITEM_ID_MEAL_PROGRESS:
-        meal_progress = inv.meal_progress.public()
-        if meal_progress is not None:
-            recent['last_meal_progress'] = meal_progress
     control = getattr(a, '_slow_preparation', None)
-    if jf_config.SLOW_MONSTER_PREPARATION and control is not None and control.last is not None:
-        from copy import deepcopy
-        # Public effect/uncertainty receipt for bot and inventory-advisor
-        # consumers. This records use, never hidden charges or a utility score.
-        recent['last_combat_item_preparation'] = deepcopy(control.last)
-    if jf_config.SUSTENANCE_PLAN:
-        from .sustenance_plan import get
-        unfinished['sustenance'] = get(a).context()
     return dict(schema='public_inventory_situation_v1',
                 observation_step=int(a.step_count), turn=int(b.time),
                 hero=dict(hp=int(b.hitpoints), hpmax=int(b.max_hitpoints), hunger=int(b.hunger_state),
@@ -179,8 +156,7 @@ def assess_inventory_situation(agent):
                                  deferral='Do not restore the tool setup midway through an unfinished pit; emergencies may interrupt.'),
                             dict(objective='continue_current_milestone', executable=not blocked and not tool.pending and not resource_owned and not earth_owned)] + ring_considered + resource_considered + ([dict(objective='resume_earth_repair',executable=True,binding=bindings['resume_earth_repair'])] if earth_owned else []),
                 selected_objective=objective, selected_binding=bindings.get(objective), reason=reason, **recent,
-                limits=('Recovery, calm-food, urgent-meal, temporary-equipment and opt-in known-ring intervention arbitration only. '
-                        if ring_enabled else 'Recovery, calm-food, urgent-meal and temporary-equipment intervention arbitration only. ') +
+                limits=('Recovery, calm-food, urgent-meal and temporary-equipment intervention arbitration only. ') +
                        'Candidate order preserves legacy policy; expected gameplay benefit is unproven. '
                        'Hunger is public ordinal, not exact nutrition. Legacy survival/exploration selection '
                        'is not migrated; omitted opportunities remain unknown.')
@@ -241,19 +217,8 @@ def _assess_inventory_objective_fast(agent):
             'selected_objective': 'resume_blocked_task_preparation',
             'selected_binding': prep.public()['active'] if prep is not None else None,
         }
-    ring_enabled = jf_config.SITUATION_KNOWN_RING_PREPARATION
-    if type(ring_enabled) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid known-ring situation flag')
-    if ring_enabled and (jf_config.WEAR_GOOD_RINGS or os.environ.get('JF_RINGS') == '1'):
-        ring = a.global_logic.known_ring_proposal()
-        if ring is not None:
-            return {
-                'selected_objective': 'prepare_known_ring',
-                'selected_binding': dict(
-                    ref=inv.items.get_letter(ring), text=ring.text,
-                    count=int(ring.count), position=[int(b.y), int(b.x)],
-                ),
-            }
     return {'selected_objective': 'continue_current_milestone', 'selected_binding': None}
 
 

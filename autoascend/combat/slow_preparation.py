@@ -39,11 +39,7 @@ class SlowPreparation:
     def bind(self,monster):
         """Pure mechanical admission; selecting when it is worthwhile is choose()."""
         a=self.agent;b=a.blstats
-        if (not jf_config.SLOW_MONSTER_PREPARATION or not at_command_boundary(a)
-                or a.in_atom_operation or getattr(a,'_haiku_item_transaction',False)or any(a.last_observation['misc'])
-                or not a.inventory.items._inventory_valid or b.carrying_capacity
-                or a.character.prop.blind or a.character.prop.hallu or a.character.prop.polymorph
-                or int(a.last_observation['blstats'][nh.NLE_BL_CONDITION])&(nh.BL_MASK_CONF|nh.BL_MASK_STUN|nh.BL_MASK_HALLU)):return None
+        return None
         _,y,x,mon,glyph=monster;y,x=int(y),int(x)
         if not(0<=y<a.glyphs.shape[0]and 0<=x<a.glyphs.shape[1]):return None
         if a.monster_tracker.peaceful_monster_mask[y,x]or int(a.glyphs[y,x])!=glyph or glyph not in G.MONS:return None

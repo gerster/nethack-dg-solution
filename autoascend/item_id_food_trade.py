@@ -17,9 +17,7 @@ from .item.utils import flatten_items
 
 
 def _gate(a, executor):
-    if not (jf_config.ITEM_ID_SHOP_FOOD_TRADE is True and jf_config.ITEM_ID_PREPARATION is True
-            and jf_config.ITEM_ID_PROVIDER == 'deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True):
-        return False
+    return False
     if (a.in_atom_operation or not executor._calm() or any(a.last_observation['misc'])
             or a.character.prop.blind or a.character.prop.hallu or a.character.prop.polymorph
             or (a.character.teleportitis and not a.character.teleport_control)
@@ -96,9 +94,6 @@ def candidates(a, executor):
         ceiling = math.ceil(food.price / max(1, food.count))
         shortfall = ceiling-int(a.blstats.gold)
         if shortfall <= 0:
-            if jf_config.ITEM_ID_SHOP_FOOD_BUY is True:
-                result.append(dict(action='buy_food', food_y=y, food_x=x,
-                                   food_glyph=glyph, max_food_price=ceiling))
             continue
         for ref, _ in assets:
             result.append(dict(action='sell_for_food', letter=ref, food_y=y, food_x=x,
@@ -116,16 +111,11 @@ def context(a, executor):
                                known_type=food.object.name, count=food.count,
                                unit_price_ceiling=math.ceil(food.price/max(1, food.count)),
                                nominal_full_unit_nutrition=a.inventory.BUY_FOOD_NUTRITION[food.object.name]))
-    if jf_config.ITEM_ID_SHOP_FOOD_BUY is True:
-        for offer in offers:
-            offer['single_unit_affordable'] = offer['unit_price_ceiling'] <= int(a.blstats.gold)
     result = dict(food_offers=offers, quote_targets=[p for p in plans if p['action']=='quote_food_for_trade'],
                 gold_available=int(a.blstats.gold),
                 sellable_refs=[ref for ref, _ in _assets(a, executor)] if _gate(a, executor) else [],
                 conditional_trade_available=any(p['action']=='sell_for_food'for p in plans),
                 limits='Actual adjacent quotes only. Sale income unknown until native offer. Sale may succeed while purchase later refuses; nominal food nutrition is not guaranteed intake. Consider lost item utility and keeping reserves. Never assume unknown charges or BUC.')
-    if jf_config.ITEM_ID_SHOP_FOOD_BUY is True:
-        result['buy_targets'] = [p for p in plans if p['action']=='buy_food']
     return result
 
 

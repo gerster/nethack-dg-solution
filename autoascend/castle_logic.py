@@ -930,8 +930,6 @@ class CastlePassage:
             return False
         pos = self._pos()
         self._guard_moat_edge()
-        if jf_config.CASTLE_SEA_SWITCH and pos in WEST_COURTYARD:
-            self._note_sea()
         if pos in WEST_COURTYARD and self._wield_weapon():
             return True
         # Everything is tried one square inside the courtyard (a levitating hero in the maze throws daggers
@@ -1085,8 +1083,6 @@ class CastlePassage:
             self._stuck = 0
         self._last_pos = pos
         self._log(f'x {pos} hp {agent.blstats.hitpoints} lev {int(self.levitating())} t {agent.blstats.time}')
-        if jf_config.CASTLE_SEA_SWITCH:
-            self._note_sea()   # every step: a shark shows only on the turn it bites (then the rest stop takes over)
         msg = agent.message
         if 'swings itself around you' in msg or 'cannot escape from' in msg:
             self._held_turn = agent.blstats.time
@@ -1136,16 +1132,6 @@ class CastlePassage:
             # one fixed way round (the north half), pressing on through whatever blocks it: sharks bite 5d6
             # and follow along the ring, so turning back only doubles the time in their reach
             dist = _bfs(GOAL, NORTH)
-            if jf_config.CASTLE_SEA_SWITCH:
-                # ... except at the ring's west end: a sea monster holding one half's column is left there and
-                # the other half taken (the choice is made only in the courtyard: no dance in the channel)
-                self._note_sea()
-                if pos in WEST_COURTYARD and not self._sea_retreat:
-                    self._pick_half()
-                dist = _bfs(GOAL, SOUTH if self._half == 'south' else NORTH)
-                if pos in dist and self._sea_step(pos, dist):
-                    return
-                dist = _bfs(GOAL, SOUTH if self._half == 'south' else NORTH)
             if pos not in dist:
                 dist = _bfs(GOAL, OUTSIDE)
             if pos in dist:

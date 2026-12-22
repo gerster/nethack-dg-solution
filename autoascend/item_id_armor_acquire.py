@@ -14,12 +14,7 @@ from .item.utils import flatten_items
 
 
 def _safe(a, executor):
-    if not (jf_config.ITEM_ID_SHOP_ARMOR_BUY is True
-            and jf_config.ITEM_ID_PREPARATION is True
-            and jf_config.ITEM_ID_PROVIDER == 'deepseek'
-            and jf_config.ITEM_ID_NATIVE_INVENTORY is True
-            and equipment_policy.enabled()):
-        return False
+    return False
     bl, inv = a.blstats, a.inventory
     old = getattr(inv, '_previous_blstats', None)
     here = (*a.current_level().key(), int(bl.y), int(bl.x))

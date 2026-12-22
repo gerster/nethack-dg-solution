@@ -23,17 +23,7 @@ class FoodExcursion:
     def eligible(self):
         a, gl = self.agent, self.logic
         b = a.blstats
-        return (jf_config.HUNGER_FOOD_EXCURSION and self.phase == 'idle' and
-                gl.milestone.name == 'BE_ON_FIRST_LEVEL' and not gl.dive.diving and
-                # A public stair visit (for example, leaving a pet) does not
-                # establish that the level's finite food was explored or used.
-                # The task's done phase, not map membership, prevents repeats.
-                a.current_level().key() == (0, 1) and
-                b.hunger_state == Hunger.HUNGRY and b.hitpoints == b.max_hitpoints and
-                b.prop_mask == 0 and not any(a.last_observation['misc']) and
-                not a.edible_carried_food() and
-                not (a.monster_tracker.monster_mask & ~a.monster_tracker.peaceful_monster_mask).any() and
-                utils.isin(a.current_level().objects, G.STAIR_DOWN).any())
+        return (False)
 
     def request_search(self, owner):
         # No BFS/RNG work in candidate selection. Navigation binds a real route
@@ -94,8 +84,7 @@ class FoodExcursion:
     @Strategy.wrap
     def strategy(self):
         a = self.agent
-        if not jf_config.HUNGER_FOOD_EXCURSION or self.phase == 'done':
-            yield False
+        yield False
         if self.phase == 'idle' and (not self.pending or not self.eligible()):
             self.pending = False
             yield False

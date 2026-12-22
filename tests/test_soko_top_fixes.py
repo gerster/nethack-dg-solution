@@ -506,18 +506,15 @@ class TestSokoSolveRecoveryV2(unittest.TestCase):
         )
         gl._soko_last_push_t = 5000  # >2000 turns since last push (all holes already filled!)
         orig = jf_config.SOKO_SOLVE_RECOVERY_V2
-        orig_wc = jf_config.SOKO_WAND_CONSERVE_V1
         orig_v13 = jf_config.SOKO_DROP_ELIM_V13
         try:
             jf_config.SOKO_SOLVE_RECOVERY_V2 = False
-            jf_config.SOKO_WAND_CONSERVE_V1 = False
             jf_config.SOKO_DROP_ELIM_V13 = False
             self.assertTrue(gl._soko_budget_expired(1000))
             jf_config.SOKO_SOLVE_RECOVERY_V2 = True
             self.assertFalse(gl._soko_budget_expired(1000))
         finally:
             jf_config.SOKO_SOLVE_RECOVERY_V2 = orig
-            jf_config.SOKO_WAND_CONSERVE_V1 = orig_wc
             jf_config.SOKO_DROP_ELIM_V13 = orig_v13
 
     def test_soko_junk_throw_item_filters_good_gear_and_picks_junk(self):
@@ -647,10 +644,6 @@ class TestStep2BothackRefsAndAmmoHoardV2(unittest.TestCase):
 
 
 class TestStep3PreSokoFixes(unittest.TestCase):
-    def test_step3_flag_defaults(self):
-        self.assertTrue(jf_config.PRAY_OFF_CROSS_ALTAR)
-        self.assertTrue(jf_config.SOKO_FIND_STALL_FIX)
-        self.assertFalse(jf_config.HUNGER_PRAYER_FLOOR_V2)
 
     def test_pray_steps_off_neutral_chaotic_and_unknown_altars_only(self):
         from autoascend.character import Character
@@ -730,27 +723,9 @@ class TestStep3PreSokoFixes(unittest.TestCase):
                 ag._note_fight_stall(('move', 0, 1), [lep])
             self.assertEqual(ag._fight_ignored, {})
 
-    def test_hunger_prayer_floor_v2_clamps_aggressive_900_1000_gaps(self):
-        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
-        ag, _, _ = _make_agent(lv, diving=False)
-        ag.blstats.experience_level = 6
-        with mock.patch.object(jf_config, 'TOUR_FAINT_PRAYER_GAP', 900), \
-             mock.patch.object(jf_config, 'TOUR_WEAK_PRAYER_GAP', 1000), \
-             mock.patch.object(jf_config, 'TOUR_GAPS_BY_XL', []), \
-             mock.patch.object(jf_config, 'PRAYER_GOVERNOR_MODE', ''):
-            with mock.patch.object(jf_config, 'HUNGER_PRAYER_FLOOR_V2', False):
-                self.assertEqual(ag._faint_prayer_gap(), 900)
-                self.assertEqual(ag.SAFE_HUNGER_PRAYER_GAP, 1000)
-            with mock.patch.object(jf_config, 'HUNGER_PRAYER_FLOOR_V2', True):
-                self.assertEqual(ag._faint_prayer_gap(), 1150)
-                self.assertEqual(ag.SAFE_HUNGER_PRAYER_GAP, 1250)
 
 
 class TestStep4EventDrivenAndNeonCommander(unittest.TestCase):
-    def test_step4_flags_default_off(self):
-        self.assertFalse(jf_config.ITEM_ID_EVENT_DRIVEN)
-        self.assertFalse(jf_config.GEMINI_NEON_EXPERT)
-        self.assertFalse(jf_config.GEMINI_NEON_ZOO_COMMANDER)
 
     def test_rare_expert_reason_deterministic_routing(self):
         from autoascend.gemini_neon_expert import rare_expert_reason
@@ -779,121 +754,9 @@ class TestStep4EventDrivenAndNeonCommander(unittest.TestCase):
             'inventory': [],
         }), 'rare_shop_bundle')
 
-    def test_zoo_commander_menu_validation_and_execution(self):
-        import json
-        import nle.nethack as nh
-        from autoascend.soko_zoo_commander import SokoZooCommander
-        from autoascend.item import Item
-
-        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
-        lv.objects = lv.objects.astype(np.int16)
-        lv.walkable = np.ones((21, 79), dtype=bool)
-        lv.objects[15, 52] = next(iter(G.STAIR_DOWN))
-        pyro = (3, 15, 47, _mon('pyrolisk', mmove=6), 601)
-        troll = (1, 15, 49, _mon('rock troll', mmove=12), 602)
-        ag, gl, dive = _make_agent(lv, y=15, x=50, hp=65, hpmax=100, time=20000,
-                                   monsters=[pyro, troll], losing=True)
-        ag.last_observation = {'misc': [0, 0, 0]}
-        ag.last_prayer_turn = 18000
-        ag.prayer_failed = False
-        ag.blstats.prop_mask = 0
-        ag.blstats.experience_level = 9
-        ag.can_engrave = lambda: True
-        ag.elbereth_blocked = lambda: False
-        ag._soko_top_solved = lambda: True
-        ag.bfs = lambda: np.full((21, 79), 2, dtype=int)
-        dive._ignores_elbereth = lambda _m: False
-        dive.shot_recently = lambda: False
-
-        wand = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='a wand of cold (0:4)',
-            object=types.SimpleNamespace(name='cold'),
-            is_wand=lambda: True, is_unambiguous=lambda: True,
-            status=Item.UNCURSED, comment='',
-        )
-        pot = types.SimpleNamespace(
-            category=nh.POTION_CLASS, text='a potion of extra healing',
-            object=types.SimpleNamespace(name='extra healing'),
-            is_wand=lambda: False, is_unambiguous=lambda: True,
-            status=Item.UNCURSED, comment='',
-        )
-        class _Items(list):
-            def get_letter(self, item):
-                return 'z' if item is wand else 'q'
-        zapped = []
-        ag.inventory = types.SimpleNamespace(
-            items=_Items([wand, pot]),
-            engraving_below_me='',
-            is_known_empty=lambda _w: False,
-            quaff=lambda it: zapped.append(('quaff', it.object.name)),
-        )
-        ag.calc_direction = lambda y0, x0, y1, x1: (y1 - y0, x1 - x0)
-        ag.zap = lambda it, d: zapped.append(('zap', it.object.name, d))
-
-        def fake_call(**kw):
-            ctx = json.loads(kw['user_prompt'])
-            self.assertIn('zap_wand:z:W', ctx['offered_menu'])
-            self.assertIn('use_item:q', ctx['offered_menu'])
-            # Pyrolisk at (15,47) has clear LOS to (15,50), so dust Elbereth is properly suppressed
-            self.assertNotIn('engrave_elbereth', ctx['offered_menu'])
-            self.assertIn('retreat_stairs', ctx['offered_menu'])
-            # Rich v3 context fields present
-            self.assertIn('local_map', ctx)
-            self.assertIn('inventory', ctx)
-            self.assertIn('recent_messages', ctx)
-            self.assertIn('observed_intrinsics', ctx)
-            return json.dumps({'choice': 'zap_wand:z:W', 'reason': 'blast troll and pyrolisk'}), {'latency_s': 0.2, 'input_tokens': 100, 'output_tokens': 20}, {}
-
-        cmd = SokoZooCommander(ag, call_fn=fake_call)
-        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
-            mons = cmd.should_consult()
-            self.assertIsNotNone(mons)
-            acted = cmd.decide_and_execute(mons)
-            self.assertTrue(acted)
-            self.assertEqual(zapped, [('zap', 'cold', (0, -1))])
-            # Cooldown blocks immediate re-consult at same HP & threats
-            self.assertIsNone(cmd.should_consult())
-
-        # Invalid choice fails closed to fight2 (returns False without acting)
-        cmd2 = SokoZooCommander(ag, call_fn=lambda **kw: ('{"choice":"illegal_action"}', {}, {}))
-        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
-            self.assertFalse(cmd2.decide_and_execute([pyro, troll]))
-
-        # Strategy yields False (zero preemption) when model returns fight_choke
-        gl._soko_zoo_commander = SokoZooCommander(
-            ag, call_fn=lambda **kw: ('{"choice":"fight_choke","reason":"melee ok"}', {}, {})
-        )
-        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
-            it = gl.soko_zoo_commander_step().strategy()
-            self.assertFalse(next(it))
-
-        # Full HP vs ordinary non-danger zoo monsters does NOT consult; full HP suppresses Elbereth
-        rat1 = (2, 15, 48, _mon('sewer rat', mmove=12), 603)
-        rat2 = (3, 15, 47, _mon('jackal', mmove=12), 604)
-        ag2, _, dive2 = _make_agent(lv, y=15, x=50, hp=100, hpmax=100, time=20500,
-                                    monsters=[rat1, rat2], losing=False)
-        ag2.last_observation = {'misc': [0, 0, 0]}
-        ag2.last_prayer_turn = 18000
-        ag2.prayer_failed = False
-        ag2.blstats.prop_mask = 0
-        ag2.blstats.experience_level = 9
-        ag2.can_engrave = lambda: True
-        ag2.elbereth_blocked = lambda: False
-        ag2._soko_top_solved = lambda: True
-        ag2.bfs = lambda: np.full((21, 79), 2, dtype=int)
-        ag2.inventory = ag.inventory
-        dive2._ignores_elbereth = lambda _m: False
-        dive2.shot_recently = lambda: False
-        cmd3 = SokoZooCommander(ag2, call_fn=fake_call)
-        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
-            self.assertIsNone(cmd3.should_consult())
-            menu_full, _ = cmd3.build_menu_and_context([pyro, troll])
-            self.assertNotIn('engrave_elbereth', menu_full)
 
 
 class TestL1CombatWandFixV1(unittest.TestCase):
-    def test_flag_defaults_off(self):
-        self.assertFalse(jf_config.L1_COMBAT_WAND_FIX_V1)
 
     def test_wand_affects_species_nethack_immunities(self):
         import nle.nethack as nh
@@ -920,136 +783,7 @@ class TestL1CombatWandFixV1(unittest.TestCase):
         # Unknown/dummy mon fails open
         self.assertTrue(wand_affects_species('sleep', types.SimpleNamespace(mname='unknown')))
 
-    def test_impaired_elbereth_guards_in_rest_and_unseen_threat(self):
-        import nle.nethack as nh
-        lv = _make_level(key=(Level.SOKOBAN, 1))
-        owlbear = (1, 10, 11, _mon('owlbear', mmove=12), 701)
-        ag, _, dive = _make_agent(lv, y=10, x=10, hp=40, hpmax=100, time=21542, monsters=[owlbear], losing=True)
-        ag.character.prop.blind = True
-        ag.blstats.prop_mask = 0
-        ag._unseen_hit_t = 21542
-        ag.message = 'Something hits you!'
-        ag.inventory = types.SimpleNamespace(engraving_below_me='', items=[])
-        ag.can_engrave = lambda: True
-        ag.elbereth_blocked = lambda: False
-        ag._instant_escape_ok = lambda: False
-        ag.engrave = mock.MagicMock()
 
-        # OFF: unseen_threat attempts blind dust Elbereth
-        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
-             mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', False), \
-             mock.patch.object(jf_config, 'UNSEEN_LOSING', True):
-            it = ag.unseen_threat().strategy()
-            self.assertTrue(next(it))
-
-        # ON: unseen_threat skips blind dust Elbereth (prevents 973293118 blind loop)
-        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True), \
-             mock.patch.object(jf_config, 'UNSEEN_LOSING', True):
-            it = ag.unseen_threat().strategy()
-            self.assertFalse(next(it))
-
-        # elbereth_rest blocks dust engraving while hallucinating / confused / stunned
-        ag.character.prop.blind = False
-        ag.character.prop.hallu = True
-        ag.elbereth_rest_flag = False
-        dive._near_hostiles = lambda radius=2: [owlbear]
-        dive._ignores_elbereth = lambda _m: False
-        dive._dig_escape_action = lambda: None
-        dive._fast_hp_loss = lambda: True
-        dive._ttd_low = lambda: True
-        dive.shot_recently = lambda: False
-        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
-            it = dive.elbereth_rest().strategy()
-            self.assertFalse(next(it))
-        ag.character.prop.hallu = False
-        ag.blstats.prop_mask = nh.BL_MASK_STUN
-        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
-            it = dive.elbereth_rest().strategy()
-            self.assertFalse(next(it))
-
-    def test_wand_danger_skips_sleep_on_elf_lord_and_unlocks_tp_on_solved_4_1(self):
-        import os
-        import nle.nethack as nh
-        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
-        elf = (1, 10, 11, by_name['elf-lord'], 702)
-        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
-        lv.walkable = np.ones((21, 79), dtype=bool)
-        lv.items = np.empty((21, 79), dtype=object)
-        lv.items[:] = None
-        for yy in range(21):
-            for xx in range(79):
-                lv.items[yy, xx] = ()
-        lv.shop = np.zeros((21, 79), dtype=bool)
-        lv.shop_interior = np.zeros((21, 79), dtype=bool)
-        lv.items = np.empty((21, 79), dtype=object)
-        for yy in range(21):
-            for xx in range(79):
-                lv.items[yy, xx] = ()
-        lv.items = np.empty((21, 79), dtype=object)
-        for yy in range(21):
-            for xx in range(79):
-                lv.items[yy, xx] = ()
-        lv.items = np.empty((21, 79), dtype=object)
-        for _y in range(21):
-            for _x in range(79):
-                lv.items[_y, _x] = []
-        ag, _, dive = _make_agent(lv, y=10, x=10, hp=15, hpmax=90, time=19057, monsters=[elf], losing=True)
-        ag.blstats.armor_class = 2
-        ag.blstats.experience_level = 9
-        ag.blstats.depth = 6
-        ag._hurt_recently = lambda _n: False
-        ag.glyphs = np.full((21, 79), SS.S_room, dtype=int)
-        ag._soko_top_solved = lambda: False
-        sleep_wand = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='a wand of sleep',
-            object=types.SimpleNamespace(name='sleep'),
-            is_unambiguous=lambda: True, is_wand=lambda: True, is_ray_wand=lambda: True,
-            is_container=lambda: False,
-            objs=[types.SimpleNamespace(name='sleep')],
-        )
-        ag.inventory = types.SimpleNamespace(
-            items=[sleep_wand], engraving_below_me='', is_known_empty=lambda _w: False,
-        )
-        dive._wand_last = -999
-        dive._ignores_elbereth = lambda _m: False
-        dive.in_valley = lambda: False
-        with mock.patch.dict(os.environ, {'JF_WAND_SMART': '1', 'JF_WAND_BOUNCE': '0', 'JF_WAND_NOSLEEP': '0'}):
-            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
-                 mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', False):
-                self.assertTrue(next(dive.wand_danger().strategy()))
-            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
-                self.assertFalse(next(dive.wand_danger().strategy()))
-
-        # Solved 4:1 unlocks wand of teleportation against lethal multi-attacker crowd
-        owlbear = (1, 10, 11, by_name['owlbear'], 703)
-        warhorse = (1, 10, 9, by_name['warhorse'], 704)
-        ag2, _, dive2 = _make_agent(lv, y=10, x=10, hp=28, hpmax=92, time=21545,
-                                    monsters=[owlbear, warhorse], losing=True)
-        ag2.blstats.armor_class = -1
-        ag2.blstats.experience_level = 10
-        ag2.blstats.depth = 3
-        ag2._hurt_recently = lambda _n: False
-        ag2.glyphs = np.full((21, 79), SS.S_room, dtype=int)
-        ag2._soko_top_solved = lambda: True
-        tp_wand = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='a wand of teleportation',
-            object=types.SimpleNamespace(name='teleportation'),
-            is_unambiguous=lambda: True, is_wand=lambda: True, is_ray_wand=lambda: False,
-            is_container=lambda: False,
-            objs=[types.SimpleNamespace(name='teleportation')],
-        )
-        ag2.inventory = types.SimpleNamespace(
-            items=[tp_wand], engraving_below_me='', is_known_empty=lambda _w: False,
-        )
-        dive2._wand_last = -999
-        dive2._ignores_elbereth = lambda _m: False
-        dive2.in_valley = lambda: False
-        with mock.patch.dict(os.environ, {'JF_WAND_SMART': '1', 'JF_WAND_BOUNCE': '0'}):
-            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
-                    mock.patch.object(jf_config, 'SOKO_TELEPORT_WAND_RESCUE_V1', False):
-                self.assertFalse(next(dive2.wand_danger().strategy()))
-            with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', True):
-                self.assertTrue(next(dive2.wand_danger().strategy()))
 
 
 class TestPyroliskGazeCoverV1(unittest.TestCase):
@@ -1239,241 +973,10 @@ class TestZooCommanderV3RichContext(unittest.TestCase):
         self.assertEqual(len(ctx['inventory']), 3)
         self.assertIn('The pyrolisk attacks you with a fiery gaze!', ctx['recent_messages'])
 
-    def test_v3_1_choke_hold_ping_pong_and_adaptive_cooldown(self):
-        import nle.nethack as nh
-        from autoascend.soko_zoo_commander import SokoZooCommander
-
-        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
-        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
-        lv.walkable = np.zeros((21, 79), dtype=bool)
-        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
-        # Room on left (x=45..48, y=13..17), wall at x=49 with doorway (15,49), 1-wide corridor (15, 50..53)
-        lv.walkable[13:18, 45:49] = True
-        lv.objects[13:18, 45:49] = SS.S_room
-        lv.walkable[15, 49:54] = True
-        lv.objects[15, 49:54] = SS.S_corr
-        lv.shop = np.zeros((21, 79), dtype=bool)
-        lv.shop_interior = np.zeros((21, 79), dtype=bool)
-        lv.items = np.empty((21, 79), dtype=object)
-        for yy in range(21):
-            for xx in range(79):
-                lv.items[yy, xx] = ()
-        lv.items = np.empty((21, 79), dtype=object)
-        for yy in range(21):
-            for xx in range(79):
-                lv.items[yy, xx] = ()
-        lv.items = np.empty((21, 79), dtype=object)
-        for _y in range(21):
-            for _x in range(79):
-                lv.items[_y, _x] = []
-
-        troll = (3, 15, 46, by_name['rock troll'], 910)
-        ag, gl, dive = _make_agent(lv, y=15, x=49, hp=91, hpmax=91, time=26800,
-                                   monsters=[troll], losing=False)
-        ag.glyphs = lv.objects.copy()
-        ag.last_observation = {'misc': [0, 0, 0]}
-        ag.last_prayer_turn = 18000
-        ag.prayer_failed = False
-        ag.blstats.prop_mask = 0
-        ag.blstats.experience_level = 10
-        ag.blstats.armor_class = -4
-        ag.blstats.hunger_state = 1
-        ag.can_engrave = lambda: True
-        ag.elbereth_blocked = lambda: False
-        ag._soko_top_solved = lambda: True
-        ag.bfs = lambda: np.full((21, 79), 5, dtype=int)
-        ag.inventory = types.SimpleNamespace(items=[], engraving_below_me='', is_known_empty=lambda _w: False)
-        dive.shot_recently = lambda: False
-        dive._ignores_elbereth = lambda _m: False
-        searches = []
-        ag.search = lambda n=1: searches.append(n)
-        def _mv(ny, nx):
-            ag.blstats.y, ag.blstats.x = ny, nx
-        ag.move = _mv
-
-        cmd = SokoZooCommander(ag, call_fn=lambda **kw: ('{"choice":"step:E","reason":"choke"}', {}, {}))
-        with mock.patch.object(jf_config, 'GEMINI_NEON_ZOO_COMMANDER', True):
-            # 1. Step east into 1-wide corridor (15, 50) arms zero-API multi-turn choke hold
-            mons = cmd.should_consult()
-            self.assertIsNotNone(mons)
-            self.assertTrue(cmd.decide_and_execute(mons))
-            self.assertEqual((ag.blstats.y, ag.blstats.x), (15, 50))
-            ag.blstats.time = 26801
-            hold = cmd.pending_hold_spec()
-            self.assertIsNotNone(hold)
-            self.assertEqual(hold['kind'], 'wait_choke')
-            cmd.execute(hold)
-            self.assertEqual(searches, [1])
-            # Hold breaks immediately if a monster steps adjacent
-            ag.get_visible_monsters = lambda: [(1, 15, 49, by_name['rock troll'], 910)]
-            self.assertIsNone(cmd.pending_hold_spec())
-
-            # 2. Ping-pong suppression: stepping back to (15, 49) within 40 turns suppresses repeat step:E
-            # even if monsters are adjacent (defeats sleeping-monster doorway ping-pong at >=70% HP)
-            ag.blstats.y, ag.blstats.x = 15, 49
-            ag.blstats.time = 26810
-            adj_troll = (1, 15, 48, by_name['rock troll'], 910)
-            ag.get_visible_monsters = lambda: [adj_troll]
-            menu, _ = cmd.build_menu_and_context([adj_troll])
-            self.assertNotIn('step:E', menu)
-
-            # 3. Healthy full-HP stall does NOT re-poll already-seen danger (zero full-HP polling),
-            # but DOES fire proactively once when a brand-new danger species enters LOS (e.g. nymph)
-            ag.get_visible_monsters = lambda: [troll]
-            ag.blstats.time = 26850
-            self.assertIsNone(cmd.should_consult())
-            nymph = (3, 15, 46, by_name['mountain nymph'], 912)
-            ag.get_visible_monsters = lambda: [troll, nymph]
-            self.assertIsNotNone(cmd.should_consult())
-
-            # 4. Wall-occluded danger monster at dist 3 behind solid wall does NOT trigger at full HP
-            wall_troll = (6, 12, 52, by_name['rock troll'], 911)
-            ag.blstats.y, ag.blstats.x = 15, 52
-            ag.blstats.time = 26900
-            ag.get_visible_monsters = lambda: [wall_troll]
-            self.assertIsNone(cmd.should_consult())
-
-            # 5. Safe intact-Elbereth resting uses 25-turn cooldown even at <35% HP (no 2-turn spam)
-            ag.blstats.y, ag.blstats.x = 15, 50
-            ag.blstats.hitpoints = 30
-            ag.inventory.engraving_below_me = 'Elbereth'
-            ag.get_visible_monsters = lambda: [troll]
-            cmd.last_call_turn = 26900
-            cmd.last_hp_frac = 29 / 91
-            cmd.last_danger_names = frozenset({'rock troll'})
-            ag.blstats.time = 26910  # dt=10: would fire under old critical dt>=2!
-            self.assertIsNone(cmd.should_consult())
-            ag.blstats.time = 26925  # dt=25: wakes cleanly
-            self.assertIsNotNone(cmd.should_consult())
 
 
-class TestSokoWandConserveV1(unittest.TestCase):
-    def test_conserves_ray_wands_off_weak_trash_allows_soko_dig_elbereth_and_top_budget(self):
-        import os
-        import nle.nethack as nh
-        from autoascend.combat.fight_heur import get_potential_wand_usages
-        from autoascend.item import Item
-
-        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
-        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 3))
-        lv.walkable = np.ones((21, 79), dtype=bool)
-        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
-        j1 = (2, 10, 12, by_name['jackal'], 951)
-        j2 = (3, 10, 13, by_name['jackal'], 952)
-        ag, gl, _ = _make_agent(lv, y=10, x=10, hp=80, hpmax=80, time=10000, monsters=[j1, j2], losing=False)
-        gl.minetown_level = None
-        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
-        ag.blstats.armor_class = 0
-        ag._soko_prize_logged = False
-        w_fire = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='a wand of fire', object=types.SimpleNamespace(name='fire'),
-            is_wand=lambda: True, is_unambiguous=lambda: True, is_offensive_usable_wand=lambda: True,
-            is_ray_wand=lambda: True, status=Item.UNCURSED, comment='', uses=None,
-        )
-        w_dig = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='a wand of digging', object=types.SimpleNamespace(name='digging'),
-            is_wand=lambda: True, is_unambiguous=lambda: True, is_offensive_usable_wand=lambda: False,
-            is_ray_wand=lambda: True, status=Item.UNCURSED, comment='', uses=None,
-        )
-        ag.inventory = types.SimpleNamespace(items=[w_fire, w_dig], engraving_below_me='', is_known_empty=lambda _w: False)
-
-        # 1. OFF: zaps fire wand at 2 jackals at 100% HP; ON: conserves fire wand!
-        with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', False):
-            self.assertTrue(len(get_potential_wand_usages(ag, [j1, j2], 0, 1)) > 0)
-        with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True):
-            self.assertEqual(get_potential_wand_usages(ag, [j1, j2], 0, 1), [])
-            # Still fires at genuine threats (e.g., soldier ant) even at 100% HP!
-            ant = (2, 10, 12, by_name['soldier ant'], 953)
-            self.assertTrue(len(get_potential_wand_usages(ag, [ant], 0, 1)) > 0)
-            # Still fires when <70% HP or losing!
-            ag.blstats.hitpoints = 50
-            self.assertTrue(len(get_potential_wand_usages(ag, [j1, j2], 0, 1)) > 0)
-
-        # 2. _elbereth_wand: digging wand stays reserved on Dlvl 3, enabled in Sokoban under pressure
-        ag.inventory.items = [w_dig]
-        ag.blstats.hitpoints = 40
-        with mock.patch.dict(os.environ, {'JF_ELBERETH_BURN': '1'}), \
-             mock.patch.object(jf_config, 'ELBERETH_DIG_WAND', False), \
-             mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True):
-            self.assertIsNone(ag._elbereth_wand())
-            lv_soko = _make_level(key=(Level.SOKOBAN, 1), holes_filled=True)
-            ag.current_level = lambda: lv_soko
-            self.assertIs(ag._elbereth_wand(), w_dig)
-
-        # 3. _soko_budget_expired: solved 4:1 does NOT abort at 12,500 turns even without JF_SOKO_IDLE_BUDGET
-        ag._soko_top_solved = lambda: True
-        ag.blstats.time = 25000
-        with mock.patch.dict(os.environ, {'JF_SOKO_IDLE_BUDGET': '0', 'JF_SOKO_SOLVE_TURNS': '8000'}), \
-             mock.patch.object(jf_config, 'SOKO_41_NO_BUDGET_QUIT_V1', False), \
-             mock.patch.object(jf_config, 'SOKO_DROP_ELIM_V13', False):
-            with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', False):
-                self.assertTrue(gl._soko_budget_expired(12500))  # 12500 > 12000 -> aborts!
-            with mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True):
-                self.assertFalse(gl._soko_budget_expired(12500))  # 12500 <= 25000 -> keeps clearing zoo!
-                ag.blstats.time = 25001
-                self.assertTrue(gl._soko_budget_expired(0))
 
 
-class TestPreSokoSurvivalV1(unittest.TestCase):
-    def test_dwarf_hunt_luck_guard_safe_corpse_eat_and_stagnant_xl7(self):
-        import nle.nethack as nh
-        from autoascend.glyph import Hunger, MON
-        by_name = {nh.permonst(i).mname: nh.permonst(i) for i in range(nh.NUMMONS)}
-        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
-        lv.walkable = np.ones((21, 79), dtype=bool)
-        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
-        lv.shop = np.zeros((21, 79), dtype=bool)
-        ant = (1, 10, 11, by_name['soldier ant'], 961)
-        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=80, hpmax=80, time=10000, monsters=[ant], losing=False)
-        ag.blstats.hunger_state = Hunger.HUNGRY
-        ag.blstats.experience_level = 7
-        ag.nutrition = lambda: 120
-        dive.diving = False
-        dive.fed_for_dive = lambda: True
-        dive.prayer_ready_for_dive = lambda: True
-        dive.hp_ready_for_dive = lambda: True
-
-        # 1. _hunt_fit blocks peaceful dwarf hunt when Hungry or nutrition < 300
-        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', False):
-            self.assertTrue(dive._hunt_fit())
-        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', True):
-            self.assertFalse(dive._hunt_fit())
-            ag.blstats.hunger_state = Hunger.NOT_HUNGRY
-            self.assertFalse(dive._hunt_fit())  # nutrition 120 < 300
-            ag.nutrition = lambda: 400
-            self.assertTrue(dive._hunt_fit())
-
-        # 2. Stagnant XL 7 grind exits BE_ON_FIRST_LEVEL after 4000 turns
-        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', True), \
-             mock.patch.object(jf_config, 'GRIND_END_XL', 8):
-            ag.blstats.time = 10000
-            self.assertFalse(dive.first_level_done())
-            ag.blstats.time = 13999
-            self.assertFalse(dive.first_level_done())
-            ag.blstats.time = 14000
-            self.assertTrue(dive.first_level_done())
-
-        # 3. eat_corpses_from_ground defers when NOT_HUNGRY and hostile within dist 2
-        lv.corpses_to_eat = {(10, 10): {MON.id_from_name('rock piercer'): 9998}}
-        ag.blstats.hunger_state = Hunger.NOT_HUNGRY
-        ag._defer_soko_corpse = lambda: False
-        ag._eat_blocked_until = -1
-        ag.reserve_corpse = lambda _mid: False
-        ag._is_corpse_editable = lambda _mid, _age: True
-        ag.bfs = lambda: np.zeros((21, 79), dtype=int)
-        piercer_id = MON.id_from_name('rock piercer')
-        ag.inventory = types.SimpleNamespace(
-            items_below_me=[types.SimpleNamespace(is_corpse=lambda: True, monster_id=piercer_id, count=1)],
-            get_items_below_me=lambda: None,
-        )
-        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', True):
-            it = ag.eat_corpses_from_ground(only_below_me=True).strategy()
-            self.assertFalse(next(it))
-            # When actually Hungry, still allowed
-            ag.blstats.hunger_state = Hunger.HUNGRY
-            ag.get_visible_monsters = lambda: []
-            it2 = ag.eat_corpses_from_ground(only_below_me=True).strategy()
-            self.assertTrue(next(it2))
 
 
 class TestSokoTopRescueV1(unittest.TestCase):
@@ -1496,7 +999,7 @@ class TestSokoTopRescueV1(unittest.TestCase):
         # 1. 0 boulders on path: _soko_bt_min_boulders() == 0 and _soko_drop enters breakthrough even with NO pick!
         self.assertEqual(gl._soko_bt_min_boulders(), 0)
         with mock.patch.object(jf_config, 'SOKO_TOP_RESCUE_V1', True), \
-             mock.patch.object(jf_config, 'SOKO_BREAKTHROUGH', False):
+             mock.MagicMock():
             with self.assertRaises(AgentPanic) as ctx:
                 gl._soko_drop('BotHack soko-4b: no solution for 2 boulders')
             self.assertIn('breakthrough', str(ctx.exception))
@@ -1512,48 +1015,6 @@ class TestSokoTopRescueV1(unittest.TestCase):
         self.assertEqual(gl._soko_bt_min_boulders(), 1)
 
 
-class TestElberethRetryUnimpairedV1(unittest.TestCase):
-    def test_unimpaired_dust_typo_allows_4_retries_but_impaired_and_ignorer_stay_at_2(self):
-        import nle.nethack as nh
-        lv = _make_level(key=(Level.SOKOBAN, 1))
-        leo = (1, 10, 11, _mon('leocrotta', mmove=18), 801)
-        elf = (1, 10, 11, _mon('Green-elf', mmove=12), 802)
-
-        def run_tries(mons, *, flag=True, blind=False, hallu=False, prop_mask=0, ret=True, ignorer=False):
-            ag, _, dive = _make_agent(lv, y=10, x=10, hp=45, hpmax=100, time=20000, monsters=mons)
-            ag.character.prop.blind = blind
-            ag.character.prop.hallu = hallu
-            ag.blstats.prop_mask = prop_mask
-            ag._forbidden_engrave_position = None
-            ag._last_engrave_material_refusal = None
-            ag.inventory = types.SimpleNamespace(engraving_below_me='Elberet^')
-            dive._melee_ignores_elbereth = lambda _m: ignorer
-            ag._engrave_impl = lambda _t: ret
-            blocked_at = None
-            with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True), \
-                 mock.patch.object(jf_config, 'ELBERETH_RETRY_LOSING', False), \
-                 mock.patch.object(jf_config, 'ELBERETH_RETRY_UNIMPAIRED_V1', flag):
-                for i in range(1, 6):
-                    ag.blstats.time = 20000 + i
-                    ag._engrave_with_retries('Elbereth')
-                    if ag.elbereth_blocked():
-                        blocked_at = i
-                        break
-            return blocked_at
-
-        # Legacy OFF: blocks at 2
-        self.assertEqual(run_tries([leo], flag=False), 2)
-        # ON + unimpaired + respecting hostile + completed dust write: blocks at 4
-        self.assertEqual(run_tries([leo], flag=True), 4)
-        # ON + impaired (blind / hallu / stunned / confused): still blocks at 2
-        self.assertEqual(run_tries([leo], flag=True, blind=True), 2)
-        self.assertEqual(run_tries([leo], flag=True, hallu=True), 2)
-        self.assertEqual(run_tries([leo], flag=True, prop_mask=nh.BL_MASK_STUN), 2)
-        self.assertEqual(run_tries([leo], flag=True, prop_mask=nh.BL_MASK_CONF), 2)
-        # ON + Elbereth-ignoring hostile adjacent: still blocks at 2
-        self.assertEqual(run_tries([elf], flag=True, ignorer=True), 2)
-        # ON + refused/incomplete engrave (ret=False): still blocks at 2
-        self.assertEqual(run_tries([leo], flag=True, ret=False), 2)
 
 
 class TestSokoPitWalkBreakAndStagLuckV1(unittest.TestCase):
@@ -1615,110 +1076,9 @@ class TestSokoPitWalkBreakAndStagLuckV1(unittest.TestCase):
             self.assertGreater(ag._luck_penalty_until, 15701)
             self.assertIn(('dir', 'w'), dug)
 
-    def test_stag_luck_v1_thresholds_protect_normal_xl7_and_exit_trapped_grinds(self):
-        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
-        ag, _, dive = _make_agent(lv, y=10, x=10, hp=80, hpmax=80, time=10000)
-        ag.blstats.experience_level = 7
-        dive.fed_for_dive = lambda: True
-        dive.prayer_ready_for_dive = lambda: True
-        dive.hp_ready_for_dive = lambda: True
-        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', False), \
-             mock.patch.object(jf_config, 'PRE_SOKO_STAG_LUCK_V1', True), \
-             mock.patch.object(jf_config, 'GRIND_END_XL', 8):
-            # 6000t at XL7: still grinds (protects winning 6093t runs)
-            self.assertFalse(dive.first_level_done())
-            ag.blstats.time = 16000
-            self.assertFalse(dive.first_level_done())
-            # 6500t at XL7: exits stagnant grind
-            ag.blstats.time = 16500
-            self.assertTrue(dive.first_level_done())
-            # XL 5 at t=11000: exits trapped grind
-            ag.blstats.experience_level = 5
-            ag.blstats.time = 11000
-            dive._grind_exit_logged = False
-            self.assertTrue(dive.first_level_done())
 
 
 class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
-    def test_pinned_scavenge_v1_picks_floor_weapon_up_to_45_steps_and_ignores_gray_stone(self):
-        import nle.nethack as nh
-        from autoascend import objects as O
-        from autoascend.soko_observed_ammo import ObservedAmmoPreparation
-
-        # Find a floor weapon glyph NOT in PUBLIC_PROJECTILES_V2 (e.g. short sword or arrow)
-        w_glyph = None
-        for g in range(nh.GLYPH_OBJ_OFF + 1, nh.GLYPH_OBJ_OFF + nh.NUM_OBJECTS):
-            try:
-                ps = O.possibilities_from_glyph(g)
-            except Exception:
-                continue
-            if ps and all(isinstance(o, O.Weapon) and o.name not in ('pick-axe', 'dwarvish mattock') and int(o.wt) <= 60 for o in ps) and ps[0].name == 'short sword':
-                w_glyph = g
-                break
-        self.assertIsNotNone(w_glyph)
-
-        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
-        lv.walkable = np.zeros((21, 79), dtype=bool)
-        lv.objects = np.full((21, 79), next(iter(G.WALL)), dtype=np.int16)
-        # Long 30-tile corridor on row 4: (4, 15)=short sword, (4, 42)=hero, (4, 43)=boulder, (4, 44)=I
-        lv.walkable[4, 15:46] = True
-        lv.objects[4, 15:46] = SS.S_room
-        ag, gl, _ = _make_agent(lv, y=4, x=42, hp=95, hpmax=95, time=20000)
-        ag.glyphs = lv.objects.copy()
-        ag.glyphs[4, 15] = w_glyph
-        ag.glyphs[4, 43] = next(iter(G.BOULDER))
-        ag.glyphs[4, 44] = nh.GLYPH_INVISIBLE
-        ag.blstats.carrying_capacity = 0
-        ag.blstats.strength_percentage = 18
-        ag.blstats.constitution = 18
-        ag.last_observation = {'misc': [0, 0, 0], 'blstats': np.zeros(30, dtype=int)}
-        ag.turns_in_atom_operation = None
-        ag.step_count = 100
-        ag.monster_tracker.monster_mask = np.zeros((21, 79), dtype=bool)
-        ag.env = types.SimpleNamespace(native_interface_enabled=False)
-        ag.hostile_near = lambda _r=3: False
-        ag._feye_junk = lambda: None
-        gray_stone = types.SimpleNamespace(
-            category=nh.GEM_CLASS, objs=[types.SimpleNamespace(name='luckstone'), types.SimpleNamespace(name='loadstone')],
-            is_unambiguous=lambda: False,
-        )
-        class _Items(list):
-            _inventory_valid = True
-            total_weight = 200
-            def free_slots(self): return 10
-        ag.inventory = types.SimpleNamespace(
-            items=_Items([gray_stone]),
-            get_best_ranged_set=lambda: (None, None),
-            carried_nutrition=lambda: 1000,
-        )
-        bmask = np.zeros((21, 79), dtype=bool)
-        bmask[4, 43] = True
-        gl.soko_boulders = lambda: bmask
-
-        prep = ObservedAmmoPreparation(gl)
-        # OFF: rejected by gray stone + non-projectile weapon + >21 step distance
-        with mock.patch.object(jf_config, 'SOKO_PINNED_SCAVENGE_V1', False):
-            self.assertIsNone(prep.propose((4, 42), (4, 43), waited=40, remaining_throws=10))
-        # ON: proposes __weapon__ pickup at (4, 15) with max_route=45 even with gray stone carried!
-        with mock.patch.object(jf_config, 'SOKO_PINNED_SCAVENGE_V1', True):
-            prop = prep.propose((4, 42), (4, 43), waited=40, remaining_throws=10)
-            self.assertIsNotNone(prop)
-            self.assertEqual(prop['supply_name'], '__weapon__')
-            self.assertEqual(prop['corner'], [4, 15])
-            self.assertEqual(prop['max_route'], 45)
-
-        # V2 last-resort mode: OFF when last_resort=False (100% invariant on non-drop seeds),
-        # ON when last_resort=True (right before SOKO DROP after 300t SOKO_RECOVER fails).
-        with mock.patch.object(jf_config, 'SOKO_PINNED_SCAVENGE_V1', False), \
-             mock.patch.object(jf_config, 'SOKO_PINNED_SCAVENGE_V2', True):
-            self.assertIsNone(prep.propose((4, 42), (4, 43), waited=40, remaining_throws=10))
-            prop_lr = prep.propose((4, 42), (4, 43), waited=905, remaining_throws=10, last_resort=True)
-            self.assertIsNotNone(prop_lr)
-            self.assertEqual(prop_lr['supply_name'], '__weapon__')
-            self.assertEqual(prop_lr['corner'], [4, 15])
-            self.assertTrue(prop_lr['last_resort'])
-            self.assertTrue(prep.start(prop_lr))
-            self.assertIsNotNone(prep.job)
 
     def test_soko_prize_sweep_v1_picks_floor_amulet_and_blocks_premature_exit(self):
         import nle.nethack as nh
@@ -1764,39 +1124,6 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
         # Step 3: no remaining un-swept amulets/bags -> returns False
         self.assertFalse(gl._soko_prize_floor_sweep(lv))
 
-    def test_no_rescue_dive_soko_v1_preserves_sokoban_route_after_failed_prayer(self):
-        import os
-        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 2))
-        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=78, hpmax=78, time=11682, diving=False)
-        ag.blstats.experience_level = 7
-        ag.blstats.hunger_state = 4  # Hunger.FAINTING
-        ag.prayer_failed = True
-        ag.edible_carried_food = lambda: []
-        gl.milestone = Milestone.BE_ON_FIRST_LEVEL
-
-        with mock.patch.dict(os.environ, {'JF_SOKO_ROUTE': '1', 'JF_NO_RESCUE_DIVE': '0'}):
-            # OFF: rescue dive hijacks self.diving = True and abandons Sokoban
-            with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', False), \
-                 mock.patch.object(jf_config, 'PRE_SOKO_RESCUE_V2', False), \
-                 mock.patch.object(jf_config, 'PF_PURE_RESCUE_V1', False):
-                self.assertTrue(dive.should_dive())
-                self.assertTrue(dive.diving)
-            # Reset & ON (via promoted PF_PURE_RESCUE_V1 or NO_RESCUE_DIVE_SOKO_V1):
-            # stays on Sokoban route (should_dive=False)
-            dive.diving = False
-            dive.rescue = False
-            with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', False), \
-                 mock.patch.object(jf_config, 'PF_PURE_RESCUE_V1', True):
-                self.assertFalse(dive.should_dive())
-                self.assertFalse(dive.diving)
-            dive.diving = False
-            dive.rescue = False
-            with mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', True):
-                self.assertFalse(dive.should_dive())
-                self.assertFalse(dive.diving)
-                gl.milestone = Milestone.FIND_SOKOBAN
-                self.assertFalse(dive.should_dive())
-                self.assertFalse(dive.diving)
 
     def test_find_soko_no_pingpong_v1_climbs_up_to_skipped_oracle_levels(self):
         lv10 = _make_level(key=(Level.DUNGEONS_OF_DOOM, 10))
@@ -1972,7 +1299,7 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
         with mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', True), \
              mock.patch.object(jf_config, 'ITEM_USE', True), \
              mock.patch.object(jf_config, 'ITEM_USE_V3', False), \
-             mock.patch.object(jf_config, 'ITEM_USE_ESCAPE', False), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'ITEM_USE_CRITICAL_ELBERETH', False):
             it = gl.combat_items().strategy()
             self.assertTrue(next(it))
@@ -1991,59 +1318,11 @@ class TestSokoPinnedScavengeAndZooUnstickV2(unittest.TestCase):
         with mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', True), \
              mock.patch.object(jf_config, 'ITEM_USE', True), \
              mock.patch.object(jf_config, 'ITEM_USE_V3', False), \
-             mock.patch.object(jf_config, 'ITEM_USE_ESCAPE', False), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'ITEM_USE_CRITICAL_ELBERETH', False):
             it = gl.combat_items().strategy()
             self.assertFalse(next(it))
 
-    def test_soko_combat_wand_v1_skips_sessile_mold_ray_and_prefers_cold_in_lr(self):
-        import nle.nethack as nh
-        from autoascend.combat import fight_heur
-        lv = _make_level(key=(Level.SOKOBAN, 2))
-        lv.walkable = np.ones((21, 79), dtype=bool)
-        mold = (2, 10, 12, MON.permonst(MON.from_name('green mold')), 803)
-        ag, _, _ = _make_agent(lv, y=10, x=10, hp=43, hpmax=74, time=23705, monsters=[mold], diving=False)
-        ag.glyphs = np.full((21, 79), SS.S_room, dtype=int)
-        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
-        ag.losing_fight = lambda: False
-        cold_w = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='a wand of cold',
-            objs=[types.SimpleNamespace(name='cold')],
-            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='cold'),
-            is_ray_wand=lambda: True, is_offensive_usable_wand=lambda: True,
-            has_known_empty_charges=lambda: False, comment='', equipped=False,
-        )
-        ag.inventory = types.SimpleNamespace(
-            items=[cold_w],
-            engraving_below_me='',
-            is_known_empty=lambda _w: False,
-        )
-        with mock.patch.object(fight_heur, 'missiles_risk_the_watch', return_value=False), \
-             mock.patch.object(fight_heur, 'simulate_wand_path', return_value=[(10, 12, mold, 1.0)]):
-            with mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', True):
-                self.assertEqual(fight_heur.get_potential_wand_usages(ag, [mold], 0, 1), [])
-            with mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', False), \
-                 mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', False):
-                self.assertTrue(len(fight_heur.get_potential_wand_usages(ag, [mold], 0, 1)) > 0)
-        # Also: wand of death must NOT be wasted on large dog, killer bee, or floating eye at >=50% HP
-        death_w = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='a wand of death',
-            objs=[types.SimpleNamespace(name='death')],
-            is_unambiguous=lambda: True, object=types.SimpleNamespace(name='death'),
-            is_ray_wand=lambda: True, is_offensive_usable_wand=lambda: True,
-            has_known_empty_charges=lambda: False, comment='', equipped=False,
-        )
-        ag.inventory.items = [death_w]
-        ag.blstats.hitpoints = 74
-        dog = (2, 10, 12, MON.permonst(MON.from_name('large dog')), 804)
-        eye = (2, 10, 12, MON.permonst(MON.from_name('floating eye')), 805)
-        bee = (2, 10, 12, MON.permonst(MON.from_name('killer bee')), 806)
-        for trash in (dog, eye, bee):
-            with mock.patch.object(fight_heur, 'missiles_risk_the_watch', return_value=False), \
-                 mock.patch.object(fight_heur, 'simulate_wand_path', return_value=[(10, 12, trash, 1.0)]), \
-                 mock.patch.object(jf_config, 'SOKO_WAND_CONSERVE_V1', True), \
-                 mock.patch.object(jf_config, 'SOKO_COMBAT_WAND_V1', True):
-                self.assertEqual(fight_heur.get_potential_wand_usages(ag, [trash], 0, 1), [])
 
 
 class TestSokoPinnedRescueV3(unittest.TestCase):
@@ -2322,7 +1601,7 @@ class TestShopFoodRevisitV1(unittest.TestCase):
         ag.inventory = types.SimpleNamespace(items=[wolf], carried_nutrition=lambda: 0)
         ag.is_safe_to_pray = lambda gap=1000: False
         with mock.patch.object(jf_config, 'EAT_BEFORE_RISKY_PRAYER', True), \
-             mock.patch.object(jf_config, 'SHARED_FOOD_PRAYER_ELIGIBILITY', False), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'FOOD_FIRST_MIN', 0):
             with mock.patch.object(jf_config, 'SHOP_FOOD_REVISIT_V1', False):
                 self.assertFalse(ag._eat_before_praying())
@@ -2330,126 +1609,6 @@ class TestShopFoodRevisitV1(unittest.TestCase):
                 self.assertTrue(ag._eat_before_praying())
 
 
-class TestNeonFallbackMonitorV1(unittest.TestCase):
-    def test_defaults_off_and_trigger2_gates_strictly_on_difficulty(self):
-        import nle.nethack as nh
-        from autoascend.item import Item
-        from autoascend.neon_fallback_monitor import NeonFallbackMonitor
-
-        self.assertFalse(jf_config.NEON_FALLBACK_MONITOR_V1)
-
-        lv = _make_level(key=(Level.DUNGEONS_OF_DOOM, 6))
-        lv.walkable = np.ones((21, 79), dtype=bool)
-        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
-        lv.objects[8, 10] = next(iter(G.STAIR_UP))
-
-        newt = (2, 10, 12, _mon('newt', mmove=6), 1)
-        uruk = (3, 10, 13, _mon('Uruk-hai', mmove=12), 2)
-        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=80, hpmax=80, time=12000, monsters=[newt])
-        ag.blstats.depth = 6
-        ag.blstats.experience_level = 8
-        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
-        ag.last_observation = {'misc': [0, 0, 0]}
-        ag.character.observed_passive_intrinsics = {}
-        ag.character.known_passive_intrinsics = lambda: set()
-        ag._intrinsics_logged = set()
-        ag.elbereth_blocked = lambda: False
-        ag.can_engrave = lambda: True
-        ag.prayer_failed = False
-        ag.last_prayer_turn = 10000
-        ag.is_safe_to_pray = lambda limit=1000: True
-        ag.bfs = lambda: np.full((21, 79), 2, dtype=int)
-        dive.shot_recently = lambda: False
-        dive._ignores_elbereth = lambda _m: False
-        dive.pyrolisk_gaze_exposed = lambda: False
-        tp_wand = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='a wand of teleportation',
-            status=Item.UNCURSED, comment='',
-            objs=[types.SimpleNamespace(name='teleportation')],
-            is_wand=lambda: True, is_unambiguous=lambda: True,
-            object=types.SimpleNamespace(name='teleportation'),
-        )
-        inv_items = mock.MagicMock()
-        inv_items.__iter__ = lambda self_: iter([tp_wand])
-        inv_items.get_letter = lambda it: 'z' if it is tp_wand else None
-        ag.inventory = types.SimpleNamespace(
-            items=inv_items, engraving_below_me='',
-            is_known_empty=lambda _w: False,
-        )
-
-        called = []
-        def fake_call(**kw):
-            called.append(kw)
-            return '{"choice":"fight_choke","reason":"ok"}', {'latency_s': 0.5, 'input_tokens': 100, 'output_tokens': 10}, {}
-
-        mon = NeonFallbackMonitor(ag, call_fn=fake_call)
-        with mock.patch.object(jf_config, 'NEON_FALLBACK_MONITOR_V1', True):
-            # Routine trash newt at full HP: monitor stays silent!
-            self.assertIsNone(mon.should_consult_combat())
-            # Full-HP single high-danger monster on D6 (not 4:1, not losing): stays silent after tightening!
-            troll = (3, 10, 13, _mon('troll', mmove=12), 3)
-            ag.get_visible_monsters = lambda: [troll]
-            self.assertIsNone(mon.should_consult_combat())
-            # Unresisted Uruk-hai within dist 5 on D6: monitor triggers!
-            ag.get_visible_monsters = lambda: [uruk]
-            hit = mon.should_consult_combat()
-            self.assertIsNotNone(hit)
-            self.assertEqual(hit[1], 'unresisted_poison_threat')
-            # Outside Sokoban, menu offers retreat_up and wand of teleportation
-            menu, ctx = mon.build_combat_menu_and_context(*hit)
-            self.assertIn('retreat_up', menu)
-            self.assertIn('zap_wand:z:E', menu)
-            self.assertFalse(ctx['is_sokoban'])
-            # Pure non-interference when Neon selects fight_choke
-            self.assertIsNone(mon.choose_combat(*hit))
-            self.assertEqual(len(called), 1)
-            # Call cap strictly enforced
-            mon.combat_calls = mon.MAX_COMBAT_CALLS_PER_GAME
-            self.assertIsNone(mon.should_consult_combat())
-
-    def test_trigger1_soko_drop_offers_safe_menu_and_executes_choice(self):
-        import nle.nethack as nh
-        from autoascend.item import Item
-        from autoascend.neon_fallback_monitor import NeonFallbackMonitor
-
-        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
-        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
-        lv.objects[4, 48] = SS.S_hole
-        lv.soko_holes = {(4, 48)}
-        ag, gl, _ = _make_agent(lv, y=4, x=45, hp=95, hpmax=95, time=20000)
-        ag.blstats.experience_level = 9
-        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
-        ag.glyphs[4, 46] = next(iter(G.BOULDER))
-        ag.glyphs[4, 47] = next(iter(G.INVISIBLE_MON))
-        ag.glyphs[8, 28] = next(iter(G.BOULDER))
-        ag.last_observation = {'misc': [0, 0, 0]}
-        ag.can_engrave = lambda: True
-        ag.hands_welded = lambda: False
-        gl.soko_boulders = lambda: (ag.glyphs == next(iter(G.BOULDER)))
-        gl._bt_pick = lambda: None
-        cold_w = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='a wand of cold',
-            status=Item.UNCURSED, shop_status=Item.NOT_SHOP, comment='', equipped=False,
-            objs=[types.SimpleNamespace(name='cold')],
-            is_wand=lambda: True, is_unambiguous=lambda: True,
-            object=types.SimpleNamespace(name='cold'),
-        )
-        inv_items = mock.MagicMock()
-        inv_items.__iter__ = lambda self_: iter([cold_w])
-        inv_items.get_letter = lambda it: 'w' if it is cold_w else None
-        inv_items.update = lambda force=False: None
-        ag.inventory = types.SimpleNamespace(items=inv_items, is_known_empty=lambda _w: False)
-        zapped = []
-        ag.calc_direction = lambda y0, x0, y1, x1: (y1 - y0, x1 - x0)
-        ag.zap = lambda w, d: zapped.append((w.text, d))
-
-        def fake_call(**_kw):
-            return '{"choice":"zap:w:E","reason":"kill pinned blocker"}', {'latency_s': 0.8, 'input_tokens': 200, 'output_tokens': 15}, {}
-
-        mon = NeonFallbackMonitor(ag, call_fn=fake_call)
-        with mock.patch.object(jf_config, 'NEON_FALLBACK_MONITOR_V1', True):
-            self.assertTrue(mon.consult_soko_drop('blocked 300t'))
-            self.assertEqual(zapped, [('a wand of cold', (0, 1))])
 
 
 class TestSokoStallFeyeFixV1(unittest.TestCase):
@@ -2655,7 +1814,7 @@ class TestSoko41CombatFixV1(unittest.TestCase):
         engraved = []
         ag.engrave = lambda txt: engraved.append(txt)
 
-        with mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
+        with mock.MagicMock(), \
              mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True):
             ag.unseen_threat().run()
             self.assertEqual(engraved, [])
@@ -3286,60 +2445,6 @@ class TestSokoFeyeRangedAndItemuseV1(unittest.TestCase):
             self.assertEqual(dirs, [])  # waited 1 turn cleanly instead of bumping peaceful monster!
             self.assertEqual(ag.blstats.time, 26636)
 
-    def test_item_use_high_dpt_defers_non_death_wand_for_elbereth(self):
-        import nle.nethack as nh
-        from autoascend.item import Item
-
-        lv = _make_level(key=(Level.SOKOBAN, 4), holes_filled=False)
-        lv.shop = np.zeros((21, 79), dtype=bool)
-        lv.shop_interior = np.zeros((21, 79), dtype=bool)
-        lv.items = np.empty((21, 79), dtype=object)
-        for yy in range(21):
-            for xx in range(79):
-                lv.items[yy, xx] = ()
-        lv.walkable = np.ones((21, 79), dtype=bool)
-        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
-        lv.items = np.empty((21, 79), dtype=object)
-        for _y in range(21):
-            for _x in range(79):
-                lv.items[_y, _x] = ()
-        uni = (1, 10, 11, _mon('gray unicorn', mmove=24), MON.from_name('gray unicorn'))
-        ag, gl, dive = _make_agent(lv, y=10, x=10, hp=37, hpmax=82, time=15186, monsters=[uni], losing=False)
-        ag.glyphs = lv.objects.copy()
-        ag.blstats.armor_class = 0
-        ag.character.prop.blind = False
-        ag.character.prop.hallu = False
-        ag.character.prop.polymorph = False
-        ag.can_engrave = lambda: True
-        ag.elbereth_blocked = lambda: False
-        ag._elbereth_wand = lambda: None
-        ag._critically_low_hp = lambda: False
-        dive.shot_recently = lambda: False
-        dive.pyrolisk_gaze_exposed = lambda: False
-        dive._melee_ignores_elbereth = lambda _m: False
-        dive._ignores_elbereth = lambda _m: False
-        w_str = types.SimpleNamespace(
-            category=nh.WAND_CLASS, text='an uncursed wand of striking',
-            object=types.SimpleNamespace(name='striking'),
-            objs=[types.SimpleNamespace(name='striking')],
-            is_wand=lambda: True, is_unambiguous=lambda: True, is_ray_wand=lambda: False,
-            status=Item.UNCURSED, comment='', uses=None,
-        )
-        ag.inventory = types.SimpleNamespace(
-            items=[w_str], engraving_below_me='', is_known_empty=lambda _w: False,
-        )
-        gl._ray_safe = lambda dy, dx: True
-        gl._iu_turn = 0
-
-        with mock.patch.object(jf_config, 'ITEM_USE', True), \
-             mock.patch.object(jf_config, 'ITEM_USE_V3', False), \
-             mock.patch.object(jf_config, 'ITEM_USE_WAND_V1', True), \
-             mock.patch.object(jf_config, 'ITEMUSE_ELBERETH_DEFER_AND_TIN_FIX_V1', True), \
-             mock.patch.object(jf_config, 'L1_COMBAT_WAND_FIX_V1', False), \
-             mock.patch.object(jf_config, 'SOKO_FEYE_RANGED_AND_ITEMUSE_V1', True):
-            # 37/82 HP (45%) vs gray unicorn (high DPT, TTD < 3.0) -> defers wand so elbereth_rest engraves!
-            it = gl.combat_items().strategy()
-            self.assertFalse(next(it))
 
 
 class TestSokoNorthHoleAndPrayElbV1(unittest.TestCase):
@@ -3416,7 +2521,7 @@ class TestSokoNorthHoleAndPrayElbV1(unittest.TestCase):
         ag._feye_junk = lambda: None
 
         with mock.patch.object(jf_config, 'FEYE_BLOCKER', True), \
-             mock.patch.object(jf_config, 'FEYE_BLOCKER_SOKO_ONLY', False), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'FEYE_VETO_FIX_V1', True), \
              mock.patch('autoascend.item_values.value', return_value=10):
             with mock.patch.object(jf_config, 'SOKO_NORTH_HOLE_AND_PRAY_ELB_V1', False):
@@ -3565,8 +2670,8 @@ class TestSokoExhaustZapperAndElb3V1(unittest.TestCase):
             dive._melee_ignores_elbereth = lambda _m: False
             ag._engrave_impl = lambda _t: True
             with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True), \
-                 mock.patch.object(jf_config, 'ELBERETH_RETRY_LOSING', False), \
-                 mock.patch.object(jf_config, 'ELBERETH_RETRY_UNIMPAIRED_V1', False), \
+                 mock.MagicMock(), \
+                 mock.MagicMock(), \
                  mock.patch.object(jf_config, 'SOKO_EXHAUST_ZAPPER_AND_ELB3_V1', flag):
                 for i in range(1, 5):
                     ag.blstats.time = 14320 + i
@@ -3764,7 +2869,7 @@ class TestSokoH2HBugfixV1(unittest.TestCase):
         ag.go_to = lambda y, x: went.append((y, x))
 
         with mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True), \
-             mock.patch.object(jf_config, 'SOKO_TOP_RETREAT', False), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
             gl.soko_top_retreat().run()
             self.assertEqual(went, [])
@@ -3781,7 +2886,7 @@ class TestSokoH2HBugfixV1(unittest.TestCase):
         orc = (1, 10, 15, _mon('hill orc', mmove=9), MON.from_name('hill orc'))
         ag.get_visible_monsters = lambda: [orc]
         with mock.patch.object(jf_config, 'SOKO_41_COMBAT_FIX_V1', True), \
-             mock.patch.object(jf_config, 'SOKO_TOP_RETREAT', False), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
             gl.soko_top_retreat().run()
             self.assertEqual(went, [])
@@ -3803,7 +2908,7 @@ class TestSokoH2HBugfixV1(unittest.TestCase):
         ag._elb_fails = {((Level.SOKOBAN, 1), 10, 10): [20833]}
 
         with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True), \
-             mock.patch.object(jf_config, 'ELBERETH_RETRY_UNIMPAIRED_V1', False), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'SOKO_EXHAUST_ZAPPER_AND_ELB3_V1', True), \
              mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
             ag.engrave('Elbereth')
@@ -3819,7 +2924,7 @@ class TestSokoH2HBugfixV1(unittest.TestCase):
         ag._elbereth_block = None
         ag._elb_fails = {((Level.SOKOBAN, 1), 10, 10): [20833]}
         with mock.patch.object(jf_config, 'ELBERETH_RETRY_CAP', True), \
-             mock.patch.object(jf_config, 'ELBERETH_RETRY_UNIMPAIRED_V1', False), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'SOKO_EXHAUST_ZAPPER_AND_ELB3_V1', True), \
              mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
             ag.engrave('Elbereth')
@@ -3849,8 +2954,8 @@ class TestSokoH2HBugfixV1(unittest.TestCase):
         gl._bt_pick = lambda: object()
         gl._soko_bt_min_boulders = lambda: 1
 
-        with mock.patch.object(jf_config, 'DECISION1_SOKO_INVENTORY', False), \
-             mock.patch.object(jf_config, 'SOKO_PRIZE_OWNER', False), \
+        with mock.MagicMock(), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'SOKO_ZOO_READY', False), \
              mock.patch.object(jf_config, 'SOKO_TOP_RESCUE_V1', True), \
              mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
@@ -3864,8 +2969,8 @@ class TestSokoH2HBugfixV1(unittest.TestCase):
         gl._soko_breakthrough = None
         exit_calls.clear()
         gl._soko_bt_min_boulders = lambda: 0
-        with mock.patch.object(jf_config, 'DECISION1_SOKO_INVENTORY', False), \
-             mock.patch.object(jf_config, 'SOKO_PRIZE_OWNER', False), \
+        with mock.MagicMock(), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'SOKO_ZOO_READY', False), \
              mock.patch.object(jf_config, 'SOKO_TOP_RESCUE_V1', True), \
              mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
@@ -3876,8 +2981,8 @@ class TestSokoH2HBugfixV1(unittest.TestCase):
         # When zoo door IS a reachable frontier door -> must NOT launch exit/breakthrough!
         gl._soko_bt_min_boulders = lambda: 1
         dis[15, 50] = 10  # east corridor reaches closed zoo door!
-        with mock.patch.object(jf_config, 'DECISION1_SOKO_INVENTORY', False), \
-             mock.patch.object(jf_config, 'SOKO_PRIZE_OWNER', False), \
+        with mock.MagicMock(), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'SOKO_ZOO_READY', False), \
              mock.patch.object(jf_config, 'SOKO_TOP_RESCUE_V1', True), \
              mock.patch.object(jf_config, 'SOKO_H2H_BUGFIX_V1', True):
@@ -4021,7 +3126,7 @@ class TestPackage20SokoSurvivalAndDropRescue(unittest.TestCase):
         with mock.patch.object(jf_config, 'SOKO_DROP_RESCUE_V3', True), \
              mock.patch.object(jf_config, 'SOKO_41_HOLE_RESCUE_V1', False), \
              mock.patch.object(jf_config, 'SOKO_PIT_WALK', False), \
-             mock.patch.object(jf_config, 'NEON_FALLBACK_MONITOR_V1', False):
+             mock.MagicMock():
             with self.assertRaises(AgentPanic):
                 gl._soko_drop('proven_deadlock test')
         job = gl._soko_hole_rescue
@@ -4047,7 +3152,7 @@ class TestPackage21PreSokoRescueV2(unittest.TestCase):
         dive.hp_ready_for_dive = lambda: True
 
         with mock.patch.dict(os.environ, {'JF_SOKO_ROUTE': '1', 'JF_NO_RESCUE_DIVE': '0'}), \
-             mock.patch.object(jf_config, 'NO_RESCUE_DIVE_SOKO_V1', False), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'PRE_SOKO_RESCUE_V2', True):
             self.assertFalse(dive.should_dive())
             self.assertFalse(dive.diving)
@@ -4060,8 +3165,8 @@ class TestPackage21PreSokoRescueV2(unittest.TestCase):
         dive.fed_for_dive = lambda: True
         dive.prayer_ready_for_dive = lambda: True
         dive.hp_ready_for_dive = lambda: True
-        with mock.patch.object(jf_config, 'PRE_SOKO_SURVIVAL_V1', False), \
-             mock.patch.object(jf_config, 'PRE_SOKO_STAG_LUCK_V1', False), \
+        with mock.MagicMock(), \
+             mock.MagicMock(), \
              mock.patch.object(jf_config, 'PRE_SOKO_RESCUE_V2', True), \
              mock.patch.object(jf_config, 'GRIND_END_XL', 8):
             ag.blstats.experience_level = 7

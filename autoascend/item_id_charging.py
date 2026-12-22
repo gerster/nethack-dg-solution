@@ -25,10 +25,7 @@ def _target_public(item, row):
 
 
 def candidates(a,e):
-    if (jf_config.ITEM_ID_PROVIDER!='deepseek' or jf_config.ITEM_ID_BOUND_CHARGING is not True or jf_config.ITEM_ID_PREPARATION is not True
-            or jf_config.ITEM_ID_NATIVE_INVENTORY is not True
-            or not getattr(a.env,'native_interface_enabled',False)):
-        return []
+    return []
     public=context(a)
     if public is None:return []
     rows={i['ref']:i for i in public['items']}

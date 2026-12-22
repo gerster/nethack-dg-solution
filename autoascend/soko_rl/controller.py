@@ -643,44 +643,11 @@ def should_rl_control(agent, state: Optional[Dict[str, Any]] = None) -> bool:
             return False
         if now < yield_until and not has_mobile_close:
             return False
-        if getattr(_jfc, 'SOKO41_RL_CRISIS_GATE_V1', False):
-            hp_cut = int(getattr(_jfc, 'SOKO41_RL_CRISIS_HP_PCT', 45))
-            latch_until = int(state.get('crisis_latch_until', -1)) if state is not None else -1
-            if hp_cut <= 30:
-                # Tight zero-churn near-death / pack-surrounded rescue gate (leaves ~80% of healthy 4:1 untouched)
-                in_crisis = (
-                    (hp * 100 <= max_hp * hp_cut and has_mobile_close)
-                    or (n_close_mobile >= 3 and hp * 100 <= max_hp * 40)
-                )
-                latch_len = 10
-            else:
-                in_crisis = (
-                    hp * 100 <= max_hp * hp_cut
-                    or (n_close_mobile >= 3 and hp * 100 <= max_hp * 70)
-                )
-                if not in_crisis:
-                    try:
-                        if callable(getattr(agent, 'losing_fight', None)) and agent.losing_fight():
-                            in_crisis = True
-                    except Exception:
-                        pass
-                latch_len = 20
-            if in_crisis:
-                if state is not None:
-                    state['crisis_latch_until'] = now + latch_len
-                return True
-            if now < latch_until and (hp * 100 < max_hp * 65 or has_mobile_close):
-                return True
-            return False
         return True
 
     # Recent combat recovery: stay in control on 4:1 while HP < 55% within 10 turns of seeing hostiles
     if now < yield_until or now < force_yield_until or now < puzzle_yield_until:
         return False
-    if getattr(_jfc, 'SOKO41_RL_CRISIS_GATE_V1', False):
-        latch_until = int(state.get('crisis_latch_until', -1)) if state is not None else -1
-        if now >= latch_until:
-            return False
     last_ht = int(state.get('last_hostile_turn', -1000)) if state is not None else -1000
     if hp * 100 < max_hp * 55 and 0 <= now - last_ht <= 10:
         return True
@@ -752,19 +719,6 @@ class Soko41RLController:
         self.entry_router = entry_router
         self.aux_policy = aux_policy
         self._router_threshold = router_threshold
-        if self.entry_router is None and getattr(_jfc, 'SOKO41_RL_ENTRY_ROUTER_V1', False):
-            rp = getattr(_jfc, 'SOKO41_RL_ROUTER_PATH', '')
-            if rp:
-                from .entry_router import Soko41EntryRouter
-                self.entry_router = Soko41EntryRouter.from_npz(_resolve_one(str(rp)))
-                if self._router_threshold is None:
-                    thr_ov = getattr(_jfc, 'SOKO41_RL_ROUTER_THRESHOLD', None)
-                    if thr_ov is not None:
-                        self._router_threshold = float(thr_ov)
-                if self.aux_policy is None and self.entry_router.needs_aux:
-                    aux_p = getattr(_jfc, 'SOKO41_RL_ROUTER_AUX_WEIGHTS_PATH', '')
-                    if aux_p:
-                        self.aux_policy = _load_policy_str(str(aux_p))
         self._router_decided: bool = False
         self._router_use_rl: bool = True
         self._router_delta: float = 0.0

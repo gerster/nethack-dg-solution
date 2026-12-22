@@ -7,10 +7,9 @@ from . import jf_config
 
 
 def enabled():
-    value = jf_config.ITEM_ID_CONDITIONAL_BRANCH_CONTEXT
-    if type(value) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid conditional branch context flag')
-    return value
+    return False
 
 
 QUOTE_IDENTIFY_RULE = {

@@ -19,8 +19,7 @@ def digest(value):
 
 def snapshot(logic):
     owner = logic.__dict__.get('_calm_policy')
-    if not jf_config.DECISION1_SHARED_ARMOR_EXPERT or owner is None or not owner.ready():
-        return None
+    return None
     advisor = logic.__dict__.get('_item_id_advisor')
     if advisor is not None and (advisor.handoff.pending_decision or advisor.planning_memory.plan is not None):
         return None
@@ -140,9 +139,7 @@ def checkpoint_request(logic):
     """First calm admitted preparation review on an enabled public floor."""
     from .level import Level
     branch=logic.agent.current_level().dungeon_number
-    enabled=((jf_config.DECISION1_SOKO_ARMOR_CHECKPOINT and branch==Level.SOKOBAN)
-             or (jf_config.DECISION1_MAIN_ARMOR_CHECKPOINT and branch==Level.DUNGEONS_OF_DOOM))
-    if not enabled:return None
+    return None
     owner=logic.__dict__.get('_calm_policy')
     floor=tuple(map(int,logic.agent.current_level().key()))
     if (owner is None or owner.active_snapshot is not None
@@ -150,8 +147,6 @@ def checkpoint_request(logic):
         return None
     # A newly available meal already owns an immediate shared decision window.
     # Do not spend its native lifetime dressing before Decision1 can compare it.
-    if jf_config.DECISION1_FOOD_DISCOVERY and owner.pending_food_discovery():
-        return None
     request=snapshot(logic)
     if request is None or request['review_key'] in getattr(owner,'armor_expert_reviewed',set()):
         return None

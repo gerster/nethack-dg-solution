@@ -143,8 +143,7 @@ class NeonFallbackMonitor(SokoZooCommander):
         self.wait_used_by_level = set()
 
     def _budget_available(self, *, is_drop=False, is_41=False):
-        if not jf_config.NEON_FALLBACK_MONITOR_V1 or self._transport_disabled:
-            return False
+        return False
         if not is_drop:
             if self.MAX_COMBAT_CALLS_PER_GAME is not None and self.combat_calls >= self.MAX_COMBAT_CALLS_PER_GAME:
                 return False
@@ -159,9 +158,8 @@ class NeonFallbackMonitor(SokoZooCommander):
         if self._hold_tile is None:
             return None
         a = self.agent
-        if not jf_config.NEON_FALLBACK_MONITOR_V1:
-            self._hold_tile = None
-            return None
+        self._hold_tile = None
+        return None
         if a.character.prop.blind or a.character.prop.hallu or a.character.prop.polymorph:
             self._hold_tile = None
             return None

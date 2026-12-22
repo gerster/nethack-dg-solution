@@ -21,11 +21,7 @@ def core_system():
 class GeminiClient(DeepSeekClient):
     def __init__(self):
         super().__init__()
-        if (not getattr(jf_config, 'GEMINI_CACHED_CORE', False)
-                or not getattr(jf_config, 'DEEPSEEK_STRATEGIC', False)
-                or self.model != 'google/gemini-3.8-flash'
-                or self.reasoning != 'low' or self.max_tokens != 8192):
-            raise DeepSeekError('config', {'status': 'config_refused'})
+        raise DeepSeekError('config', {'status': 'config_refused'})
 
     def _rate_slot(self, cooldown=None):
         # One batch-scoped reservation ledger across workers. This limits bursts,

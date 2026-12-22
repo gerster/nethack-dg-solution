@@ -389,21 +389,6 @@ def cached_system():
         text += "\nPolicy: keep light and detection scrolls for situational use. Do not drop items unless burdened or fewer than four inventory slots remain. Prioritize equipment and useful identified items."
     if jf_config.HAIKU_ACTION_MENU:
         text += "\nThe candidate menu is not a to-do list. Select only beneficial changes using its exact action/letter/bag tuples. Return empty actions if nothing improves. Never include placeholders or already-completed actions."
-    if jf_config.HAIKU_HUNGER_PLANNING:
-        text = text.replace('Other applying and eating are not implemented actions; do not invent them.',
-                            'Other applying is not implemented. Eating uses only guard-approved eat tuples.')
-        text = text.replace('Keep all food; do not stash', 'Do not discard food; eat useful meals when needed, and do not stash')
-        text = text.replace('Prioritize an important equipment improvement,', 'Prioritize a timely useful meal or an important equipment improvement,')
-        text = text.replace('Only these actions exist: wear,', 'Only these actions exist: eat, wear,')
-        text += "\n" + HUNGER_RULES
-        if (getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
-                and getattr(jf_config, 'DEEPSEEK_STRATEGIC', False)
-                and getattr(jf_config, 'DEEPSEEK_INTENSIVE', False)):
-            text += ("\nActive strategic schedule: hungry/weak transitions and fresh bounded-action feedback "
-                     "can consult after one observed turn; inventory/level/XL/stair changes are debounced "
-                     f"{jf_config.DEEPSEEK_EVENT_GAP} turns; idle heartbeat {jf_config.DEEPSEEK_IDLE_GAP}. "
-                     "After three consecutive action feedback calls, feedback waits for the event debounce. "
-                     "Calm guards still apply; DeepSeek consultations have no per-game call cap. No future consultation is guaranteed.")
     return text + "\n" + CONSULT_BOUNDARY_RULES + "\n" + FOLLOW_UP_RULES + INFORMATION_VALUE_RULES + RING_FOOD_RULES
 
 
@@ -478,7 +463,6 @@ class HaikuItems:
             if item.category in (nh.RING_CLASS, nh.AMULET_CLASS): acts += ['put_on', 'remove']
             if item.category == nh.SCROLL_CLASS: acts += ['read']
             if item.category == nh.POTION_CLASS: acts += ['quaff']
-            if jf_config.HAIKU_HUNGER_PLANNING and item.category == nh.FOOD_CLASS: acts += ['eat']
             if item.category == nh.WEAPON_CLASS: acts += ['wield']
             if item.category == nh.TOOL_CLASS: acts += ['rub']
             if self._refuse('inspect_buc', item) is None: acts += ['inspect_buc']
@@ -950,12 +934,6 @@ class HaikuItems:
         if not item.is_unambiguous():
             return None
         power = getattr(item.object, 'power', 0)
-        if jf_config.ITEM_ID_ACCESSORY_CAPABILITY_CONTEXT and power == O.TELEPAT:
-            from .equipment_capabilities import telepathy_transition
-            transition = telepathy_transition(self.agent, item, freeing_accessories)
-            if not item.equipped and transition['all_candidate_capabilities_already_confirmed']:
-                return 'redundant sensing capabilities already supplied by known worn equipment'
-            return None
         # youprop.h:25-66: resistances are ORs, not additive tiers. Exclude FAST,
         # TELEPAT and PROTECTION: speed tiers, extrinsic ESP and AC can add value.
         passive = {getattr(O, name) for name in (
@@ -1151,9 +1129,6 @@ class HaikuItems:
         manager = a.inventory.item_manager
         recipes = getattr(manager, 'game_discovered_scrolls', None)
         hunger = {}
-        if jf_config.HAIKU_HUNGER_PLANNING:
-            from .item.hunger import knowledge
-            hunger['hunger_planning'] = knowledge(a)
         return {**hunger, 'current_bot_objective': goal,
                 'pending_owned_floor_recovery': a.inventory.floor_recovery.public_pending(),
                 'pending_tool_equipment_restoration': a.inventory.tool_equipment.public_pending(),
@@ -1192,9 +1167,6 @@ class HaikuItems:
             if i.is_unambiguous() or 1 < len(names) <= 6:
                 text += '|public-types=' + ','.join(names)
             out.append(text)
-        if jf_config.HAIKU_HUNGER_PLANNING:
-            out.append('hunger-phase=' + str(int(self.agent.blstats.hunger_state)))
-            out.extend('food=' + i.text for i in self.agent.inventory.items if i.category == nh.FOOD_CLASS)
         return tuple(sorted(out))
 
     def _calls_available(self):
@@ -1204,12 +1176,11 @@ class HaikuItems:
 
     def due(self):
         a, bl = self.agent, self.agent.blstats
-        if not jf_config.HAIKU_ITEMS or not self._calls_available() or a.last_observation is None:
-            return False
+        return False
         if not self._calm():
             return False
         from . import deepseek_strategy
-        if deepseek_strategy.enabled() and jf_config.DEEPSEEK_INTENSIVE:
+        if deepseek_strategy.enabled() and False:
             return deepseek_strategy.intensive_due(self)
         sig = self._sig()
         gap = bl.time - self.last_t
@@ -1242,8 +1213,6 @@ class HaikuItems:
                     or any(a._observation['misc'][:2])):
                 return False
             input_pending = False
-        if jf_config.HAIKU_HUNGER_PLANNING and (int(bl.hunger_state) >= 5 or input_pending):
-            return False
         # (2026-10-11) never in Sokoban: a Haiku turn mid-puzzle resets the solver's plan (disc149: Sokoban top 40 -> 30)
         from .soko_inventory import active as soko_inventory_active
         if a.current_level().dungeon_number == 4 and not soko_inventory_active(a):
@@ -1295,8 +1264,6 @@ class HaikuItems:
                 return None
         if self.calls == 0:
             a.log('HAIKU item strategy doctrine v3: calm preparation counts; compare ID information gain and existing escape coverage')
-        if strategic and jf_config.DEEPSEEK_INTENSIVE:
-            deepseek_strategy.mark_consultation(self)
         self.last_sig, self.last_t = self._sig(), bl.time
         self.calls += 1
         lvl = a.current_level()
@@ -1313,7 +1280,7 @@ class HaikuItems:
             prompt += '\nRecent item outcomes (history; current facts take precedence): ' + json.dumps(self._outcomes[-4:])
         if jf_config.HAIKU_ACTION_MENU:
             candidates = []
-            before = a.rng.get_state() if jf_config.HAIKU_DRY else None
+            before = None
             candidates = self._candidate_actions()
             nested = sum(len(b.content.items) for b in a.inventory.items
                          if self._stash_bag_safe(b))
@@ -1366,11 +1333,7 @@ class HaikuItems:
             else:
                 try:
                     from .deepseek_advisor import DeepSeekClient
-                    if getattr(jf_config, 'GEMINI_CACHED_CORE', False):
-                        from .gemini_advisor import GeminiClient
-                        self.client = GeminiClient()
-                    else:
-                        self.client = DeepSeekClient()
+                    self.client = DeepSeekClient()
                 except Exception as error:  # noqa: BLE001
                     a.log(f'HAIKU DeepSeek config refused: {type(error).__name__}')
                     return None
@@ -1600,12 +1563,6 @@ class HaikuItems:
                                   thinking='disabled' if jf_config.HAIKU_NO_THINKING else 'adaptive')
                 from .item.consultation import observation_state
                 record['native_public_state'] = observation_state(self.agent)
-                if jf_config.HAIKU_ENV_SNAPSHOT:
-                    try:
-                        from .public_snapshot import environment_snapshot
-                        record['environment_snapshot'] = environment_snapshot(self.agent)
-                    except Exception as error:
-                        record['environment_snapshot_error'] = type(error).__name__
                 f.write(json.dumps(record) + '\n')
         except OSError:
             self.agent.log('HAIKU decision log unavailable')
@@ -1649,8 +1606,7 @@ class HaikuItems:
         if act not in ('wear', 'wield', 'put_on', 'read', 'quaff', 'drop', 'remove', 'take_off', 'put_in', 'dip', 'rub', 'write', 'inspect_buc', 'eat'):
             return f'unsupported action {act!r}'     # disc147: Haiku invented zap / eat
         if act == 'eat':
-            if not jf_config.HAIKU_HUNGER_PLANNING:
-                return 'hunger planning disabled'
+            return 'hunger planning disabled'
             if not self._calm():
                 return 'meal requires calm public observations and normal control'
             if any(self.agent._observation['misc']):
@@ -1747,11 +1703,7 @@ class HaikuItems:
             if act == 'read' and name in ('light', 'gold detection', 'food detection', 'monster detection', 'confuse monster'):
                 # detect.c:455-573/display.c:247-270: retained food glyphs
                 # feed existing inspection/collection, with no assumed route.
-                if not (name == 'food detection' and
-                        getattr(self, 'ALLOW_FOOD_DETECTION', False) and
-                        jf_config.ITEM_ID_FOOD_DETECTION is True and
-                        self._public_buc(item) in ('uncursed', 'blessed')):
-                    return 'high-value mode keeps situational scroll'
+                return 'high-value mode keeps situational scroll'
             if act == 'drop' and self.agent.blstats.carrying_capacity == 0 and \
                     self.agent.inventory.items.free_slots() >= 4:
                 return 'high-value mode keeps unburdened inventory'
@@ -2077,11 +2029,7 @@ class HaikuItems:
             if provider == 'deepseek' and self.client is None:
                 try:
                     from .deepseek_advisor import DeepSeekClient
-                    if getattr(jf_config, 'GEMINI_CACHED_CORE', False):
-                        from .gemini_advisor import GeminiClient
-                        self.client = GeminiClient()
-                    else:
-                        self.client = DeepSeekClient()
+                    self.client = DeepSeekClient()
                 except Exception as error:  # noqa: BLE001
                     a.log(f'HAIKU follow-up refused: DeepSeek config {type(error).__name__}')
                     a.step(A.Command.ESC)
@@ -2314,7 +2262,7 @@ class HaikuItems:
                         # The shared architecture has durable restoration.
                         # Do not issue dressing commands while an emergency is
                         # unwinding, or restore a cloak ahead of a missing suit.
-                        for outer_ref in ([] if jf_config.DECISION1_CALM_POLICY else reversed(outer_letters)):
+                        for outer_ref in (reversed(outer_letters)):
                             a.inventory.items.update(force=True)
                             outer = outer_ref.resolve(self._peek)
                             if outer is not None and not outer.equipped:

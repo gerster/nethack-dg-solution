@@ -126,10 +126,10 @@ class MinesProgressionController:
 
     @staticmethod
     def lamp_enabled() -> bool:
-        return bool(jf_config.MINETOWN_EARLY_PROG_V1 or jf_config.MINES_LAMP_V1 or jf_config.MINES_COMPETENCY_V1)
+        return bool((jf_config.MINETOWN_EARLY_PROG_V1 or jf_config.MINES_COMPETENCY_V1))
 
     def lamp_active_now(self) -> bool:
-        return bool(jf_config.MINES_LAMP_V1 or jf_config.MINES_COMPETENCY_V1 or self.is_mines_trip_active())
+        return bool((jf_config.MINES_COMPETENCY_V1 or self.is_mines_trip_active()))
 
     def magic_lamp_active_now(self) -> bool:
         return bool(jf_config.MINES_COMPETENCY_V1 or self.is_mines_trip_active())
@@ -488,14 +488,12 @@ class MinesProgressionController:
             # Under MINES_PF_RESCUE, prayer_failed goes TO Minetown (food shops + altar sacrifice!)
             return not bool(jf_config.MINES_PF_RESCUE)
         mode = str(getattr(jf_config, 'MINES_ROUTE_MODE', 'full_excal') or 'full_excal')
-        skip_strong = bool(jf_config.MINES_SKIP_IF_STRONG or mode in ('cap_hybrid', 'pf_and_weak', 'main_plus_rescue'))
+        skip_strong = bool(mode in ('cap_hybrid', 'pf_and_weak', 'main_plus_rescue'))
         if not skip_strong:
             return False
         bl = self.agent.blstats
         skip_ac = int(jf_config.MINES_SKIP_AC)
         ac_ok = int(bl.armor_class) <= skip_ac or self._has_mithril_coat()
-        if jf_config.MINES_SKIP_REQUIRE_EXCAL:
-            return self._has_excalibur() and ac_ok
         return ac_ok
 
     def _update_m34_checked(self) -> None:

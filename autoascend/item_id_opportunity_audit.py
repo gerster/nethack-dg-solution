@@ -11,8 +11,7 @@ from . import jf_config
 
 
 def enabled():
-    return bool(jf_config.ITEM_ID_OPPORTUNITY_AUDIT and
-                (jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE))
+    return False
 
 
 def _public(agent):

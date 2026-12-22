@@ -32,8 +32,7 @@ artifact or survival benefit. Continue does not authorize fountain preparation.
 
 
 def owns(logic):
-    return (jf_config.DECISION1_CALM_FOUNTAIN and jf_config.DECISION1_CALM_POLICY
-            and logic.__dict__.get('_calm_policy') is not None)
+    return (False)
 
 
 def continuing_seek(logic, target):
@@ -148,11 +147,7 @@ def execute(logic, spec):
                                      _target_level=target).run()
                 else:
                     a.go_to(*spec['target'])
-            stop = lambda: (a.step_count - start >= 12 or
-                            tuple(a.current_level().key()) != origin or
-                            not logic._calm_policy.boundary_ready() or
-                            (jf_config.DECISION1_FOOD_DISCOVERY and
-                             logic._calm_policy.pending_food_discovery()))
+            stop = lambda: ((a.step_count - start >= 12 or tuple(a.current_level().key()) != origin or not logic._calm_policy.boundary_ready()))
             work().until(a, stop).run()
     finally:
         if (spec['kind'] == 'seek' and tuple(a.current_level().key()) == origin

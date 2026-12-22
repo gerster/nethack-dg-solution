@@ -88,14 +88,12 @@ class CalmPolicy:
                 and a.inventory.items._inventory_valid)
 
     def food_events(self, available):
-        if not jf_config.DECISION1_FOOD_DISCOVERY:
-            return frozenset()
+        return frozenset()
         from .calm_food_events import underfoot_events
         return underfoot_events(self.agent, available)
 
     def pending_food_discovery(self):
-        if not jf_config.DECISION1_FOOD_DISCOVERY or not self.ready():
-            return False
+        return False
         from .calm_food import candidates
         with self.agent.disallow_step_calling():
             available = {name: (description, strategy)
@@ -128,8 +126,7 @@ class CalmPolicy:
     def prepare(self, candidates):
         a = self.agent
         strategic = bool(getattr(candidates, "strategic_progression", False))
-        if (not self.ready() or (not strategic and a.blstats.time - self.last_turn < 10
-                                 and not jf_config.DECISION1_FOOD_DISCOVERY)):
+        if (not self.ready() or ((not strategic and a.blstats.time - self.last_turn < 10))):
             return None
         if strategic and self.no_input_state != self.operation_state():
             self.no_input_state = self.operation_state()
@@ -167,29 +164,11 @@ class CalmPolicy:
             from .calm_strategic_progression import context
             packet['strategic_progression'] = context(self.logic)
             packet['strategic_progression']['unavailable_no_input_operations'] = sorted(self.no_input_operations)
-        if jf_config.DECISION1_FOOD_DISCOVERY:
-            packet['food_discovery'] = dict(
-                new_underfoot_meals=len(self.food_events(available) - self.acknowledged_food_events),
-                cooldown_bypassed=bool(a.blstats.time - self.last_turn < 10))
-        if jf_config.DECISION1_CALM_FOUNTAIN:
-            trip = self.logic.__dict__.get('_shared_fountain_trip')
-            packet['fountain_preparation'] = dict(
-                active_trip=(dict(destination=list(map(int, trip['target'])),
-                                  departed=trip['departed']) if trip else None),
-                limits='A bounded approach never authorizes a dip. Another selected objective releases this trip.')
         if hasattr(self.logic, '_known_armor_restore'):
             from .known_item_actions import restoration_context
             packet['equipment_recovery'] = restoration_context(self.logic)
         if getattr(candidates, 'public_navigation', None) is not None:
             packet['navigation'] = candidates.public_navigation
-        if jf_config.DECISION1_CALM_WANDS:
-            from .calm_wands import context as wand_context
-            packet['wand_experiments'] = wand_context(self.logic)
-        if jf_config.DECISION1_PUBLIC_PROGRESS:
-            from .calm_public_progress import PublicProgress
-            if not hasattr(self, '_public_progress'):
-                self._public_progress = PublicProgress()
-            packet['public_progress'] = self._public_progress.observe(packet, getattr(a, '_ta', None))
         if getattr(candidates, 'context_text', None):
             packet['inventory_context'] = candidates.context_text
         if getattr(candidates, 'inventory_only', False):
@@ -224,24 +203,12 @@ class CalmPolicy:
         if packet.get("strategic_progression") is not None:
             from .calm_strategic_progression import RULES as strategic_rules
             rules += "\n"+strategic_rules
-        if jf_config.DECISION1_CALM_WANDS:
-            from .calm_wands import RULES as wand_rules
-            rules += '\n'+wand_rules
-        if jf_config.DECISION1_PUBLIC_PROGRESS:
-            from .calm_public_progress import RULES as progress_rules
-            rules += '\n'+progress_rules
-        if jf_config.DECISION1_CALM_FOUNTAIN:
-            from .calm_fountain import RULES as fountain_rules
-            rules += '\n'+fountain_rules
         context = rules+'\n'+packet.get('inventory_context', '')+'\n'+json.dumps(dynamic)
         body = dict(model='gemini-decision-1', input=[dict(type='text', text=context)],
                     questions=dict(intent=dict(type='choice', instructions='Select exactly one currently offered intent.',
                                                criteria=packet['candidates'])))
-        objective_mode = (jf_config.DECISION1_OBJECTIVE_SELECTOR and
-                          (getattr(rebuild(), 'continue_strategy', None) is not None or
-                           any(key.startswith('wand_') for key in packet['candidates'])))
         from .calm_objectives import groups
-        question_groups = groups(packet) if objective_mode else {'intent':packet['candidates']}
+        question_groups = {'intent':packet['candidates']}
         sole_strategic = (packet.get('strategic_progression') is not None
                           and len(packet['candidates']) == 1)
         if ((len(packet['candidates']) < 2 and not sole_strategic) or len(question_groups) > 255 or
@@ -257,15 +224,6 @@ class CalmPolicy:
                 value = dict(answers=dict(intent=dict(choice=next(iter(packet['candidates'])))),
                              objective='only_available_operation')
                 self.agent.log('DECISION1_STRATEGIC only_available_operation_no_api')
-            elif objective_mode:
-                from .calm_objectives import choose
-                def still_fresh():
-                    current = self.prepare(rebuild())
-                    return current is not None and current[0] == packet
-                value = choose(packet, body, rules, self.transport, still_fresh, self.agent.log)
-                if value.get('objective_stale'):
-                    self.agent.log('CALM_POLICY receipt '+json.dumps(dict(status='stale_objective_no_input')))
-                    return
             else:
                 value = self.transport(body)
         except Exception as error:
@@ -306,9 +264,6 @@ class CalmPolicy:
         # Acknowledge only after the reply and fresh binding. Read-only prepare
         # calls (including objective-stage freshness checks) cannot consume it.
         self.acknowledged_food_events = self.food_events(fresh[1])
-        if jf_config.DECISION1_CALM_FOUNTAIN:
-            from .calm_fountain import selected
-            selected(self.logic, choice)
         before_execution = dict(turn=int(self.agent.blstats.time), step=int(self.agent.step_count),
                                 level=list(map(int, self.agent.current_level().key())))
         self.last_turn = int(self.agent.blstats.time)
@@ -341,10 +296,4 @@ class CalmPolicy:
                                     message=self.agent.message)
         if 'objective' in value:
             self.last_result['selected_objective'] = value['objective']
-        if jf_config.DECISION1_STRATEGIC_PROGRESSION and not packet.get('authority'):
-            if self.agent.step_count == before_execution['step']:
-                self.note_no_input(choice)
-                self.last_result['status'] = 'no_native_input_reconsider_operation'
-            from .calm_strategic_progression import record
-            record(self.logic, before_execution, self.last_result)
         self.agent.log('CALM_POLICY receipt '+json.dumps(self.last_result, sort_keys=True))

@@ -31,12 +31,8 @@ class TestPackage30MLPGates(unittest.TestCase):
         self.assertTrue(m.state_only)
         self.assertEqual(m.w1.shape, (FEATURE_DIM, 128))
         # Non-promoted experimental ML hooks stay off by default
-        self.assertFalse(jf_config.P30_MLP_GATED_OVERRIDE_V1)
-        self.assertFalse(jf_config.P30_MLP_DISENGAGE_SPLIT_V1)
         self.assertEqual(jf_config.P30_MLP_SOKO_GATE_CUT, 0.0)
         self.assertEqual(jf_config.P30_MLP_SOKO41_GATE_CUT, 0.0)
-        self.assertEqual(jf_config.P30_MLP_DISENGAGE_PRE_THR, 0.0)
-        self.assertEqual(jf_config.P30_MLP_DISENGAGE_SOKO_THR, 0.0)
 
     def test_extract_sim_leaf_features_reflects_kills_hp_and_elbereth(self):
         sw = np.ones((10, 10), dtype=bool)

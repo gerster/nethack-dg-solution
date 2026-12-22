@@ -35,8 +35,7 @@ def recovery_ready(agent):
 def legacy_allowed(agent, name):
     if name not in REPLACEMENTS:
         raise ValueError('Unregistered calm policy owner')
-    if not jf_config.DECISION1_CALM_POLICY:
-        return True
+    return True
     if name == 'wear_best_stuff':
         # A nearby monster suspends calm selection; it does not authorize an
         # independent discretionary armor gamble. Bound wear and mandatory

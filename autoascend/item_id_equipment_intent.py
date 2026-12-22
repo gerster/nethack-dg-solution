@@ -16,10 +16,9 @@ _RING_SLOT = re.compile(r' \(on (?:left|right) hand\)$')
 
 
 def ring_intents_enabled():
-    value = jf_config.ITEM_ID_RING_REMOVAL_INTENT
-    if type(value) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid ring removal intent flag')
-    return jf_config.ITEM_ID_PERSISTENT_PLANS and value
+    return False
 
 
 def _ring_text(text):

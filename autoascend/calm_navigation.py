@@ -88,7 +88,7 @@ class CalmNavigation:
         values = [(f'navigate_stair_{p["target"][0]}_{p["target"][1]}',
                  'Travel to and try this observed staircase. Actual traversal retains the destination as a local exploration objective until explicit release, emergency level change or milestone change. Unknown destination stays UNKNOWN; deeper travel can increase danger. '
                  +json.dumps(p, sort_keys=True), self.select(p)) for p in self.proposals()]
-        if self.floor_target() is not None and not jf_config.DECISION1_STRATEGIC_PROGRESSION:
+        if self.floor_target() is not None:
             values.append(('release_shared_progression',
                 'Release the shared floor objective and resume the legacy milestone route, which may return to a prior training floor.',
                 self.release_floor()))
@@ -176,10 +176,5 @@ class CalmNavigation:
                 # Travel selects a floor objective, not a one-turn detour that
                 # silently hands its destination back to the old grind target.
                 self._own_floor()
-                if (jf_config.DECISION1_STRATEGIC_PROGRESSION and
-                        a.current_level().dungeon_number == Level.SOKOBAN):
-                    from .global_logic import Milestone
-                    self.logic.milestone = Milestone.SOLVE_SOKOBAN
-                    self.logic._shared_soko_search = False
                 self.logic._calm_policy.last_turn = int(a.blstats.time) - 10
         self._receipt(status, before, goal)

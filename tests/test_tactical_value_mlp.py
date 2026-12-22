@@ -334,44 +334,6 @@ class TestMacroEnsembleAndLiveHooks(unittest.TestCase):
             self.assertEqual(loaded.schema_sha256, MACRO_SCHEMA_SHA256)
             self.assertAlmostEqual(loaded.counterfactual_delta(s1, s0), model.counterfactual_delta(s1, s0), places=5)
 
-    def test_tactical_mlp_disengage_hook_in_losing_fight(self):
-        lv = _make_level(key=(Level.SOKOBAN, 1), holes_filled=False)
-        lv.objects = np.full((21, 79), SS.S_room, dtype=np.int16)
-        lv.walkable = np.ones((21, 79), dtype=bool)
-        lv.seen = np.ones((21, 79), dtype=bool)
-        leo = (1, 10, 11, MON.permonst(MON.from_name('leocrotta')), MON.from_name('leocrotta'))
-        ag, _, dive = _make_agent(lv, y=10, x=10, hp=55, hpmax=100, time=18000, monsters=[leo])
-        ag.glyphs = np.full((21, 79), SS.S_room, dtype=np.int16)
-        ag.monster_tracker.peaceful_monster_mask = np.zeros((21, 79), dtype=bool)
-        ag.has_reflection = lambda: False
-        ag.in_pit = lambda: False
-        ag.can_engrave = lambda: True
-        ag._elbereth_wand = lambda: None
-        ag.elbereth_blocked = lambda: False
-        ag.is_safe_to_pray = lambda limit=500: True
-        ag._hurt_recently = lambda turns=3: False
-        ag.fight_outlook = lambda mons=None: 0.45  # above crude losing threshold
-        ag.fight_monsters = lambda: [leo]
-        ag.inventory = types.SimpleNamespace(items=[], engraving_below_me='', is_known_empty=lambda _w: False)
-        dive.shot_recently = lambda: False
-        dive.pyrolisk_gaze_exposed = lambda: False
-        dive._melee_ignores_elbereth = lambda _m: False
-        # Unshadow Agent.losing_fight stubbed by _make_agent
-        del ag.losing_fight
-
-        fake_low = types.SimpleNamespace(predict_batch=lambda X: (np.array([0.60], dtype=np.float32), np.array([-0.4], dtype=np.float32)))
-        fake_high = types.SimpleNamespace(predict_batch=lambda X: (np.array([0.96], dtype=np.float32), np.array([0.0], dtype=np.float32)))
-
-        with mock.patch.object(jf_config, 'TACTICAL_MLP_DISENGAGE_V1', True), \
-             mock.patch.object(jf_config, 'TACTICAL_MLP_DISENGAGE_THR', 0.85), \
-             mock.patch.object(jf_config, 'TACTICAL_VALUE_MLP_PATH', '/tmp/fake.npz'):
-            with mock.patch('autoascend.combat.tactical_mlp.get_cached_model', return_value=fake_low):
-                ag._tactical_disengage_cache = None
-                self.assertTrue(ag.losing_fight())
-            with mock.patch('autoascend.combat.tactical_mlp.get_cached_model', return_value=fake_high):
-                ag._tactical_disengage_cache = None
-                self.assertFalse(ag.losing_fight())
-
     def test_macro_progress_helper(self):
         self.assertEqual(compute_soko_progress(True, np.array([0]), np.array([1])), 1.0)
         self.assertEqual(compute_soko_progress(False, np.array([0, Level.SOKOBAN]), np.array([6, 1])), 0.75)

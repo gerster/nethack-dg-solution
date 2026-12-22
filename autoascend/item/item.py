@@ -157,17 +157,8 @@ class Item:
         for weapon in self.objs:
             formula = weapon.damage_large if large_monster else weapon.damage_small
             to_hit = 1 + weapon.hitbon
-            if jf_config.SOURCE_WEAPON_DAMAGE:
-                # Same public text erosion parser as armor below; greatest of
-                # rust/corrosion, not their sum. NetHack3.6.7 obj.h:83-86 and
-                # weapon.c:293-297,340-348. Artifact estimates stay separate.
-                erosion = _text_erosion(self.text)
-                dmg=WEA.expected_weapon_component(formula,self.modifier or 0,erosion)
-                jf_config._source_weapon_component_uses=getattr(jf_config,'_source_weapon_component_uses',0)+1
-                if erosion:jf_config._source_weapon_eroded_component_uses=getattr(jf_config,'_source_weapon_eroded_component_uses',0)+1
-            else:
-                dmg=WEA.expected_damage(formula)
-                if self.modifier is not None:dmg+=max(0,self.modifier)
+            dmg=WEA.expected_damage(formula)
+            if self.modifier is not None:dmg+=max(0,self.modifier)
             if self.modifier is not None:to_hit+=self.modifier
 
             dmg += 0 if self.dmg_bonus is None else self.dmg_bonus

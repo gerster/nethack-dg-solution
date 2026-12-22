@@ -119,10 +119,7 @@ class TestEarlySokoMechanics(unittest.TestCase):
         gl._mines_prog_active = lambda: False
 
         with patch.object(jf_config, 'NO_DIP_WITH_TOOL', True), \
-             patch.object(jf_config, 'EARLY_EXCAL_PICK_SAFE_V1', True), \
-             patch.object(jf_config, 'EXCAL_GUARANTEED_V2', False), \
-             patch.object(jf_config, 'EXCAL_GUARANTEED_V3', False), \
-             patch.object(jf_config, 'SOKO_DOORSTEP_EXCAL_V2', False):
+             patch.object(jf_config, 'EARLY_EXCAL_PICK_SAFE_V1', True):
             # Healthy (70/80 >= 80%), XL 7, Not Hungry, no hostiles -> allowed!
             self.assertTrue(gl._safe_to_dip())
             # Hungry -> blocked

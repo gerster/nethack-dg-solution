@@ -84,11 +84,6 @@ def _make_stub_agent(*, dnum=Level.DUNGEONS_OF_DOOM, dlvl=3, hp=50, hpmax=65, mo
 
 
 class TestPreSokoCombatRL(unittest.TestCase):
-    def test_flags_default_off(self):
-        self.assertFalse(jf_config.PRESOKO_COMBAT_RL_V1)
-        self.assertFalse(jf_config.PRESOKO_MACRO_RL_V1)
-        self.assertFalse(jf_config.SOKO41_RL_COMBAT_V1)
-
     def test_full_monster_encyclopedia_table(self):
         self.assertEqual(MON_ENC_TABLE.shape, (MON_VOCAB_SIZE, MON_ENC_DIM))
         self.assertTrue(np.all(np.isfinite(MON_ENC_TABLE)))

@@ -42,8 +42,7 @@ Native prompt completion/safety remains authoritative; reassess afterward.'''
 
 
 def owns(logic):
-    return (jf_config.DECISION1_CALM_WANDS and jf_config.DECISION1_CALM_POLICY
-            and logic.__dict__.get('_calm_policy') is not None)
+    return (False)
 
 
 def context(logic):

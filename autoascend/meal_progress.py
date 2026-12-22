@@ -8,10 +8,9 @@ from . import jf_config
 
 
 def enabled():
-    value = jf_config.ITEM_ID_MEAL_PROGRESS
-    if type(value) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid public meal-progress flag')
-    return value
+    return False
 
 
 class MealProgress:

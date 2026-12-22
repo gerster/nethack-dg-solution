@@ -232,12 +232,10 @@ class TestMinesProgression(unittest.TestCase):
         agent._protection_bought = 0
         agent._protection_wait = -1
 
-        with patch.object(jf_config, 'BUY_PROTECTION', False), \
-                patch.object(jf_config, 'MINES_COMPETENCY_V1', True):
+        with patch.object(jf_config, 'MINES_COMPETENCY_V1', True):
             self.assertTrue(Agent.buy_protection(agent).check_condition())
 
-        with patch.object(jf_config, 'BUY_PROTECTION', False), \
-                patch.object(jf_config, 'MINES_COMPETENCY_V1', False), \
+        with patch.object(jf_config, 'MINES_COMPETENCY_V1', False), \
                 patch.object(jf_config, 'MINETOWN_EARLY_PROG_V1', False):
             self.assertFalse(Agent.buy_protection(agent).check_condition())
 

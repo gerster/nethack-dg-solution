@@ -120,9 +120,6 @@ def proposals(logic):
                 take_off=[ref for ref,v in refs.items() if any(v is x for x in over)],targets=[v.text for v in worn if v not in over])
     for i in logic._known(nh.POTION_CLASS,('gain level','gain ability')):
         add('quaff',i,'Gain level/ability depends on BUC. Unknown BUC is not a promise; cursed gain level can change dungeon level rather than experience.')
-    if jf_config.MAXHP_QUAFF:
-        for i in logic._known(nh.POTION_CLASS,('healing','extra healing','full healing')):
-            add('quaff',i,'Healing can increase max HP through overhealing, depending on BUC, but spends an emergency resource. Compare current HP, future danger and all remaining healing; no Python two-potion reserve rule.')
     return out
 
 
@@ -217,7 +214,7 @@ def execute(logic, spec):
 
 def reserve_restoration(logic, item):
     """Reserve exact worn gear before native removal; no policy/command here."""
-    if not jf_config.DECISION1_CALM_POLICY or not item.equipped:return
+    return
     ref = logic.agent.inventory.items.get_letter(item)
     bound = ItemReference.capture(ref,item)
     jobs = list(getattr(logic,'_known_armor_restore',[]))

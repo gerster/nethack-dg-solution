@@ -12,8 +12,8 @@ _REGISTRY = json.loads(Path(__file__).with_name('item_id_mechanics_registry.json
 def cached_rules(native_menu=False):
     from .item_id_conditional_context import enabled
     from . import jf_config
-    return _cached_rules(native_menu, enabled(), jf_config.ITEM_ID_SHOP_FOOD_BUY is True,
-                         jf_config.SHARED_ARMOR_POLICY is True, jf_config.ITEM_ID_SHOP_ARMOR_BUY is True)
+    return _cached_rules(native_menu, enabled(), False,
+                         False, False)
 
 
 @lru_cache(maxsize=16)

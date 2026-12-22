@@ -7,7 +7,7 @@ from .item_id_advisor import SYSTEM
 
 class GeminiItemIDClient(GeminiClient):
     def __init__(self):
-        if not jf_config.GEMINI_ITEM_ID:raise DeepSeekError('config')
+        raise DeepSeekError('config')
         # Independent configuration: never enable the broad DeepSeek/Haiku route.
         self.model=jf_config.ITEM_ID_MODEL
         if self.model!='google/gemini-3.8-flash':raise DeepSeekError('config')

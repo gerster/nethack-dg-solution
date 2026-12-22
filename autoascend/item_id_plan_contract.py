@@ -10,10 +10,9 @@ from . import jf_config
 
 
 def enabled():
-    value = jf_config.ITEM_ID_SHARED_PLAN_CONTRACT
-    if type(value) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid shared inventory plan contract flag')
-    return value
+    return False
 
 
 def progress_context(agent):

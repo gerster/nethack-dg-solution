@@ -64,10 +64,6 @@ class PreparationExecutor(IdentificationExecutor):
         shared_armor = equipment_policy.enabled() and act == 'wear' and item.is_armor()
         if not item.is_unambiguous() and not shared_armor:
             return 'preparation requires a known item type'
-        if (act=='read' and item.object.name=='food detection'
-                and jf_config.ITEM_ID_FOOD_DETECTION is True
-                and self._public_buc(item) not in ('uncursed','blessed')):
-            return 'food detection requires publicly known noncursed BUC'
         if act=='rub' and self._public_buc(item)!='blessed':
             return 'lamp rubbing requires publicly known blessed BUC'
         if act in ('wear','wield','put_on') and not shared_armor and self._public_buc(item) not in ('uncursed','blessed'):
@@ -104,9 +100,7 @@ class ItemIDAdvisor:
         return digest(unresolved)if unresolved else None
     def observation_needed(self):
         a=self.agent
-        if (not (jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_OBSERVE) or a.in_atom_operation
-                or not self.executor._calm() or any(a.last_observation['misc']) or int(a.blstats.hunger_state)>=2):return False
-        if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return False
+        return False
         key=self._observation_key()
         return key is not None and key not in self.observed_inventories
     def observe(self):
@@ -117,10 +111,6 @@ class ItemIDAdvisor:
         a=self.agent
         target=next((f for f in facts(a) if f['ref']==plan.get('letter',plan.get('identify_target'))),None)
         extra = {'hunger':int(a.blstats.hunger_state),'gold':int(a.blstats.gold)} if plan['action'] in ('quote_food_for_trade','sell_for_food','buy_food') else {}
-        if plan['action']=='quote_shop_item' and jf_config.ITEM_ID_KNOWN_ID_QUOTE_REFRESH is True:
-            inv=a.inventory
-            receipt=inv.__dict__.get('_shop_quotes',{}).get((a.current_level().key(),plan['y'],plan['x']))
-            extra={'quote_receipt':receipt,'quote_context':inv.item_id_shop_quote_context()}
         if plan['action']=='fund_identify':extra={'subject_stock':list(map(int,a.inventory._identify_local_stock_offer()or()))}
         if plan['action']=='apply_unicorn_horn':extra=horn.context(a)
         if plan['action']in ('probe_food_horn','use_food_horn'):extra={'generation':getattr(a,'_food_horn_generation',0)}
@@ -158,26 +148,21 @@ class ItemIDAdvisor:
             trace['schedule_blocks'].append(reason)
             return not inspect_schedule
         a=self.agent;e=self.executor
-        if not jf_config.GEMINI_ITEM_ID and not (shadow and jf_config.ITEM_ID_OBSERVE):return stop('disabled')
+        return stop('disabled')
         from .soko_resource_preparation import owns_discretionary_inventory
         if owns_discretionary_inventory(a):return stop('blocked_task_preparation_owned')
         if time.monotonic() < self._followup_retry_at and scheduled_block('service_backoff'):return stop('service_backoff')
-        gap=20 if jf_config.ITEM_ID_EVENT_DRIVEN else jf_config.ITEM_ID_MIN_GAP
+        gap=jf_config.ITEM_ID_MIN_GAP
         if not self._calls_available() and scheduled_block('call_limit'):return stop('call_limit')
         if type(gap)is not int or gap<1:return stop('invalid_min_gap')
         in_gap = int(a.blstats.time)-self.last_turn<gap and not self.handoff.pending_decision and not self.read_replan and not self.trade_replan and not self.plan_replan
-        if in_gap and jf_config.ITEM_ID_ASSET_IDENTIFY is not True and scheduled_block('turn_gap'):return stop('turn_gap')
+        if (in_gap and scheduled_block('turn_gap')):return stop('turn_gap')
         # This route cannot silently run beside a broader model controller.
-        if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:return stop('conflicting_controller')
         if a.in_atom_operation:return stop('atomic_operation')
         if not e._calm():return stop('not_calm')
         if any(a.last_observation['misc']):return stop('pending_input')
         if int(a.blstats.hunger_state)>=(4 if jf_config.ITEM_ID_PREPARATION else 2):return stop('hunger_guard')
         # A newly actionable local funding quote can override the turn gap.
-        if (in_gap and jf_config.ITEM_ID_ASSET_IDENTIFY is True
-                and not any(self._method_key(p)not in self.attempted_methods
-                            for p in asset_identify.candidates(a,e))
-                and scheduled_block('turn_gap')):return stop('turn_gap')
         item_facts=facts(a);by_ref={f['ref']:f for f in item_facts}
         categories={nh.POTION_CLASS:'potion',nh.WAND_CLASS:'wand',nh.RING_CLASS:'ring',nh.AMULET_CLASS:'amulet',nh.SCROLL_CLASS:'scroll',nh.ARMOR_CLASS:'armor',nh.WEAPON_CLASS:'weapon',nh.TOOL_CLASS:'tool',nh.FOOD_CLASS:'food'}
         for item in a.inventory.items:
@@ -229,34 +214,6 @@ class ItemIDAdvisor:
         actions.extend(charging.candidates(a,e))
         trace['offered_candidates']=deepcopy(actions)
         if not actions:return stop('no_supported_actions')
-        if jf_config.ITEM_ID_EVENT_DRIVEN:
-            # Suppress trivial take_off/remove-only menus and unchanged actionable menus
-            # for up to 1500 turns, cutting redundant Decision 1 polling 5-10x while
-            # reacting immediately to newly acquired items/shops/methods.
-            if all(p.get('action') in ('take_off', 'remove') for p in actions):
-                return stop('event_take_off_only')
-            action_refs = {p.get('letter') for p in actions if p.get('letter')} | {
-                p.get('identify_target') for p in actions if p.get('identify_target')
-            } | {p.get('target') for p in actions if p.get('target')}
-            ev_sig = digest({
-                'actions': [
-                    (p.get('action'), p.get('letter'), p.get('identify_target'), p.get('target'))
-                    for p in actions
-                ],
-                'items': sorted(
-                    (f['ref'], f.get('known_type'), tuple(sorted(f.get('missing') or ())), f.get('buc'))
-                    for f in item_facts if f['ref'] in action_refs
-                ),
-                'level': list(map(int, a.current_level().key())),
-                'in_shop': bool(a.current_level().shop_interior[int(a.blstats.y), int(a.blstats.x)]),
-            })
-            ev_cache = self.__dict__.setdefault('_event_sig_turns', {})
-            prev_t = ev_cache.get(ev_sig)
-            if prev_t is not None and int(a.blstats.time) - prev_t < 1500 and scheduled_block('event_unchanged'):
-                return stop('event_unchanged')
-            trace['event_signature'] = ev_sig
-            if not inspect_schedule and not shadow:
-                ev_cache[ev_sig] = int(a.blstats.time)
         menu={'continue':{'action':'continue'}}
         menu.update({f'id{i}':p for i,p in enumerate(actions)})
         healing=any(f['class']=='potion'and f['known_type']in ('healing','extra healing','full healing')for f in item_facts)
@@ -306,9 +263,6 @@ class ItemIDAdvisor:
         mapping.enrich(packet, mapping_facts)
         from .equipment_policy import enrich_packet
         enrich_packet(a, packet)
-        if jf_config.ITEM_ID_ACCESSORY_CAPABILITY_CONTEXT:
-            from .equipment_capabilities import enrich_packet as enrich_capabilities
-            enrich_capabilities(a, packet)
         from .item_id_plan_contract import enrich as enrich_plan_contract
         enrich_plan_contract(packet)
         trace['outcome']='scheduling_blocked' if trace['schedule_blocks'] else 'ready'
@@ -368,13 +322,7 @@ class ItemIDAdvisor:
     def consult_native_menu(self, packet, request):
         """Already-open public identify menu; no reading/movement authority."""
         a = self.agent
-        if (not jf_config.GEMINI_ITEM_ID or not jf_config.ITEM_ID_NATIVE_MENU
-                or not self._calls_available()
-                or not self.executor._calm(native_identify_request=request) or a.env.native_request() != request
-                or request['kind'] != 'menu'):
-            return None
-        if jf_config.HAIKU_ITEMS or jf_config.DEEPSEEK_STRATEGIC or jf_config.GEMINI_CACHED_CORE:
-            return None
+        return None
         # Native target choices belong to the same recorded decision stream.
         # The prefix client still matches the full packet and refuses paid
         # release until its exact declared opportunity; do not skip entries.
@@ -487,11 +435,6 @@ class ItemIDAdvisor:
                 'future_calm_consultation_guaranteed':False}
             context['recent_executor_outcomes']=getattr(self.executor,'_outcomes',[])[-4:]
             environment=dict(environment,inventory_preparation=context)
-            if jf_config.ITEM_ID_GROUND_PICKUP:environment['ground_acquisition']=ground.context(self.agent)
-            if jf_config.ITEM_ID_SHOP_ARMOR_BUY:environment['armor_acquisition']=armor_acquire.context(self.agent,self.executor)
-            if jf_config.ITEM_ID_SHOP_FOOD_TRADE:environment['shop_food_trade']=food_trade.context(self.agent,self.executor)
-            if jf_config.ITEM_ID_FOOD_HORN:environment['food_horn']=food_horn.context(self.agent,self.executor)
-            if jf_config.ITEM_ID_GREASE:environment['grease_preparation']=grease.context(self.agent,self.executor)
             funding=asset_identify.context(self.agent,self.executor)
             if funding:environment['identify_funding']=funding
             if horn.candidates(self.agent,self.executor):
@@ -715,8 +658,7 @@ class ItemIDAdvisor:
                        (set(old[f['ref']]['missing']) - set(f['missing'])) - {'buc'}
                        for f in information_after)
             remaining = self._identify_stock()
-            self.read_replan = bool(jf_config.ITEM_ID_READ_REPLAN and did and gain
-                                    and 0 < remaining < identify_before)
+            self.read_replan = False
             if self.read_replan:
                 a.log('ITEM_ID replan_granted '+json.dumps(
                     {'identify_before':identify_before,'identify_remaining':remaining,
@@ -766,14 +708,10 @@ class ItemIDAdvisor:
             a._haiku_item_transaction=previous
 
 def make_client(agent=None):
-    if type(jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid native Decision 1 selector flag')
-    if jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR and not (jf_config.ITEM_ID_DECISION1_TIERED and jf_config.ITEM_ID_DECISION1_HYBRID and jf_config.ITEM_ID_NATIVE_MENU):
-        raise ValueError('Native Decision 1 selector requires tiered hybrid native menus')
-    if type(jf_config.ITEM_ID_DECISION1_FOCUSED) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid focused Decision 1 context flag')
-    if jf_config.ITEM_ID_DECISION1_FOCUSED and not (jf_config.ITEM_ID_DECISION1_TIERED and jf_config.ITEM_ID_DECISION1_HYBRID):
-        raise ValueError('Focused context requires tiered Decision 1 route')
     if type(jf_config.ITEM_ID_DECISION1_TIERED) is not bool:
         raise ValueError('Invalid Decision 1 tiered flag')
     if jf_config.ITEM_ID_DECISION1_TIERED and not jf_config.ITEM_ID_DECISION1_HYBRID:
@@ -794,21 +732,12 @@ def make_client(agent=None):
             from .decision1_context.selected_candidate_v2 import build_request
             from .decision1_context.plan_route_v3 import build_route
             from .decision1_context.action_or_expert_v1 import build_request as build_empty_request
-            if jf_config.ITEM_ID_DECISION1_FOCUSED:
-                from .decision1_context.focused_state_v1 import build_request as build_empty_request
-            if jf_config.GEMINI_NEON_EXPERT:
-                from .gemini_neon_expert import GeminiNeonExpert
-                expert = GeminiNeonExpert()
-            else:
-                expert = CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL)
+            expert = CompactInventoryExpert(model=jf_config.ITEM_ID_DECISION1_EXPERT_MODEL)
             transport = Decision1Transport(max_service_attempts=3, recover_transient=agent is not None, agent=agent)
             native_selector = None
-            if jf_config.ITEM_ID_DECISION1_NATIVE_SELECTOR:
-                from .decision1_native_menu import Decision1NativeMenu
-                native_selector = Decision1NativeMenu(transport=transport, full_planner=expert)
             client = Decision1TieredAdapter(build_request=build_request, build_route=build_route,
                 build_empty_request=build_empty_request,
-                context_profile='focused_state_v1' if jf_config.ITEM_ID_DECISION1_FOCUSED else 'action_or_expert_v1',
+                context_profile='action_or_expert_v1',
                 transport=transport, native_selector=native_selector, full_planner=expert)
             if jf_config.ITEM_ID_RECORDED_PREFIX is not None:
                 from .decision1_diagnostic_prefix import Decision1DiagnosticPrefix

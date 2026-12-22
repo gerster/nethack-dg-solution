@@ -74,7 +74,7 @@ class PreSokoMacroPlan:
     def __init__(self, gl: Any, mode: Optional[str] = None) -> None:
         self.gl = gl
         self.agent = gl.agent
-        resolved = str(mode if mode is not None else getattr(jf_config, 'PRESOKO_PLAN_MODE', '') or '').strip().lower()
+        resolved = str(mode if mode is not None else False).strip().lower()
         if resolved and resolved not in VALID_MODES:
             raise ValueError(f'Unknown PRESOKO_PLAN_MODE={resolved!r}; expected one of {sorted(VALID_MODES)}')
         self.mode: str = resolved

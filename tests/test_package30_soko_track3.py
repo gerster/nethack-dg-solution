@@ -64,10 +64,6 @@ def _make_striking_agent(dnum, corridor_tiles, boulder_at=None, hostile_at=None,
 
 
 class TestPackage30SokoTrack3(unittest.TestCase):
-    def test_track3_flags_default_false(self):
-        self.assertFalse(jf_config.P30_DET_SOKORECOVER_V1)
-        self.assertFalse(jf_config.P30_TE2_ZOO_SEARCH_V1)
-
     def test_det_sokorecover_ignores_wall_clock_in_deliveries_and_bridge(self):
         obs = {
             'schema': 1,
@@ -107,56 +103,6 @@ class TestPackage30SokoTrack3(unittest.TestCase):
             )
         self.assertEqual(r['status'], 'solved')
         self.assertTrue(bool(r['commands']))
-
-    def test_soko_recover_respects_det_flag_and_hang_timeout(self):
-        from autoascend import soko_recover
-
-        captured = {}
-
-        def fake_solve(obs, lim, **kwargs):
-            captured['lim'] = lim
-            captured['kwargs'] = kwargs
-            return {'status': 'search_limit', 'reason': 'expansion budget', 'commands': ''}
-
-        with mock.patch.object(soko_recover.sokorecover, 'solve', side_effect=fake_solve), \
-                mock.patch.object(soko_recover, 'observation', return_value=({'runtime': {'temporary_obstructions': []}}, None)), \
-                mock.patch.object(soko_recover, 'planning_view', side_effect=lambda o: o), \
-                mock.patch.object(jf_config, 'DET_SOKO', True), \
-                mock.patch.object(jf_config, 'P30_DET_SOKORECOVER_V1', True):
-            with mock.patch.dict(os.environ, {}, clear=False):
-                os.environ.pop('JF_HANG_TIMEOUT', None)
-                soko_recover.solve(None, None, None, None, set(), set(), (1, 1), set(), set(), (4, 1), 10,
-                                   lambda _m: None, max_expansions_override=1000)
-                self.assertTrue(captured['kwargs']['det_mode'])
-                self.assertGreaterEqual(captured['lim'].seconds, 180.0)
-
-            with mock.patch.dict(os.environ, {'JF_HANG_TIMEOUT': '90'}, clear=False):
-                soko_recover.solve(None, None, None, None, set(), set(), (1, 1), set(), set(), (4, 1), 10,
-                                   lambda _m: None, max_expansions_override=1000)
-                self.assertTrue(captured['kwargs']['det_mode'])
-                self.assertAlmostEqual(captured['lim'].seconds, 75.0)
-
-    def test_safe_striking_path_stone_and_first_hostile_in_soko(self):
-        agent = _make_striking_agent(Level.SOKOBAN, [(5, 5), (4, 5), (3, 5)], hostile_at=(4, 5))
-        with mock.patch.object(jf_config, 'P30_TE2_ZOO_SEARCH_V1', False):
-            self.assertFalse(safe_striking_path(agent, -1, 0))
-
-        with mock.patch.object(jf_config, 'P30_TE2_ZOO_SEARCH_V1', True):
-            # G.STONE matches unexplored dark tiles in AutoAscend -> MUST stay False to never shatter hidden boulders!
-            self.assertFalse(safe_striking_path(agent, -1, 0))
-            # Unsolved level: boulder behind hostile MUST STILL BE FALSE (never shatter Sokoban boulders!)
-            agent_unsolved = _make_striking_agent(Level.SOKOBAN, [(5, 5), (4, 5), (3, 5)],
-                                                  boulder_at=(3, 5), hostile_at=(4, 5), dlvl=2, top_solved=False)
-            self.assertFalse(safe_striking_path(agent_unsolved, -1, 0))
-            # Solved 4:1 (0 holes left): boulder behind visible hostile is safe!
-            agent_solved41 = _make_striking_agent(Level.SOKOBAN, [(5, 5), (4, 5), (3, 5)],
-                                                  boulder_at=(3, 5), hostile_at=(4, 5), dlvl=1, top_solved=True)
-            self.assertTrue(safe_striking_path(agent_solved41, -1, 0))
-            agent_front = _make_striking_agent(Level.SOKOBAN, [(5, 5), (4, 5), (3, 5)],
-                                               boulder_at=(4, 5), hostile_at=(3, 5), dlvl=1, top_solved=True)
-            self.assertFalse(safe_striking_path(agent_front, -1, 0))
-            agent_main = _make_striking_agent(Level.DUNGEONS_OF_DOOM, [(5, 5), (4, 5), (3, 5)], hostile_at=(4, 5))
-            self.assertFalse(safe_striking_path(agent_main, -1, 0))
 
     def test_te2_pyrolisk_l_corner_cover_and_wand_physics(self):
         H, W = 9, 9

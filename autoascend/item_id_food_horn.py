@@ -15,10 +15,7 @@ HORN_TYPES = frozenset(('tooled horn', 'fire horn', 'frost horn', 'horn of plent
 
 
 def _gate(a, e):
-    if not (jf_config.ITEM_ID_FOOD_HORN is True and jf_config.ITEM_ID_PREPARATION is True
-            and jf_config.ITEM_ID_PROVIDER == 'deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True
-            and getattr(a.env, 'native_interface_enabled', False)):
-        return False
+    return False
     if (a.in_atom_operation or not e._calm() or any(a.last_observation['misc'])
             or any(getattr(a.character.prop, k) for k in ('blind', 'hallu', 'confusion', 'stun', 'polymorph'))
             or int(a.blstats.hunger_state) >= 3 or a.hands_welded()):

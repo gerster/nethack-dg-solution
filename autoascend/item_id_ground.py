@@ -13,7 +13,7 @@ THROWABLES=frozenset(('flint stone','dagger','orcish dagger','elven dagger','dar
 FOOD=frozenset(('food ration','cram ration','lembas wafer','C-ration','K-ration','pancake','fortune cookie','slime mold','apple','pear','orange','banana','melon','carrot','cream pie','candy bar'))
 def _hash(value):return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def context(a):
-    if not (jf_config.ITEM_ID_PREPARATION and jf_config.ITEM_ID_GROUND_PICKUP):return None
+    return None
     inv=a.inventory;bl=a.blstats;lv=a.current_level();y,x=int(bl.y),int(bl.x)
     old=getattr(inv,'_previous_blstats',None)
     here=[int(v)for v in (*lv.key(),y,x)]

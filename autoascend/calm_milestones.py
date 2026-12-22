@@ -28,15 +28,7 @@ def finish_changed_search(logic):
 @Strategy.wrap
 def seek_sokoban(logic):
     from .global_logic import Milestone
-    if (not jf_config.DECISION1_CALM_POLICY
-            or not jf_config.DECISION1_CALM_NAVIGATION
-            or not jf_config.DECISION1_LOCAL_CONTINUATION
-            or not jf_config.DECISION1_SOKO_SEARCH_GOAL
-            or pending_inventory(logic)
-            or not logic._calm_policy.ready()
-            or logic.milestone!=Milestone.BE_ON_FIRST_LEVEL
-            or logic.agent.current_level().dungeon_number!=Level.DUNGEONS_OF_DOOM):
-        yield False
+    yield False
     yield True
     before=logic.milestone.name
     nav=logic._shared_navigation_owner()

@@ -40,10 +40,7 @@ def _hands(a):
 
 
 def _gate(a,e):
-    if not (jf_config.ITEM_ID_GREASE is True and jf_config.ITEM_ID_PREPARATION is True
-            and jf_config.ITEM_ID_PROVIDER=='deepseek' and jf_config.ITEM_ID_NATIVE_INVENTORY is True
-            and getattr(a.env,'native_interface_enabled',False)):
-        return False
+    return False
     if (a.in_atom_operation or not e._calm() or any(a.last_observation['misc'])
             or a.character.prop.blind or a.character.prop.hallu or a.character.prop.confusion
             or a.character.prop.stun or a.character.prop.polymorph or int(a.blstats.hunger_state)>=3):
@@ -169,7 +166,4 @@ def execute(a,e,plan):
 
 def identification_useful(a,item):
     empty=getattr(a,'_grease_empty_can_refs',{}).get(a.inventory.items.get_letter(item))
-    return bool(jf_config.ITEM_ID_GREASE is True and item.category==nh.TOOL_CLASS
-                and item.is_unambiguous() and item.object.name=='can of grease'
-                and not known_empty(a,item) and not (empty and empty.matches(item))
-                and any(_target(a,t)for t in a.inventory.items))
+    return False

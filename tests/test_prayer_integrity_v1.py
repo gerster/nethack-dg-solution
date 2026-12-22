@@ -74,53 +74,6 @@ class TestPrayerIntegrityV1(unittest.TestCase):
         ag.inventory = SimpleNamespace(items=[luckstone])
         self.assertTrue(ag.is_safe_to_pray(900, certain_death=False))
 
-    def test_before_hunger_prayer_meal_allows_75pct_hp_when_not_adj_hostile(self):
-        # Fix 975200051: 40/41 HP with a fortune cookie must eat before risking prayer
-        import nle.nethack as nh
-        from autoascend.item.item import Item
-
-        cookie = SimpleNamespace(
-            category=nh.FOOD_CLASS,
-            is_unambiguous=lambda: True,
-            is_glob=lambda: False,
-            is_corpse=lambda: False,
-            status=Item.UNCURSED,
-            shop_status=0,
-            object=SimpleNamespace(name='fortune cookie', nutrition=40),
-            text='a fortune cookie',
-            count=1,
-        )
-        ag = SimpleNamespace(
-            blstats=SimpleNamespace(
-                hunger_state=Hunger.WEAK,
-                hitpoints=40,
-                max_hitpoints=41,
-                carrying_capacity=0,
-                time=3211,
-            ),
-            character=SimpleNamespace(prop=SimpleNamespace(polymorph=False)),
-            _observation={'misc': [0, 0, 0]},
-            inventory=SimpleNamespace(
-                items=[cookie],
-                tin_eating_blocked=lambda _i: False,
-            ),
-            edible_carried_food=lambda: [cookie],
-            hostile_near=lambda _r=1: False,
-            prayer_failed=False,
-            is_safe_to_pray=lambda _g: True,
-            _hunger_prayer_gap=lambda: 1200,
-        )
-        from unittest.mock import patch
-        with patch.object(jf_config, 'PRAYER_MEAL_HP75_V1', True):
-            self.assertIs(before_hunger_prayer_meal(ag), cookie)
-
-            # Must NOT bypass HP prayer when below 75% HP or adjacent hostile
-            ag.blstats.hitpoints = 20
-            self.assertIsNone(before_hunger_prayer_meal(ag))
-            ag.blstats.hitpoints = 40
-            ag.hostile_near = lambda _r=1: True
-            self.assertIsNone(before_hunger_prayer_meal(ag))
-
     def test_threat_prayer_due_respects_elbereth_shelter_and_dive_ranged(self):
         import numpy as np
         ag = object.__new__(Agent)

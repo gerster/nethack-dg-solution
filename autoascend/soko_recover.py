@@ -229,7 +229,7 @@ def solve(floor, objects, doors, closed, B0, holes0, P0, stairs_up, stairs_down,
         if long_ and jf_config.SOKO_COMBAT_AND_RESCUE_V2 and level_id == (4, 1):
             long_exp = max(long_exp, 250_000)
         exp_cap = int(max_expansions_override) if max_expansions_override is not None else (long_exp if long_ else jf_config.DET_SOKO_EXP)
-        det_recover = bool(jf_config.P30_DET_SOKORECOVER_V1)
+        det_recover = False
         safety_s = float(jf_config.DET_SOKO_SAFETY_S)
         if det_recover:
             hang_env = os.environ.get('JF_HANG_TIMEOUT')

@@ -235,14 +235,14 @@ def resolve_value_net(in_soko: bool) -> Optional[TacticalValueMLP]:
     """Load the configured calibrated TacticalValueMLP for the current branch."""
     if in_soko:
         path = (
-            str(getattr(jf_config, 'UNIFIED_COMBAT_SOKO_NN_PATH', '') or '')
-            or str(getattr(jf_config, 'UNIFIED_COMBAT_NN_PATH', '') or '')
+            str(False)
+            or str(False)
             or str(getattr(jf_config, 'P30_MLP_SOKO_PATH', '') or '')
             or str(getattr(jf_config, 'P30_MLP_PRE_PATH', '') or '')
         )
     else:
         path = (
-            str(getattr(jf_config, 'UNIFIED_COMBAT_NN_PATH', '') or '')
+            str(False)
             or str(getattr(jf_config, 'P30_MLP_PRE_PATH', '') or '')
         )
     if not path:
@@ -280,9 +280,7 @@ class UnifiedCombatController:
         if self.mode == 'parity':
             in_soko = agent.current_level().dungeon_number == Level.SOKOBAN
             if jf_config.TACTICAL_ENGINE_V2 and (
-                jf_config.TACTICAL_ENGINE_V2_SOKO
-                or jf_config.TACTICAL_ENGINE_V2_SOKO_RESCUE
-                or not in_soko
+                (jf_config.TACTICAL_ENGINE_V2_SOKO_RESCUE or not in_soko)
             ):
                 cand_actions = augment_candidates_v2(agent, monsters, actions) if not allow_attack_all else actions
                 te2_res = choose_action_v2(agent, monsters, cand_actions, hp_tracker=hp_tr)

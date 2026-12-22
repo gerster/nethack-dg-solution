@@ -72,9 +72,6 @@ def context(a):
             'price_ranges':{str(g):list(v)for g,v in im._glyph_to_price_range.items()},
             'tested_wand_appearances':sorted(map(int,im._already_engraved_glyphs)),
             'wand_probe_knowledge':wand_probe_knowledge(a)}
-    if jf_config.ITEM_ID_QUOTE_PATH_CONTEXT:
-        from .item_id_quote_paths import describe
-        result['quote_paths'] = describe(a,result['nearby_shop_objects'])
     return result
 
 

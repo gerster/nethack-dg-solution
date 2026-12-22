@@ -10,10 +10,9 @@ ATTRIBUTES = ('strength_3_to_125', 'dexterity', 'constitution', 'intelligence', 
 
 
 def enabled():
-    value = jf_config.ITEM_ID_PREREQUISITE_RETRY_CONTEXT
-    if type(value) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid prerequisite/retry context flag')
-    return value
+    return False
 
 
 def _below_observed(preparation, horn):

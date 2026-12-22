@@ -78,7 +78,7 @@ class ObservedAmmoPreparation(ResourcePreparation):
             if headroom(a,pick_burden)<int(possible[0].wt):continue
             route=path_to(walk,here,(y,x),walls|boxes)
             if route is not None and len(route)<=21:candidates.append((len(route),y,x,possible[0].name,21))
-        if not candidates and ((jf_config.SOKO_PINNED_SCAVENGE_V1 and waited>=35) or last_resort):
+        if not candidates and (last_resort):
             # NetHack 3.6.7 dothrow.c: any weapon (<=60 wt) flies 4+ tiles over a boulder and
             # agent._feye_junk() throws all non-digging WEAPON_CLASS items. Also allow longer
             # Sokoban routes (<=45) when close known projectiles are absent.

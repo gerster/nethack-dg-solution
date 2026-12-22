@@ -80,7 +80,7 @@ def headroom(a, burden_limit=0):
 
 def safe(a,own_luck_lock=None,allow_rollback_burden=False,*,observed_supply=False,burden_limit=0,ignore_target=None,last_resort=False):
     b=a.blstats;inv=a.inventory
-    scavenge_v1 = bool(observed_supply and (jf_config.SOKO_PINNED_SCAVENGE_V1 or last_resort))
+    scavenge_v1 = bool(observed_supply and (last_resort))
     if ignore_target is not None and scavenge_v1:
         ty, tx = ignore_target
         harmless_sessile = frozenset({'acid blob', 'yellow mold', 'green mold', 'red mold', 'brown mold',
@@ -144,7 +144,7 @@ class ResourcePreparation:
         self.logic=logic;self.job=None;self.last=None;self.assessment=None;self.attempted=set();self.retired={};self.active=False;self.supplies={}
 
     def enabled(self):
-        return jf_config.SOKO_CORNER_AMMO
+        return False
 
     def burden_limit(self,j):
         return 0
@@ -167,7 +167,7 @@ class ResourcePreparation:
         def decline(reason):
             self.assessment=dict(objective='replenish_blocker_ammunition',available=False,missing_public_prerequisite=reason)
             return None
-        if not jf_config.SOKO_CORNER_AMMO:return decline('feature_not_qualified')
+        return decline('feature_not_qualified')
         if self.job:return decline('preparation_already_owned')
         if waited<60:return decline('persistent_blocker_evidence')
         if remaining_throws<12:return decline('bounded_clearance_attempt_budget')
@@ -245,10 +245,6 @@ class ResourcePreparation:
     def _match_supply_item(self, item, supply_name):
         if supply_name == '__weapon__':
             max_w = 60
-            if (jf_config.P35_WAVE_A_V1 and jf_config.SOKO_COMBAT_AND_RESCUE_V2
-                    and isinstance(self.job, dict) and self.job.get('last_resort')
-                    and tuple(self.job.get('level', ())) == (4, 1)):
-                max_w = 150
             return (item.category == nh.WEAPON_CLASS and not item.equipped and item.objs
                     and all(o.name not in ('pick-axe', 'dwarvish mattock') for o in item.objs)
                     and 'Mjollnir' not in (item.text or '')

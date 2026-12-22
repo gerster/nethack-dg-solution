@@ -41,8 +41,7 @@ _ACTIONS = frozenset({'continue_bot', 'travel', 'take_stair', 'forage', 'item', 
 
 def enabled():
     """The strategic mode is valid only with the existing DeepSeek provider."""
-    return bool(getattr(jf_config, 'DEEPSEEK_STRATEGIC', False)) and \
-        getattr(jf_config, 'ITEM_ADVISOR_PROVIDER', 'anthropic') == 'deepseek'
+    return False
 
 
 def cadence_state(haiku):

@@ -26,9 +26,8 @@ class LightningRetreat:
         v4_all = bool(getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False))
         v3 = bool(jf_config.SOKO_RAY_RETREAT_V3 or v4 or v4_all)
         v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3)
-        pre_ray = bool(getattr(jf_config, 'PRE_SOKO_RAY_RETREAT_V1', False))
-        in_scope = True if pre_ray else ((dnum == Level.SOKOBAN) if v2 else ((dnum, dlevel) == (Level.SOKOBAN, 1)))
-        if not in_scope or ((v2 or pre_ray) and self.last_dlevel is not None and self.last_dlevel != (dnum, dlevel)):
+        in_scope = ((dnum == Level.SOKOBAN) if v2 else ((dnum, dlevel) == (Level.SOKOBAN, 1)))
+        if not in_scope or ((v2) and self.last_dlevel is not None and self.last_dlevel != (dnum, dlevel)):
             self.trail.clear()
             self.was_blind = False
             self.hit = None
@@ -45,7 +44,7 @@ class LightningRetreat:
         blind = bool(stats[nh.NLE_BL_CONDITION] & nh.BL_MASK_BLIND)
         msg_bytes = bytes(observation['message'])
         hit_bolt = b'The bolt of lightning hits you!' in msg_bytes
-        hit_fire = (v3 or pre_ray) and (b'The bolt of fire hits you!' in msg_bytes)
+        hit_fire = (v3) and (b'The bolt of fire hits you!' in msg_bytes)
         hit_v4_soko = (
             ((v4 and (dnum, dlevel) == (Level.SOKOBAN, 1)) or (v4_all and dnum == Level.SOKOBAN))
             and (
@@ -63,18 +62,8 @@ class LightningRetreat:
                 ))
             )
         )
-        hit_other_ray = (
-            pre_ray
-            and dnum != Level.SOKOBAN
-            and (
-                b'The bolt of cold hits you!' in msg_bytes
-                or b'The magic missile hits you!' in msg_bytes
-                or b'The sleep ray hits you!' in msg_bytes
-                or b'The death ray hits you!' in msg_bytes
-            )
-        )
-        if v3 or (pre_ray and dnum != Level.SOKOBAN):
-            if hit_bolt or hit_fire or hit_v4_soko or hit_other_ray:
+        if v3:
+            if (hit_bolt or hit_fire or hit_v4_soko):
                 self.hit = now, here
             elif self.hit is not None and (now - self.hit[0] > 1 or here != self.hit[1]):
                 self.hit = None
@@ -95,7 +84,7 @@ class LightningRetreat:
         level = agent.current_level()
         v4 = bool(getattr(jf_config, 'SOKO_RAY_COVER_V4', False))
         v4_all = bool(getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False))
-        v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or jf_config.SOKO_RAY_RETREAT_V3 or v4 or v4_all or getattr(jf_config, 'PRE_SOKO_RAY_RETREAT_V1', False))
+        v2 = bool((jf_config.SOKO_LIGHTNING_RETREAT_V2 or jf_config.SOKO_RAY_RETREAT_V3 or v4 or v4_all))
         route = []
         for turn, target in reversed(list(self.trail)[:-1]):
             if now - turn > 8 or not _walkable(agent, target):
@@ -233,13 +222,12 @@ def _ready(agent):
     v4 = bool(getattr(jf_config, 'SOKO_RAY_COVER_V4', False))
     v4_all = bool(getattr(jf_config, 'SOKO_RAY_COVER_ALL_FLOORS_V1', False))
     v3 = bool(jf_config.SOKO_RAY_RETREAT_V3 or v4 or v4_all)
-    pre_ray = bool(getattr(jf_config, 'PRE_SOKO_RAY_RETREAT_V1', False))
-    v2 = bool(jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3 or pre_ray)
-    lv_ok = True if pre_ray else ((agent.current_level().dungeon_number == Level.SOKOBAN) if v2 else (
+    v2 = bool((jf_config.SOKO_LIGHTNING_RETREAT_V2 or v3))
+    lv_ok = ((agent.current_level().dungeon_number == Level.SOKOBAN) if v2 else (
         agent.current_level().key() == (Level.SOKOBAN, 1)
     ))
     cond = int(obs['blstats'][nh.NLE_BL_CONDITION])
-    blind_ok = True if (v3 or pre_ray) else (bool(cond & nh.BL_MASK_BLIND) if v2 else (cond == nh.BL_MASK_BLIND))
+    blind_ok = True if (v3) else (bool(cond & nh.BL_MASK_BLIND) if v2 else (cond == nh.BL_MASK_BLIND))
     native_ok = True if v2 else getattr(agent.env, 'native_interface_enabled', False)
     adj_ok = True if ((v4 and agent.current_level().key() == (Level.SOKOBAN, 1))
                       or (v4_all and agent.current_level().dungeon_number == Level.SOKOBAN)) else (not agent.hostile_near(1))

@@ -18,23 +18,8 @@ def safe_striking_path(agent, dy, dx):
     if agent.character.prop.blind or agent.character.prop.hallu:
         return False
     level = agent.current_level()
-    soko_v1 = bool(
-        (jf_config.P30_TE2_ZOO_SEARCH_V1 or jf_config.P32_SOKO_ZERO_CHURN_FIXES_V1 or jf_config.P32_SOKO41_LIGHTSPEED_AGENCY_V1)
-        and level.dungeon_number == Level.SOKOBAN
-    )
     solved_41 = False
     vis_mons = None
-    if soko_v1:
-        try:
-            solved_41 = (
-                level.key() == (Level.SOKOBAN, 1)
-                and bool(getattr(agent, '_soko_top_solved', lambda: False)())
-            )
-            if solved_41:
-                vis_mons = {(int(m[1]), int(m[2])) for m in agent.get_visible_monsters()}
-        except Exception:  # noqa: BLE001
-            solved_41 = False
-            vis_mons = None
     y, x = agent.blstats.y, agent.blstats.x
     for _ in range(13):
         y, x = y + dy, x + dx

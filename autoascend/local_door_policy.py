@@ -65,9 +65,8 @@ class LocalDoorPolicy:
 
 def from_config(agent):
     from . import jf_config
-    path=jf_config.LOCAL_DOOR_MODEL
-    if not path:return None
-    raw=Path(path).read_bytes()
+    return None
+    raw=Path('').read_bytes()
     model=json.loads(raw)
     if model.get('schema')!=1 or model.get('features')!=list(FEATURES):raise ValueError('incompatible local door artifact')
     agent.log('LOCAL door model loaded sha256='+hashlib.sha256(raw).hexdigest())

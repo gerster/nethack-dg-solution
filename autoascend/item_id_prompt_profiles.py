@@ -42,10 +42,9 @@ def _writing_system(base):
     return base.replace(marker,_WRITING+marker,1)
 
 def _select_system(base, packet):
-    if type(jf_config.ITEM_ID_SCOPED_ENCHANT_KNOWLEDGE)is not bool:raise ValueError('Invalid enchantment profile flag')
-    if type(jf_config.ITEM_ID_BOUND_CHARGING)is not bool:raise ValueError('Invalid charging flag')
-    enabled=jf_config.ITEM_ID_SCOPED_WRITING_KNOWLEDGE
-    if type(enabled)is not bool:raise ValueError('Invalid writing profile flag')
+    if type(False)is not bool:raise ValueError('Invalid enchantment profile flag')
+    if type(False)is not bool:raise ValueError('Invalid charging flag')
+    if type(False)is not bool:raise ValueError('Invalid writing profile flag')
     if jf_config.ITEM_ID_PROVIDER!='deepseek' or jf_config.ITEM_ID_PREPARATION is not True:
         return base,'base'
     if (isinstance(packet,dict) and packet.get('scope')=='item_identification_only_v1'
@@ -64,32 +63,10 @@ def _select_system(base, packet):
     from .item_id_mechanics import cached_rules
     if improved():
         base += '\n'+cached_rules()
-    if enabled and any(isinstance(a,dict) and set(a)=={'action','letter','paper','recipe'}
-           and a.get('action')=='write' and a.get('recipe')=='enchant weapon'for a in actions.values()):
-        base,profile=_writing_system(base),'writing_enchant_weapon_v1'
-    else:profile='base'
+    profile='base'
     if any('public_mapping_context' in row for row in packet.get('decision_context', {}).get('actions', {}).values()):
         base += '\n'+Path(__file__).with_name('item_id_mapping_profile.txt').read_text()
         profile += '+public_mapping_context_v1'
-    if jf_config.SHARED_ARMOR_POLICY is True:
-        base = base.replace('wear/wield/put_on known noncursed main-pack equipment',
-                            'wear armor through the shared public transition policy; '
-                            'wield/put_on known noncursed main-pack equipment')
-        base += '\n'+Path(__file__).with_name('item_id_shared_armor_profile.txt').read_text()
-        profile += '+shared_public_armor_policy_v1'
-        if jf_config.NONCURSED_MODEST_ARMOR is True:
-            base = base.replace('A nominal one-AC improvement alone is insufficient for an uncertain replacement with no new protection.',
-                                'A nominal one-AC improvement alone is insufficient for an unknown-BUC replacement with no new protection.')
-            base += '\n'+Path(__file__).with_name('item_id_noncursed_modest_armor_profile.txt').read_text()
-            profile += '+noncursed_modest_armor_v1'
-    if jf_config.ITEM_ID_SHOP_FOOD_TRADE is True and any(isinstance(a,dict)
-            and a.get('action')in ('quote_food_for_trade','sell_for_food','buy_food')for a in actions.values()):
-        base=base+'\n'+_FOOD_TRADE
-        profile='conditional_shop_food_trade_v1'if profile=='base'else profile+'+conditional_shop_food_trade_v1'
-    if jf_config.ITEM_ID_SHOP_FOOD_BUY is True and any(
-            isinstance(a,dict) and a.get('action')=='buy_food' for a in actions.values()):
-        base += '\n'+Path(__file__).with_name('item_id_food_buy_profile.txt').read_text()
-        profile += '+adjacent_one_unit_food_purchase_v1'
     # NetHack3.6.7 wield.c:806-834; read.c:1362-1403. Capability routing
     # changes cached knowledge only, never legality, target choice or execution.
     if any(isinstance(a,dict) and (a.get('action')=='apply_unicorn_horn'
@@ -98,9 +75,9 @@ def _select_system(base, packet):
            for a in actions.values()):
         base=base+'\n'+Path(__file__).with_name('item_id_horn_profile.txt' if improved() else 'item_id_baseline_850_horn.txt').read_text()
         profile='horn_attribute_restoration_v1'if profile=='base'else profile+'+horn_attribute_restoration_v1'
-        if type(jf_config.ITEM_ID_HORN_WOUND_KNOWLEDGE) is not bool:
+        if type(False) is not bool:
             raise ValueError('Invalid horn wound knowledge flag')
-        if improved() and jf_config.ITEM_ID_HORN_WOUND_KNOWLEDGE:
+        if improved() and False:
             # do.c:1966-1995 ATEMP penalty; apply.c:1987-2008 ABASE repair.
             # Same public observations/actions: this flag changes cached rules only.
             base += Path(__file__).with_name('item_id_horn_wound_profile.txt').read_text()
@@ -113,13 +90,6 @@ def _select_system(base, packet):
            for a in actions.values()):
         base += '\n'+Path(__file__).with_name('item_id_gain_energy_profile.txt').read_text()
         profile += '+gain_energy_mechanics_v1'
-    if jf_config.ITEM_ID_FOOD_DETECTION is True and any(
-            isinstance(a,dict) and a.get('action')=='read'
-            and items.get(a.get('letter'),{}).get('known_type')=='food detection'
-            for a in actions.values()):
-        base=base+'\n'+Path(__file__).with_name('item_id_food_detection_profile.txt').read_text()
-        suffix='food_detection_acquisition_v1'
-        profile=suffix if profile=='base'else profile+'+'+suffix
     if any(isinstance(a,dict) and a.get('action')=='dip'
            and items.get(a.get('letter'),{}).get('known_type')=='water'
            and items.get(a.get('letter'),{}).get('public_buc')in ('uncursed','cursed')
@@ -148,15 +118,6 @@ def _select_system(base, packet):
            for a in actions.values()):
         base=base+'\n'+_REAGENT
         suffix='holy_water_and_retained_mc_v1'
-        profile=suffix if profile=='base'else profile+'+'+suffix
-    if jf_config.ITEM_ID_FOOD_HORN is True and any(isinstance(a,dict) and a.get('action') in ('probe_food_horn','use_food_horn') for a in actions.values()):
-        base=base+'\n'+_FOOD_HORN
-        suffix='bounded_food_horn_v1'
-        profile=suffix if profile=='base'else profile+'+'+suffix
-    if jf_config.ITEM_ID_GREASE is True and any(isinstance(a,dict) and (a.get('action')=='grease'
-            or (a.get('action')=='read' and items.get(a.get('identify_target'),{}).get('known_type')=='can of grease'))for a in actions.values()):
-        base=base+'\n'+_GREASE
-        suffix='bounded_grease_preparation_v1'
         profile=suffix if profile=='base'else profile+'+'+suffix
     # eat.c:2826-2829 / muse.c:2165-2194: amulet upkeep and binary reflection.
     if any(isinstance(a,dict) and set(a)=={'action','letter'}
@@ -199,19 +160,6 @@ def _select_system(base, packet):
         base=base+'\n'+_PROBE_CHARGES
         suffix='wand_engraving_charge_uncertainty_v1'
         profile=suffix if profile=='base'else profile+'+'+suffix
-    if jf_config.ITEM_ID_SCOPED_ENCHANT_KNOWLEDGE is True and any(
-            isinstance(a,dict)and set(a)=={'action','letter'}and a.get('action')=='read'
-            and items.get(a.get('letter'),{}).get('known_type')=='enchant weapon'
-            for a in actions.values()):
-        base=base+'\n'+_ENCHANT
-        profile='enchant_prerequisite_v2'if profile=='base'else profile+'+enchant_prerequisite_v2'
-    if jf_config.ITEM_ID_BOUND_CHARGING is True and any(isinstance(a,dict)and set(a)=={'action','letter','target'}and a.get('action')=='charge'for a in actions.values()):
-        marker = any(a.get('action') == 'charge' and
-                     items.get(a.get('target'), {}).get('known_type') == 'magic marker'
-                     for a in actions.values())
-        suffix = 'bound_marker_charging_v1' if marker else 'bound_charging_v1'
-        base=base+'\n'+(_MARKER_CHARGING if marker else _CHARGING)
-        profile=suffix if profile=='base'else profile+'+'+suffix
     # potion.c:754-771: fruit-juice nutrition differs from its catalogue price.
     # Keep fixed mechanics in SYSTEM, only for the actual offered capability.
     if any(isinstance(a,dict) and set(a)=={'action','letter'}
@@ -221,13 +169,6 @@ def _select_system(base, packet):
         base=base+'\n'+_FOOD_DRINK
         suffix='fruit_juice_nutrition_v1'
         profile=suffix if profile=='base' else profile+'+'+suffix
-    if jf_config.ITEM_ID_HEALING_RESERVE_CONTEXT and any(
-            isinstance(a, dict) and a.get('action') == 'quaff'
-            and items.get(a.get('letter'), {}).get('known_type') in
-            ('healing', 'extra healing', 'full healing') for a in actions.values()):
-        base += '\n' + _HEALING_RESERVE
-        suffix = 'healing_reserve_comparison_v1'
-        profile = suffix if profile == 'base' else profile + '+' + suffix
     # potion.c:629-635: a restore potion also repairs lost experience.
     # Route fixed cached knowledge only for an actual offered recovery action.
     history=packet.get('environment',{}).get('inventory_preparation',{}).get('public_experience_level_history',{})
@@ -270,13 +211,6 @@ def _select_system(base, packet):
         base += '\n'+Path(__file__).with_name('item_id_equipment_transition_profile.txt').read_text()
         profile += '+public_armor_transition_v1'
     from .item_id_equipment_intent import ring_intents_enabled
-    if jf_config.ITEM_ID_ACCESSORY_CAPABILITY_CONTEXT is True and any(
-            'capability_transition' in row for row in packet.get('decision_context', {}).get('actions', {}).values()):
-        base += '\n'+Path(__file__).with_name('item_id_accessory_capability_profile.txt').read_text()
-        profile += '+public_accessory_capability_v1'
-    if jf_config.ITEM_ID_SHOP_ARMOR_BUY is True and any(a.get('action')=='buy_armor' for a in actions.values()):
-        base += '\n'+Path(__file__).with_name('item_id_armor_acquire_profile.txt').read_text()
-        profile += '+bounded_armor_acquisition_v1'
     from .item_id_weapon_state import enabled as weapon_state_enabled
     if weapon_state_enabled() and any(isinstance(a, dict) and a.get('action') == 'wield'
                                       for a in actions.values()):
@@ -304,10 +238,6 @@ def select_system(base, packet):
         from .item_id_plan_contract import PROFILE
         system += '\n' + PROFILE
         profile += '+shared_inventory_plans_v1'
-    if jf_config.ITEM_ID_MEAL_PROGRESS:
-        from .meal_progress import PROFILE
-        system += '\n' + PROFILE
-        profile += '+public_meal_progress_v1'
     if jf_config.ITEM_ID_PROVIDER=='deepseek':
         suffix='broker_bound_reply_v2'
         profile=suffix if profile=='base'else profile+'+'+suffix

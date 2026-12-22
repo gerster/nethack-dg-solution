@@ -55,8 +55,7 @@ class SustenancePlan:
 
     def ready(self):
         a = self.a
-        if not jf_config.SUSTENANCE_PLAN or self.executing:
-            return False
+        return False
         if (a.in_atom_operation or getattr(a, '_haiku_item_transaction', False)
                 or not at_command_boundary(a) or any(a.last_observation['misc'])
                 or not a.inventory.items._inventory_valid):

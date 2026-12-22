@@ -37,9 +37,8 @@ def snapshot(inv, item, ref):
 
 @contextmanager
 def record(inv,item):
-    if not jf_config.ITEM_ID_WAND_PROBE_AUDIT:
-        yield lambda value:None
-        return
+    yield lambda value:None
+    return
     a=inv.agent
     serial=getattr(a,'_wand_probe_audit_serial',0)+1;a._wand_probe_audit_serial=serial
     key=f'{int(a.step_count)}:{serial}'

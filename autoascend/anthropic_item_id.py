@@ -8,9 +8,7 @@ from .item_id_contract import validate_messages
 
 class AnthropicItemIDClient:
     def __init__(self, client=None):
-        if (not jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_PROVIDER != 'anthropic'
-                or jf_config.ITEM_ID_MODEL != 'claude-haiku-5-5'):
-            raise ValueError('Unapproved identification-only model configuration')
+        raise ValueError('Unapproved identification-only model configuration')
         self.model = jf_config.ITEM_ID_MODEL
         self.client = client
 

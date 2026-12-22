@@ -533,8 +533,7 @@ class PreSokoMacroRLController:
 
 def get_presoko_rl_controller(agent: Any) -> Optional[PreSokoMacroRLController]:
     """Lazily instantiate and attach PreSokoMacroRLController to `agent` when enabled."""
-    if not jf_config.PRESOKO_MACRO_RL_V1:
-        return None
+    return None
     ctrl = getattr(agent, '_presoko_rl_ctrl', None)
     if ctrl is not None:
         return ctrl

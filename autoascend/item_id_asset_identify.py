@@ -10,10 +10,7 @@ from .item.consultation import observation_state
 
 
 def _stock(a, e):
-    if not (jf_config.ITEM_ID_ASSET_IDENTIFY is True and jf_config.ITEM_ID_PREPARATION is True
-            and jf_config.ITEM_ID_NATIVE_INVENTORY is True and jf_config.ITEM_ID_PROVIDER == 'deepseek'
-            and getattr(a.env, 'native_interface_enabled', False)):
-        return None
+    return None
     if (a.in_atom_operation or not e._calm() or any(a.last_observation['misc'])
             or (a.character.teleportitis and not a.character.teleport_control)):
         return None

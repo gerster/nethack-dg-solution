@@ -53,9 +53,6 @@ def is_monster_faster(agent, monster):
     # (bundle 6, borrow audit: BotHack monster.clj speed) SPEED_FASTER: compare monst.c speed (mmove) with ours -- 12, or
     # ~15 with intrinsic Fast (Valkyries get it at XL 7, attrib.c); the name list called a fox (10) faster and missed
     # soldier ants (18), jaguars (12+), wargs (12) and every horse/dog not named so
-    if jf_config.SPEED_FASTER and getattr(mon, 'mmove', None) is not None:
-        ours = 15 if agent.blstats.experience_level >= 7 else 12
-        return mon.mmove > ours
     return 'bat' in mon.mname or 'dog' in mon.mname or 'cat' in mon.mname \
            or 'kitten' in mon.mname or 'pony' in mon.mname or 'horse' in mon.mname \
            or 'bee' in mon.mname or 'fox' in mon.mname

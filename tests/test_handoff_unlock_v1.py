@@ -234,60 +234,6 @@ class TestHandoffUnlockV1(unittest.TestCase):
         self.assertTrue(shield.equipped)
         self.assertIsNone(find_cursed_armor_blocker(agent, min_ac_gain=2))
 
-    def test_zoo_prep_unpacks_bag_and_reads_enchant_armor_without_crash(self):
-        shield = _mk_armor('small shield', status=Item.UNCURSED, equipped=True, modifier=2)
-        mithril = _mk_armor('dwarvish mithril-coat', status=Item.UNCURSED, equipped=True, modifier=0)
-        wand = _mk_wand('death')
-        ea = _mk_scroll(['enchant armor'], text='an uncursed scroll of enchant armor')
-        bag = _mk_bag([wand, ea])
-        agent = self._make_agent([shield, mithril, bag])
-
-        reads = []
-        agent.step = lambda _cmd: setattr(agent, 'single_message', 'What do you want to read?')
-        def _type(ltr):
-            reads.append(ltr)
-            if ea in agent.inventory.items:
-                agent.inventory.items.remove(ea)
-            agent.single_message = 'Your armor glows silver for a moment.'
-            agent.message = 'Your armor glows silver for a moment.'
-        agent.type_text = _type
-
-        prev = jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1
-        jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 = True
-        try:
-            _run_zoo_prep_v1(agent)
-        finally:
-            jf_config.SOKO_BAG_AND_CURSE_UNLOCK_V1 = prev
-
-        self.assertIn(wand, agent.inventory.items)
-        self.assertEqual(len(reads), 1)
-
-    def test_doorstep_excal_v2_allows_safe_to_dip_only_during_doorstep_detour(self):
-        gl = object.__new__(GlobalLogic)
-        gl.dive = types.SimpleNamespace(
-            digging_tool=lambda: types.SimpleNamespace(object=types.SimpleNamespace(name='pick-axe')),
-            _demon_vigil_until=-1,
-        )
-        gl.agent = types.SimpleNamespace(
-            blstats=types.SimpleNamespace(experience_level=8, hitpoints=75, max_hitpoints=80, hunger_state=Hunger.NOT_HUNGRY, time=10000),
-            hands_welded=lambda: False,
-            is_safe_to_pray=lambda _g: True,
-        )
-        prev_v2 = jf_config.SOKO_DOORSTEP_EXCAL_V2
-        prev_ep = jf_config.EARLY_EXCAL_PICK_SAFE_V1
-        jf_config.SOKO_DOORSTEP_EXCAL_V2 = True
-        jf_config.EARLY_EXCAL_PICK_SAFE_V1 = False
-        try:
-            # Outside doorstep detour: NO_DIP_WITH_TOOL still blocks (0% D1-D10 churn!)
-            gl._doorstep_excal_active = False
-            self.assertFalse(gl._safe_to_dip())
-            # Inside doorstep detour: unwielded dip is allowed!
-            gl._doorstep_excal_active = True
-            self.assertTrue(gl._safe_to_dip())
-        finally:
-            jf_config.SOKO_DOORSTEP_EXCAL_V2 = prev_v2
-            jf_config.EARLY_EXCAL_PICK_SAFE_V1 = prev_ep
-
 
 if __name__ == '__main__':
     unittest.main()

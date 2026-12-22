@@ -27,7 +27,6 @@ class TestPkg24PromotedDefaults(unittest.TestCase):
             'DIVE_WEAK_PRAYER_GAP': 1000,
             'TOUR_FAINT_PRAYER_GAP': 900,
             'TOUR_WEAK_PRAYER_GAP': 1000,
-            'SOKO_WAND_CONSERVE_V1': False,
             'ITEM_USE_V3': True,
             'OUTLOOK_HEAL': True,
             'SOKO_PRE_ELBERETH': True,
@@ -118,8 +117,7 @@ class TestPkg24ZooSanctuaryAndBudget(unittest.TestCase):
         with mock.patch.object(jf_config, 'SOKO_DIAGONAL_DOORS', True), \
              mock.patch.object(jf_config, 'SOKO_ZOO_READY', True), \
              mock.patch.object(jf_config, 'SOKO_ZOO_PREP_V1', True), \
-             mock.patch.object(jf_config, 'SOKO_ZOO_PERM_ELB_BEHIND_V1', True), \
-             mock.patch.object(jf_config, 'SOKO_ZOO_PERM_ELB_V1', False):
+             mock.patch.object(jf_config, 'SOKO_ZOO_PERM_ELB_BEHIND_V1', True):
             enforce_zoo_entry(agent, (16, 49), 'open')
 
         self.assertEqual(engrave_positions, [(15, 50, 'Elbereth')])

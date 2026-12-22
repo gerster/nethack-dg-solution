@@ -8,10 +8,9 @@ from . import jf_config
 
 
 def enabled():
-    value = jf_config.ITEM_ID_WEAPON_STATE_CONTEXT
-    if type(value) is not bool:
+    if type(False) is not bool:
         raise ValueError('Invalid weapon state context flag')
-    return value
+    return False
 
 
 def _native_state(packet):

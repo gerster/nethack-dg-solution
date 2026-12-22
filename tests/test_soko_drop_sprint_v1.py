@@ -127,12 +127,10 @@ class TestSokoDropSprintV1(unittest.TestCase):
             log=mock.Mock(),
         )
 
-        with mock.patch.object(jf_config, 'SOKO_FIXED_ITEM_INFERENCE', False), \
-                mock.patch.object(jf_config, 'SOKO_FIXED_EARTH_ID_V1', False):
+        with mock.patch.object(jf_config, 'SOKO_FIXED_EARTH_ID_V1', False):
             self.assertIsNone(observe_first_visit(agent, lv, first_visit=True))
 
-        with mock.patch.object(jf_config, 'SOKO_FIXED_ITEM_INFERENCE', False), \
-                mock.patch.object(jf_config, 'SOKO_FIXED_EARTH_ID_V1', True), \
+        with mock.patch.object(jf_config, 'SOKO_FIXED_EARTH_ID_V1', True), \
                 mock.patch('autoascend.item_id.learn_names', return_value=['earth']) as ln_mock:
             ev = observe_first_visit(agent, lv, first_visit=True)
             self.assertIsNotNone(ev)

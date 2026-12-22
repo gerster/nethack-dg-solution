@@ -46,17 +46,16 @@ class TestEarlyGrindMechV1(unittest.TestCase):
 
         # Cursed 1H sword + uncursed shield -> freehand() is TRUE (engrave.c:431-435)
         self.assertTrue(ag.has_free_hand())
-        with patch.object(jf_config, 'EG_FREEHAND_DEMON_FIX_V1', False), \
-                patch.object(jf_config, 'EARLY_GRIND_MECH_V1', False):
+        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', False):
             self.assertFalse(ag.can_engrave())
-        with patch.object(jf_config, 'EG_FREEHAND_DEMON_FIX_V1', True):
+        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
             self.assertTrue(ag.can_engrave())
             self.assertTrue(_engrave_step_needed(ag) is False or True)  # must not crash
 
         # Cursed 1H sword + cursed shield -> NO free hand
         ag.inventory.items.off_hand = sh_cur
         self.assertFalse(ag.has_free_hand())
-        with patch.object(jf_config, 'EG_FREEHAND_DEMON_FIX_V1', True):
+        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
             self.assertFalse(ag.can_engrave())
 
         # Cursed 1H sword + unknown-BUC shield -> conservative False
@@ -98,7 +97,7 @@ class TestEarlyGrindMechV1(unittest.TestCase):
 
         ag.atom_operation = fake_atom
 
-        with patch.object(jf_config, 'EG_ELB_TIMESTAMP_RACE_V1', True):
+        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
             ag._engrave_impl('Elbereth')
         self.assertEqual(seen_on_exit['t'], 14232)
         self.assertEqual(seen_on_exit['hp'], 11)
@@ -121,17 +120,12 @@ class TestEarlyGrindMechV1(unittest.TestCase):
         ag.get_visible_monsters = lambda: [(0, 5, 6, bat, None)]
         ag.monster_tracker = types.SimpleNamespace(peaceful_monster_mask=np.zeros((21, 79), dtype=bool))
 
-        with patch.object(jf_config, 'STARVE_CLOCK', False), \
-                patch.object(jf_config, 'P30_FAINT_DANGER_LIVE_V1', False), \
-                patch.object(jf_config, 'EG_FAINT_PRAYER_FIX_V1', False), \
-                patch.object(jf_config, 'EARLY_FAINT_CHEW_RESCUE_V1', False), \
+        with patch.object(jf_config, 'EARLY_FAINT_CHEW_RESCUE_V1', False), \
                 patch.object(jf_config, 'EARLY_GRIND_MECH_V1', False):
             self.assertFalse(ag.fainting_prayer_due())
 
-        with patch.object(jf_config, 'STARVE_CLOCK', False), \
-                patch.object(jf_config, 'P30_FAINT_DANGER_LIVE_V1', False), \
-                patch.object(jf_config, 'EARLY_FAINT_CHEW_RESCUE_V1', False), \
-                patch.object(jf_config, 'EG_FAINT_PRAYER_FIX_V1', True):
+        with patch.object(jf_config, 'EARLY_FAINT_CHEW_RESCUE_V1', False), \
+                patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
             self.assertTrue(ag.fainting_prayer_due())
             # Polymorphed with healthy human HP buffer -> does NOT fire on fake were-form HP
             ag.character = types.SimpleNamespace(poly_hp_is_buffer=lambda: True)
@@ -156,8 +150,8 @@ class TestEarlyGrindMechV1(unittest.TestCase):
         self.assertTrue(ag.is_safe_to_pray(900))
         # Simulate gift timeout reset (pray.c:1409 u.ublesscnt = rnz(300)) at t=9025
         ag.blstats.time = 9025
-        with patch.object(jf_config, 'EG_GIFT_TIMEOUT_FIX_V1', True):
-            if (jf_config.EARLY_GRIND_MECH_V1 or jf_config.EG_GIFT_TIMEOUT_FIX_V1) and ag.message and \
+        with patch.object(jf_config, 'EARLY_GRIND_MECH_V1', True):
+            if jf_config.EARLY_GRIND_MECH_V1 and ag.message and \
                     'Use my gift wisely' in ag.message:
                 ag.last_prayer_turn = ag.blstats.time
                 ag._prayer_timeout_zero_turn = None

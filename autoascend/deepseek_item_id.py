@@ -10,8 +10,7 @@ from .gemini_item_id import GeminiItemIDClient
 
 class DeepSeekItemIDClient(DeepSeekClient):
     def __init__(self):
-        if not jf_config.GEMINI_ITEM_ID or jf_config.ITEM_ID_PROVIDER != 'deepseek':
-            raise DeepSeekError('config')
+        raise DeepSeekError('config')
         self.model = jf_config.ITEM_ID_MODEL
         if self.model != 'deepseek/deepseek-v4.1-flash-1017':
             raise DeepSeekError('config')

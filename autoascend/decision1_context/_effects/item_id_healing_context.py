@@ -40,22 +40,6 @@ def healing_effect(safety, item):
             'overflow_guaranteed_at_current_hp': all(o[0] for o in outcomes),
             'healing_component_max_hp_gain_bounds': [min(o[2] for o in outcomes),
                                                      max(o[3] for o in outcomes)]}
-    if jf_config.ITEM_ID_HEALING_RESERVE_CONTEXT:
-        branches = []
-        for status in (('cursed', 'uncursed', 'blessed') if buc is None else (buc,)):
-            low, high, bonus = _components(name, status)
-            branches.append(dict(
-                buc=status, healing_roll_bounds=[low, high],
-                current_missing_hp_recovery_bounds=[min(low, missing), min(high, missing)],
-                overflow_max_hp_bonus=bonus,
-                overflow_at_every_positive_hp_with_current_hpmax=low > maximum - 1))
-        result['reserve_comparison'] = dict(
-            branches=branches, units_consumed_by_quaff=1,
-            future_availability_guaranteed=False,
-            limits='Healing component only, same displayed HP pool and maximum. '
-                   'Every-positive-HP comparison is a mechanical counterfactual, '
-                   'not a prediction of future HP, form, survival or action legality. '
-                   'Cures and blessed full-healing level restoration are separate benefits.')
     return result
 
 

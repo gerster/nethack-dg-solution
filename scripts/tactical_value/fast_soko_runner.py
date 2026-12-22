@@ -92,11 +92,7 @@ DEFAULT_GAME_ENV = {
 }
 
 DEFAULT_CFG = {
-    'HAIKU_HIGH_VALUE_ONLY': True,
-    'HAIKU_ACTION_MENU': True,
-    'HAIKU_SELECTIVE': True,
     'SPORE_SAFE': True,
-    'FEYE_FIX': True,
     'LR_ELBERETH': True,
     'ENGULF_WIELD': True,
     'DEMON_NO_REDIP': True,
@@ -110,14 +106,6 @@ DEFAULT_CFG = {
     'DIVE_GAP_MIN_DEPTH': 1,
     'TOUR_FAINT_PRAYER_GAP': 900,
     'TOUR_WEAK_PRAYER_GAP': 1000,
-    'GEMINI_ITEM_ID': False,
-    'ITEM_ID_OBSERVE': False,
-    'GEMINI_NEON_ZOO_COMMANDER': False,
-    'NEON_ZOO_COMMANDER': False,
-    'GEMINI_ZOO_COMMANDER': False,
-    'GEMINI_STUCK_SOLVER': False,
-    'GEMINI_RARE_EXPERT': False,
-    'NEON_FALLBACK_MONITOR_V1': False,
 }
 
 
@@ -183,7 +171,7 @@ class DirectNLEAdapter:
         from autoascend import jf_config as _jfc
         self._AgentFinished = AgentFinished
         self._soko_ms_int = int(Milestone.SOLVE_SOKOBAN)
-        self._depth_stop = 17 if _jfc.P30_SHOP_RING_AND_DEPTH17_V1 else 14
+        self._depth_stop = 14
 
         # Fast NLE step binding: skips per-step 14-array last_observation.copy() and unused _reward_fn/_get_information
         self._fast_nle = (

@@ -7,10 +7,7 @@ from .item.consultation import facts
 
 def collect_and_choose(agent, request, state):
     """Return a traversal key or None; installs a freshly bound target contract."""
-    if (not jf_config.ITEM_ID_NATIVE_MENU or not jf_config.GEMINI_ITEM_ID
-            or getattr(agent, '_haiku_identify_target', None)
-            or state.get('advice_done')):
-        return None
+    return None
     # Observe each displayed page. '>' is non-committing at the final page
     # (wintty.c:2092-2100); a repeated page terminates collection.
     pages = state.setdefault('advice_pages', {})
