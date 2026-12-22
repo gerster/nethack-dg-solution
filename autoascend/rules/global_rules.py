@@ -313,21 +313,8 @@ GLOBAL_RULES = RuleTable([
     ),
 
     # =========================================================================
-    # TIER 40: ACTIVE COMBAT SURVIVAL (danger wands, Elbereth holds, dig escape, vigils)
+    # TIER 40: ACTIVE COMBAT SURVIVAL (Elbereth holds, dig escape, danger wands, vigils)
     # =========================================================================
-    RuleLayer(
-        name='wand_danger',
-        tier=Tier.COMBAT_SURVIVAL,
-        rules=(
-            Rule(
-                name='wand_danger',
-                tier=Tier.COMBAT_SURVIVAL,
-                factory=lambda logic: logic.dive.wand_danger(),
-                tags=frozenset({'combat', 'wand'}),
-                summary='Zap offensive/escape wand against immediate lethal threats or bosses (defers on intact Elbereth)',
-            ),
-        ),
-    ),
     RuleLayer(
         name='elbereth_hold',
         tier=Tier.COMBAT_SURVIVAL,
@@ -365,6 +352,19 @@ GLOBAL_RULES = RuleTable([
                 factory=lambda logic: logic.dive.dig_first(),
                 tags=frozenset({'dive', 'escape', 'elbereth'}),
                 summary='Finish sheltered downward dig hole instead of fighting during dive',
+            ),
+        ),
+    ),
+    RuleLayer(
+        name='wand_danger',
+        tier=Tier.COMBAT_SURVIVAL,
+        rules=(
+            Rule(
+                name='wand_danger',
+                tier=Tier.COMBAT_SURVIVAL,
+                factory=lambda logic: logic.dive.wand_danger(),
+                tags=frozenset({'combat', 'wand'}),
+                summary='Zap offensive/escape wand against immediate lethal threats or bosses (defers on intact Elbereth)',
             ),
         ),
     ),
@@ -1085,11 +1085,11 @@ ORDERING_INVARIANTS = (
 
     # --- Priority inversions resolved in Pass C2 (all passing!) ---
     OrderingInvariant(
-        id='INV_WAND_DANGER_ABOVE_ELBERETH_REST',
-        higher='wand_danger',
-        lower='elbereth_rest',
+        id='INV_ELBERETH_HOLD_ABOVE_WAND_DANGER',
+        higher='elbereth_rest',
+        lower='wand_danger',
         must_preempt=True,
-        reason='Offensive/escape wand against fast/boss threat must preempt smudging dust Elbereth (cd200 Bug #1).',
+        reason='Write Elbereth before spending danger wands vs respecting foes; elbereth_rest yields to wand_danger for ignorers/blocked/shot_recently.',
     ),
     OrderingInvariant(
         id='INV_LIGHTNING_RETREAT_ABOVE_UNIHORN',
