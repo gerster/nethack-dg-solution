@@ -1880,6 +1880,7 @@ class SokobanRescueMixin:
                 self._soko_breakthrough = lv
                 self._bt_start = self.agent.blstats.time
                 self._bt_breaks = 0
+                self._bt_tries = 0
                 self.agent.log(f'SOKO BREAKTHROUGH instead of dropping the top level ({reason})')
                 raise AgentPanic('sokoban breakthrough')
         if (lv == (Level.SOKOBAN, 1) and not getattr(self, '_soko_hole_rescue_failed', False) and self.__dict__.get('_bh_tags', {}).get(lv) in self._BT_PRIZE):
@@ -2089,6 +2090,17 @@ class SokobanRescueMixin:
             self._pw_sq_tries = 0
             self.agent.log(f'SOKO PIT_WALK instead of dropping the entry level ({reason}): walking through the pits to <')
             raise AgentPanic('sokoban pit walk')
+        if lv in ((Level.SOKOBAN, 2), (Level.SOKOBAN, 3)) and lv not in self.__dict__.get('_bt_failed', set()):
+            # Hole-free 0-1 BFS breakthrough to '<' on 4:3/4:2 strictly as last resort before dropping Sokoban
+            # (dig.c:218 fractures Sokoban boulders; trap.c:sokoban_guilt -1 Luck, never steps onto unfilled holes).
+            nb_up = self._soko_bt_min_boulders()
+            if nb_up is not None and (nb_up == 0 or self._bt_pick() is not None or self._bt_strike() is not None):
+                self._soko_breakthrough = lv
+                self._bt_start = self.agent.blstats.time
+                self._bt_breaks = 0
+                self._bt_tries = 0
+                self.agent.log(f'SOKO BREAKTHROUGH on {lv} to < ({nb_up} boulders) instead of dropping ({reason})')
+                raise AgentPanic('sokoban breakthrough upper')
         row = self._soko_screen_row(y if y is not None else self.agent.blstats.y)
         self.agent.log(f'SOKO DROP {lv} reason={reason} msg={(self.agent.message or "")[:90]!r} row={row!r}')
         if os.environ.get("JF_SOKO_BLOCK_TRACE") == "1":
@@ -3492,13 +3504,13 @@ class SokobanRescueMixin:
         pw_breaks = getattr(self, '_pw_breaks', 0)
         pw_dig_tries = getattr(self, '_pw_dig_tries', 0)
         h_lim = Hunger.FAINTING
-        max_pw_breaks = 5
-        max_pw_tries = 18
-        if pw_breaks >= max_pw_breaks or pw_dig_tries >= max_pw_tries or bl.hunger_state >= h_lim:
-            return None
         pick = self._bt_pick()
         strike = self._bt_strike() if (pick is None) else None
         if pick is None and strike is None:
+            return None
+        max_pw_breaks = 10 if pick is not None else 5
+        max_pw_tries = 30 if pick is not None else 18
+        if pw_breaks >= max_pw_breaks or pw_dig_tries >= max_pw_tries or bl.hunger_state >= h_lim:
             return None
         boulders = utils.isin(agent.glyphs, G.BOULDER) | utils.isin(lv.objects, G.BOULDER)
         passable_b = ~walls & (lv.walkable | utils.isin(lv.objects, G.TRAPS) |
@@ -3617,26 +3629,64 @@ class SokobanRescueMixin:
         return False
 
 
+    def _soko_bt_cap(self):
+        cur_lv_fn = getattr(self.agent, 'current_level', None)
+        lv_key = cur_lv_fn().key() if callable(cur_lv_fn) else (Level.SOKOBAN, 1)
+        has_pick = (getattr(self.agent, 'inventory', None) is not None and self._bt_pick() is not None)
+        if lv_key == (Level.SOKOBAN, 1):
+            return 15 if has_pick else 3
+        if has_pick:
+            return 10
+        bt_strike_fn = getattr(self, '_bt_strike', None)
+        if getattr(self.agent, 'inventory', None) is not None and callable(bt_strike_fn) and bt_strike_fn() is not None:
+            return 3
+        return 0
+
+
     def _soko_bt_plan_path(self):
-        """0-1 BFS (hole-free, boulder-minimizing) from hero to closest unwalked 4:1 prize square.
+        """0-1 BFS (hole-free, boulder-minimizing) from hero to closest unwalked 4:1 prize square,
+        or to '<' up-stairs on 4:2/4:3.
 
         Returns (path_excluding_start, n_boulders) or (None, None) if unreachable without crossing holes.
         """
         from collections import deque
         agent = self.agent
         lv = agent.current_level()
+        lv_key = lv.key()
         bl = agent.blstats
-        tag = self.__dict__.get('_bh_tags', {}).get(lv.key())
-        walked = self.__dict__.setdefault('_bh_prize_walked', set())
-        prize = self._BT_PRIZE.get(tag, [])
-        left = {(row - 1, x) for (x, row) in prize if (x, row) not in walked}
-        if not left:
-            return [], 0
-        holes = utils.isin(lv.objects, G.TRAPS)
-        boulders = utils.isin(agent.glyphs, G.BOULDER)
+        is_top = (lv_key == (Level.SOKOBAN, 1))
+        if is_top:
+            tag = self.__dict__.get('_bh_tags', {}).get(lv_key)
+            walked = self.__dict__.setdefault('_bh_prize_walked', set())
+            prize = self._BT_PRIZE.get(tag, [])
+            left = {(row - 1, x) for (x, row) in prize if (x, row) not in walked}
+            if not left:
+                return [], 0
+        elif lv_key in ((Level.SOKOBAN, 2), (Level.SOKOBAN, 3)):
+            left = {(int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero())}
+            if not left:
+                return None, None
+        else:
+            return None, None
+        holes = utils.isin(lv.objects, G.TRAPS).copy()
+        try:
+            boulders = self.soko_boulders()
+        except Exception:  # noqa: BLE001
+            boulders = utils.isin(agent.glyphs, G.BOULDER)
+        boulders = boulders | utils.isin(agent.glyphs, G.BOULDER)
+        if not is_top:
+            for hy, hx in getattr(lv, 'soko_holes', ()):
+                if 0 <= hy < holes.shape[0] and 0 <= hx < holes.shape[1] and not boulders[hy, hx]:
+                    holes[hy, hx] = True
         walls = utils.isin(lv.objects, G.WALL) | utils.isin(agent.glyphs, G.WALL) | \
             utils.isin(lv.objects, G.BARS) | utils.isin(agent.glyphs, G.BARS)
-        passable = ~walls & ~holes
+        if is_top:
+            passable = ~walls & ~holes
+        else:
+            passable = ~walls & ~holes & (
+                lv.walkable | boulders
+                | utils.isin(lv.objects, G.STAIR_UP | G.STAIR_DOWN | G.DOOR_CLOSED | G.DOOR_OPENED)
+            )
         start = (int(bl.y), int(bl.x))
         if start in left:
             return [], 0
@@ -3677,48 +3727,65 @@ class SokobanRescueMixin:
 
     def _soko_bt_min_boulders(self):
         path, nb = self._soko_bt_plan_path()
-        bt_cap = 6 if ((getattr(self.agent, 'inventory', None) is not None and self._bt_pick() is not None)) else 3
+        bt_cap = SokobanRescueMixin._soko_bt_cap(self)
         if path is None or nb > bt_cap:
             return None
         return nb
 
 
     def _soko_breakthrough_step(self):
-        """SOKO_BREAKTHROUGH: walk (4-way, never onto a hole) to the prize squares, breaking the boulders in the way with a
-        pick (at most 3; Luck -1 each, no prayer until it times out). True: done; False: acted; None: give up."""
+        """SOKO_BREAKTHROUGH: walk (4-way, never onto a hole) to the 4:1 prize squares or 4:2/4:3 up-stairs,
+        breaking blocking boulders with a pick/mattock or striking/teleportation wand (dig.c:218, trap.c sokoban_guilt).
+        True: done; False: acted; None: give up."""
         agent = self.agent
         lv = agent.current_level()
+        lv_key = lv.key()
         bl = agent.blstats
-        tag = self.__dict__.get('_bh_tags', {}).get(lv.key())
-        walked = self.__dict__.setdefault('_bh_prize_walked', set())
-        here = (bl.x, bl.y + 1)
-        prize = self._BT_PRIZE.get(tag, [])
-        if here in prize:
-            try:
-                agent.inventory.get_items_below_me()
-                pitems = self._soko_prize_below(lv)
-                if pitems:
-                    agent.log(f'SOKO BREAKTHROUGH picking up prize at {here}: {[i.text for i in pitems]}')
-                    agent.inventory.pickup(pitems)
-            except (AgentPanic, AssertionError):
-                pass
-            walked.add(here)
-        left = [(row - 1, x) for (x, row) in prize if (x, row) not in walked]
-        if not left:
-            agent.log(f'SOKO BREAKTHROUGH done: prize squares walked ({self._bt_breaks} boulders broken)')
-            self._soko_breakthrough = None
-            self._soko_bh_done = True
-            return True
+        is_top = (lv_key == (Level.SOKOBAN, 1))
+        if is_top:
+            tag = self.__dict__.get('_bh_tags', {}).get(lv_key)
+            walked = self.__dict__.setdefault('_bh_prize_walked', set())
+            here = (bl.x, bl.y + 1)
+            prize = self._BT_PRIZE.get(tag, [])
+            if here in prize:
+                try:
+                    agent.inventory.get_items_below_me()
+                    pitems = self._soko_prize_below(lv)
+                    if pitems:
+                        agent.log(f'SOKO BREAKTHROUGH picking up prize at {here}: {[i.text for i in pitems]}')
+                        agent.inventory.pickup(pitems)
+                except (AgentPanic, AssertionError):
+                    pass
+                walked.add(here)
+            left = [(row - 1, x) for (x, row) in prize if (x, row) not in walked]
+            if not left:
+                agent.log(f'SOKO BREAKTHROUGH done: prize squares walked ({self._bt_breaks} boulders broken)')
+                self._soko_breakthrough = None
+                self._soko_bh_done = True
+                return True
+        elif lv_key in ((Level.SOKOBAN, 2), (Level.SOKOBAN, 3)):
+            ups = {(int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.STAIR_UP).nonzero())}
+            if (int(bl.y), int(bl.x)) in ups:
+                agent.log(f'SOKO BREAKTHROUGH on {lv_key} reached < ({self._bt_breaks} boulders broken): going up')
+                agent.direction('<')
+                self._soko_breakthrough = None
+                return True
+            left = sorted(ups)
+        else:
+            return None
         bt_timeout = 6000
         if bl.time - self._bt_start > bt_timeout:
             agent.log('SOKO BREAKTHROUGH out of time')
             return None
-        boulders = utils.isin(agent.glyphs, G.BOULDER)
+        try:
+            boulders = self.soko_boulders() | utils.isin(agent.glyphs, G.BOULDER)
+        except Exception:  # noqa: BLE001
+            boulders = utils.isin(agent.glyphs, G.BOULDER)
         path, nb = self._soko_bt_plan_path()
         if path is None or not path:
-            agent.log(f'SOKO BREAKTHROUGH no path to the prize squares {left}')
+            agent.log(f'SOKO BREAKTHROUGH no path to target {left}')
             return None
-        bt_cap = 6 if ((getattr(self.agent, 'inventory', None) is not None and self._bt_pick() is not None)) else 3
+        bt_cap = self._soko_bt_cap()
         if nb > bt_cap - self._bt_breaks:
             agent.log(f'SOKO BREAKTHROUGH needs {nb} breaks (budget left {bt_cap - self._bt_breaks})')
             return None
@@ -3807,15 +3874,37 @@ class SokobanRescueMixin:
                 except (AgentPanic, AssertionError):
                     agent.move(ny, nx)
             else:
-                agent.move(ny, nx)
+                pos0_bt = (int(bl.y), int(bl.x))
+                t0_bt = int(bl.time)
+                try:
+                    agent.move(ny, nx)
+                except (AgentPanic, AssertionError):
+                    self._bt_stuck = getattr(self, '_bt_stuck', 0) + 1
+                    if self._bt_stuck >= 20:
+                        agent.log(f'SOKO BREAKTHROUGH stuck moving to {(ny, nx)}')
+                        return None
+                    return False
+                if (int(agent.blstats.y), int(agent.blstats.x)) == pos0_bt and int(agent.blstats.time) == t0_bt:
+                    self._bt_stuck = getattr(self, '_bt_stuck', 0) + 1
+                    if self._bt_stuck >= 20:
+                        agent.log(f'SOKO BREAKTHROUGH no-progress moving to {(ny, nx)}')
+                        return None
+                else:
+                    self._bt_stuck = 0
             return False
-        if self._bt_breaks >= 3 or bl.hunger_state >= Hunger.WEAK:
-            agent.log(f'SOKO BREAKTHROUGH stops: {self._bt_breaks} breaks, hunger {bl.hunger_state}')
+        h_lim = Hunger.FAINTING if is_top else Hunger.WEAK
+        bt_tries = getattr(self, '_bt_tries', 0)
+        if self._bt_breaks >= bt_cap or bt_tries >= max(12, bt_cap * 3) or bl.hunger_state >= h_lim:
+            agent.log(f'SOKO BREAKTHROUGH stops: {self._bt_breaks}/{bt_cap} breaks, tries={bt_tries}, hunger {bl.hunger_state}')
             return None
+        if agent.monster_tracker.monster_mask[ny, nx]:
+            agent.search()
+            return False
         pick = self._bt_pick()
         strike = None if pick is not None else self._bt_strike()
         if pick is None and strike is None:
             return None
+        self._bt_tries = bt_tries + 1
         if pick is None:
             if not any(x is strike for x in agent.inventory.items):
                 try:
@@ -3826,11 +3915,7 @@ class SokobanRescueMixin:
             d = agent.calc_direction(bl.y, bl.x, ny, nx)
             is_tp_bt = bool(strike.is_unambiguous() and strike.object.name == 'teleportation')
             agent.log(f'SOKO BREAKTHROUGH zapping {strike.text!r} at boulder {(ny, nx)} '
-                      f'({len(path)} steps to the prize)')
-            self._bt_breaks += 1
-            if not is_tp_bt:
-                agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1),
-                                                (bl.time // 600 + self._bt_breaks) * 600 + 2)
+                      f'({len(path)} steps to target)')
             try:
                 agent.zap(strike, d)
             except (AgentPanic, AssertionError) as e:
@@ -3840,6 +3925,10 @@ class SokobanRescueMixin:
                 fractured = ('falls apart' in m or 'crumbling sound' in m
                              or agent.glyphs[ny, nx] not in G.BOULDER)
                 if fractured:
+                    self._bt_breaks += 1
+                    if not is_tp_bt:
+                        agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1),
+                                                        (bl.time // 600 + self._bt_breaks) * 600 + 2)
                     if lv.objects[ny, nx] in G.BOULDER:
                         lv.objects[ny, nx] = SS.S_room
                     if (not is_tp_bt) and getattr(agent, '_boulder_msg_t', None) != agent.blstats.time:
@@ -3864,10 +3953,7 @@ class SokobanRescueMixin:
                 return None
         d = agent.calc_direction(bl.y, bl.x, ny, nx)
         agent.log(f'SOKO BREAKTHROUGH breaking the boulder at {(ny, nx)} with the {pick.object.name} '
-                  f'({len(path)} steps to the prize)')
-        self._bt_breaks += 1
-        agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1),
-                                        (bl.time // 600 + self._bt_breaks) * 600 + 2)
+                  f'({len(path)} steps to target)')
         try:
             with agent.atom_operation():
                 agent.step(A.Command.APPLY)
@@ -3883,8 +3969,16 @@ class SokobanRescueMixin:
                         break
         except (AgentPanic, AssertionError) as e:
             agent.log(f'SOKO BREAKTHROUGH dig failed: {e}')
-        if 'welded to your hand' in (agent.message or ''):
+        m_dig = agent.message or ''
+        if 'welded to your hand' in m_dig:
             agent._pick_unusable = True
+        if ('falls apart' in m_dig or 'crumbling sound' in m_dig
+                or agent.glyphs[ny, nx] not in G.BOULDER):
+            self._bt_breaks += 1
+            agent._luck_penalty_until = max(getattr(agent, '_luck_penalty_until', -1),
+                                            (bl.time // 600 + self._bt_breaks) * 600 + 2)
+            if lv.objects[ny, nx] in G.BOULDER:
+                lv.objects[ny, nx] = SS.S_room
         agent.inventory.items.update(force=True)
         try:
             agent.wield_best_melee_weapon()

@@ -254,6 +254,14 @@ class SokobanSolverMixin:
                 elif ups and getattr(self, '_go_up_unreach', None) != (lv.key(), agent.blstats.time // 500):
                     self._go_up_unreach = (lv.key(), agent.blstats.time // 500)
                     agent.log(f'SOKO_GO_UP up stairs {ups} unreachable by BFS from {(agent.blstats.y, agent.blstats.x)}')
+                if getattr(self, '_soko_breakthrough', None) == lv.key():
+                    yield True
+                    r_bt = self._soko_breakthrough_step()
+                    if r_bt is None:
+                        self._soko_breakthrough = None
+                        self.__dict__.setdefault('_bt_failed', set()).add(lv.key())
+                        self._soko_drop('breakthrough failed')
+                    return
             if (lv.key() == (Level.SOKOBAN, 1) and self.__dict__.get('_bh_tags', {}).get(lv.key()) in ('soko-4a', 'soko-4b')):
                 # The solved-puzzle admission used to return False here, making
                 # the existing BotHack prize walk below unreachable. Keep door,
@@ -2071,6 +2079,7 @@ class SokobanSolverMixin:
                                             self._soko_breakthrough = lv.key()
                                             self._bt_start = agent.blstats.time
                                             self._bt_breaks = 0
+                                            self._bt_tries = 0
                                             agent.log('SOKO_H2H_BUGFIX_V1 launching breakthrough on boulder-blocked solved 4:1')
                                             return False
                             agent.exploration.explore1(None).run()   # the zoo's doors: exploring opens them
