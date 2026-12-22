@@ -115,6 +115,13 @@ GLOBAL_RULES = RuleTable([
                 summary='Quaff emergency healing potion at critical HP',
             ),
             Rule(
+                name='blind_combat_escape',
+                tier=Tier.CRITICAL_SURVIVAL,
+                factory=lambda logic: logic.agent.blind_combat_escape(),
+                tags=frozenset({'survival', 'status', 'escape'}),
+                summary='Escape losing blind combat with known dig/tele wand before spending prayer or horn',
+            ),
+            Rule(
                 name='emergency_critical',
                 tier=Tier.CRITICAL_SURVIVAL,
                 factory=lambda logic: logic.agent.emergency_strategy(critical_only=True),
@@ -124,29 +131,9 @@ GLOBAL_RULES = RuleTable([
         ),
     ),
     RuleLayer(
-        name='lightning_retreat',
-        tier=Tier.CRITICAL_SURVIVAL,
-        rules=(
-            Rule(
-                name='retreat_from_lightning',
-                tier=Tier.CRITICAL_SURVIVAL,
-                factory=lambda logic: retreat_from_lightning(logic.agent),
-                tags=frozenset({'survival', 'combat', 'retreat'}),
-                summary='Step off active lightning/ray zap line into cover before non-deadly status maintenance',
-            ),
-        ),
-    ),
-    RuleLayer(
         name='status_and_general_emergency',
         tier=Tier.CRITICAL_SURVIVAL,
         rules=(
-            Rule(
-                name='blind_combat_escape',
-                tier=Tier.CRITICAL_SURVIVAL,
-                factory=lambda logic: logic.agent.blind_combat_escape(),
-                tags=frozenset({'survival', 'status', 'escape'}),
-                summary='Escape losing blind combat before taking unseen hits',
-            ),
             Rule(
                 name='unihorn',
                 tier=Tier.CRITICAL_SURVIVAL,
@@ -208,6 +195,19 @@ GLOBAL_RULES = RuleTable([
                 factory=lambda logic: logic.agent.engulfed_fight(),
                 tags=frozenset({'survival', 'combat'}),
                 summary='Attack immediately when swallowed/engulfed by a monster',
+            ),
+        ),
+    ),
+    RuleLayer(
+        name='lightning_retreat',
+        tier=Tier.CRITICAL_SURVIVAL,
+        rules=(
+            Rule(
+                name='retreat_from_lightning',
+                tier=Tier.CRITICAL_SURVIVAL,
+                factory=lambda logic: retreat_from_lightning(logic.agent),
+                tags=frozenset({'survival', 'combat', 'retreat'}),
+                summary='Step off active lightning/ray zap line into cover',
             ),
         ),
     ),
@@ -1092,11 +1092,11 @@ ORDERING_INVARIANTS = (
         reason='Write Elbereth before spending danger wands vs respecting foes; elbereth_rest yields to wand_danger for ignorers/blocked/shot_recently.',
     ),
     OrderingInvariant(
-        id='INV_LIGHTNING_RETREAT_ABOVE_UNIHORN',
-        higher='retreat_from_lightning',
-        lower='unihorn',
+        id='INV_UNIHORN_ABOVE_LIGHTNING_RETREAT',
+        higher='unihorn',
+        lower='retreat_from_lightning',
         must_preempt=True,
-        reason='Stepping off active ray line must preempt non-deadly unihorn (proven +1/100 in CombatArbiter).',
+        reason='Cure lightning blindness with unicorn horn before taking a blind corridor fallback step.',
     ),
     OrderingInvariant(
         id='INV_EMERGENCY_ABOVE_NONDEADLY_UNIHORN',
