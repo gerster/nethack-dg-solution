@@ -358,7 +358,8 @@ class TestWandDangerElberethAndAltarFallback(unittest.TestCase):
         agent, _ = self._make_wand_agent(engraving='Elbereth')
         self.assertTrue(preserve_critical_elbereth(agent, losing=True))
         # Verify DiveLogic.wand_danger calls preserve_critical_elbereth for non-digging wands
-        src = inspect.getsource(DiveLogic)
+        from autoascend.combat.active_combat import ActiveCombatMixin
+        src = inspect.getsource(ActiveCombatMixin)
         self.assertIn("if order[0] != 'digging':", src)
         self.assertIn("preserve_critical_elbereth(agent, losing=True)", src)
 
