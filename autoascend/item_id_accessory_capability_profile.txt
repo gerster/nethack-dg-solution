@@ -1,2 +1,0 @@
-Public equipment capability comparison (NetHack3.6.7 include/youprop.h139-142; include/display.h29-40; eat.c2821-2830).
-For offered equipment actions, capability_transition compares source-backed sensing capabilities, not just property names. Intrinsic telepathy supports blind sensing; an ESP item can also supply sighted nearby sensing of nonmindless monsters. Compare that added capability against confirmed equivalent worn sources, slot alternatives and upkeep; missing sources remain unknown. This comparison does not authorize an unoffered action.

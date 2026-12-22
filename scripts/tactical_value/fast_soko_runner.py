@@ -225,7 +225,7 @@ class DirectNLEAdapter:
         out = self._record_ckpt_dir / f'ckpt_{stage}_s{self._seed}.npz'
         meta_json = ''
         if self.agent_ref is not None:
-            from autoascend.soko_rl.controller import extract_agent_meta
+            from autoascend.checkpoint_meta import extract_agent_meta
             meta_json = json.dumps(extract_agent_meta(self.agent_ref))
         np.savez_compressed(
             out,
@@ -458,15 +458,8 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
         agent.resumed_game = resumed
         adapter.agent_ref = agent
         if ckpt_path is not None:
-            from autoascend.soko_rl.controller import hydrate_agent_meta
+            from autoascend.checkpoint_meta import hydrate_agent_meta
             hydrate_agent_meta(agent, ck_meta_json)
-
-        bc_dir_str = task.get('log_soko41_bc_dir')
-        bc_collector = None
-        if bc_dir_str:
-            from autoascend.soko_rl.controller import Soko41BCCollector
-            bc_collector = Soko41BCCollector()
-            agent._soko41_bc_observer = bc_collector
         import signal as _signal
 
         def _on_wall_alarm(_signum, _frame):
@@ -492,14 +485,6 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
         if tlog is not None:
             try:
                 tlog.flush(reason='fast_runner_end')
-            except Exception:
-                pass
-
-        bc_summary = None
-        if bc_collector is not None and (adapter.reached_41 or adapter.finish_sokoban):
-            try:
-                bc_collector.save_episode(Path(bc_dir_str), seed, bool(adapter.finish_sokoban))
-                bc_summary = bc_collector.summary()
             except Exception:
                 pass
 
@@ -609,7 +594,6 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
             cause_of_death=cause,
             end_status=end_status,
             error=error_str,
-            bc_summary=bc_summary,
             **diag,
         )
     finally:
@@ -644,7 +628,6 @@ def main() -> None:
     ap.add_argument('--macro-explore-p', type=float, default=0.0)
     ap.add_argument('--record-checkpoints-dir', default='', help='Save 4:4 and 4:1 action-tape checkpoints here')
     ap.add_argument('--replay-checkpoints-dir', default='', help='Replay saved action-tape checkpoints from here')
-    ap.add_argument('--log-soko41-bc-dir', default='', help='Optional directory to save Sokoban 4:1 BC trajectories (bc_s*.npz)')
     ap.add_argument('--checkpoint-stage', choices=('4_4', '4_1'), default='4_4')
     ap.add_argument('--order-from-arena', default='', help='Optional arena.json to schedule slowest seeds first (LPT)')
     ap.add_argument('--seeds-file', default='', help='Optional JSON or newline file of explicit integer seeds')
@@ -683,7 +666,6 @@ def main() -> None:
                 cfg_extra=cfg_extra,
                 extra_env=extra_env,
                 record_checkpoints_dir=args.record_checkpoints_dir or None,
-                log_soko41_bc_dir=args.log_soko41_bc_dir or None,
             ))
     else:
         if args.seeds_file:
@@ -706,7 +688,6 @@ def main() -> None:
                 cfg_extra=cfg_extra,
                 extra_env=extra_env,
                 record_checkpoints_dir=args.record_checkpoints_dir or None,
-                log_soko41_bc_dir=args.log_soko41_bc_dir or None,
             ))
 
     if args.order_from_arena and Path(args.order_from_arena).exists():
@@ -829,31 +810,6 @@ def main() -> None:
     )
     if enter > 0:
         summary.update(summarize_entry_44(results))
-    if args.log_soko41_bc_dir:
-        from collections import Counter as _Counter
-        bc_rows = [r['bc_summary'] for r in results if r.get('bc_summary')]
-        bc_tot = sum(int(b.get('total_decisions', 0)) for b in bc_rows)
-        bc_leg = sum(int(b.get('mapped_legal', 0)) for b in bc_rows)
-        bc_msk = sum(int(b.get('mapped_masked', 0)) for b in bc_rows)
-        bc_unm = sum(int(b.get('unmapped', 0)) for b in bc_rows)
-        unm_c = _Counter()
-        msk_c = _Counter()
-        for b in bc_rows:
-            for k, v in (b.get('unmapped_by_tag') or {}).items():
-                unm_c[k] += int(v)
-            for k, v in (b.get('masked_by_action') or {}).items():
-                msk_c[k] += int(v)
-        summary['soko41_bc'] = dict(
-            episodes_with_41=len(bc_rows),
-            total_decisions=bc_tot,
-            mapped_legal=bc_leg,
-            mapped_masked=bc_msk,
-            unmapped=bc_unm,
-            mapping_coverage_pct=round(100.0 * (bc_leg + bc_msk) / max(1, bc_tot), 2),
-            legal_mapping_pct=round(100.0 * bc_leg / max(1, bc_tot), 2),
-            top_unmapped=dict(unm_c.most_common(12)),
-            top_masked=dict(msk_c.most_common(8)),
-        )
     (out_dir / 'fast_summary.json').write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
     if enter > 0:

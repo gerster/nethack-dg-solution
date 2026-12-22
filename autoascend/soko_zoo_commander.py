@@ -17,7 +17,6 @@ from . import jf_config, utils
 from .combat.fight_heur import preserve_critical_elbereth
 from .combat.public_threat import couldsee_clear_path
 from .combat.wand_safety import safe_striking_path, wand_affects_species
-from .gemini_neon_expert import call_gemini_neon_json
 from .glyph import G, MON
 from .glyph.monflag import M2_STALK
 from .item import Item
@@ -173,7 +172,7 @@ class SokoZooCommander:
     # Hard wall-clock safety rail (driver budget is 1200s): leave >=600s for NetHack engine steps
     MAX_API_SECONDS_PER_GAME = 600.0
 
-    def __init__(self, agent, *, call_fn=call_gemini_neon_json):
+    def __init__(self, agent, *, call_fn=None):
         self.agent = agent
         self.call_fn = call_fn
         self.calls = 0
@@ -904,6 +903,8 @@ class SokoZooCommander:
             a.log(f'SOKO_ZOO_PLANNER decision turn={int(bl.time)} hp={context["hp"]}/{context["hpmax"]} choice={choice} reason={reason}')
             return spec
 
+        if self.call_fn is None:
+            return None
         try:
             text, meta, _ = self.call_fn(
                 system_prompt=ZOO_SYSTEM_PROMPT,

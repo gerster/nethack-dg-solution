@@ -725,37 +725,6 @@ class TestStep3PreSokoFixes(unittest.TestCase):
 
 
 
-class TestStep4EventDrivenAndNeonCommander(unittest.TestCase):
-
-    def test_rare_expert_reason_deterministic_routing(self):
-        from autoascend.gemini_neon_expert import rare_expert_reason
-        # Routine take_off or single quaff -> None (stays on Decision 1)
-        self.assertIsNone(rare_expert_reason({
-            'legal_actions': {'continue': {'action': 'continue'}, 'id0': {'action': 'quaff', 'letter': 'b'}},
-            'inventory': [],
-        }))
-        # Magic marker -> escalates
-        self.assertEqual(rare_expert_reason({
-            'legal_actions': {'continue': {'action': 'continue'}, 'id0': {'action': 'write', 'letter': 'm'}},
-            'inventory': [],
-        }), 'rare_magic_marker')
-        # Multi-target identify scroll -> escalates
-        self.assertEqual(rare_expert_reason({
-            'legal_actions': {
-                'continue': {'action': 'continue'},
-                'id0': {'action': 'read', 'letter': 'r', 'identify_target': 'a'},
-                'id1': {'action': 'read', 'letter': 'r', 'identify_target': 'b'},
-            },
-            'inventory': [],
-        }), 'rare_multi_identify')
-        # Shop bundle -> escalates
-        self.assertEqual(rare_expert_reason({
-            'legal_actions': {'continue': {'action': 'continue'}, 'id0': {'action': 'buy_identify'}},
-            'inventory': [],
-        }), 'rare_shop_bundle')
-
-
-
 class TestL1CombatWandFixV1(unittest.TestCase):
 
     def test_wand_affects_species_nethack_immunities(self):

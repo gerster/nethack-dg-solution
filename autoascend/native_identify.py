@@ -150,10 +150,6 @@ def next_key(agent, request):
         return 13
     if state['picks'] >= 8:
         return 27
-    from .native_identify_advice import collect_and_choose
-    advice_key = collect_and_choose(agent, request, state)
-    if advice_key is not None:
-        return advice_key
     page = request['menu_page']
     preference = getattr(agent, '_haiku_identify_target', None)
     if preference:
@@ -175,10 +171,10 @@ def next_key(agent, request):
         if len(matches) != 1:
             continue
         if preference:
-            from .haiku_items import HaikuItems
+            from .item.references import reference_text
             if letter != preference[0]:
                 continue
-            if HaikuItems._reference_text(item) != preference[1]:
+            if reference_text(item) != preference[1]:
                 agent.log('NATIVE identify public target changed; cancel')
                 return 27
         candidates.append(((rank.get(item.category, 5), -len(item.objs or ())), ord(letter)))

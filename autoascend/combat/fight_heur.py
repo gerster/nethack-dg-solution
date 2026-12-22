@@ -94,27 +94,7 @@ def _note_spared_projectile(agent, mon, y, x, role):
 
 
 def _threat_order_bonus(agent, mon):
-    """(bundle 6, borrow audit: BotHack mainbot.clj target order) MELEE_THREAT_ORDER: among adjacent hostiles hit the one
-    that hurts most per turn it takes to kill first -- min(4, their_dpt / time-to-kill), the fight_outlook model. Every
-    ordinary adjacent monster used to score the same 16, and max() took the first in the list."""
-    from .. import jf_config
     return 0
-    try:
-        import escalation
-        from .. import utils as _u
-        d = escalation.their_dpt(mon.mname, agent.blstats.armor_class)
-        if d <= 0:
-            return 0
-        try:
-            roll, dmg = agent.character.get_melee_bonus(agent.inventory.items.main_hand)
-        except AssertionError:
-            roll, dmg = agent.character.get_melee_bonus(None)
-            dmg = max(dmg, 5)
-        ours = _u.calc_dps(roll + getattr(mon, 'ac', 5), max(dmg, 1))
-        ttk = max(2.5, getattr(mon, 'mlevel', 1) * 4.5) / max(ours, 0.1)
-        return min(4.0, d / max(ttk, 1.0))
-    except Exception:  # noqa: BLE001
-        return 0
 
 
 def _is_cockatrice_corpse_wielder(agent, mon):
@@ -993,34 +973,6 @@ def get_available_actions(agent, monsters):
 
 
 def bait_action(agent, monsters):
-    """(bundle 6, borrow audit: BotHack mainbot.clj bait) BAIT_WAIT: no hostile adjacent and one at distance 2 that walks
-    up to melee -> wait for it (it closes, we get the first hit) instead of stepping in and giving it the first swing.
-    Every square within 2 of a monster scored the same, so the bot stepped adjacent on list order. Not vs breath/spit/
-    gaze/spell users, not with a launcher, not while being shot at; at most 3 waits per monster square; skipped 1 turn
-    in 10 (BotHack) so a monster that holds still can't stall us."""
-    return []
-    bl = agent.blstats
-    if bl.time % 10 == 0 or wielding_ranged_weapon(agent) or agent.global_logic.dive.shot_recently():
-        return []
-    if any(adjacent((m[1], m[2]), (bl.y, bl.x)) for m in monsters):
-        return []
-    for _, y, x, mon, _ in monsters:
-        if max(abs(y - bl.y), abs(x - bl.x)) != 2 or getattr(mon, 'mmove', 0) <= 0:
-            continue
-        if mon.mname in ONLY_RANGED_SLOW_MONSTERS or mon.mname in EXPLODING_MONSTERS:
-            continue
-        import escalation
-        if escalation.has_ranged_attack(mon.mname):
-            continue
-        key = (bl.y, bl.x, y, x)
-        last = getattr(agent, '_bait_last', None)
-        n = last[1] + 1 if last and last[0] == key else 1
-        if n > 3:
-            continue
-        agent._bait_last = (key, n)
-        if n == 1:
-            agent.log(f'BAIT wait for {mon.mname} at distance 2')
-        return [(0.5, ('bait',))]
     return []
 
 

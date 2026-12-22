@@ -11,11 +11,9 @@ from . import objects as O
 from . import soko_solver
 from . import utils
 from . import jf_config
-from . import power
 from . import castle_power
 from .character import Character
 from .dive_logic import DiveLogic
-from .food_excursion import FoodExcursion
 from .exceptions import AgentChangeStrategy, AgentFinished, AgentPanic
 from .glyph import Hunger, G, MON, SS
 from .item import Item, flatten_items
@@ -23,7 +21,6 @@ from .item.enchantment import armor_enchantment_targets
 from .item.hunger import STAPLES as _HUNGER_STAPLES
 from .item.item_priority_base import ItemPriorityBase
 from . import item_values as _item_values
-from .equipment_policy import blocked_by_cursed_armor as _blocked_by_cursed_armor
 from .level import Level
 from .strategy import Strategy
 from .calm_ownership import migrated, legacy_allowed, recovery_ready
@@ -472,7 +469,6 @@ class GlobalLogic:
         self.mines_not_found = False
 
         self.dive = DiveLogic(agent)
-        self.food_excursion = FoodExcursion(self)
         self._ring_rejected = set()   # per game (the class-level set leaked rejections between games in a worker)
 
     def _get_mines_prog(self):
@@ -2002,140 +1998,10 @@ class GlobalLogic:
                   f'losing={losing}, their dpt {tdpt:.1f})')
         agent.zap(w, agent.calc_direction(bl.y, bl.x, threat[1], threat[2]))
 
-    @utils.debug_log('local_boundary')
-    @Strategy.wrap
-    def local_boundary_step(self):
-        from .local_boundary_policy import LocalBoundaryPolicy
-        policy=getattr(self,'_local_boundary_policy',None)
-        if policy is None:
-            policy=self._local_boundary_policy=LocalBoundaryPolicy(self.agent,'')
-        proposal=policy.proposal()
-        yield proposal is not None
-        policy.execute(proposal)
 
-    @utils.debug_log('local_items')
-    @Strategy.wrap
-    def local_items_step(self):
-        """Explicit trained local artifact, same native item guards, zero consults."""
-        yield False
-        from .local_item_policy import load_local_item_policy
-        policy = getattr(self, '_local_item_policy', None)
-        if policy is None:
-            policy = self._local_item_policy = load_local_item_policy(self.agent, '')
-            self.agent.log('LOCAL item model loaded sha256=' + policy.sha256)
-        proposal = policy.propose()
-        selected = proposal.get('selected') if proposal else None
-        action = proposal['packet']['legal_actions'].get(selected) if proposal else None
-        if not action or action.get('action') != 'item':
-            yield False
-        snapshot = proposal['packet']['snapshot_id']
-        if getattr(self, '_local_item_last_snapshot', None) == snapshot:
-            yield False
-        yield True
-        self._local_item_last_snapshot = snapshot
-        policy.execute(proposal)
 
-    def inventory_followup_pending(self):
-        advisor=self.__dict__.get('_item_id_advisor')
-        if advisor is None:
-            return False
-        if advisor.handoff.pending_decision:
-            return True
-        # A current-square acquisition can disappear on the very next move.
-        # Bypass only the outer polling timer, never prepare()'s own safety,
-        # turn-gap, backoff, seen-signature or exact execution bindings.
-        return False
 
-    @utils.debug_log('item_id_advisor')
-    @Strategy.wrap
-    def item_id_advisor_step(self, _owned_soko=False):
-        from .soko_inventory import active
-        if (active(self.agent) and not _owned_soko) or (_owned_soko and not active(self.agent)):
-            yield False
-            return  # The inventory-only interruption owns this consultation.
-        from .item_id_advisor import ItemIDAdvisor
-        advisor = self.__dict__.get('_item_id_advisor')
-        if advisor is None:
-            advisor = self._item_id_advisor = ItemIDAdvisor(self.agent)
-        proposal = advisor.prepare(shadow=True)
-        if proposal is None and not advisor.observation_needed():
-            yield False
-            return
-        yield True
-        # Public inventory observations belong to Python, not a paid BUC plan.
-        advisor.observe()
-        proposal = advisor.prepare(shadow=True)
-        if proposal is None:
-            return
-        advisor.shadow_continue(proposal)
-        return
-        result = advisor.consult(proposal)
-        if result is not None:
-            # Continue may adopt/clear a persistent objective. execute still
-            # rechecks its fresh public snapshot and issues no command.
-            advisor.execute(result)
-        # A verified identify read, food quote or retained-plan step can enable
-        # a next bounded decision. Food quotes do not change inventory, but
-        # ordinary movement can lose their adjacent sale/purchase opportunity. Finish the handoff before ordinary skills take over;
-        # the outer ten-turn strategy timer must not suppress the fresh event.
-        while advisor.handoff.pending_decision:
-            proposal = advisor.prepare(shadow=True)
-            if proposal is None:
-                if advisor.followup_must_wait():
-                    self.agent.log('ITEM_ID followup_deferred unsafe_or_unavailable_boundary')
-                    break
-                advisor.handoff.consume_decision()
-                advisor.read_replan = False
-                advisor.trade_replan = False
-                advisor.plan_replan = False
-                break
-            advisor.shadow_continue(proposal)
-            break
-            result = advisor.consult(proposal)
-            if result is None:
-                break
-            if result is not None:
-                advisor.execute(result)
 
-    @utils.debug_log('haiku_items')
-    @Strategy.wrap
-    def haiku_items_step(self):
-        """HAIKU_ITEMS: ask Haiku 5.5 for item actions in a calm moment and run the safe ones (autoascend/haiku_items.py)"""
-        from .haiku_items import HaikuItems
-        hi = self.__dict__.get('_haiku')
-        if hi is None:
-            hi = self._haiku = HaikuItems(self.agent)
-        if hi.amulet_recovery_ready():
-            yield True
-            previous = getattr(self.agent, '_haiku_item_transaction', False)
-            self.agent._haiku_item_transaction = True
-            try:
-                hi.recover_amulet()
-            finally:
-                self.agent._haiku_item_transaction = previous
-            return
-        if not hi.due():
-            yield False
-            return
-        plan = hi.ask()
-        plan = hi.executable(plan) if plan else []
-        if not plan:
-            yield False
-            return
-        self.agent.log('HAIKU handoff eligible')
-        yield True
-        self.agent.log('HAIKU handoff executing')
-        previous = getattr(self.agent, '_haiku_item_transaction', False)
-        self.agent._haiku_item_transaction = True
-        try:
-            did = hi.execute_consultation(plan)
-            self.agent.log(f'HAIKU handoff completed: {did} actions')
-        except Exception as error:
-            hi.record_interruption(error)
-            self.agent.log(f'HAIKU handoff interrupted: {type(error).__name__}; stage={getattr(hi, "_execution_stage", "unknown")}')
-            raise
-        finally:
-            self.agent._haiku_item_transaction = previous
 
     @utils.debug_log('calm_items')
     @Strategy.wrap
@@ -2769,19 +2635,44 @@ class GlobalLogic:
         self.agent.log('RING access failure remembered; retry after equipment change' if persistent else
                        'RING access failure remembered; retry after equipment change or 300 turns')
 
+    def _accessory_redundancy_refusal(self, item):
+        """Reject a pure passive duplicate using public, still-active sources only."""
+        if not item.is_unambiguous():
+            return None
+        power = getattr(item.object, 'power', 0)
+        # youprop.h:25-66: resistances are ORs, not additive tiers. Exclude FAST,
+        # TELEPAT and PROTECTION: speed tiers, extrinsic ESP and AC can add value.
+        passive = {getattr(O, name) for name in (
+            'FIRE_RES', 'COLD_RES', 'SLEEP_RES', 'DISINT_RES', 'SHOCK_RES',
+            'POISON_RES', 'ACID_RES', 'STONE_RES', 'ANTIMAGIC', 'REFLECTING',
+            'FREE_ACTION', 'SLOW_DIGESTION', 'STEALTH', 'SEE_INVIS')}
+        if power not in passive:
+            return None
+        intrinsic_names = {O.FIRE_RES: 'fire resistance', O.COLD_RES: 'cold resistance',
+                           O.SLEEP_RES: 'sleep resistance', O.DISINT_RES: 'disintegration resistance',
+                           O.SHOCK_RES: 'shock resistance', O.POISON_RES: 'poison resistance',
+                           O.STEALTH: 'stealth', O.SEE_INVIS: 'see invisible'}
+        character = getattr(self.agent, 'character', None)
+        getter = getattr(character, 'known_passive_intrinsics', None)
+        known_intr = getter() if callable(getter) else (
+            {'cold resistance', 'stealth'} if getattr(character, 'role', None) == Character.VALKYRIE else set()
+        )
+        if intrinsic_names.get(power) in known_intr:
+            return 'redundant passive property already intrinsic; accessory adds hunger'
+        for other in self.agent.inventory.items:
+            if other is item:
+                continue
+            if other.equipped and other.is_unambiguous() and getattr(other.object, 'power', 0) == power:
+                return 'redundant passive property already supplied by worn equipment; accessory adds hunger'
+        return None
+
     def _known_ring_candidates(self, rings, worn_names):
-        agent = self.agent
-        # Share the advisor executor's public passive-source check; ordinary
-        # re-equipping must not undo verified lower-upkeep preparation.
-        # Construction is local only; this predicate never calls a model.
-        from .haiku_items import HaikuItems
-        passive_gate = HaikuItems(agent)
         cands = []
         for i in rings:
             if i.equipped or not i.is_unambiguous() or i.object.name not in self._GOOD_RINGS or \
                     i.object.name in worn_names or i.status == Item.CURSED or self._ring_access_blocked(i):
                 continue
-            if passive_gate._accessory_redundancy_refusal(i) is not None:
+            if self._accessory_redundancy_refusal(i) is not None:
                 continue
             if i.object.name in ('protection', 'increase damage', 'increase accuracy', 'gain strength',
                                  'gain constitution') and not (i.modifier is not None and i.modifier > 0):
@@ -2789,22 +2680,6 @@ class GlobalLogic:
             cands.append((self._GOOD_RINGS.index(i.object.name), i))
         return cands
 
-    def known_ring_proposal(self):
-        """Existing known-ring ranking without trials, commands or new policy."""
-        agent = self.agent
-        if not legacy_allowed(agent, 'wear_good_rings'):
-            return None
-        if not agent.inventory.items._inventory_valid or agent.character.prop.polymorph or agent.get_visible_monsters():
-            return None
-        rings = [i for i in agent.inventory.items if i.category == nh.RING_CLASS]
-        if jf_config.ITEM_ID_PERSISTENT_PLANS:
-            from .item_id_equipment_intent import defer_auto_ring
-            rings = [i for i in rings if not defer_auto_ring(agent, i)]
-        worn = [i for i in rings if i.equipped]
-        if len(worn) >= 2:
-            return None
-        cands = self._known_ring_candidates(rings, {i.object.name for i in worn if i.is_unambiguous()})
-        return min(cands, key=lambda c: c[0])[1] if cands else None
 
     @Strategy.wrap
     def recover_ring_trial(self):
@@ -2852,9 +2727,6 @@ class GlobalLogic:
         if agent.character.prop.polymorph or agent.get_visible_monsters():
             yield False
         rings = [i for i in agent.inventory.items if i.category == nh.RING_CLASS]
-        if jf_config.ITEM_ID_PERSISTENT_PLANS:
-            from .item_id_equipment_intent import defer_auto_ring
-            rings = [i for i in rings if not defer_auto_ring(agent, i)]
         worn = [i for i in rings if i.equipped]
         if len(worn) >= 2:
             yield False
@@ -3054,7 +2926,6 @@ class GlobalLogic:
                 and level.dungeon_number != Level.GNOMISH_MINES and not overshot)
 
     def _shared_search_budget_owned(self):
-        from .calm_milestones import seeking
         return False
 
     @staticmethod
@@ -3311,20 +3182,6 @@ class GlobalLogic:
         agent.log(f'SOKO nav: {why} from {level.key()}')
         agent.move(direction)
 
-    @Strategy.wrap
-    def finish_sokoban_overshot_stair(self):
-        """Finish the selected upward correction before distant combat reroutes it.
-
-        do.c:1095-1137 requires actual upstairs. No safe destination, monster
-        exclusion on the next floor, or escape is assumed.
-        Outer emergency/healing layers still preempt this one native command.
-        """
-        from .calm_milestones import seeking, pending_inventory
-        a = self.agent
-        level = a.current_level()
-        yield False
-        yield True
-        self.go_to_sokoban().run()
 
     @utils.debug_log('climb_out_of_mines')
     @Strategy.wrap
@@ -3883,12 +3740,7 @@ class GlobalLogic:
     @utils.debug_log('dip_for_excalibur')
     @Strategy.wrap
     def dip_for_excalibur(self, _shared=False, _target_item=None, _fountain=None):
-        from .calm_fountain import owns
-        if owns(self) and not _shared:
-            yield False
-        if _shared and (not owns(self) or not self._safe_to_dip()
-                        or _target_item is None or _fountain !=
-                        (int(self.agent.blstats.y), int(self.agent.blstats.x))):
+        if _shared:
             yield False
         if self.agent.character.alignment != Character.LAWFUL or self.agent.blstats.experience_level < 5:
             yield False
@@ -3992,27 +3844,6 @@ class GlobalLogic:
                     pass
         return True  # One native DIP issued, not proof of Excalibur or benefit.
 
-    def _needs_oracle_excalibur(self):
-        return False
-        agent = self.agent
-        bl = agent.blstats
-        if (agent.character.alignment != Character.LAWFUL
-                or bl.experience_level < 7
-                or agent.character.prop.polymorph
-                or getattr(agent, 'prayer_failed', False)
-                or bl.hitpoints < 0.8 * bl.max_hitpoints
-                or bl.hunger_state >= Hunger.HUNGRY
-                or agent.hostile_near(6)
-                or not self._safe_to_dip()):
-            return False
-        tries = self.__dict__.get('_excal_seek_tries', {})
-        departs = self.__dict__.get('_excal_seek_departs', {})
-        if (tries.get(self.oracle_level, 0) >= 2
-                or departs.get(self.oracle_level, 0) >= jf_config.EXCAL_SEEK_MAX_TRIPS):
-            return False
-        swords = [i for i in flatten_items(agent.inventory.items)
-                  if i.is_unambiguous() and i.object == O.from_name('long sword')]
-        return bool(swords) and not any(i.dmg_bonus is not None for i in swords)
 
     @utils.debug_log('excal_seek')
     @Strategy.wrap
@@ -4022,8 +3853,7 @@ class GlobalLogic:
         and never dipped. Lawful, XL 5+, a plain long sword, no fountain here: travel to the nearest visited main-dungeon
         level with a known fountain; dip_for_excalibur fires on arrival. Two tries per target level."""
         agent = self.agent
-        from .calm_fountain import owns
-        if (owns(self) and not _shared) or (_shared and (not owns(self) or not _approach_only)):
+        if _shared:
             yield False
         if not jf_config.EXCAL_SEEK or agent.character.alignment != Character.LAWFUL or \
                 agent.blstats.experience_level < 5 or agent.character.prop.polymorph or not self._safe_to_dip() or \
@@ -4043,10 +3873,8 @@ class GlobalLogic:
         tries = self.__dict__.setdefault('_excal_seek_tries', {})
         departs = self.__dict__.setdefault('_excal_seek_departs', {})
         # (2026-10-09) also cap departures: disc71 had 2145 'going' for 83 arrivals -- interrupted trips didn't count
-        from .calm_fountain import continuing_seek
         targets = [k for k, lv in agent.levels.items() if k[0] == Level.DUNGEONS_OF_DOOM and k != cur.key() and
-                   tries.get(k, 0) < 2 and (departs.get(k, 0) < jf_config.EXCAL_SEEK_MAX_TRIPS
-                                          or (_shared and continuing_seek(self, k))) and
+                   tries.get(k, 0) < 2 and departs.get(k, 0) < jf_config.EXCAL_SEEK_MAX_TRIPS and
                    utils.isin(lv.objects, G.FOUNTAIN).any()]
         oracle_trip = False
         _plan_excal_s = False
@@ -4567,8 +4395,7 @@ class GlobalLogic:
                 self.wear_good_rings().condition(lambda: jf_config.WEAR_GOOD_RINGS or os.environ.get("JF_RINGS") == "1").every(100),
                 self.wear_unknown_amulet().condition(lambda: jf_config.WEAR_UNKNOWN_AMULETS).every(50),
                 self.unpunish().every(20),
-                self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"
-                                                  and not self._strategic_progression_owns()),
+                self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
@@ -5972,22 +5799,6 @@ class GlobalLogic:
                             heapq.heappush(q, (depth + 1 + 2 * h(B2, H2), ctr, B2, H2, (by, bx), depth + 1))
             return None, prev
 
-        def ask_opus():
-            # SOKO_OPUS: the script and the exact search are both out of ideas -- ask Claude Opus (opus_soko.py). While
-            # its answer is pending we spend a turn searching; a validated plan becomes the cached plan map above.
-            from .opus_soko import OpusSoko
-            opus = self.__dict__.get('_opus_soko')
-            if opus is None:
-                opus = self._opus_soko = OpusSoko(agent.log)
-            r = opus.step((lv.key(), B0, holes0), floor, B0, holes0, P0, stairs, reach)
-            if r == 'wait':
-                _time.sleep(1.5)
-                agent.search()
-                return False
-            if r is not None:
-                self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = r
-                return False
-            return None
 
         goal, prev = None, {}
         if exit_to is None and jf_config.SOKO_FULL_SOLVE and not recover_tried and len(B0) - deadcount(B0) >= len(holes0):
@@ -6756,10 +6567,6 @@ class GlobalLogic:
                             agent.inventory.items.update(force=True)
                         self._bh_trace('throw', ax, ay, bx, by, ux, uy)
                         return False
-                if os.environ.get("JF_GEMINI_STUCK") == "1" and t - since > 40:
-                    r = self._gemini_pinned(tag, tk, ax, ay, bx, by, ux, uy, t, since)
-                    if r is not None:
-                        return r
                 self._bh_trace('wait', ax, ay, bx, by, ux, uy)
                 if preparation is not None and thrown.get(tk, 0) < 99:
                     proposal = preparation.propose((ay - 1, ax), (by - 1, bx),
@@ -6833,72 +6640,6 @@ class GlobalLogic:
                 return recovered
         self._soko_drop(f'BotHack {tag}: no more moves for {n} boulders')
 
-    def _try_soko_early_monster_bypass(self, lv, beyond_sq, since_dt):
-        """Bounded 25k-expansion probe to bypass a monster-blocked push using spare boulders/alternate order."""
-        agent = self.agent
-        H, W = lv.walkable.shape
-        if not (0 <= beyond_sq[0] < H and 0 <= beyond_sq[1] < W):
-            return None
-        if jf_config.SOKO_NETHACK_MEMORY:
-            agent._soko_terrain_refresh(lv, push_boundary=True)
-        holes0 = frozenset((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, G.TRAPS).nonzero()))
-        holes0 = holes0 | frozenset(getattr(lv, 'soko_holes', ()))
-        if jf_config.SOKO_OFFICIAL_FLOOR:
-            oholes = self._soko_clear_phantoms(lv)
-            if oholes is not None:
-                holes0 = holes0 & oholes
-        bmap = self.soko_boulders() if os.environ.get("JF_SOKO_GUARD") == "1" else utils.isin(agent.glyphs, G.BOULDER)
-        B0 = frozenset((int(y), int(x)) for y, x in zip(*bmap.nonzero()))
-        holes0 = holes0 - B0
-        if not holes0 or beyond_sq in B0 or beyond_sq in holes0:
-            return None
-        floor = lv.walkable.copy()
-        if jf_config.SOKO_BFS_FLOOR:
-            agent.bfs()
-            bw = getattr(agent, '_bfs_walkable', None)
-            if bw is not None and bw.shape == floor.shape:
-                floor = (bw | (lv.walkable & utils.isin(agent.glyphs, G.MONS))).copy()
-        for (y, x) in B0 | holes0:
-            floor[y, x] = True
-        if jf_config.SOKO_OFFICIAL_FLOOR:
-            _, off, _, _ = self._soko_official_match(lv)
-            if off is not None:
-                unseen = off & (lv.objects == -1)
-                floor |= unseen
-        mons_now = utils.isin(agent.glyphs, G.MONS)
-        blockers = (
-            frozenset((sy, sx) for (sy, sx) in getattr(lv, 'sessile', {})
-                      if 0 <= sy < H and 0 <= sx < W and mons_now[sy, sx]
-                      and MON.permonst(agent.glyphs[sy, sx]).mname not in self._SOKO_MELEE_OK)
-            | frozenset(getattr(lv, 'soko_blocks', ()))
-            | {beyond_sq}
-        )
-        static_recovery_floor = floor.copy()
-        for (sy, sx) in blockers:
-            if (sy, sx) not in B0 and (sy, sx) not in holes0:
-                floor[sy, sx] = False
-        for (sy, sx) in (set(getattr(lv, 'soko_unreach_blocks', ())) | set(getattr(lv, 'soko_blocks', ())) | {beyond_sq}):
-            if (sy, sx) not in B0 and (sy, sx) not in holes0:
-                static_recovery_floor[sy, sx] = False
-        doors = utils.isin(lv.objects, G.DOORS) | lv.intact_doors
-        P0 = (int(agent.blstats.y), int(agent.blstats.x))
-        cells = lambda gl: set((int(y), int(x)) for y, x in zip(*utils.isin(lv.objects, gl).nonzero()))
-        from . import soko_recover
-        plan = soko_recover.solve(
-            floor, lv.objects, doors, utils.isin(lv.objects, G.DOOR_CLOSED), B0, holes0,
-            P0, cells(G.STAIR_UP), cells(G.STAIR_DOWN), lv.key(),
-            min(5.0, float(jf_config.SOKO_RECOVER_SECONDS)), agent.log,
-            allow_retry=False, static_floor=static_recovery_floor,
-            temporary_obstructions=blockers, max_expansions_override=25_000,
-        )
-        if not plan or plan == 'RETRY' or (B0, holes0) not in plan:
-            return None
-        lv.soko_blocks_key = (len(B0), len(holes0))
-        lv.__dict__.setdefault('soko_blocks', set()).add(beyond_sq)
-        self.__dict__.setdefault('_soko_recover_mode', set()).add(lv.key())
-        self.__dict__.setdefault('_endgame_plan', {})[(lv.key(), False)] = plan
-        agent.log(f'SOKO_FULL_BOARD early bypass around monster at {beyond_sq} after {since_dt}t')
-        return self._soko_endgame_push()
 
     def _soko_41_earth_scroll(self):
         agent = self.agent
@@ -8583,92 +8324,6 @@ class GlobalLogic:
                                   lv.key(), jf_config.SOKO_RECOVER_SECONDS if max_sec is None else max_sec, agent.log)
         return plan is not None
 
-    def _gemini_pinned(self, tag, tk, ax, ay, bx, by, ux, uy, t, since):
-        """JF_GEMINI_STUCK (2026-09-30, David): a monster pinned behind the boulder and the code has nothing left to try
-        -> Gemini picks from what we carry (playbooks items.md + sokoban.md). None: nothing done (the code waits/drops)."""
-        from . import gemini_consult
-        agent = self.agent
-        memo = self.__dict__.setdefault('_gem_pinned', {})
-        last, n = memo.get(tk, (-999, 0))
-        if t - last < 100 or n >= 4 or t < getattr(self, '_gem_wait_until', -1):
-            return None
-        memo[tk] = (t, n + 1)
-        d = agent.calc_direction(ay - 1, ax, by - 1, bx)
-        opts = {}
-        items = list(agent.inventory.items)
-        for i in items:
-            try:
-                letter = agent.inventory.items.get_letter(i)
-            except Exception:  # noqa: BLE001
-                continue
-            if i.category == nh.WAND_CLASS and not agent.inventory.is_known_empty(i):
-                opts[f'zap {letter} ({i.text}) toward the boulder'] = ('zap', i)
-                if not i.is_unambiguous() and i.glyphs[0] not in self.__dict__.setdefault('_gem_etested', set()) and \
-                        i.glyphs[0] not in agent.inventory.item_manager._already_engraved_glyphs:
-                    opts[f'engrave-test {letter} ({i.text})'] = ('etest', i)
-        for i in items:
-            if len(opts) >= 24:
-                break
-            try:
-                letter = agent.inventory.items.get_letter(i)
-            except Exception:  # noqa: BLE001
-                continue
-            if not i.equipped and i.category not in (nh.WAND_CLASS, nh.COIN_CLASS, nh.AMULET_CLASS) and \
-                    i.shop_status != Item.UNPAID and i.unit_weight() <= 120:
-                opts[f'throw {letter} ({i.text}) over the boulder'] = ('throw', i)
-        opts['wait 100 more turns for the monster to move'] = ('wait', None)
-        opts['give up this Sokoban level'] = ('drop', None)
-        mon = self._soko_peek(by - 1 + uy, bx + ux) if n == 0 else None
-        situation = (f"Sokoban level {agent.current_level().key()[1]} ({'top level, the prize level' if agent.current_level().key()[1] == 1 else 'not the top'}). "
-                     f"The bot must push a boulder {d} but the game says a monster is behind it (on the square "
-                     f"beyond the boulder{', farlook there: ' + repr(mon) if mon else ''}). It has waited {t - since} "
-                     f"turns. Thrown so far at it: {self.__dict__.get('_bh_thrown', {}).get(tk, 0)} objects; zapped "
-                     f"{self.__dict__.get('_bh_zapped', {}).get(tk, 0)} wands. The code's own options are used up; "
-                     f"at 300 turns it gives the level up.")
-        try:
-            oname = self._soko_official_match(agent.current_level())[0]
-        except Exception:  # noqa: BLE001
-            oname = None
-        extra = (f'Official definition of this level ({oname}, sokoban.des; the map as generated, before any push):\n'
-                 + gemini_consult.des_level(oname)) if oname else ''
-        choice, _ = gemini_consult.consult(agent, situation, ['items', 'sokoban'], list(opts), tag='pinned',
-                                           refs=['Sokoban.txt', 'Identification.txt', 'Prayer.txt'], extra=extra)
-        if choice is None:
-            return None
-        verb, item = opts[choice]
-        try:
-            if verb == 'zap':
-                agent.zap(item, d)
-                m = agent.message or ''
-                if 'Nothing happens' in m or 'You wrest' in m:
-                    agent.inventory.mark_empty(item)
-                agent.log(f'GEMINI pinned result: {m[:100]!r}')
-            elif verb == 'etest':
-                im = agent.inventory.item_manager
-                self._gem_etested.add(item.glyphs[0])
-                with agent.atom_operation():
-                    types = agent.inventory._engrave_single_wand(item)
-                if types is not None:
-                    im._glyph_to_possible_wand_types[item.glyphs[0]] = types
-                    im._already_engraved_glyphs.add(item.glyphs[0])
-                    im.possible_objects_from_glyph(item.glyphs[0])
-                agent.log(f'GEMINI pinned engrave-test: {None if types is None else [o.name for o in types]}')
-                memo[tk] = (t - 100, n + 1)    # ask again right away with the new knowledge
-            elif verb == 'throw':
-                agent.fire(item, d)
-                agent.log(f'GEMINI pinned result: {(agent.message or "")[:100]!r}')
-                memo[tk] = (t - 100, n + 1) if n < 3 else memo[tk]
-            elif verb == 'wait':
-                self._gem_wait_until = t + 100
-                agent.search()
-            elif verb == 'drop':
-                self._soko_drop(f'BotHack {tag}: Gemini gave the pinned level up')
-        except AgentPanic:
-            raise
-        except AssertionError as e:
-            agent.log(f'GEMINI pinned action failed: {e}'[:200])
-        agent.inventory.items.update(force=True)
-        return False
 
     def _soko_dig_break(self, ax, ay, bx, by, tag, last_resort=False, drop_rescue=False):
         """(ours) JF_SOKO_DIGBREAK: a monster pinned behind the boulder (pf+junk 432: 24 of 52 top-level prize losses;
@@ -9147,18 +8802,6 @@ class GlobalLogic:
         """(ours) drop the current Sokoban level: log why (JF_SOKO_MB drop diagnosis), remember it for the return
         trip (JF_SOKO_RETURN), move the tour on."""
         lv = self.agent.current_level().key()
-        # (2026-09-30) JF_LUNA_STUCK: before giving the level up, Luna looks at the whole situation and acts (luna_stuck.py)
-        if os.environ.get('JF_LUNA_STUCK') == '1':
-            hold = self.__dict__.setdefault('_luna_hold', {})
-            if self.agent.blstats.time < hold.get(lv, -1):
-                self.agent.search()
-                raise AgentPanic('luna hold')
-            from . import luna_stuck
-            if luna_stuck.consult(self.agent, reason):
-                hold[lv] = self.agent.blstats.time + int(os.environ.get('JF_LUNA_HOLD', 20))
-                for d in ('_bh_block', '_endgame_refused', '_endgame_refused_t', '_bh_back', '_bh_offtable'):
-                    self.__dict__.pop(d, None)     # try the blocked push afresh after its action
-                raise AgentPanic('luna acted')
         # (bug fix 2026-09-29) SOKO_BREAKTHROUGH: on the top level, one or two boulders from the prize, don't walk away --
         # b22_0: 11 games reached it, 2 got the prize; 8 dropped it (4 pinned monsters incl. a stationary giant mimic,
         # 4 'no solution' positions). dig.c: a pick fractures a Sokoban boulder (Luck -1 each, trap.c sokoban_guilt).
@@ -11519,19 +11162,8 @@ class GlobalLogic:
         except Exception:
             return False
 
-    def _strategic_progression_owns(self):
-        return (False)
 
-    def _get_presoko_plan(self):
-        p = getattr(self, '_presoko_plan', None)
-        if p is None:
-            from .presoko_plan import PreSokoMacroPlan
-            p = PreSokoMacroPlan(self)
-            self._presoko_plan = p
-        return p
 
-    def _get_presoko_router(self):
-        return self._get_presoko_plan()
 
     def current_strategy(self):
         # hypothesis: AutoAscend's levelling tour keeps the character alive to XL 10-13 (the elite's
@@ -11811,8 +11443,7 @@ class GlobalLogic:
                                                                        self.agent.blstats.x] in G.ALTAR),
                         self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
                         # (ours) the tour has its own exploration step: our hooks must be here too
-                        self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"
-                                                  and not self._strategic_progression_owns()),
+                        self.climb_out_of_mines().condition(lambda: os.environ.get("JF_SOKO_FIND") == "1"),
                         self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
                         self.read_unknown_scrolls().condition(lambda: jf_config.READ_SCROLLS or os.environ.get("JF_READ_SCROLLS") == "1").every(50),
                 self.quaff_unknown_potions().condition(lambda: jf_config.QUAFF_TEST).every(50),
@@ -11894,190 +11525,16 @@ class GlobalLogic:
             ), finished=lambda: condition() or restart() or
                 getattr(self.agent, '_rust_exit_epoch', 0) != rust_exit_epoch)
 
-    @Strategy.wrap
-    def brain_strategy(self):
-        """JF_BRAIN (2026-09-30, David): Gemini plans the next segment (brain.py); this carries the plan out."""
-        from . import brain
-        agent = self.agent
-        bl = agent.blstats
-        quiet = not any(max(abs(m[1] - bl.y), abs(m[2] - bl.x)) <= 3 and
-                        not agent.monster_tracker.peaceful_monster_mask[m[1], m[2]]
-                        for m in agent.get_visible_monsters())
-        why = brain.triggers(agent) if quiet else None
-        if why is not None:
-            yield True
-            plan = brain.think(agent, why)
-            if plan:
-                for a in plan['items']:
-                    verb, item = plan['menu'][a]
-                    try:
-                        agent.inventory.items.update(force=True)
-                        if item is not None:
-                            # the menu's item object goes stale once the inventory is re-read: find it by its letter
-                            letter = a.split(' (')[0].split()[-1]
-                            item = next((i for i in agent.inventory.items
-                                         if agent.inventory.items.get_letter(i) == letter), None)
-                            if item is None:
-                                continue
-                        brain.do_item(agent, verb, item)
-                    except AgentPanic:
-                        raise
-                    except Exception as e:  # noqa: BLE001
-                        agent.log(f'BRAIN item action failed: {type(e).__name__}: {str(e)[:100]}')
-            return
-        plan = getattr(agent, '_brain_plan', None)
-        if plan and plan['goal'] != 'continue':
-            yield True
-            brain.execute_goal(agent)
-            return
-        yield False
 
-    def _shared_navigation_owner(self):
-        from .calm_navigation import CalmNavigation
-        if '_calm_navigation' not in self.__dict__:
-            self._calm_navigation = CalmNavigation(self)
-        return self._calm_navigation
 
-    def _shared_item_advisor(self):
-        from .item_id_advisor import ItemIDAdvisor
-        if '_item_id_advisor' not in self.__dict__:
-            self._item_id_advisor = ItemIDAdvisor(self.agent)
-        return self._item_id_advisor
 
-    @Strategy.wrap
-    def _shared_item_action(self, proposal, choice):
-        advisor = self._shared_item_advisor()
-        if advisor.prepare() != proposal:
-            yield False
-        yield True
-        advisor.execute_shared_choice(proposal, choice,
-                                      shared_snapshot=self._calm_policy.active_snapshot)
 
-    @Strategy.wrap
-    def _shared_item_expert(self, proposal):
-        advisor = self._shared_item_advisor()
-        if advisor.prepare() != proposal:
-            yield False
-        yield True
-        failures = advisor._followup_failures
-        result = advisor.consult_shared_expert(proposal)
-        if result is not None:
-            advisor.execute(result)
-        elif advisor._followup_failures > failures:
-            self._calm_policy.failed = True
-            self.agent.log('CALM_POLICY failure inventory_expert_refused_no_retry')
 
-    @Strategy.wrap
-    def restore_known_preparation_equipment(self):
-        yield False
-        from .known_item_actions import restore
-        strategy = restore(self).repeat()
-        if not strategy.check_condition():
-            yield False
-        yield True
-        strategy.run()
 
-    def _calm_known_candidates(self, canonical_actions=()):
-        from .known_item_actions import proposals, execute
-        values = []
-        for index, spec in enumerate(proposals(self)):
-            if spec['kind'] in ('read', 'quaff') and any(
-                    p.get('action') == spec['kind'] and p.get('letter') == spec['ref']
-                    for p in canonical_actions):
-                continue  # The canonical broker already supplies this exact action.
-            values.append(('known_item_'+str(index), json.dumps(spec, sort_keys=True), execute(self, spec)))
-        return values
 
-    def _calm_policy_candidates(self, inventory_only=False):
-        from .calm_policy import CandidateSet
-        from .calm_trials import candidates as trial_candidates
-        from .calm_equipment import candidates as equipment_candidates
-        from .calm_food import candidates as food_candidates
-        from .calm_food_acquisition import candidates as acquisition_candidates
-        from .calm_wands import candidates as wand_candidates
-        meals = food_candidates(self)
-        if inventory_only:
-            # Underfoot/carried use is inventory work; remote corpse travel
-            # must never move the solver's stance on behalf of a model.
-            meals = [c for c in meals if (json.loads(c[1]).get('kind') != 'corpse'
-                     or (json.loads(c[1]).get('y'), json.loads(c[1]).get('x')) ==
-                     (self.agent.blstats.y, self.agent.blstats.x))]
-        values = ([] if inventory_only else acquisition_candidates(self)) + meals + equipment_candidates(self) + trial_candidates(self) + wand_candidates(self)
-        if not inventory_only:
-            from .calm_fountain import candidates as fountain_candidates
-            values.extend(fountain_candidates(self))
-        navigation = self._shared_navigation_owner()
-        navigation_context = None if inventory_only else navigation.context()
-        def candidate_set(*args, **kwargs):
-            value = CandidateSet(*args, **kwargs)
-            value.inventory_only = inventory_only
-            return value
-        advisor = self._shared_item_advisor()
-        proposal = advisor.prepare()  # Respect actual timing/seen/cap/backoff; not shadow admission.
-        if proposal is None:
-            values.extend(self._calm_known_candidates())
-            return candidate_set(values, public_navigation=navigation_context)
-        packet = proposal['packet']
-        if packet.get('environment', {}).get('inventory_planning', {}).get('plan') is not None:
-            return candidate_set(values, public_navigation=navigation_context)  # Owned goals stay on the expert lifecycle.
-        values.extend(self._calm_known_candidates(packet['legal_actions'].values()))
-        from .decision1_context.action_or_expert_v1 import build_request
-        body, mapping = build_request(packet)
-        for option, choice in mapping.items():
-            if choice is None:
-                strategy = self._shared_item_expert(proposal)
-            elif packet['legal_actions'][choice]['action'] == 'continue':
-                continue  # One shared continue alternative, not two competing conservation actions.
-            else:
-                strategy = self._shared_item_action(proposal, choice)
-            values.append(('item_'+option, body['questions']['action']['criteria'][option], strategy))
-        context = (body['input'][0]['text'] + '\n' + body['questions']['action']['instructions'] +
-                   '\nIn the shared menu, item_ prefixes these inventory option identifiers. Only offered shared criteria can be selected.')
-        return candidate_set(values, context_text=context, public_navigation=navigation_context,
-                            on_continue=lambda: advisor.shadow_continue(proposal))
 
-    def _calm_policy_manages(self):
-        return False
-        owner = self.__dict__.get('_calm_policy')
-        if owner is not None and owner.failed:
-            return owner.boundary_ready()  # Do not transfer failed provider work back to legacy.
-        if self.inventory_followup_pending():
-            return False
-        advisor = self.__dict__.get('_item_id_advisor')
-        if advisor is not None and advisor.planning_memory.plan is not None:
-            return False  # Existing multi-stage intent cannot be cleared by a calm direct choice.
-        from .calm_policy import CalmPolicy
-        if '_calm_policy' not in self.__dict__:
-            self._calm_policy = CalmPolicy(self)
-        return self._calm_policy.ready()
 
-    def _shared_provider_failed(self):
-        owner = self.__dict__.get('_calm_policy')
-        return False
 
-    @Strategy.wrap
-    def shared_calm_policy(self):
-        if self.agent.current_level().dungeon_number == Level.SOKOBAN:
-            yield False
-            return  # Separate resumable inventory-only interruption owns this branch.
-        if not self._calm_policy_manages():
-            yield False
-        from .calm_policy import CalmPolicy
-        owner = self.__dict__.get('_calm_policy')
-        if owner is None:
-            owner = self._calm_policy = CalmPolicy(self)
-        navigation = self._shared_navigation_owner()
-        resume = navigation.resume()
-        advisor = self._shared_item_advisor()
-        if advisor.observation_needed():
-            yield True
-            advisor.observe()  # Public observation is Python work, not a paid model choice.
-            return
-        prepared = owner.prepare(self._calm_policy_candidates())
-        if prepared is None:
-            yield False
-        yield True
-        owner.execute(prepared, self._calm_policy_candidates)
 
     @Strategy.wrap
     def assessed_inventory_work(self):
@@ -12109,42 +11566,8 @@ class GlobalLogic:
         elif situation['selected_objective'] == 'resume_blocked_task_preparation':
             self._resource_preparation.advance()
 
-    @Strategy.wrap
-    def sustenance_sequence(self):
-        from .sustenance_plan import get
-        strategy = get(self.agent).strategy()
-        if not strategy.check_condition():yield False
-        yield True
-        strategy.run()
 
-    def _neon_monitor(self):
-        monitor = getattr(self, '_neon_fallback_monitor', None)
-        if monitor is None:
-            from .neon_fallback_monitor import NeonFallbackMonitor
-            monitor = NeonFallbackMonitor(self.agent)
-            self._neon_fallback_monitor = monitor
-        return monitor
 
-    @utils.debug_log('neon_fallback_combat')
-    @Strategy.wrap
-    def neon_fallback_combat_step(self):
-        """Trigger #2 of NEON_FALLBACK_MONITOR_V1: difficult/lethal combat fallback to Neon."""
-        yield False
-        monitor = self._neon_monitor()
-        hold_spec = monitor.pending_hold_spec()
-        if hold_spec is not None:
-            yield True
-            monitor.execute_combat(hold_spec)
-            return
-        hit = monitor.should_consult_combat()
-        if hit is None:
-            yield False
-        mons, reason = hit
-        spec = monitor.choose_combat(mons, reason)
-        if spec is None:
-            yield False
-        yield True
-        monitor.execute_combat(spec)
 
     @utils.debug_log('soko_zoo_commander')
     @Strategy.wrap
@@ -12173,67 +11596,8 @@ class GlobalLogic:
         yield True
         commander.execute(spec)
 
-    @Strategy.wrap
-    def soko_enter_fresh_zoo_gate(self):
-        yield False
-        return
-        from .door_reach import freshly_opened_zoo_gate
-        gate = freshly_opened_zoo_gate(self.agent)
-        if gate is None:
-            yield False
-            return
-        yield True
-        self.agent.log(f'SOKO fresh zoo gate: stepping into {gate}')
-        self.agent.move(*gate)
 
-    def _soko_prize_priority_ready(self):
-        # Admission reads cached public state only; never refresh terrain from
-        # a Strategy condition. The ordinary solver handles unfinished holes.
-        return False
-        a = self.agent
-        lv = a.current_level()
-        obs = a.last_observation
-        return (lv.key() == (Level.SOKOBAN, 1)
-                and self.__dict__.get('_bh_tags', {}).get(lv.key()) in ('soko-4a', 'soko-4b')
-                and not utils.any_in(lv.objects, G.TRAPS)
-                and obs is not None and not any(obs['misc'])
-                and not int(obs['blstats'][nh.NLE_BL_CONDITION])
-                and getattr(a.env, 'native_interface_enabled', False)
-                and a.env.native_request()['kind'] == 'command'
-                and not self._soko_over_budget())
 
-    @Strategy.wrap
-    def soko_prize_priority(self):
-        if not self._soko_prize_priority_ready():
-            yield False
-            return
-        yield True
-        before = self.agent.step_count
-        level = self.agent.current_level()
-        self._soko_learn_scare(level)
-        if self._soko_prize_below(level):
-            # Reuse the existing bound native pickup and failure bookkeeping.
-            self.solve_sokoban_strategy().run()
-        else:
-            status = self._soko_prize_owner_step()
-            if (self.agent.step_count == before
-                    and status in ('deferred_route', 'visited_all')
-                    and self._soko_prize_priority_ready()):
-                # Keep legacy blocker/sleeper handling when bounded navigation
-                # cannot issue an operation, not ahead of a viable prize route.
-                if jf_config.SOKO_ZOO_STALL_HANDOFF:
-                    self._soko_prize_owner_bypass = True
-                    try:
-                        self.solve_sokoban_strategy().run()
-                    finally:
-                        self._soko_prize_owner_bypass = False
-                else:
-                    self.solve_sokoban_strategy().run()
-        # A blocked route is a wait, not permission for a competing exploration
-        # goal to undo the previous step. Higher survival/combat callbacks still
-        # preempt this ordinary SEARCH. No repeated zero-input strategy spin.
-        if self.agent.step_count == before and self._soko_prize_priority_ready():
-            self.agent.search()
 
     def global_strategy(self):
         from .combat.soko_lightning_retreat import retreat_from_lightning
@@ -12251,11 +11615,10 @@ class GlobalLogic:
 
         base = (
             self.current_strategy().repeat()
-            .preempt(self.agent, [self.food_excursion.strategy().condition(lambda: not self._strategic_progression_owns())])
             .preempt(self.agent, [
-                self.dive.hunt_strategy().condition(lambda: not self._strategic_progression_owns()),
-                self.dive.ditch_pet_strategy().repeat().condition(lambda: not self._strategic_progression_owns()),
-                self.dive.trip_branch_strategy().condition(lambda: not self._strategic_progression_owns()),
+                self.dive.hunt_strategy(),
+                self.dive.ditch_pet_strategy().repeat(),
+                self.dive.trip_branch_strategy(),
             ])
         )
         # A selected local route replaces competing exploration objectives,
@@ -12285,15 +11648,10 @@ class GlobalLogic:
             # (ours) route hooks at the top of the chain: checked whatever the tour is doing (travel included)
             .preempt(self.agent, [self.soko_rocks().every(2)])
             .preempt(self.agent, [
-                *([self.go_to_sokoban().condition(lambda: self.agent._env_soko_nav
-                                                  and not self._strategic_progression_owns())] if self.agent._env_soko_nav else []),
-                *([self.climb_out_of_mines().condition(lambda: self.agent._env_soko_find
-                                                       and not self._strategic_progression_owns())] if self.agent._env_soko_find else []),
+                *([self.go_to_sokoban().condition(lambda: self.agent._env_soko_nav)] if self.agent._env_soko_nav else []),
+                *([self.climb_out_of_mines().condition(lambda: self.agent._env_soko_find)] if self.agent._env_soko_find else []),
                 self.wear_soko_prize().condition(lambda: os.environ.get("JF_SOKO_ROUTE") == "1").every(10),
             ])
-            .preempt(self.agent, (
-                [self.brain_strategy().condition(lambda: self.agent._env_brain)] if self.agent._env_brain else []
-            ))
             .preempt(self.agent, [
                 self.offer_corpses().preempt(self.agent, [
                     self.agent.eat_corpses_from_ground().condition(lambda: self.agent.corpse_appetite()),
@@ -12321,9 +11679,8 @@ class GlobalLogic:
                 # after a failed prayer corpses are the only food left: walk to the ones nearby
                 self.agent.eat_corpses_from_ground(only_below_me=False).every(3)
                 .condition(lambda: self.agent.prayer_failed and self.agent.blstats.hunger_state >= Hunger.HUNGRY),
-                self.shared_calm_policy(),
-                self.agent.eat_staple_from_ground().condition(lambda: not self._calm_policy_manages()),
-                self.agent.eat_from_inventory().condition(lambda: not self._calm_policy_manages()).every(5),
+                self.agent.eat_staple_from_ground(),
+                self.agent.eat_from_inventory().every(5),
                 self.sink_ring_test().condition(lambda: jf_config.SINK_RING_ID).every(25),
                 self.regen_ring_manage().condition(lambda: jf_config.REGEN_RING),
                 self.calm_items().every(10),
@@ -12338,7 +11695,7 @@ class GlobalLogic:
                 ).every(_econ_altar_every)] if _econ_has_altar_mode else []),
                 self._get_mines_prog().manage_lamp().condition(lambda: self._get_mines_prog().lamp_active_now()).every(3),
                 self._get_mines_prog().use_magic_lamp_and_holy_water().condition(lambda: self._get_mines_prog().magic_lamp_active_now()).every(5),
-                self.agent.inventory.buy_food().condition(lambda: not self._calm_policy_manages()).every(3),
+                self.agent.inventory.buy_food().every(3),
                 self.agent.inventory.buy_shop_gear().condition(lambda: (self._mines_prog_active() or _econ_buy_en(self.agent))).every(3),
                 # power (SELL_PRICE_ID): offer unknown potions/rings/boots to a shopkeeper for their price group
                 self.agent.inventory.inspect_shop_prices().condition(lambda: jf_config.SHOP_REMOTE_PRICE_ID).every(1 if _econ_fast else 3),
@@ -12349,7 +11706,6 @@ class GlobalLogic:
                 # boxed in by diagonal squeezes while carrying > 600 (jf_config.UNSQUEEZE)
                 self.agent.unsqueeze(),
                 self.agent.unbox_boulders(),
-                self.agent.recover_rust_exit(),
                 self.agent.soko_exit_break(),
                 self.agent.gas_escape(),
                 self.agent.unstick_blindfold(),
@@ -12416,13 +11772,6 @@ class GlobalLogic:
                 self.dive.scout_arrival(),
             ])
             .preempt(self.agent, [
-                *([self.dive.gemini_danger().condition(lambda: self.agent._env_gemini_danger)] if self.agent._env_gemini_danger else []),
-                *([self.dive.tactics().condition(lambda: self.agent._env_tactics)] if self.agent._env_tactics else []),
-            ])
-            .preempt(self.agent, (
-                [self.dive.gemini_items().condition(lambda: self.agent._env_gemini_items)] if self.agent._env_gemini_items else []
-            ))
-            .preempt(self.agent, [
                 self.dive.wand_danger().condition(lambda: os.environ.get("JF_WAND_DANGER") == "1"),
             ])
             # a digger with room to dig finishes the hole instead of walking to a fight
@@ -12487,24 +11836,6 @@ class GlobalLogic:
         observer = getattr(self.agent, '_local_branch_observer', None)
         return strategy.preempt(self.agent, [Strategy(observer)]) if observer is not None else strategy
 
-    def _build_nhsim_supervisor(self):
-        from .combat.nhsim.supervisor import nhsim_first_look_strategy
-        return nhsim_first_look_strategy(self.agent)
 
-    def _build_nhsim_lycan_cure(self):
-        from .combat.nhsim.macro_supervisor import nhsim_lycan_cure_strategy
-        return nhsim_lycan_cure_strategy(self.agent)
 
-    def _presoko_combat_rl_strategies(self):
-        return []
-        from .presoko_combat_rl.controller import get_presoko_combat_rl_controller
-        ctrl = get_presoko_combat_rl_controller(self.agent)
-        return [ctrl.strategy()] if ctrl is not None else []
 
-    def _get_soko41_rl_controller(self):
-        ctrl = getattr(self.agent, '_soko41_rl_controller', None)
-        if ctrl is None:
-            from .soko_rl.controller import Soko41RLController
-            ctrl = Soko41RLController(self.agent)
-            self.agent._soko41_rl_controller = ctrl
-        return ctrl

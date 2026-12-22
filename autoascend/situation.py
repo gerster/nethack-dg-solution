@@ -47,9 +47,7 @@ def assess_inventory_situation(agent):
     # interrupt routine ownership just as it did in the legacy survival layer.
     meal = (a.carried_meal_proposal() if input_ready and valid and jf_config.EAT_OVER_FIGHT
             and b.hunger_state >= Hunger.WEAK and not a._mobile_hostile_adjacent() else None)
-    if type(False) is not bool:
-        raise ValueError('Invalid known-ring situation flag')
-    ring = (None)
+    ring = None
     floor = inv.floor_recovery.proposal()
     food = inv._calm_underfoot_food()
     from .soko_resource_preparation import owns_discretionary_inventory
@@ -116,9 +114,6 @@ def assess_inventory_situation(agent):
                                 completion='Verified resource pickup and return to the bound task; solver retains clearance and push authority.',
                                 deferral='Safety, food and equipment recovery may interrupt; refresh public bindings before continuing.')]
                            if preparation is not None and preparation.enabled() else [])
-    from .item_id_plan_contract import enabled, progress_context
-    if enabled():
-        unfinished['advisor_execution'] = progress_context(a)['last_observation']
     recent = {}
     control = getattr(a, '_slow_preparation', None)
     return dict(schema='public_inventory_situation_v1',
@@ -217,8 +212,6 @@ def _assess_inventory_objective_fast(agent):
             'selected_objective': 'resume_blocked_task_preparation',
             'selected_binding': prep.public()['active'] if prep is not None else None,
         }
-    if type(False) is not bool:
-        raise ValueError('Invalid known-ring situation flag')
     return {'selected_objective': 'continue_current_milestone', 'selected_binding': None}
 
 

@@ -1930,10 +1930,6 @@ class Inventory:
     @utils.debug_log('inventory.wand_engrave_identify')
     @Strategy.wrap
     def wand_engrave_identify(self):
-        from ..calm_wands import owns
-        if owns(self.agent.global_logic):
-            yield False
-            return
         if self.agent.character.prop.polymorph:
             yield False  # TODO: only for handless monsters (which cannot write)
 
@@ -1967,20 +1963,17 @@ class Inventory:
             yielded = True
             self.skip_engrave_counter = 8
 
-            from .wand_probe_audit import record
-            with record(self,item) as recorded_result:
-                with self.agent.atom_operation():
-                    wand_types = self._engrave_single_wand(item)
-                    recorded_result(wand_types)
+            with self.agent.atom_operation():
+                wand_types = self._engrave_single_wand(item)
 
-                    if wand_types is None:
-                        # there is a problem with engraving on this tile
-                        continue
+                if wand_types is None:
+                    # there is a problem with engraving on this tile
+                    continue
 
-                    self.item_manager._glyph_to_possible_wand_types[item.glyphs[0]] = wand_types
-                    self.item_manager._already_engraved_glyphs.add(item.glyphs[0])
-                    self.item_manager.possible_objects_from_glyph(item.glyphs[0])
-                    self.agent.log(f'WAND engrave-tested {item.text!r}: {[o.name for o in wand_types]}')
+                self.item_manager._glyph_to_possible_wand_types[item.glyphs[0]] = wand_types
+                self.item_manager._already_engraved_glyphs.add(item.glyphs[0])
+                self.item_manager.possible_objects_from_glyph(item.glyphs[0])
+                self.agent.log(f'WAND engrave-tested {item.text!r}: {[o.name for o in wand_types]}')
             # uncomment for debugging (stopping when there is a new wand being identified)
             # print(len(self.item_manager.possible_objects_from_glyph(item.glyphs[0])))
             # print(self.item_manager._glyph_to_possible_wand_types)
@@ -1998,10 +1991,6 @@ class Inventory:
         """SPARE_WISHES: a wand of wishing keeps rnd(3) - 1 charges after the engrave-test wish (51 of 3158 games
         in our runs had one). Zap it until it's empty; power.wish_text picks the wish (the Castle passage ring,
         then speed boots)."""
-        from ..calm_wands import owns
-        if owns(self.agent.global_logic):
-            yield False
-            return
         if not jf_config.SPARE_WISHES or self.agent.character.prop.polymorph or self.agent.hands_welded():
             yield False
             return
@@ -2147,7 +2136,7 @@ class Inventory:
     @utils.debug_log('inventory.wear_best_stuff')
     @Strategy.wrap
     def wear_best_stuff(self, *, _target_ref=None):
-        from ..known_item_actions import references, reserve_restoration
+        from ..known_item_actions import references
         from .references import ItemReference
         if _target_ref is None and not legacy_allowed(self.agent,'wear_best_stuff'):
             yield False
@@ -2166,10 +2155,6 @@ class Inventory:
                 # Compare every offered target with the currently worn set,
                 # without ranking it against another unworn candidate.
                 candidates = [target]+[i for i in self.items if i.is_armor() and i.equipped]
-            if jf_config.ITEM_ID_PERSISTENT_PLANS:
-                from ..item_id_equipment_intent import defer_auto_wear
-                candidates = [item for item in candidates
-                              if not defer_auto_wear(self.agent, item)]
             best_armorset = self.get_best_armorset(candidates)
 
             # TODO: twoweapon
@@ -2201,15 +2186,12 @@ class Inventory:
                         yielded = True
                         yield True
                     if (slot == O.ARM_SHIRT or slot == O.ARM_SUIT) and self.items.cloak is not None:
-                        reserve_restoration(self.agent.global_logic,self.items.cloak)
                         self.takeoff(self.items.cloak)
                         break
                     if slot == O.ARM_SHIRT and self.items.suit is not None:
-                        reserve_restoration(self.agent.global_logic,self.items.suit)
                         self.takeoff(self.items.suit)
                         break
                     if getattr(self.items, name) is not None:
-                        reserve_restoration(self.agent.global_logic,getattr(self.items,name))
                         self.takeoff(getattr(self.items, name))
                         break
                     assert best_armorset[slot] is not None
@@ -2511,35 +2493,7 @@ class Inventory:
 
     def _calm_underfoot_food(self, *, _index=None):
         """Public, stationary collection; no eating or navigation authority."""
-        if _index is None and not legacy_allowed(self.agent,'collect_calm_underfoot_food'):
-            return None
-        a, b = self.agent, self.agent.blstats
         return None
-        from ..command_protocol import at_command_boundary
-        if not at_command_boundary(a):
-            return None  # Includes unflagged look/travel cursors.
-        # Only positively known passive eyes may remain nearby. Slow mimics,
-        # lichens and unknown species are not made safe by low movement speed.
-        if any(max(abs(m[1]-b.y), abs(m[2]-b.x)) <= 6
-               and not a.monster_tracker.peaceful_monster_mask[m[1], m[2]]
-               and m[3].mname != 'floating eye' for m in a.get_visible_monsters()):
-            return None
-        from .hunger import STAPLES
-        meals = STAPLES | {'tripe ration'}
-        candidates = [i for index,i in enumerate(self.items_below_me)
-                      if (_index is None or index==_index) and i.category == nh.FOOD_CLASS and i.is_unambiguous()
-                      and i.object.name in meals and i.status != Item.CURSED
-                      and i.shop_status == Item.NOT_SHOP and 'rotten' not in i.text
-                      and not self.dropped_here(i)
-                      and self.items.total_weight + i.unit_weight() <= a.character.carrying_capacity]
-        if not candidates:
-            return None
-        item = max(candidates, key=lambda i: i.nutrition_per_weight())
-        token = (self._here(), item.text, item.count, int(b.hunger_state),
-                 tuple((i.text, i.count) for i in self.items))
-        if token in self.__dict__.get('_calm_food_attempts', set()):
-            return None
-        return item, token
 
     @Strategy.wrap
     def collect_calm_underfoot_food(self, *, _index=None):
@@ -2560,26 +2514,6 @@ class Inventory:
         finally:self.agent._haiku_item_transaction=previous
 
     def _food_shop_preparation_meal(self):
-        """One owned, known-safe meal before an already selected purchase.
-
-        shk.c:3398-3407 scales food prices with observable hunger. Never assume
-        the result/discount: eat through the normal executor, refresh public
-        stock, and let the next shopping pass re-evaluate the actual offer.
-        """
-        a = self.agent
-        b = a.blstats
-        return None
-        # No corpses, tins, unidentified foods, bag retrieval or risky BUC tests.
-        meals = ('food ration', 'cram ration', 'lembas wafer', 'K-ration', 'C-ration')
-        for item in self.items:
-            if (item.category != nh.FOOD_CLASS or not item.is_unambiguous()
-                    or item.object.name not in meals or item.status not in (Item.UNCURSED, Item.BLESSED)
-                    or item.shop_status != Item.NOT_SHOP or 'rotten' in item.text):
-                continue
-            token = (a.current_level().key(), self.items.get_letter(item), item.text,
-                     int(b.hunger_state))
-            if token not in self.__dict__.get('_food_shop_meal_attempts', set()):
-                return item, token
         return None
 
     def _look_at_shop_food(self, y, x):
@@ -2722,39 +2656,7 @@ class Inventory:
         return list(dict.fromkeys(offers)) if _all else best
 
     def _food_shop_survey_target(self, dis, purchase):
-        """Inspect a visible better meal before spending a limited food budget.
-
-        pager.c:224-252 withholds prices for unexamined distant stock. Reuse
-        the existing bounded shop inspection executor, not a guessed price.
-        """
-        a, level = self.agent, self.agent.current_level()
         return None
-        current_nutrition = self.BUY_FOOD_NUTRITION.get(purchase[3], 0)
-        looked = level.__dict__.get('shop_food_looked', set())
-        if len(looked) >= 30:
-            return None
-        meals = ('food ration', 'cram ration', 'lembas wafer', 'K-ration', 'C-ration')
-        candidates = []
-        for y, x in zip(*level.shop_interior.nonzero()):
-            glyph = int(a.glyphs[y, x])
-            if (glyph not in G.NORMAL_OBJECTS or dis[y, x] < 0
-                    or max(abs(y-a.blstats.y), abs(x-a.blstats.x)) > 6
-                    or int(level.shop_type[y, x]) not in self._FOOD_SHOPS
-                    or (y, x) in looked
-                    or level.__dict__.get('shop_food_retry_after', {}).get((y, x), -1) > a.blstats.time):
-                continue
-            name = nh.OBJ_NAME(nh.objclass(nh.glyph_to_obj(glyph)))
-            if name not in meals or self.BUY_FOOD_NUTRITION[name] <= current_nutrition:
-                continue
-            offer = self.__dict__.get('_shop_food_offers', {}).get((level.key(), int(y), int(x)))
-            if (offer is not None and offer['glyph'] == glyph
-                    and offer['context'] == (int(a.blstats.hunger_state), int(a.blstats.charisma))
-                    and 0 <= int(a.blstats.time)-offer['t'] < 100):
-                continue  # A current actual quote already participates in ranking.
-            if any(i.price and i.glyphs and glyph in i.glyphs for i in (level.items[y, x] or [])):
-                continue
-            candidates.append((int(dis[y, x]), int(y), int(x)))
-        return min(candidates)[1:] if candidates else None
 
     def _unvisited_shop_food_target(self, dis):
         """Select public food to quote before spending the shopping budget."""

@@ -36,16 +36,6 @@ def legacy_allowed(agent, name):
     if name not in REPLACEMENTS:
         raise ValueError('Unregistered calm policy owner')
     return True
-    if name == 'wear_best_stuff':
-        # A nearby monster suspends calm selection; it does not authorize an
-        # independent discretionary armor gamble. Bound wear and mandatory
-        # restoration use their own native executors and remain available.
-        return False
-    if agent.__dict__.get('_haiku_item_transaction', False):
-        return False  # Another bound executor owns inventory, not a policy gap.
-    # This also retains the failed shared provider's ownership. A continuation
-    # into exploration cannot silently choose a different discretionary policy.
-    return not agent.global_logic._calm_policy_manages()
 
 
 def migrated(name):

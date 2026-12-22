@@ -11,20 +11,6 @@ STAPLES = frozenset(('food ration', 'cram ration', 'lembas wafer', 'K-ration', '
                      'fortune cookie', 'apple', 'orange', 'pear', 'melon', 'banana',
                      'carrot', 'candy bar', 'slime mold'))
 
-def initial_food_refill_due(agent):
-    """Experimental first refill with a ready low reserve held for the next gap.
-
-    u_init.c:644 starts timeout at300; pray.c:1819-1824 still checks divine
-    state, so keep the public prayer guards. Never override food-first for
-    subsequent prayers, HP rescue, combat, or a missing/unsupported ready meal.
-    BotHack mainbot.clj:57-71 likewise distinguishes low reserves from plenty.
-    """
-    return False
-    if not agent.is_safe_to_pray(agent._hunger_prayer_gap()) or agent.hostile_near(6):
-        return False
-    reserve = agent.inventory.carried_nutrition()
-    return 0 < reserve <= 1200 and before_hunger_prayer_meal(agent) is not None
-
 def before_hunger_prayer_meal(agent):
     """Ready meal for full-HP hunger or the last-cure starvation bridge.
 
