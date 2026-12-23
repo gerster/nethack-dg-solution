@@ -2349,6 +2349,8 @@ class GlobalLogic(SokobanNavMixin, SokobanSolverMixin, SokobanRescueMixin):
             yield False
         if cur.dungeon_number == Level.GNOMISH_MINES and self.milestone == Milestone.FIND_MINETOWN:
             yield False
+        if self._oracle_excal_hold_active():
+            yield False
         swords = [i for i in flatten_items(agent.inventory.items)
                   if i.is_unambiguous() and i.object == O.from_name('long sword')]
         if not swords or any(i.dmg_bonus is not None for i in swords):
@@ -2483,6 +2485,59 @@ class GlobalLogic(SokobanNavMixin, SokobanSolverMixin, SokobanRescueMixin):
         self._doorstep_excal_nopath_since = None
         agent.log(f'EXCAL_DOORSTEP start on {level.key()} T={bl.time} XL={bl.experience_level}')
         return True
+
+    def _oracle_excal_hold_active(self):
+        """Exp P1: Forge Excalibur ON the Oracle level (4 guaranteed fountains) or at any
+        reachable Main Dungeon fountain during FIND_SOKOBAN before descending past it.
+        Strictly zero-churn on heroes that already hold Excalibur."""
+        if self.milestone != Milestone.FIND_SOKOBAN:
+            return False
+        agent = self.agent
+        bl = agent.blstats
+        if (getattr(agent.character, 'alignment', None) != Character.LAWFUL
+                or bl.experience_level < 7
+                or getattr(getattr(agent.character, 'prop', None), 'polymorph', False)
+                or getattr(agent, 'prayer_failed', False)
+                or getattr(bl, 'hunger_state', Hunger.NOT_HUNGRY) >= Hunger.WEAK
+                or not self._excalibur_swords()):
+            return False
+        cur = agent.current_level()
+        if cur.dungeon_number != Level.DUNGEONS_OF_DOOM:
+            return False
+        now_t = int(bl.time)
+        # 1. Reachable fountain right on this floor and safe to dip -> dip before leaving!
+        if self._safe_to_dip() and (utils.isin(cur.objects, G.FOUNTAIN) & (agent.bfs() != -1)).any():
+            f_start = self.__dict__.setdefault('_fountain_hold_start_t', {})
+            t0_f = f_start.setdefault(cur.key(), now_t)
+            if now_t - t0_f < 180:
+                return True
+        # 2. Currently on the Oracle level (4 guaranteed fountains): explore & dip up to 350t
+        # before descending to Oracle+1 (eliminates D6-D10 no-Excalibur deaths & nopath_cap).
+        if self.oracle_level is not None and cur.key() == self.oracle_level:
+            if self.__dict__.get('_oracle_excal_done', False):
+                return False
+            t0 = self.__dict__.get('_oracle_excal_start_t')
+            if t0 is None:
+                self.__dict__['_oracle_excal_start_t'] = now_t
+                t0 = now_t
+                agent.log(f'EXCAL_ORACLE hold start on {cur.key()} T={now_t} XL={bl.experience_level}')
+            if now_t - t0 >= 350:
+                self.__dict__['_oracle_excal_done'] = True
+                agent.log(f'EXCAL_ORACLE hold budget done on {cur.key()} T={now_t}')
+                return False
+            # Also stop early if unsafe to dip for >=120 consecutive turns
+            if not self._safe_to_dip():
+                u0 = self.__dict__.get('_oracle_excal_unsafe_t')
+                if u0 is None:
+                    self.__dict__['_oracle_excal_unsafe_t'] = now_t
+                elif now_t - u0 >= 120:
+                    self.__dict__['_oracle_excal_done'] = True
+                    agent.log(f'EXCAL_ORACLE hold unsafe_cap on {cur.key()} T={now_t}')
+                    return False
+            else:
+                self.__dict__['_oracle_excal_unsafe_t'] = None
+            return True
+        return False
 
     def _doorstep_excal_active_now(self):
         if not self.__dict__.get('_doorstep_excal_active', False):
@@ -3223,6 +3278,9 @@ class GlobalLogic(SokobanNavMixin, SokobanSolverMixin, SokobanRescueMixin):
                             lambda: self.agent.current_level().objects[self.agent.blstats.y,
                                                                        self.agent.blstats.x] in G.ALTAR),
                         self.dip_for_excalibur().condition(self._safe_to_dip).every(10),
+                        self.dip_for_excalibur().condition(
+                            lambda: self._oracle_excal_hold_active() and self._safe_to_dip()
+                        ).every(2),
                         # (ours) the tour has its own exploration step: our hooks must be here too
                         self.climb_out_of_mines(),
                         self.wear_soko_prize().every(10),
@@ -3274,10 +3332,10 @@ class GlobalLogic(SokobanNavMixin, SokobanSolverMixin, SokobanRescueMixin):
                     if cur.dungeon_number == Level.GNOMISH_MINES:
                         return True
                     if self.oracle_level is not None:
-                        if self._doorstep_excal_active_now():
+                        if self._doorstep_excal_active_now() or self._oracle_excal_hold_active():
                             return False
                         return cur.key() != (Level.DUNGEONS_OF_DOOM, self.oracle_level[1] + 1)
-                    if self._doorstep_excal_active_now():
+                    if self._doorstep_excal_active_now() or self._oracle_excal_hold_active():
                         return False
                     return not (5 <= cur.level_number <= 10)
                 if self.milestone != Milestone.BE_ON_FIRST_LEVEL or self.agent.current_level().key() == lv:
@@ -3298,7 +3356,7 @@ class GlobalLogic(SokobanNavMixin, SokobanSolverMixin, SokobanRescueMixin):
                 .preempt(self.agent, [
                     self.agent.exploration.explore_stairs(go_to_strategy, all=True).condition(
                         lambda: explore_stairs_condition()
-                        and not (self._doorstep_excal_active_now())),
+                        and not (self._doorstep_excal_active_now() or self._oracle_excal_hold_active())),
                 ])
                 .until(self.agent, lambda: condition() or restart() or
                        getattr(self.agent, '_rust_exit_epoch', 0) != rust_exit_epoch)

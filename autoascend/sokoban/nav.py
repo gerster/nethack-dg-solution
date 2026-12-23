@@ -462,8 +462,8 @@ class SokobanNavMixin:
             yield False
         if self._soko_route_xp_blocked():
             yield False   # Existing XP gate, including Mines/overshoot exceptions.
-        if self._doorstep_excal_active_now():
-            yield False   # Pause Sokoban entry while bounded doorstep Excalibur detour is active.
+        if self._doorstep_excal_active_now() or self._oracle_excal_hold_active():
+            yield False   # Pause Sokoban entry while bounded Excalibur dip detour/hold is active.
         dis = agent.bfs()
         def reachable(glyphs):
             return [p for p in zip(*utils.isin(level.objects, glyphs).nonzero()) if dis[p] != -1]
