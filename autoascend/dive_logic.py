@@ -2427,11 +2427,37 @@ class DiveLogic(ActiveCombatMixin):
         stagnant_low = False
         if 4 <= xl <= target_xl - 2 and int(self.agent.blstats.time) >= 13000:
             stagnant_low = True
+        elif xl == target_xl - 1 and int(self.agent.blstats.time) >= 15000:
+            stagnant_low = True
+        excal_xl7_ready = False
+        if xl >= 7 and target_xl >= 8:
+            # Exp A24d: Exit D:1-D:3 early at XL 7 ONLY when hero already holds Excalibur,
+            # strong AC (<=-2 or mithril-coat — avoids soft-AC Mines/D4+ deaths), AND a digging
+            # pick/mattock (or time>=13000 — avoids no-pick Sokoban drops).
+            inv_items_g = getattr(getattr(self.agent, 'inventory', None), 'items', None)
+            if inv_items_g is not None:
+                try:
+                    flat_g = list(flatten_items(inv_items_g))
+                    has_excal_g = any('Excalibur' in str(getattr(it_g, 'text', '') or '') for it_g in flat_g)
+                    if has_excal_g:
+                        has_mith_g = any('mithril-coat' in str(getattr(it_g, 'text', '') or '') for it_g in flat_g)
+                        ac_ok_g = (int(self.agent.blstats.armor_class) <= -2) or has_mith_g
+                        has_pick_g = (
+                            self.digging_tool() is not None
+                            or any(
+                                it_g.is_unambiguous() and getattr(it_g.object, 'name', '') in ('pick-axe', 'dwarvish mattock')
+                                for it_g in flat_g
+                            )
+                        )
+                        if ac_ok_g and (has_pick_g or int(self.agent.blstats.time) >= 13000):
+                            excal_xl7_ready = True
+                except Exception:  # noqa: BLE001
+                    excal_xl7_ready = False
         gates_ok = self.fed_for_dive() and self.prayer_ready_for_dive() and self.hp_ready_for_dive()
         # Optional counterfactual Macro Value Ensemble for XL 6..9 grind-exit timing.
         # DIVE_FED / DIVE_PRAYER_GAP hold the grind (the milestone would otherwise move on to the Mines tour)
         ready = (
-            ((xl >= target_xl or stagnant_low or TOOL_RUN_XL is not None and xl >= TOOL_RUN_XL))
+            ((xl >= target_xl or excal_xl7_ready or stagnant_low or TOOL_RUN_XL is not None and xl >= TOOL_RUN_XL))
             and gates_ok
         )
         if ready:

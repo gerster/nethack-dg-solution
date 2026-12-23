@@ -2794,7 +2794,15 @@ class GlobalLogic(SokobanNavMixin, SokobanSolverMixin, SokobanRescueMixin):
                 pass
             else:
                 _hn = getattr(self.agent, 'hostile_near', None)
-                if (bl.experience_level < 7 or bl.hitpoints < 0.80 * bl.max_hitpoints
+                _can_eng = getattr(self.agent, 'can_engrave', None)
+                _xl6_ok = (
+                    bl.experience_level == 6
+                    and bl.hitpoints >= 0.85 * bl.max_hitpoints
+                    and bl.hunger_state < Hunger.HUNGRY
+                    and not (callable(_hn) and _hn(6))
+                    and (not callable(_can_eng) or _can_eng())
+                )
+                if ((bl.experience_level < 7 and not _xl6_ok) or bl.hitpoints < 0.80 * bl.max_hitpoints
                         or bl.hunger_state >= Hunger.HUNGRY
                         or (callable(_hn) and _hn(6))
                         or self.agent.hands_welded()):
@@ -2819,6 +2827,19 @@ class GlobalLogic(SokobanNavMixin, SokobanSolverMixin, SokobanRescueMixin):
                 return False
         ok_dip = (bl.experience_level >= 7 and bl.hunger_state < Hunger.WEAK and
                   bl.hitpoints >= 0.7 * bl.max_hitpoints)
+        if not ok_dip and bl.experience_level == 6:
+            # Exp A24c (NetHack 3.6.7 fountain.c:365): Excalibur unlocks at XL 5; dipping at XL 6
+            # when healthy (>=85% HP), well-fed (<HUNGRY), calm, and able to engrave Elbereth
+            # against a 1/30 water demon eliminates XL 6 un-Excalibured deaths and lets heroes
+            # reach XL 7 with Excalibur already in hand for Minetown/Sokoban.
+            _hn6 = getattr(self.agent, 'hostile_near', None)
+            _eng6 = getattr(self.agent, 'can_engrave', None)
+            ok_dip = (
+                bl.hunger_state < Hunger.HUNGRY
+                and bl.hitpoints >= 0.85 * bl.max_hitpoints
+                and not (callable(_hn6) and _hn6(6))
+                and (not callable(_eng6) or _eng6())
+            )
         return ok_dip
 
     def exploration_strategy(self, search_prio_limit):
