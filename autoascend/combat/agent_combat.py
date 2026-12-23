@@ -40,6 +40,21 @@ class AgentCombatMixin:
                     gl_f = getattr(self, 'global_logic', None)
                     if gl_f is not None and callable(getattr(gl_f, '_soko_junk_throw_item', None)):
                         junk = gl_f._soko_junk_throw_item(last_resort=True)
+                if junk is None and self.inventory.items.free_slots() >= 1:
+                    # Unpack 1 stack of bagged projectiles or rocks for a Sokoban corridor floating eye.
+                    bag_ammo = next((
+                        i for i in flatten_items(self.inventory.items)
+                        if not any(x is i for x in self.inventory.items)
+                        and i.shop_status != Item.UNPAID and i.count > 0
+                        and (i.is_thrown_projectile()
+                             or (i.objs and i.is_unambiguous() and i.object.name == 'rock'))
+                    ), None)
+                    if bag_ammo is not None:
+                        try:
+                            junk = self.inventory.move_to_inventory(bag_ammo)
+                            self.inventory.items.update(force=True)
+                        except (AgentPanic, AssertionError):
+                            junk = None
                 if junk is not None:
                     # Pass _ranged_set=(None, junk): ranged_priority(..., _ranged_set=None) calls
                     # permitted_ranged_set(), which is None here. Scoped to Sokoban corridor blockers
@@ -1412,8 +1427,10 @@ class AgentCombatMixin:
                          and not self.inventory.is_known_empty(i) and i.comment != 'EMPT'), None)
         if pick is None and wand is None:
             return False
+        gl_b = getattr(self, 'global_logic', None)
+        soko_b = gl_b.soko_boulders() if (gl_b is not None and callable(getattr(gl_b, 'soko_boulders', None))) else np.zeros_like(level.walkable, dtype=bool)
         boulders = (
-            utils.isin(self.glyphs, G.BOULDER) | utils.isin(level.objects, G.BOULDER)
+            utils.isin(self.glyphs, G.BOULDER) | utils.isin(level.objects, G.BOULDER) | soko_b
         )
         if getattr(self, '_bfs_walkable', None) is None:
             self.bfs()
@@ -1544,8 +1561,11 @@ class AgentCombatMixin:
         reach2 = [q for q in targets if dis2[q] != -1]
         if not reach2:
             non_wall = ~utils.isin(level.objects, G.WALL | G.BARS | G.TRAPS)
-            w_rel = (level.walkable | mons | utils.isin(level.objects, G.BOULDER | G.DOOR_CLOSED | G.STAIR_UP | G.STAIR_DOWN)) & non_wall
-            wd_rel = w_rel & ~utils.isin(level.objects, G.BOULDER | G.DOORS)
+            gl_m = getattr(self, 'global_logic', None)
+            soko_bm = gl_m.soko_boulders() if (gl_m is not None and callable(getattr(gl_m, 'soko_boulders', None))) else np.zeros_like(level.walkable, dtype=bool)
+            b_all = utils.isin(level.objects, G.BOULDER) | utils.isin(self.glyphs, G.BOULDER) | soko_bm
+            w_rel = (level.walkable | mons | b_all | utils.isin(level.objects, G.DOOR_CLOSED | G.STAIR_UP | G.STAIR_DOWN)) & non_wall
+            wd_rel = w_rel & ~b_all & ~utils.isin(level.objects, G.DOORS)
             dis2 = utils.bfs(y0, x0, walkable=w_rel, walkable_diagonally=wd_rel, can_squeeze=False)
             reach2 = [q for q in targets if dis2[q] != -1]
         if not reach2:
