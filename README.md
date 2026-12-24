@@ -25,6 +25,7 @@ Evaluated inside a single reproducible ARM64 Docker image (`python:3.12-slim-boo
 
 ```text
 .
+├── showcase.py                     # Scout N full runs, rank the coolest, and replay with slow-mo highlights
 ├── play.py                         # Standalone NLE runner (zero external arena deps)
 ├── bot.py                          # NetHackers ArenaBot entrypoint (nethackers.solution/v1)
 ├── arena_adapter.py                # NLE / Arena environment bridge & watchdog
@@ -85,16 +86,30 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=0 \
   python3 -m unittest discover -s tests -p "test_*.py"
 ```
 
-### 4. Play a Standalone Game (Pure NLE — No External Dependencies)
+### 4. Watch the Coolest Run (`showcase.py` — Full Games, Pure NLE)
+Scout multiple full games in parallel (playing past the Sokoban Prize as deep as the hero can go), automatically pick the most exciting run (prizes, depth/branches, near-death clutches, Excalibur, notable kills), and replay it in colored ANSI terminal graphics with automatic slow-motion on highlights:
 ```bash
+# Scout 8 full games in parallel, then replay the coolest one:
+python3 showcase.py --games 8 --parallel 4
+
+# Watch a fast highlight reel (~1-2 min) of the winning run:
+python3 showcase.py --games 12 --parallel 4 --highlights-only
+
+# Scout random seeds and save the winning replay for instant re-watching:
+python3 showcase.py --games 12 --random --save-replay best_run.npz
+python3 showcase.py --replay best_run.npz --highlights-only
+```
+
+### 5. Play a Single Standalone Game (`play.py`)
+```bash
+python3 play.py --seed 975200001
+# Stop as soon as the Sokoban Prize is claimed:
 python3 play.py --seed 975200001 --stop-on-prize
 # Watch live ASCII output on a short smoke run:
 python3 play.py --seed 975200001 --max-steps 500 --render
-# Run multiple consecutive seeds:
-python3 play.py --seed 975200001 --games 5 --stop-on-prize
 ```
 
-### 5. Running Under the NetHackers Arena CLI (Optional)
+### 6. Running Under the NetHackers Arena CLI (Optional)
 This repository conforms to the `nethackers.solution/v1` schema ([nethackers.solution.json](nethackers.solution.json) + [bot.py](bot.py)). If you have the external `nethackers` arena CLI installed, point `nethackers eval` at the repo root. *(Note: `scripts/tactical_value/fast_soko_runner.py` is the internal parallel benchmarking harness used for the 1,848-seed table above and additionally requires the external `nethackers` and `probe_prize` packages.)*
 
 ---

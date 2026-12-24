@@ -25,18 +25,44 @@ for _var in (
 os.environ.setdefault("PYTHONHASHSEED", "0")
 
 import nle.nethack as nh
-from nle.env.tasks import NetHackChallenge
+from nle.env.tasks import NetHackScore
 
 from arena_adapter import AutoAscendDriver
 
 
-def _reset_env(env: NetHackChallenge, seed: int) -> dict[str, Any]:
-    # Support both Gym 0.21-style seed()+reset() and Gymnasium-style reset(seed=...)
-    try:
-        out = env.reset(seed=seed)
-    except TypeError:
-        env.seed(seed, seed, reseed=False)
-        out = env.reset()
+_OBS_KEYS = (
+    "glyphs",
+    "chars",
+    "colors",
+    "specials",
+    "blstats",
+    "message",
+    "inv_glyphs",
+    "inv_strs",
+    "inv_letters",
+    "inv_oclasses",
+    "tty_chars",
+    "tty_colors",
+    "tty_cursor",
+    "misc",
+)
+
+
+def _make_env(character: str, max_steps: int) -> NetHackScore:
+    return NetHackScore(
+        character=character,
+        actions=nh.ACTIONS,
+        observation_keys=_OBS_KEYS,
+        max_episode_steps=max_steps,
+        savedir=None,
+        allow_all_yn_questions=True,
+        allow_all_modes=True,
+    )
+
+
+def _reset_env(env: NetHackScore, seed: int) -> dict[str, Any]:
+    env.seed(seed, seed, reseed=False)
+    out = env.reset()
     return out[0] if isinstance(out, tuple) else out
 
 
@@ -57,11 +83,7 @@ def run_episode(
     render: bool = False,
     stop_on_prize: bool = False,
 ) -> dict[str, Any]:
-    env = NetHackChallenge(
-        character=character,
-        max_episode_steps=max_steps,
-        savedir=None,
-    )
+    env = _make_env(character, max_steps)
     driver = AutoAscendDriver()
     t0 = time.monotonic()
     steps = 0
