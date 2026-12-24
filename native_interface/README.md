@@ -5,9 +5,9 @@ Structured requests and opt-in test response adapter; no bot consumer. Design: t
 From project root, use its existing `.venv/bin/python`:
 
 ```
-.venv/bin/python dg_dev/native_interface/prepare.py
-.venv/bin/python dg_dev/native_interface/build.py
-.venv/bin/python dg_dev/native_interface/load_check.py
+python3 native_interface/prepare.py
+python3 native_interface/build.py
+python3 native_interface/load_check.py
 ```
 
 Preparation refuses overwrite. Build downloads public dependencies if absent;
@@ -76,7 +76,7 @@ Wizard setup is explicit, not a replay of the exact historical Excalibur game.
 Arena integration audit: nethackers/arena/environment.py:106-121 returns public
 observation mappings; arena/sandbox.py:139-152 sends those mappings over its
 connection. A public request envelope can therefore travel with observations;
-ctypes handles must remain in the engine process. dg_dev/arena_adapter.py must
+ctypes handles must remain in the engine process. `arena_adapter.py` must
 bind responses against the latest delivered request and intended action. A
 separate native-library choice also needs oracle ABI validation before a full
 game; successful in-process fixtures do not waive that gate. The current source

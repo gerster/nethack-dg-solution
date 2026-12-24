@@ -520,9 +520,11 @@ class TestStep2BothackRefsAndAmmoHoardV2(unittest.TestCase):
             p = data['plans'][bh_idx]
             self.assertTrue(p['validation']['valid'])
             self.assertTrue(p['validation']['complete'])
-        # Verify archived log board solves if present on disk
-        smoke_log = Path('/Users/davidgerster/Claude/nethack/bench/soko_recov2_smoke_001/bot_30681.log')
-        if smoke_log.exists():
+        # Verify archived log board solves if provided via NETHACK_SMOKE_LOG
+        import os
+        smoke_env = os.environ.get('NETHACK_SMOKE_LOG')
+        smoke_log = Path(smoke_env) if smoke_env else None
+        if smoke_log is not None and smoke_log.exists():
             ol = next(l for l in smoke_log.read_text(errors='replace').splitlines() if 'SOKO RECOVER obs ' in l)
             real_obs = json.loads(ol.split('SOKO RECOVER obs ', 1)[1])
             real_obs['runtime']['ready'] = True

@@ -560,7 +560,7 @@ def _run_one_worker(task: Dict[str, Any]) -> Dict[str, Any]:
 def main() -> None:
     ap = argparse.ArgumentParser(description='Fast direct in-process NLE Sokoban runner & checkpoint harness.')
     ap.add_argument('--tag', required=True, help='Output folder name under bench/')
-    ap.add_argument('--solution', default=str(REPO_ROOT), help='Path to dg_dev or dg_solution')
+    ap.add_argument('--solution', default=str(REPO_ROOT), help='Path to solution repository root')
     ap.add_argument('--first-seed', type=int, default=975100001)
     ap.add_argument('--count', type=int, default=24)
     ap.add_argument('--stride', type=int, default=1)

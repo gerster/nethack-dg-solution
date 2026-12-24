@@ -10,8 +10,9 @@ from nle.nethack import nethack
 from agent_bridge import AgentBridge
 from shadow_check import WORK
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / 'dg_dev')]
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT.parent
+sys.path[:0] = [str(ROOT), str(REPO_ROOT)]
 import native_weapon_loss_check as fixture
 
 

@@ -1,0 +1,99 @@
+# NetHack 3.6.7 Sokoban Bot (`AutoAscend` / `dg_solution`)
+
+A high-performance, strictly **zero-peeking** NetHack 3.6.7 bot (`val-dwa-law-fem` Lawful Dwarven Valkyrie) engineered for the **Sokoban prize** task on the NetHack Learning Environment (`nle==1.3.0`).
+
+Every policy decision uses **only public in-game observations** (screen glyphs, status line `blstats`, message log, shop quotes, altar flashes, and engrave/use tests) — never hidden game memory or leaked glyph identities.
+
+---
+
+## Verified Benchmark Results (`nethack-arm64:v1`)
+
+Evaluated inside a single reproducible ARM64 Docker image (`python:3.12-slim-bookworm`, `nle==1.3.0`, `PYTHONHASHSEED=0`, `--max-steps 200000`, `--early-stop-soko-drop`), verified 100% bit-identical across Apple Silicon and GCP Axion (`c4a-highcpu-72`):
+
+| Cohort | Seeds | Wins | Win Rate | Reached Sokoban (`4:4`) | `4:1` Conversion | Errors |
+|---|---:|---:|---:|---:|---:|---:|
+| **`Official-948`** (`dev300` + `Blind-648*`) | 948 | **360** | **37.97%** | 622 (65.6%) | 69.2% | 0 |
+| **`Blind-648*`** (`val300`, `unseen300`, `lockbox48` — never inspected) | 648 | **237** | **36.57%** | 425 (65.6%) | 66.9% | 0 |
+| **`NonBlind-1200`** (`dev300`, `fresh300`, `clean600`) | 1,200 | **489** | **40.75%** | 805 (67.1%) | 70.8% | 0 |
+| **`ALL-1848`** (combined) | 1,848 | **726** | **39.29%** | 1,230 (66.6%) | 69.5% | 0 |
+
+*Progress from canonical baseline (`93a2509`): **`34.58% → 39.29%` (`+4.71pp` on `ALL-1848`, `+5.09pp` on `Blind-648*`)**.*
+
+---
+
+## Architecture
+
+```text
+.
+├── bot.py                          # NetHackers ArenaBot entrypoint (nethackers.solution/v1)
+├── arena_adapter.py                # NLE / Arena environment bridge & watchdog
+├── autoascend/
+│   ├── agent.py                    # Core Agent loop, engraving, movement, and state sync
+│   ├── global_logic.py             # Macro milestones (D:1-3 grind, Excalibur, Minetown, Sokoban)
+│   ├── dive_logic.py               # Dungeon descent, level traversal, and exploration
+│   ├── jf_config.py                # Single-source runtime defaults
+│   ├── rules/                      # Declarative RuleTable, StateFacts, and priority invariants
+│   ├── combat/                     # Tactical Engine v2 (TE2), C++ _fasttactical, lightning retreat
+│   ├── sokoban/                    # Sokoban puzzle solver, boulder-squeeze/breakthrough rescues
+│   ├── sokorecover/                # Whole-board Sokoban recovery planner & validator
+│   ├── soko_zoo_commander.py       # Sokoban 4:1 zoo tactical controller
+│   ├── item/                       # Inventory manager, Bayesian item-ID (objects.c/shk.c/engrave.c)
+│   ├── item_economy.py             # Target-kit shopping, altar BUC, and enchanting
+│   ├── prayer/                     # Prayer governor (pray.c timeout/trouble model) & hunger tracking
+│   ├── survival/                   # Emergency healing, Elbereth, polymorph/lycanthropy recovery
+│   └── _fastgrid.cpp               # Optional C++17 BFS/grid accelerator
+├── scripts/tactical_value/
+│   └── fast_soko_runner.py         # Parallel in-process NLE benchmark runner & ESWR telemetry
+├── tests/                          # 275 source-verified unit & invariant tests
+├── docs/                           # Item-ID & arrival repricing design notes
+└── kb/monsters.json                # NetHack 3.6.7 monster stats reference
+```
+
+### Key Capabilities
+- **Declarative Strategy Dispatch (`autoascend/rules/`):** Replaces ad-hoc preemption pyramids with an ordered `RuleTable`, immutable `StateFacts`, and unit-tested priority invariants.
+- **Source-Verified NetHack 3.6.7 Mechanics:** Prayer timing (`pray.c`), Elbereth burning/typo rates (`engrave.c`), boulder pushing/squeezing (`hack.c`), blind scroll safety (`read.c`), and price/engrave Bayesian item identification (`objects.c`, `shk.c`, `invent.c`).
+- **Two-Stage Sokoban Execution (`autoascend/sokoban/`, `autoascend/sokorecover/`):** Combines table-driven moves with whole-board A\* recovery, pinned-monster clearing, boulder squeezing, and `4:1` zoo combat (`Tactical Engine v2` + `SokoZooCommander`).
+- **Fast C++17 Accelerators:** Optional native extensions (`_fastgrid.cpp`, `_fasttactical.cpp`) with automatic pure-Python fallback.
+
+---
+
+## Quickstart
+
+### 1. Install Dependencies
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. (Optional) Build C++17 Accelerators
+The bot runs in pure Python out of the box, or ~3–5× faster with the native extensions compiled:
+```bash
+python3 autoascend/build_fastgrid.py
+python3 autoascend/combat/build_fasttactical.py
+```
+
+### 3. Run Unit Tests
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=0 \
+  python3 -m unittest discover -s tests -p "test_*.py"
+```
+
+### 4. Run a Local Sokoban Benchmark
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=0 \
+  python3 scripts/tactical_value/fast_soko_runner.py \
+    --tag smoke12 \
+    --solution . \
+    --first-seed 975200001 \
+    --count 12 \
+    --parallel 4 \
+    --max-steps 200000 \
+    --early-stop-soko-drop
+```
+
+---
+
+## Credits & License
+
+Built on the [AutoAscend](https://github.com/NetHack/autoascend) architecture and the NetHackers arena lineage recorded in [nethackers.solution.json](nethackers.solution.json). Released under the [MIT License](LICENSE).

@@ -10,8 +10,9 @@ import threading
 from unittest.mock import patch
 from nle.nethack import nethack
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT/'dg_dev'))
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT.parent
+sys.path.insert(0, str(REPO_ROOT))
 from native_interface.transport import Producer, decode, KEY
 from shadow_check import WORK, KEYS
 

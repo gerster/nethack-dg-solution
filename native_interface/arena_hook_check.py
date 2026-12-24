@@ -1,10 +1,15 @@
 """Actual arena environment hook, two resets, unchanged installed library."""
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[2]
-sys.path[:0]=[str(ROOT),str(ROOT/'dg_dev'),'/Users/davidgerster/Claude/nethackers/src']
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT.parent
+_paths = [str(ROOT), str(REPO_ROOT)]
+if os.environ.get('NETHACKERS_SRC'):
+    _paths.append(os.environ['NETHACKERS_SRC'])
+sys.path[:0] = _paths
 from native_interface.arena_hook import install
 from native_interface.transport import decode
 from shadow_check import WORK

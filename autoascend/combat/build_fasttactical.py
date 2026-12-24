@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Build autoascend.combat._fasttactical with native Apple M4 (-O3 -mcpu=apple-m4 -flto)."""
+"""Build autoascend.combat._fasttactical C++17 extension."""
+import os
 import platform
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -17,9 +19,15 @@ def main() -> None:
     py_inc = sysconfig.get_path('include')
     np_inc = np.get_include()
 
-    cmd = ['clang++', '-std=c++17', '-O3', '-flto', '-shared', '-fPIC']
-    if sys.platform == 'darwin' and platform.machine() == 'arm64':
-        cmd += ['-mcpu=apple-m4', '-undefined', 'dynamic_lookup']
+    cxx = os.environ.get('CXX') or shutil.which('clang++') or shutil.which('g++') or shutil.which('c++')
+    if not cxx:
+        raise RuntimeError('No C++17 compiler found (set CXX or install clang++/g++)')
+
+    cmd = [cxx, '-std=c++17', '-O3', '-flto', '-shared', '-fPIC']
+    if sys.platform == 'darwin':
+        if platform.machine() == 'arm64':
+            cmd.append('-mcpu=native')
+        cmd += ['-undefined', 'dynamic_lookup']
     cmd += [f'-I{py_inc}', f'-I{np_inc}', str(src), '-o', str(out)]
     print('Building:', ' '.join(cmd), flush=True)
     subprocess.run(cmd, check=True)
