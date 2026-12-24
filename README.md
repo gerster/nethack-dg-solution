@@ -25,6 +25,7 @@ Evaluated inside a single reproducible ARM64 Docker image (`python:3.12-slim-boo
 
 ```text
 .
+├── play.py                         # Standalone NLE runner (zero external arena deps)
 ├── bot.py                          # NetHackers ArenaBot entrypoint (nethackers.solution/v1)
 ├── arena_adapter.py                # NLE / Arena environment bridge & watchdog
 ├── autoascend/
@@ -59,8 +60,13 @@ Evaluated inside a single reproducible ARM64 Docker image (`python:3.12-slim-boo
 
 ## Quickstart
 
+### Prerequisites
+- **Python 3.10–3.12** (NLE 1.3.0 builds NetHack 3.6.7 natively; macOS needs Xcode Command Line Tools, Linux needs `build-essential cmake bison flex libbz2-dev`).
+
 ### 1. Install Dependencies
 ```bash
+git clone https://github.com/gerster/nethack-dg-solution.git
+cd nethack-dg-solution
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -79,18 +85,17 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=0 \
   python3 -m unittest discover -s tests -p "test_*.py"
 ```
 
-### 4. Run a Local Sokoban Benchmark
+### 4. Play a Standalone Game (Pure NLE — No External Dependencies)
 ```bash
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=0 \
-  python3 scripts/tactical_value/fast_soko_runner.py \
-    --tag smoke12 \
-    --solution . \
-    --first-seed 975200001 \
-    --count 12 \
-    --parallel 4 \
-    --max-steps 200000 \
-    --early-stop-soko-drop
+python3 play.py --seed 975200001 --stop-on-prize
+# Watch live ASCII output on a short smoke run:
+python3 play.py --seed 975200001 --max-steps 500 --render
+# Run multiple consecutive seeds:
+python3 play.py --seed 975200001 --games 5 --stop-on-prize
 ```
+
+### 5. Running Under the NetHackers Arena CLI (Optional)
+This repository conforms to the `nethackers.solution/v1` schema ([nethackers.solution.json](nethackers.solution.json) + [bot.py](bot.py)). If you have the external `nethackers` arena CLI installed, point `nethackers eval` at the repo root. *(Note: `scripts/tactical_value/fast_soko_runner.py` is the internal parallel benchmarking harness used for the 1,848-seed table above and additionally requires the external `nethackers` and `probe_prize` packages.)*
 
 ---
 
