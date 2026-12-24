@@ -6,6 +6,20 @@ Every policy decision uses **only public in-game observations** (screen glyphs, 
 
 ---
 
+## Built in Google Antigravity with Neon
+
+This entire project was built between **Thanksgiving and Christmas** inside **Google Antigravity** using **Neon** — and it completely opened my eyes to how insanely good Neon is at real, heavy-duty vibe coding.
+
+Most "vibe coding" demos are toy web apps. NetHack 3.6.7 is the opposite: a 40-year-old, famously unforgiving C codebase where every subsystem interacts, state spaces are massive, and one subtle misunderstanding kills your hero 20,000 turns later. Working conversationally in Antigravity, Neon didn't just generate snippets — it operated like a tireless staff engineer who genuinely understood the whole problem:
+
+- **Source-level NetHack sleuthing:** Neon routinely dived straight into NetHack 3.6.7's C source (`pray.c`, `engrave.c`, `hack.c`, `read.c`, `shk.c`, `mthrowu.c`) to derive exact mechanics and turn them into clean, zero-peeking policies and unit tests.
+- **Serious systems & architecture refactoring:** Untangled a huge legacy preemption hierarchy into a clean declarative `RuleTable` + `StateFacts` engine (`autoascend/rules/`), stripped dead complexity, and wrote optional C++17 accelerators (`_fastgrid.cpp`, `_fasttactical.cpp`) with zero gameplay regressions.
+- **End-to-end scientific rigor at scale:** Diagnosed cross-architecture drift, unified bit-exact ARM64 Docker evaluation across a local Mac Mini and 72-core GCP Axion (`c4a-highcpu-72`) VMs, enforced strict `Blind-648*` holdout hygiene, ran autonomous overnight improvement sprints, and drove verified win rate from **`34.58% → 39.29%` (`+4.71pp` on `ALL-1848`, `+5.09pp` on untouched blind seeds)** — plus built a live highlight scouter (`showcase.py`) that finds and replays the wildest runs.
+
+I started this as a fun holiday experiment; I walked away genuinely blown away by what Antigravity + Neon can build when you turn it loose on a hard, messy, real-world engineering problem.
+
+---
+
 ## Verified Benchmark Results (`nethack-arm64:v1`)
 
 Evaluated inside a single reproducible ARM64 Docker image (`python:3.12-slim-bookworm`, `nle==1.3.0`, `PYTHONHASHSEED=0`, `--max-steps 200000`, `--early-stop-soko-drop`), verified 100% bit-identical across Apple Silicon and GCP Axion (`c4a-highcpu-72`):
@@ -46,7 +60,7 @@ Evaluated inside a single reproducible ARM64 Docker image (`python:3.12-slim-boo
 │   └── _fastgrid.cpp               # Optional C++17 BFS/grid accelerator
 ├── scripts/tactical_value/
 │   └── fast_soko_runner.py         # Parallel in-process NLE benchmark runner & ESWR telemetry
-├── tests/                          # 275 source-verified unit & invariant tests
+├── tests/                          # 279 source-verified unit & invariant tests
 ├── docs/                           # Item-ID & arrival repricing design notes
 └── kb/monsters.json                # NetHack 3.6.7 monster stats reference
 ```
